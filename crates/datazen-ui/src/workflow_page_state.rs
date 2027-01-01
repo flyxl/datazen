@@ -26,6 +26,8 @@ use rune::el::PointerPress;
 use rune::{TextEdit, Tx};
 
 mod editor;
+mod history_read;
+pub(crate) use history_read::HistoryReadState;
 
 fn workflow_connection_options(
     profiles: impl IntoIterator<Item = datazen_ui_api::ConnectionProfile>,
@@ -47,6 +49,7 @@ impl AppState {
         if self.workflow_active_panel == next {
             return;
         }
+        self.retire_workflow_report_read();
         self.retire_workflow_csv_picker();
         self.retire_workflow_editor_mount();
         self.workflow_chart_axis_open.clear();
@@ -100,7 +103,7 @@ impl AppState {
         if self.desktop.begin_workflow_inventory(generation) {
             return;
         }
-        if self.desktop.workflow_inventory_only() {
+        if self.desktop.workflow_read_only() {
             self.finish_workflow_inventory(generation, Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
             return;
         }
@@ -147,7 +150,10 @@ impl AppState {
                 // A rejected/rotated login may no longer own the last list
                 // or its read-only panels. Never show them as current data.
                 self.workflow_list = Rc::default();
-                if self.desktop.workflow_inventory_only() {
+                if self.desktop.workflow_read_only() {
+                    self.retire_workflow_history_read();
+                    self.workflow_history_read.failed = true;
+                    self.workflow_history_items.clear();
                     self.workflow_panels.clear();
                     self.activate_workflow_panel(None);
                     self.workflow_active_step = None;
@@ -318,7 +324,7 @@ impl AppState {
 
     /// Each run tab keeps its own input state when another tab is selected.
     pub fn select_workflow_list_item(&mut self, workflow: &WorkflowListItem) {
-        if self.desktop.workflow_inventory_only()
+        if self.desktop.workflow_read_only()
             && (self.workflow_list_loading || !self.workflow_list.iter().any(|row| std::ptr::eq(row, workflow)))
         {
             return;
@@ -330,7 +336,7 @@ impl AppState {
     /// React's `handleAiCreate` — the ai-create panel opens once; a second
     /// press reactivates the open one.
     pub fn open_workflow_ai_create_panel(&mut self) {
-        if self.desktop.workflow_inventory_only() {
+        if self.desktop.workflow_read_only() {
             return;
         }
         if let Some(existing) = self
@@ -353,7 +359,12 @@ impl AppState {
     /// entry this build holds (the success flag and the total time — no step
     /// detail; the full entry is the history use case's seam).
     pub fn open_workflow_history_detail(&mut self, history_id: &str, name: &str) {
-        if self.desktop.workflow_inventory_only() { return; }
+        if self.desktop.workflow_read_only() {
+            if self.desktop.supports_workflow_history_read() {
+                self.request_workflow_history_report(history_id, name);
+            }
+            return;
+        }
         self.retire_workflow_csv_picker();
         if let Some(existing) = self
             .workflow_panels
@@ -398,8 +409,26 @@ impl AppState {
                 return;
             }
         };
-        let id = self.next_workflow_panel_id("hist");
+        self.install_workflow_history_panel(history_id, name, created_at, result);
+    }
+
+    fn install_workflow_history_panel(
+        &mut self, history_id: &str, name: &str, created_at: String,
+        result: Arc<datazen_ui_api::WorkflowExecutionResult>,
+    ) {
         let first = first_shown_index(result.steps.len(), self.workflow_step_order());
+        if let Some(WorkflowPanel::History(panel)) = self.workflow_panels.iter_mut().find(|panel|
+            matches!(panel, WorkflowPanel::History(history) if history.history_id == history_id))
+        {
+            panel.created_at = created_at;
+            panel.workflow_name = name.to_owned();
+            panel.result = result;
+            let id = panel.id.clone();
+            self.activate_workflow_panel(Some(id));
+            self.workflow_active_step = first;
+            return;
+        }
+        let id = self.next_workflow_panel_id("hist");
         let panel = WorkflowHistoryPanel {
             id,
             history_id: history_id.to_owned(),
@@ -468,7 +497,7 @@ impl AppState {
     /// vars)`: the native job uses only this panel's declarations and inputs.
     /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
-        if self.desktop.workflow_inventory_only() {
+        if self.desktop.workflow_read_only() {
             return;
         }
         self.retire_workflow_csv_picker();
@@ -558,7 +587,7 @@ impl AppState {
     }
 
     pub(crate) fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
-        if self.desktop.workflow_inventory_only() {
+        if self.desktop.workflow_read_only() {
             return;
         }
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
@@ -575,7 +604,7 @@ impl AppState {
     }
 
     pub(crate) fn ask_workflow_history_clear_from(&mut self, surface: HistorySurface) {
-        if self.desktop.workflow_inventory_only() || !surface.is_current(self) || self.workflow_confirm_request.is_some() {
+        if self.desktop.workflow_read_only() || !surface.is_current(self) || self.workflow_confirm_request.is_some() {
             return;
         }
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
@@ -593,7 +622,7 @@ impl AppState {
         let Some(request) = self.workflow_confirm_request.take() else {
             return;
         };
-        if !ok || self.desktop.workflow_inventory_only() {
+        if !ok || self.desktop.workflow_read_only() {
             // React: `if (!confirmed) return;`.
             return;
         }
@@ -693,6 +722,12 @@ impl AppState {
     }
 
     pub fn load_workflow_history(&mut self) {
+        if self.desktop.workflow_read_only() {
+            if self.desktop.supports_workflow_history_read() {
+                self.request_workflow_history_list();
+            }
+            return;
+        }
         match self.desktop.list_native_workflow_history() {
             Ok(rows) => {
                 self.workflow_operation_error = None;
@@ -716,14 +751,18 @@ impl AppState {
     /// React's side-tab click; entering the history tab runs the load
     /// (`useEffect`'s `sideTab === 'history'` arm — the seam's no-op).
     pub fn set_workflow_side_tab(&mut self, tab: WorkflowSideTab) {
-        if self.desktop.workflow_inventory_only() && tab == WorkflowSideTab::History {
+        if !self.desktop.supports_workflow_history_read() && tab == WorkflowSideTab::History {
             return;
         }
-
+        if self.workflow_side_tab != tab {
+            self.retire_workflow_history_read();
+        }
         self.workflow_context_menu = None;
         self.workflow_side_tab = tab;
         if tab == WorkflowSideTab::History {
             self.load_workflow_history();
+        } else if self.desktop.workflow_read_only() && self.workflow_history_read.failed {
+            self.fetch_workflow_list();
         }
     }
 
@@ -815,7 +854,7 @@ impl AppState {
         if visible.next().is_some() {
             return Err(());
         }
-        if self.desktop.workflow_inventory_only() {
+        if self.desktop.workflow_read_only() {
             if self.workflow_list_loading { return Err(()); }
             return row.saved_id.as_ref().filter(|id| id.as_str() == row_key)
                 .cloned().map(Some).ok_or(());

@@ -44,7 +44,7 @@ pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             |state: &mut AppState, _| state.reload_workflows(),
             k,
         ));
-    if !state.desktop.workflow_inventory_only() {
+    if !state.desktop.workflow_read_only() {
         toolbar = toolbar.child(toolbar_icon_button(
             "workflow-create",
             t("workflows.create"),
@@ -189,12 +189,22 @@ pub(super) fn workflow_sidebar(
         sidebar.extend_children(banner);
     }
 
-    if state.desktop.workflow_inventory_only() {
+    if state.desktop.workflow_read_only() {
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.inventoryReadOnly").to_owned())
             .key("workflow-inventory-readonly-hint").wrap().px(8.0));
     }
     // React: `flex-1 overflow-y-auto` — the list scrolls its own column.
-    let list = if state.workflow_side_tab == WorkflowSideTab::History {
+    let history_active = state.workflow_side_tab == WorkflowSideTab::History;
+    if history_active && state.workflow_history_loading() {
+        sidebar = sidebar.child(typography::faint_caption(k, t("workflows.loading").to_owned())
+            .key("workflow-history-loading").role("status").padding(8.0));
+    }
+    let list = if history_active && state.workflow_history_loading() && state.workflow_history_items.is_empty() {
+        el().key("workflow-history-pending-list")
+    } else if history_active && state.workflow_history_read.failed {
+        // The error banner above is authoritative; no false empty-history text.
+        el().key("workflow-history-unavailable")
+    } else if history_active {
         WorkflowHistoryList::<AppState>::new(
             &state.workflow_history_items,
             HistoryListSlots {
@@ -202,6 +212,7 @@ pub(super) fn workflow_sidebar(
                 clear: |state| state.ask_workflow_history_clear(),
             },
         )
+        .show_clear(!state.desktop.workflow_read_only())
         .build(dark)
     } else {
         workflow_sidebar_list(state, k, dark, layer)
@@ -236,7 +247,7 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
             state.workflow_side_tab == WorkflowSideTab::History,
             |state: &mut AppState| state.set_workflow_side_tab(WorkflowSideTab::History),
             k,
-        ).disabled(state.desktop.workflow_inventory_only()))
+        ).disabled(!state.desktop.supports_workflow_history_read()))
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .border_layout()
 }
@@ -331,7 +342,7 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
         list = list.child(workflow_row(state, workflow, ordinal, active, k, layer));
     }
     if state.workflow_list.is_empty()
-        && !(state.desktop.workflow_inventory_only() && state.workflow_store_error.is_some())
+        && !(state.desktop.workflow_read_only() && state.workflow_store_error.is_some())
     {
         list = list.child(
             layout::full_column("workflow-list-empty")
@@ -462,7 +473,7 @@ fn workflow_row(
     let mut trigger = row_el
         .child(icon(&ICON_WAND_SPARKLES, 14.0).color(ink).shrink())
         .child(body);
-    if !state.desktop.workflow_inventory_only() {
+    if !state.desktop.workflow_read_only() {
         trigger = trigger.child(row_action_button(
             &row_widget_key,
             "edit",
@@ -521,7 +532,7 @@ fn workflow_row(
         .item(
             item(t("workflows.delete"), WorkflowRowMenuAction::Delete)
                 .danger(true)
-                .disabled(state.desktop.workflow_inventory_only() || request.is_none_or(|request| request.saved_id.is_none())),
+                .disabled(state.desktop.workflow_read_only() || request.is_none_or(|request| request.saved_id.is_none())),
         )
         .item(item(t("common.copyName"), WorkflowRowMenuAction::CopyName))
         .on_close(move |state: &mut AppState| {

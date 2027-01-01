@@ -205,7 +205,7 @@ pub(super) fn variables_row(
     layer: &mut Vec<El>,
 ) -> El {
     let executing = state.workflow_panel_is_running(&run.id);
-    let inventory_only = state.desktop.workflow_inventory_only();
+    let inventory_only = state.desktop.workflow_read_only();
     let success = run.result.as_ref().is_some_and(|result| result.success);
 
     let mut body = crate::ui::layout::full_column("workflow-variables")

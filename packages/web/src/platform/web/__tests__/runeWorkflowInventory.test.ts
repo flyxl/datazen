@@ -9,10 +9,10 @@ describe('Rune read-only Workflow inventory', () => {
   it('forwards the exact JSON with fixed login proof, while the old SDK GET remains unchanged', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(new Response(rows)));
     const transport = createWebBackendTransport({ fetchImpl, csrfTokenProvider: () => 'fixed-login' });
-    const bound = transport.bindWorkflowInventory();
+    const bound = transport.bindWorkflowReads();
     const client = createBackendClient(WEB_BACKEND_ID, transport);
     const dispatch = createRuneDispatch(client, 'client-a', transport.readTableDataJson, bound);
-    expect(await dispatch('listWorkflowInventory', undefined)).toBe(rows);
+    expect(await dispatch('listWorkflowInventory', undefined)).toEqual(new TextEncoder().encode(rows));
     expect(fetchImpl.mock.calls[0]![0]).toBe('/api/v1/workflows');
     const req = fetchImpl.mock.calls[0]![1]!;
     expect(req.method).toBe('GET');
@@ -31,14 +31,14 @@ describe('Rune read-only Workflow inventory', () => {
     let complete!: (reply: Response) => void;
     const fetchImpl = vi.fn<typeof fetch>().mockImplementationOnce(() => new Promise(r => { complete = r; }));
     const transport = createWebBackendTransport({ fetchImpl, csrfTokenProvider: () => csrf });
-    const bound = transport.bindWorkflowInventory();
-    const pending = bound();
+    const bound = transport.bindWorkflowReads();
+    const pending = bound.inventory();
     csrf = 'same-user-new-login';
     complete(new Response(rows));
     await expect(pending).rejects.toMatchObject({ code: 'PermissionDenied' });
-    await expect(bound()).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await expect(bound.inventory()).rejects.toMatchObject({ code: 'PermissionDenied' });
     csrf = null;
-    await expect(transport.bindWorkflowInventory()()).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await expect(transport.bindWorkflowReads().inventory()).rejects.toMatchObject({ code: 'PermissionDenied' });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
@@ -48,6 +48,35 @@ describe('Rune read-only Workflow inventory', () => {
       { status: 403 },
     ));
     const transport = createWebBackendTransport({ fetchImpl, csrfTokenProvider: () => 'stale-proof' });
-    await expect(transport.bindWorkflowInventory()()).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await expect(transport.bindWorkflowReads().inventory()).rejects.toMatchObject({ code: 'PermissionDenied' });
   });
+  it('requests only existing history and the exact result report, with no JS numeric conversion', async () => {
+    const list = '[{"id":"run&1","workflowId":"flow?2","workflowName":"Recorded","success":true,"totalTimeMs":7,"createdAt":"2026-12-30"}]';
+    const report = '{"success":true,"steps":[{"result":{"integer":9223372036854775807}}],"totalTimeMs":7,"finalOutput":"from storage"}';
+    let csrf = 'bound-login';
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(list))
+      .mockResolvedValueOnce(new Response(report));
+    const transport = createWebBackendTransport({ fetchImpl, csrfTokenProvider: () => csrf });
+    const bound = transport.bindWorkflowReads();
+    const dispatch = createRuneDispatch(createBackendClient(WEB_BACKEND_ID, transport), 'client', transport.readTableDataJson, bound);
+    expect(await dispatch('listWorkflowHistory', undefined)).toEqual(new TextEncoder().encode(list));
+    expect(await dispatch('getWorkflowReport', { historyId: 'run&1', workflowId: 'flow?2' }))
+      .toEqual(new TextEncoder().encode(report));
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/workflow-runs',
+      '/api/v1/workflow-run-report?historyId=run%261&workflowId=flow%3F2',
+    ]);
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(init).toMatchObject({ method: 'GET', credentials: 'include', cache: 'no-store' });
+      expect(new Headers(init!.headers).get('x-dz-csrf-token')).toBe('bound-login');
+      expect(init!.body).toBeUndefined();
+    }
+    await expect(dispatch('getWorkflowReport', { historyId: 'only' })).rejects.toThrow('required');
+    csrf = 'another-login';
+    await expect(dispatch('getWorkflowReport', { historyId: 'run&1', workflowId: 'flow?2' })).rejects.toThrow('PermissionDenied');
+    await expect(bound.history()).rejects.toMatchObject({ code: 'PermissionDenied' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
 });

@@ -409,6 +409,14 @@ pub enum AdapterDelivery {
         generation: u64,
         result: Result<Vec<WorkflowListItem>, String>,
     },
+    WorkflowHistory {
+        generation: u64,
+        result: Result<Vec<WorkflowRunListItem>, String>,
+    },
+    WorkflowReport {
+        generation: u64,
+        result: Result<std::sync::Arc<WorkflowExecutionResult>, String>,
+    },
     NativeLegacyDashboardReportRan {
         request: native_legacy_dashboard_report::RunRequest,
         result: Result<

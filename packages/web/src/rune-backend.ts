@@ -12,6 +12,7 @@ import {
   type SessionView,
 } from '@datazen/backend-client';
 import { waitForRuneExecution } from './rune-execution-events';
+import type { RuneWorkflowReads } from './platform/web/backendTransport';
 import {
   createConnection,
   loadConnectionRename,
@@ -195,7 +196,7 @@ export function createRuneDispatch(
   client: BackendClient,
   clientInstanceId: string,
   readTableData: RawTableRead,
-  readWorkflowInventory?: () => Promise<string>,
+  workflowReads?: RuneWorkflowReads,
 ): RuneDispatch {
   let active: WorkspaceSession | undefined;
   let tail: Promise<unknown> = Promise.resolve();
@@ -549,8 +550,18 @@ export function createRuneDispatch(
         next = probeConnection(client, argument);
         break;
       case 'listWorkflowInventory':
-        next = readWorkflowInventory?.() ?? Promise.reject(new Error('Workflow inventory is unavailable.'));
+        next = workflowReads?.inventory() ?? Promise.reject(new Error('Workflow inventory is unavailable.'));
         break;
+      case 'listWorkflowHistory':
+        next = workflowReads?.history() ?? Promise.reject(new Error('Workflow history is unavailable.'));
+        break;
+      case 'getWorkflowReport': {
+        const ids = argument as { historyId?: unknown; workflowId?: unknown } | null;
+        next = workflowReads && typeof ids?.historyId === 'string' && typeof ids.workflowId === 'string'
+          ? workflowReads.report(ids.historyId, ids.workflowId)
+          : Promise.reject(new Error('The recorded workflow and run are required.'));
+        break;
+      }
       case 'runQuery':
         next = runQuery(argument);
         break;

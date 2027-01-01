@@ -561,6 +561,7 @@ crate::state_macros::state_with_defaults! {
         /// seam keeps them empty; the wiring's transition
         /// (`workflow_history_loaded`) fills them.
         pub workflow_history_items: Vec<HistoryListItem>,
+        pub(crate) workflow_history_read: crate::workflow_page_state::HistoryReadState,
         /// T145: the run's variable inputs (React `variables`) — the field values
         /// the run panel's inputs edit.
         /// T145: the connection variable's select — the open dropdown's

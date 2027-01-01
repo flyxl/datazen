@@ -110,13 +110,19 @@ function readCsrfCookie(): string | null {
  * `CapabilityUnsupported`（kind `capability`，与 `unsupportedMethods` 声明
  * 同口径，guard 层先行拦截，此处兜底）。
  */
+export interface RuneWorkflowReads {
+  inventory(): Promise<Uint8Array>;
+  history(): Promise<Uint8Array>;
+  report(historyId: string, workflowId: string): Promise<Uint8Array>;
+}
+
 export interface WebBackendTransport extends BackendTransport {
   /** Already-encoded table request and raw response; Rust reads each number losslessly. */
   readTableDataJson(body: string, preview?: boolean): Promise<string>;
   /** Bind a preference port to this mounted page's authenticated login. */
   bindLanguagePreference(identity: LanguageLogin): LanguagePreferencePort;
   /** Capture the current signed login before the boot identity request. */
-  bindWorkflowInventory(): () => Promise<string>;
+  bindWorkflowReads(): RuneWorkflowReads;
 }
 
 export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
@@ -264,20 +270,27 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       };
     },
 
-    bindWorkflowInventory() {
+    bindWorkflowReads() {
       const requireCurrentLogin = bindLogin('The signed-in identity changed. Reload before viewing workflows.');
-      return async () => {
+      const read = async (path: string, method: string): Promise<Uint8Array> => {
         const token = requireCurrentLogin();
-        const route = HTTP_ROUTES.listWorkflows;
-        if (!route) throw new ApiError('CapabilityUnsupported', 'Workflow inventory is unavailable.');
-        // The real Server derives organization from this request's login, and
-        // L4 verifies the fixed HMAC for this opt-in GET. Never send raw IDs.
-        const response = await send(route.httpMethod, `${baseUrl}${route.pathTemplate}`, undefined, 'listWorkflows', token);
+        const response = await send('GET', `${baseUrl}${path}`, undefined, method, token);
         requireCurrentLogin();
-        if (!response.ok) throw await rejectionOf(response, 'listWorkflows');
-        const raw = await response.text();
+        if (!response.ok) throw await rejectionOf(response, method);
+        const bytes = new Uint8Array(await response.arrayBuffer());
         requireCurrentLogin();
-        return raw; // no JS parse/stringify (numeric defaults stay exact).
+        return bytes; // one Rust decode; no JS parsing, stringification or UTF-16 result copy.
+      };
+      return {
+        inventory: () => read(HTTP_ROUTES.listWorkflows!.pathTemplate, 'listWorkflows'),
+        history: () => read(HTTP_ROUTES.listWorkflowRuns!.pathTemplate, 'listWorkflowRuns'),
+        report: (historyId, workflowId) => {
+          if (!historyId || !workflowId) {
+            return Promise.reject(new ApiError('InvalidArgument', 'The recorded workflow and run are required.'));
+          }
+          const query = new URLSearchParams({ historyId, workflowId });
+          return read(`/workflow-run-report?${query}`, 'getWorkflowReport');
+        },
       };
     },
 

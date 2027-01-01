@@ -58,7 +58,7 @@ export async function startRuneUi(): Promise<void> {
     }
     const transport = createWebBackendTransport();
     const client = createBackendClient(WEB_BACKEND_ID, transport);
-    const workflowInventory = transport.bindWorkflowInventory();
+    const workflowReads = transport.bindWorkflowReads();
     const identity = await client.getPlatformIdentity();
     const language = transport.bindLanguagePreference(identity);
     const entrypoint = new URL('rune-ui/app.js', document.baseURI);
@@ -71,7 +71,7 @@ export async function startRuneUi(): Promise<void> {
     await launchRune(() =>
       module.start_web(
         withRuneLanguagePreference(
-          createRuneDispatch(client, identity.clientInstanceId, transport.readTableDataJson, workflowInventory),
+          createRuneDispatch(client, identity.clientInstanceId, transport.readTableDataJson, workflowReads),
           language,
         ),
         openToolTab,

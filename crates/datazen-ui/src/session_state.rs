@@ -42,6 +42,7 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
+            self.retire_workflow_history_read();
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
                 self.retire_dashboard_sql_drawer();
@@ -113,6 +114,11 @@ impl AppState {
             // mount — so no `loaded` guard here (the wapps page's own).
             self.fetch_workflow_list();
             self.reload_workflow_connections();
+            if entering && self.desktop.workflow_read_only()
+                && self.workflow_side_tab == crate::views::page_model::WorkflowSideTab::History
+            {
+                self.load_workflow_history();
+            }
         }
     }
 
@@ -139,6 +145,7 @@ impl AppState {
             self.retire_native_dashboard_rename();
         }
         if self.active == Section::Workflows {
+            self.retire_workflow_history_read();
             self.retire_workflow_csv_picker();
             self.retire_workflow_editor_mount();
         }
@@ -167,6 +174,11 @@ impl AppState {
                 .take()
                 .unwrap_or(Section::Connections);
             self.set_settings_section("general");
+            if self.active == Section::Workflows && self.desktop.workflow_read_only()
+                && self.workflow_side_tab == crate::views::page_model::WorkflowSideTab::History
+            {
+                self.load_workflow_history();
+            }
         }
     }
 

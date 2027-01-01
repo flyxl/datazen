@@ -7,9 +7,26 @@ pub trait WorkflowPort {
         false
     }
 
-    /// This adapter exposes the inventory, not definition/history mutations
-    /// or execution. An unsupported operation must never fall into demo data.
-    fn workflow_inventory_only(&self) -> bool {
+    /// This adapter exposes only read-only Workflow operations, never fake
+    /// definition/history mutations or execution.
+    fn workflow_read_only(&self) -> bool {
+        false
+    }
+
+    fn supports_workflow_history_read(&self) -> bool {
+        !self.workflow_read_only()
+    }
+
+    fn begin_workflow_history(&mut self, _generation: u64) -> bool {
+        false
+    }
+
+    fn begin_workflow_report(
+        &mut self,
+        _generation: u64,
+        _history_id: &str,
+        _workflow_id: &str,
+    ) -> bool {
         false
     }
 

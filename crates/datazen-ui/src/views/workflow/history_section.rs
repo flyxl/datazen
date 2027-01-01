@@ -146,11 +146,17 @@ pub struct HistoryTabSlots<S: 'static> {
 pub struct WorkflowHistoryList<'a, S: 'static> {
     items: &'a [HistoryListItem],
     slots: HistoryListSlots<S>,
+    show_clear: bool,
 }
 
 impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
     pub fn new(items: &'a [HistoryListItem], slots: HistoryListSlots<S>) -> Self {
-        Self { items, slots }
+        Self { items, slots, show_clear: true }
+    }
+
+    pub fn show_clear(mut self, show: bool) -> Self {
+        self.show_clear = show;
+        self
     }
 
     /// Builds the list for one appearance (React's whole component body).
@@ -160,7 +166,7 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
         let mut list = layout::full_column("workflow-history-list")
             .shrink()
             .padding(6.0);
-        list.push_if(!self.items.is_empty(), || clear_bar(self.slots.clear, &ctx));
+        list.push_if(self.show_clear && !self.items.is_empty(), || clear_bar(self.slots.clear, &ctx));
         for item in self.items {
             list = list.child(list_item(item, &self.slots, &ctx));
         }

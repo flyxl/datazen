@@ -8,7 +8,7 @@ datazen_ui_api::default_desktop_ports!(ReadOnlyInventory, except WorkflowPort);
 impl datazen_ui_api::ports::ConnectionPort for ReadOnlyInventory {}
 impl datazen_ui_api::ports::TablePort for ReadOnlyInventory {}
 impl datazen_ui_api::ports::WorkflowPort for ReadOnlyInventory {
-    fn workflow_inventory_only(&self) -> bool {
+    fn workflow_read_only(&self) -> bool {
         true
     }
 
@@ -109,4 +109,97 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
     assert!(owner.upgrade().is_none());
     runtime.state.select_rendered_workflow_row(&owner, 0);
     assert!(runtime.state.workflow_panels.is_empty());
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum HistoryCall {
+    List(u64),
+    Report(u64, String, String),
+}
+
+struct ReadOnlyHistory(Rc<RefCell<Vec<HistoryCall>>>);
+datazen_ui_api::default_desktop_ports!(ReadOnlyHistory, except WorkflowPort);
+impl datazen_ui_api::ports::ConnectionPort for ReadOnlyHistory {}
+impl datazen_ui_api::ports::TablePort for ReadOnlyHistory {}
+impl datazen_ui_api::ports::WorkflowPort for ReadOnlyHistory {
+    fn workflow_read_only(&self) -> bool { true }
+    fn supports_workflow_history_read(&self) -> bool { true }
+    fn begin_workflow_inventory(&mut self, _: u64) -> bool { true }
+    fn begin_workflow_history(&mut self, generation: u64) -> bool {
+        self.0.borrow_mut().push(HistoryCall::List(generation));
+        true
+    }
+    fn begin_workflow_report(&mut self, generation: u64, id: &str, workflow: &str) -> bool {
+        self.0.borrow_mut().push(HistoryCall::Report(generation, id.into(), workflow.into()));
+        true
+    }
+}
+impl DesktopAdapter for ReadOnlyHistory {}
+
+fn history(id: &str, workflow: &str) -> HistoryListItem {
+    HistoryListItem {
+        id: id.into(), workflow_id: workflow.into(), workflow_name: "Same".into(),
+        success: true, total_time_ms: 9, created_at: "2026-12-30".into(),
+    }
+}
+
+#[test]
+fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut state = AppState::default();
+    state.desktop = Box::new(ReadOnlyHistory(calls.clone()));
+    state.active = Section::Workflows;
+    state.set_workflow_side_tab(WorkflowSideTab::History);
+    state.set_workflow_side_tab(WorkflowSideTab::History);
+    assert_eq!(calls.borrow().as_slice(), &[HistoryCall::List(1)]);
+    assert!(state.workflow_history_loading());
+    let rows = vec![history("one", "flow-a"), history("two", "flow-b")];
+    state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 0, result: Ok(rows.clone()) });
+    assert!(state.workflow_history_items.is_empty());
+    state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 1, result: Ok(rows.clone()) });
+    assert_eq!(state.workflow_history_items, rows);
+    state.open_workflow_history_detail("missing", "Same");
+    state.open_workflow_history_detail("two", "Same");
+    state.open_workflow_history_detail("one", "Same");
+    assert_eq!(calls.borrow().as_slice(), &[
+        HistoryCall::List(1), HistoryCall::Report(2, "two".into(), "flow-b".into())
+    ]);
+    assert!(state.workflow_panels.is_empty());
+    let report = Arc::new(datazen_ui_api::WorkflowExecutionResult {
+        success: true, final_output: "Authoritative recorded report".into(),
+        steps: Vec::new(), total_time_ms: 9, error: None,
+    });
+    state.set_workflow_side_tab(WorkflowSideTab::Workflows);
+    state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 2, result: Ok(report.clone()) });
+    assert!(state.workflow_panels.is_empty());
+    state.set_workflow_side_tab(WorkflowSideTab::History);
+    state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 3, result: Ok(rows) });
+    state.open_workflow_history_detail("two", "Same");
+    state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 2, result: Ok(report.clone()) });
+    assert!(state.workflow_panels.is_empty());
+    state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 4, result: Ok(report.clone()) });
+    let Some(WorkflowPanel::History(opened)) = state.active_workflow_panel() else {
+        panic!("read-only report did not mount");
+    };
+    assert_eq!(opened.history_id, "two");
+    assert!(Arc::ptr_eq(&opened.result, &report));
+    state.ask_workflow_history_clear();
+    assert!(state.workflow_confirm_request.is_none());
+
+    let mut rt = rune::Runtime::new(state, crate::view, (960.0, 720.0),
+        rune::Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    assert!(rt.find("workflow-history-list").is_some());
+    assert!(rt.find("workflow-history-list-item-two").is_some());
+    assert!(rt.find("workflow-history-list-clear").is_none());
+
+    rt.state.load_workflow_history();
+    rt.state.deliver_host_job(AdapterDelivery::WorkflowHistory {
+        generation: 5, result: Err("PermissionDenied".into()),
+    });
+    rt.frame(0.0);
+    assert!(rt.state.workflow_history_items.is_empty());
+    assert!(rt.state.workflow_panels.is_empty());
+    assert!(rt.state.workflow_history_read.failed);
+    assert!(rt.find("workflow-history-unavailable").is_some());
 }

@@ -15,7 +15,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
-use super::web_inventory::{creation_catalog::CreationCatalog, decode_workflow_inventory, InventoryRequest};
+use super::web_inventory::{creation_catalog::CreationCatalog, decode_workflow_history, decode_workflow_inventory, decode_workflow_report, InventoryRequest};
 use super::web_language_preference::LanguagePreference;
 use super::web_query::{collect_query_chunks, INVALID_RESULT};
 use crate::AppState;
@@ -493,7 +493,11 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
 }
 
 impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
-    fn workflow_inventory_only(&self) -> bool {
+    fn workflow_read_only(&self) -> bool {
+        true
+    }
+
+    fn supports_workflow_history_read(&self) -> bool {
         true
     }
 
@@ -501,11 +505,49 @@ impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
         self.enqueue_value("listWorkflowInventory", JsValue::UNDEFINED, move |response| {
             Some(AdapterDelivery::WorkflowInventory {
                 generation,
-                result: response.and_then(reply_text).and_then(decode_workflow_inventory),
+                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_inventory(&bytes)),
             })
         });
         true
     }
+
+    fn begin_workflow_history(&mut self, generation: u64) -> bool {
+        self.enqueue_value("listWorkflowHistory", JsValue::UNDEFINED, move |response| {
+            Some(AdapterDelivery::WorkflowHistory {
+                generation,
+                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_history(&bytes)),
+            })
+        });
+        true
+    }
+
+    fn begin_workflow_report(
+        &mut self,
+        generation: u64,
+        history_id: &str,
+        workflow_id: &str,
+    ) -> bool {
+        let argument = Object::new();
+        if Reflect::set(&argument, &"historyId".into(), &history_id.into()).ok() != Some(true)
+            || Reflect::set(&argument, &"workflowId".into(), &workflow_id.into()).ok() != Some(true)
+        {
+            return false;
+        }
+        self.enqueue_value("getWorkflowReport", argument.into(), move |response| {
+            Some(AdapterDelivery::WorkflowReport {
+                generation,
+                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_report(&bytes)),
+            })
+        });
+        true
+    }
+}
+
+fn workflow_reply_bytes(response: JsValue) -> Result<Vec<u8>, String> {
+    response
+        .dyn_into::<Uint8Array>()
+        .map(|bytes| bytes.to_vec())
+        .map_err(|_| "The browser did not return workflow response bytes.".into())
 }
 
 impl datazen_ui_api::ports::TablePort for WebAdapter {
