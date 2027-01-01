@@ -698,11 +698,12 @@ fn the_helper_slice_matches_react_semantics() {
     assert_eq!(
         extract_step_column_names(&declared),
         vec![StepColumn {
-            name: "a".into(),
-            data_type: Some("integer".into())
+            name: "a",
+            data_type: Some("integer")
         }]
     );
-    let cols = extract_step_column_names(&json!({ "rows": [{ "b": 2, "a": 1 }] }));
+    let fallback = json!({ "rows": [{ "b": 2, "a": 1 }] });
+    let cols = extract_step_column_names(&fallback);
     assert_eq!(cols.len(), 2);
     assert!(cols.iter().any(|c| c.name == "a" && c.data_type.is_none()));
     assert!(extract_step_column_names(&json!({})).is_empty());

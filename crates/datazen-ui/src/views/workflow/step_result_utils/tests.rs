@@ -22,7 +22,19 @@ fn nested_named_rows_borrow_original_values_and_keep_declared_count() {
         "rows_count": 2048, "execution_time_ms": 22
     }}));
     let rows = step_rows(&step).unwrap();
-    let raw = &step.result.as_ref().unwrap()["rows"]["rows"][0]["id"];
+    let source = &step.result.as_ref().unwrap()["rows"];
+    let raw = &source["rows"][0]["id"];
+    for (index, header) in rows.columns.iter().enumerate() {
+        let declared = &source["columns"][index];
+        assert!(std::ptr::eq(
+            header.name,
+            declared["name"].as_str().unwrap()
+        ));
+        assert_eq!(header.data_type, declared["dataType"].as_str());
+        if let (Some(kind), Some(original)) = (header.data_type, declared["dataType"].as_str()) {
+            assert!(std::ptr::eq(kind, original));
+        }
+    }
     assert!(std::ptr::eq(raw, rows.cell(0, 0).unwrap()));
     assert!(std::ptr::eq(raw, rows.cell(0, 1).unwrap()));
     assert_eq!(rows.cell(0, 2), None);
@@ -39,6 +51,21 @@ fn nested_named_rows_borrow_original_values_and_keep_declared_count() {
     assert_eq!(statement.columns[1].data_type, "text");
     assert_eq!(statement.execution_time_ms, 22);
     assert_eq!(statement.sql, "SELECT 1");
+}
+
+#[test]
+fn fallback_column_aliases_borrow_the_original_named_row_keys() {
+    let step = step(json!({"columns":[{"name":4}],"rows":[{"客户": "Ada", "count": 1}]}));
+    let source = step.result.as_ref().unwrap()["rows"][0]
+        .as_object()
+        .unwrap();
+    let rows = step_rows(&step).unwrap();
+    assert_eq!(rows.columns.len(), 2);
+    for (i, (name, value)) in source.iter().enumerate() {
+        assert!(std::ptr::eq(name.as_str(), rows.columns[i].name));
+        assert_eq!(rows.columns[i].data_type, None);
+        assert!(std::ptr::eq(rows.cell(0, i).unwrap(), value));
+    }
 }
 
 #[test]

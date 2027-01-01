@@ -395,18 +395,14 @@ fn step_table(result: &StepRows<'_>, k: &Kit) -> El {
             .justify_center()
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(
-                typography::strong_caption(k, column.name.clone())
+                typography::strong_caption(k, column.name)
                     .key(format!("workflow-step-table-col-{column_index}"))
                     .shrink()
                     .truncate(),
             );
-        if let Some(kind) = column
-            .data_type
-            .as_deref()
-            .filter(|kind| !kind.trim().is_empty())
-        {
+        if let Some(kind) = column.data_type.filter(|kind| !kind.trim().is_empty()) {
             caption = caption.child(
-                typography::faint_caption(k, kind.to_owned())
+                typography::faint_caption(k, kind)
                     .key(format!("workflow-step-table-col-type-{column_index}"))
                     .truncate(),
             );

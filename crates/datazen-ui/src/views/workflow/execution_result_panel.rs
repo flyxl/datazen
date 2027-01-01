@@ -557,7 +557,7 @@ fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     for (j, column) in preview.columns.iter().enumerate() {
-        let title = typography::strong_caption(k, column.name.clone())
+        let title = typography::strong_caption(k, column.name)
             .key(ctx.step(index, &format!("-table-col-{j}-title")))
             .shrink()
             .min_w(0.0)
@@ -566,7 +566,7 @@ fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
             row()
                 .key(ctx.step(index, &format!("-table-col-{j}")))
                 .role("columnheader")
-                .label(column.name.clone())
+                .label(column.name)
                 .shrink()
                 .px(8.0)
                 .py(4.0)

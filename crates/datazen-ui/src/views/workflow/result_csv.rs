@@ -122,7 +122,7 @@ fn materialize(rows: StepRows<'_>) -> WorkflowCsvTable {
         })
         .collect();
     WorkflowCsvTable {
-        columns: rows.columns.into_iter().map(|col| col.name).collect(),
+        columns: rows.headers().map(|(name, _)| name.to_owned()).collect(),
         rows: data,
     }
 }

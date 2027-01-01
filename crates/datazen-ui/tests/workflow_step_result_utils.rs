@@ -77,11 +77,11 @@ fn extract_step_column_names_prefers_declared_columns_then_row_keys_then_nothing
         extract_step_column_names(&declared),
         vec![
             StepColumn {
-                name: "a".to_owned(),
-                data_type: Some("integer".to_owned())
+                name: "a",
+                data_type: Some("integer")
             },
             StepColumn {
-                name: "b".to_owned(),
+                name: "b",
                 data_type: None
             },
         ]
@@ -281,7 +281,7 @@ fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
     assert_eq!(
         extract_step_column_names(&nameless),
         vec![StepColumn {
-            name: "a".to_owned(),
+            name: "a",
             data_type: None
         }]
     );
@@ -293,7 +293,7 @@ fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
     assert_eq!(
         extract_step_column_names(&mixed),
         vec![StepColumn {
-            name: "a".to_owned(),
+            name: "a",
             data_type: None
         }]
     );

@@ -45,10 +45,10 @@ const DEFAULT_COLUMN_TYPE: &str = "text";
 
 /// One preview column: React's `{ name, dataType? }` from
 /// `extractStepColumnNames`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StepColumn {
-    pub name: String,
-    pub data_type: Option<String>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepColumn<'a> {
+    pub name: &'a str,
+    pub data_type: Option<&'a str>,
 }
 
 // The wire types `stepToStatementResult` assembles (`driverCommands.ts`):
@@ -61,14 +61,13 @@ pub use datazen_ui_api::{ColumnInfo, StatementResult};
 pub struct StepRows<'a> {
     view: &'a Value,
     raw: &'a [Value],
-    pub columns: Vec<StepColumn>,
+    pub columns: Vec<StepColumn<'a>>,
     named: bool,
 }
 
-impl StepColumn {
-    pub(super) fn statement_type(&self) -> &str {
+impl<'a> StepColumn<'a> {
+    pub(super) fn statement_type(&self) -> &'a str {
         self.data_type
-            .as_deref()
             .filter(|kind| !kind.is_empty())
             .unwrap_or(DEFAULT_COLUMN_TYPE)
     }
@@ -83,10 +82,8 @@ impl<'a> StepRows<'a> {
         self.raw.is_empty()
     }
 
-    pub fn headers(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.columns
-            .iter()
-            .map(|column| (column.name.as_str(), column.statement_type()))
+    pub fn headers(&self) -> impl Iterator<Item = (&'a str, &'a str)> + '_ {
+        self.columns.iter().map(|column| (column.name, column.statement_type()))
     }
 
     pub fn rows_count(&self) -> usize {
@@ -109,7 +106,7 @@ impl<'a> StepRows<'a> {
     pub(super) fn cell(&self, row: usize, column: usize) -> Option<&'a Value> {
         let row = self.raw.get(row)?;
         if self.named {
-            row.get(self.columns.get(column)?.name.as_str())
+            row.get(self.columns.get(column)?.name)
         } else {
             row.get(column)
         }
@@ -152,16 +149,13 @@ impl<'a> StepRows<'a> {
 /// mapping (`obj[undefined]` → null cells), the port refuses to invent a
 /// column nobody can read — and if that empties the set, the row-key
 /// fallback takes over exactly like React's `cols.length > 0` check.
-pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn> {
+pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn<'_>> {
     if let Some(cols) = result.get("columns").and_then(Value::as_array) {
-        let named: Vec<StepColumn> = cols
+        let named: Vec<_> = cols
             .iter()
             .filter_map(|col| {
-                let name = col.get("name")?.as_str()?.to_owned();
-                let data_type = col
-                    .get("dataType")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                let name = col.get("name")?.as_str()?;
+                let data_type = col.get("dataType").and_then(Value::as_str);
                 Some(StepColumn { name, data_type })
             })
             .collect();
@@ -174,7 +168,7 @@ pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn> {
             return first
                 .keys()
                 .map(|name| StepColumn {
-                    name: name.clone(),
+                    name,
                     data_type: None,
                 })
                 .collect();
