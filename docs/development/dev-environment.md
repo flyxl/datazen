@@ -21,7 +21,7 @@
 pnpm --filter datazen-web build:rune-only
 ```
 
-输出 `packages/web/dist-rune/`，启动时不需要 `?ui=rune`，不会回退到 React。构建缺少 WASM 产物或打包进 React 前端时会失败。使用独立服务配置，将 `DATAZEN_SERVER_WEB_ROOT` 指向该目录，以同源 HTTPS 或开发用 localhost 启动实际 `datazen-server`。浏览器须支持 WebGPU。不要把默认 React 部署切到该目录作为测试办法。
+输出 `packages/web/dist-rune/`，启动时不需要 `?ui=rune`，不会回退到 React。构建缺少 WASM 产物或引用 React 前端模块时会失败。Rune 入口不会载入 React 相关构建插件。使用独立服务配置，将 `DATAZEN_SERVER_WEB_ROOT` 指向该目录，以同源 HTTPS 或开发用 localhost 启动实际 `datazen-server`。浏览器须支持 WebGPU。不要把默认 React 部署切到该目录作为测试办法。
 
 Rune Web 普通表浏览复用现有目录命令、连接作用域和 `/api/v1/table-data/reads`；已加载表支持分页、排序和结构化过滤。本阶段不启用表编辑。SQL 仍限单活动会话、单语句、只读。查询产物以原始字节交给 WASM，表请求和响应不经 JavaScript 数值来回转换。旧 JSON 协议无法证明 SQL NULL 与 JSON null、JSON 数组与字节数组的差别；浏览器不会把这些值猜成可写或可作二进制预览的类型。现有服务器鉴权、终态回执和产物授权不变。
 
