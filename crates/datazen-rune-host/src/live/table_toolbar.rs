@@ -186,10 +186,13 @@ async fn named_views_transaction(
     let existing = service.list(Some(&scope)).await.map_err(message)?;
     let owns = |id: &str| existing.iter().any(|view| view.id == id);
     let now = chrono::Utc::now().to_rfc3339();
-    let mut imported = None;
-    let mut changed = false;
-    match request {
-        NamedViewRequest::List => {}
+    let imported = match request {
+        NamedViewRequest::List => {
+            // This transaction owns the snapshot and holds the file lock.
+            // Pure reads do not need to clone, filter, and sort it again.
+            let views = translate(existing).map_err(|_| STORAGE)?;
+            return Ok(NamedViewReply { views, imported: None });
+        }
         NamedViewRequest::Save(view) => {
             if !view.id.is_empty() && !owns(&view.id) {
                 return Err(STALE.into());
@@ -198,7 +201,7 @@ async fn named_views_transaction(
                 .save(as_record(view, &scope, &now)?)
                 .await
                 .map_err(message)?;
-            changed = true;
+            None
         }
         NamedViewRequest::RenameOverwriting { view, replaced_id } => {
             if view.id == replaced_id || !owns(&view.id) || !owns(&replaced_id) {
@@ -209,14 +212,14 @@ async fn named_views_transaction(
             view.id = replaced_id;
             service.save(view).await.map_err(message)?;
             service.delete(&original_id).await.map_err(message)?;
-            changed = true;
+            None
         }
         NamedViewRequest::Delete(id) => {
             if !owns(&id) {
                 return Err(STALE.into());
             }
             service.delete(&id).await.map_err(message)?;
-            changed = true;
+            None
         }
         NamedViewRequest::Import(source) => {
             let bytes = read(&source).map_err(|_| "Could not read the saved-view file.")?;
@@ -225,7 +228,7 @@ async fn named_views_transaction(
             let file = datazen_ui_api::parse_named_view_export(json, &now)?;
             let mut taken =
                 datazen_ui_api::ImportNames::new(existing.iter().map(|view| view.name.as_str()));
-            imported = Some(file.views.len());
+            let added = file.views.len();
             for mut view in file.views {
                 view.id.clear();
                 view.is_default = false;
@@ -234,8 +237,8 @@ async fn named_views_transaction(
                     .save(as_record(view, &scope, &now)?)
                     .await
                     .map_err(message)?;
-                changed = true;
             }
+            Some(added)
         }
         NamedViewRequest::Export(destination) => {
             let views: Vec<NamedView> = translate(existing).map_err(|_| STORAGE)?;
@@ -254,9 +257,13 @@ async fn named_views_transaction(
             }
             atomic_write(&destination, &bytes)
                 .map_err(|_| "Could not save the saved-view file.")?;
+            // Export did not mutate the snapshot; return the same typed views
+            // that were serialized instead of reloading the in-memory store.
+            return Ok(NamedViewReply { views, imported: None });
         }
-    }
-    if changed {
+    };
+    // Only mutating requests reach here; an empty import is a no-op.
+    if imported != Some(0) {
         if !still_current(session, &target) {
             return Err(STALE.into());
         }
@@ -338,3 +345,6 @@ impl NamedViewIdMinter for Minter {
         uuid::Uuid::new_v4().to_string()
     }
 }
+
+#[cfg(test)]
+mod tests;
