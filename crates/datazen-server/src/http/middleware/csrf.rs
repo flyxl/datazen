@@ -48,7 +48,12 @@ pub(crate) async fn guard(
 ) -> Response {
     let path = req.uri().path().to_owned();
     let method = req.method().clone();
-    if !under_api(&path) || auth_exempt(&path) || is_safe(&method) {
+    // Rune's mounted inventory opts into the very same login proof. Legacy
+    // GET /workflows without this header retains its original read contract.
+    let pinned_workflow_read = method == Method::GET
+        && path == "/api/v1/workflows"
+        && req.headers().contains_key(CSRF_HEADER);
+    if !under_api(&path) || auth_exempt(&path) || (is_safe(&method) && !pinned_workflow_read) {
         return next.run(req).await;
     }
 

@@ -15,7 +15,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
-use super::web_inventory::{creation_catalog::CreationCatalog, InventoryRequest};
+use super::web_inventory::{creation_catalog::CreationCatalog, decode_workflow_inventory, InventoryRequest};
 use super::web_language_preference::LanguagePreference;
 use super::web_query::{collect_query_chunks, INVALID_RESULT};
 use crate::AppState;
@@ -239,7 +239,7 @@ fn confirmed(reply: JsValue) -> Result<(), String> {
         .ok_or_else(|| "The server did not confirm the connection change.".into())
 }
 
-datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort);
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort, WorkflowPort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
@@ -489,6 +489,22 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         self.mailbox.tables.borrow_mut().take();
         self.mailbox.running.set(None);
         self.enqueue("closeSession", String::new(), |_| None);
+    }
+}
+
+impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
+    fn workflow_inventory_only(&self) -> bool {
+        true
+    }
+
+    fn begin_workflow_inventory(&mut self, generation: u64) -> bool {
+        self.enqueue_value("listWorkflowInventory", JsValue::UNDEFINED, move |response| {
+            Some(AdapterDelivery::WorkflowInventory {
+                generation,
+                result: response.and_then(reply_text).and_then(decode_workflow_inventory),
+            })
+        });
+        true
     }
 }
 

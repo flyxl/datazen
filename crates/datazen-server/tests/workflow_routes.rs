@@ -50,6 +50,10 @@ fn register_login(
         .expect("policy")
         .create_membership(org, principal, Role::OrgMember, &format!("idp:{principal}"))
         .expect("membership");
+    create_login(store, org, principal, session_id)
+}
+
+fn create_login(store: &Arc<AdminStore>, org: &str, principal: &str, session_id: &str) -> Account {
     LoginSessions::new(store.clone())
         .create(NewLoginSession {
             organization_id: org.to_owned(),
@@ -118,6 +122,8 @@ fn idem(tag: &str) -> String {
 
 struct WireFixture {
     app: axum::Router,
+    store: Arc<AdminStore>,
+    registry: Arc<datazen::workflow::registry::WorkflowRegistry>,
     primary: Account,
     other_org: Account,
     connection_id: String,
@@ -404,7 +410,7 @@ async fn wired_fixture() -> WireFixture {
         domain_routers: Some(vec![
             datazen_server::http::domains::workflow::workflow_router(
                 datazen_server::http::domains::workflow::WorkflowState {
-                    registry: registry_core,
+                    registry: registry_core.clone(),
                     history: history.clone(),
                     execution: resource_host,
                     profiles,
@@ -423,11 +429,46 @@ async fn wired_fixture() -> WireFixture {
 
     WireFixture {
         app,
+        store,
+        registry: registry_core,
         primary,
         other_org,
         connection_id,
         history,
     }
+}
+
+#[tokio::test]
+async fn rune_inventory_opt_in_proves_the_actual_login_and_preserves_legacy_scope() {
+    let fx = wired_fixture().await;
+    let scope = datazen::shared::scope::OrganizationScope::new(datazen::shared::id::OrganizationId::new("org-1"));
+    let mut user: datazen::workflow::domain::model::WorkflowDefinition =
+        serde_json::from_value(query_workflow_json("rune-inventory-user", &fx.connection_id)).unwrap();
+    user.variables.push(datazen::workflow::domain::model::WorkflowVariable {
+        name: "limit".into(), var_type: "number".into(), description: "Exact default".into(),
+        required: Some(true), default: Some(serde_json::json!(i64::MAX)),
+    });
+    fx.registry.save(&scope, &user).await.unwrap();
+    let mut hidden = user.clone();
+    hidden.id = "rune-hidden-fixture".into();
+    hidden.visibility = datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden;
+    fx.registry.save(&scope, &hidden).await.unwrap();
+    let route = "/api/v1/workflows";
+    let (old, original) = call(&fx.app, "GET", route, &fx.primary.cookie, None, None).await;
+    assert_eq!(old, StatusCode::OK);
+    let (bound, list) = call(&fx.app, "GET", route, &fx.primary.cookie, Some(&fx.primary.csrf), None).await;
+    assert_eq!(bound, StatusCode::OK);
+    assert_eq!(list, original, "the legacy array and opt-in array have the same contract");
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "rune-inventory-user");
+    assert_eq!(rows[0]["variables"][0]["default"].as_i64(), Some(i64::MAX));
+    let replacement = create_login(&fx.store, "org-1", "user-1", "sess-wf-replacement");
+    assert_ne!(replacement.csrf, fx.primary.csrf);
+    assert_eq!(call(&fx.app, "GET", route, &replacement.cookie, Some(&fx.primary.csrf), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&fx.app, "GET", route, &replacement.cookie, Some(&replacement.csrf), None).await, (StatusCode::OK, original));
+    assert_eq!(call(&fx.app, "GET", route, &fx.other_org.cookie, Some(&fx.other_org.csrf), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&fx.app, "GET", route, "", Some(&fx.primary.csrf), None).await.0, StatusCode::UNAUTHORIZED);
 }
 
 // ── t1：定义 CRUD 往返 ──────────────────────────────────────────────────────

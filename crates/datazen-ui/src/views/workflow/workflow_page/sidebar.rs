@@ -43,8 +43,9 @@ pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             &crate::icons::ICON_REFRESH,
             |state: &mut AppState, _| state.reload_workflows(),
             k,
-        ))
-        .child(toolbar_icon_button(
+        ));
+    if !state.desktop.workflow_inventory_only() {
+        toolbar = toolbar.child(toolbar_icon_button(
             "workflow-create",
             t("workflows.create"),
             &crate::icons::ICON_PLUS,
@@ -58,6 +59,7 @@ pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
             |state: &mut AppState, _| state.open_workflow_ai_create_panel(),
             k,
         ));
+    }
     if state
         .workflow_dir
         .as_deref()
@@ -187,6 +189,10 @@ pub(super) fn workflow_sidebar(
         sidebar.extend_children(banner);
     }
 
+    if state.desktop.workflow_inventory_only() {
+        sidebar = sidebar.child(typography::faint_caption(k, t("workflows.inventoryReadOnly").to_owned())
+            .key("workflow-inventory-readonly-hint").wrap().px(8.0));
+    }
     // React: `flex-1 overflow-y-auto` — the list scrolls its own column.
     let list = if state.workflow_side_tab == WorkflowSideTab::History {
         WorkflowHistoryList::<AppState>::new(
@@ -230,7 +236,7 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
             state.workflow_side_tab == WorkflowSideTab::History,
             |state: &mut AppState| state.set_workflow_side_tab(WorkflowSideTab::History),
             k,
-        ))
+        ).disabled(state.desktop.workflow_inventory_only()))
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .border_layout()
 }
@@ -324,7 +330,9 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
             .is_some_and(|run| run.workflow_id == workflow.id);
         list = list.child(workflow_row(state, workflow, ordinal, active, k, layer));
     }
-    if state.workflow_list.is_empty() {
+    if state.workflow_list.is_empty()
+        && !(state.desktop.workflow_inventory_only() && state.workflow_store_error.is_some())
+    {
         list = list.child(
             layout::full_column("workflow-list-empty")
                 .shrink()
@@ -451,10 +459,11 @@ fn workflow_row(
     } else {
         k.c.text_base
     };
-    let trigger = row_el
+    let mut trigger = row_el
         .child(icon(&ICON_WAND_SPARKLES, 14.0).color(ink).shrink())
-        .child(body)
-        .child(row_action_button(
+        .child(body);
+    if !state.desktop.workflow_inventory_only() {
+        trigger = trigger.child(row_action_button(
             &row_widget_key,
             "edit",
             t("workflows.edit"),
@@ -488,6 +497,7 @@ fn workflow_row(
             },
             k,
         ));
+    }
     let request = state
         .workflow_context_menu
         .as_ref()
@@ -511,7 +521,7 @@ fn workflow_row(
         .item(
             item(t("workflows.delete"), WorkflowRowMenuAction::Delete)
                 .danger(true)
-                .disabled(request.is_none_or(|request| request.saved_id.is_none())),
+                .disabled(state.desktop.workflow_inventory_only() || request.is_none_or(|request| request.saved_id.is_none())),
         )
         .item(item(t("common.copyName"), WorkflowRowMenuAction::CopyName))
         .on_close(move |state: &mut AppState| {

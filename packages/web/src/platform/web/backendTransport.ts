@@ -115,6 +115,8 @@ export interface WebBackendTransport extends BackendTransport {
   readTableDataJson(body: string, preview?: boolean): Promise<string>;
   /** Bind a preference port to this mounted page's authenticated login. */
   bindLanguagePreference(identity: LanguageLogin): LanguagePreferencePort;
+  /** Capture the current signed login before the boot identity request. */
+  bindWorkflowInventory(): () => Promise<string>;
 }
 
 export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
@@ -140,7 +142,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
     pinnedCsrf?: string,
   ): Promise<Response> {
     const headers = new Headers();
-    if (httpMethod !== 'GET') {
+    if (httpMethod !== 'GET' || pinnedCsrf !== undefined) {
       // §5.2：cookie 认证的非安全方法一律带头（GET/HEAD 免；SSE 握手的
       // GET 由 EventSource 发出、天然不带头，用 Origin 证明替代，§8.1）。
       const token = pinnedCsrf ?? csrfToken();
@@ -153,6 +155,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       method: httpMethod,
       credentials: 'include',
       headers,
+      ...(httpMethod === 'GET' && pinnedCsrf !== undefined ? { cache: 'no-store' as const } : {}),
     };
 
     // 登记表先挂后发：cancel 才可能命中在途请求。
@@ -211,24 +214,31 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
     }
   }
 
+  function bindLogin(message: string): () => string {
+    const pinned = csrfToken();
+    return () => {
+      if (!pinned || pinned !== csrfToken()) throw new ApiError('PermissionDenied', message);
+      return pinned;
+    };
+  }
+
   return {
     requiresProfileSubmissionToken: true,
     unsupportedMethods: buildWebUnsupportedMethods(),
 
     bindLanguagePreference(identity) {
       const { organizationId, principalId } = identity;
-      const pinned = csrfToken();
       // A new login can replace cookies in another tab, even for the same
       // principal. Do not silently pick up its session-bound CSRF token.
+      const message = 'The signed-in identity changed. Reload before changing settings.';
+      const login = bindLogin(message);
       const requireCurrentLogin = () => {
-        if (!pinned || pinned !== csrfToken() || !organizationId || !principalId) {
-          throw new ApiError('PermissionDenied', 'The signed-in identity changed. Reload before changing settings.');
-        }
-        return pinned;
+        if (!organizationId || !principalId) throw new ApiError('PermissionDenied', message);
+        return login();
       };
       const request = async (method: 'GET' | 'PATCH', body?: string): Promise<string> => {
         const token = requireCurrentLogin();
-        const response = await send(method, `${baseUrl}/settings/language`, body, 'languagePreference', token);
+        const response = await send(method, `${baseUrl}/settings/language`, body, 'languagePreference', method === 'PATCH' ? token : undefined);
         requireCurrentLogin();
         if (!response.ok) throw await rejectionOf(response, 'languagePreference');
         const reply = await successBodyOf(response, 'languagePreference');
@@ -251,6 +261,23 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
           }
           return confirmed;
         },
+      };
+    },
+
+    bindWorkflowInventory() {
+      const requireCurrentLogin = bindLogin('The signed-in identity changed. Reload before viewing workflows.');
+      return async () => {
+        const token = requireCurrentLogin();
+        const route = HTTP_ROUTES.listWorkflows;
+        if (!route) throw new ApiError('CapabilityUnsupported', 'Workflow inventory is unavailable.');
+        // The real Server derives organization from this request's login, and
+        // L4 verifies the fixed HMAC for this opt-in GET. Never send raw IDs.
+        const response = await send(route.httpMethod, `${baseUrl}${route.pathTemplate}`, undefined, 'listWorkflows', token);
+        requireCurrentLogin();
+        if (!response.ok) throw await rejectionOf(response, 'listWorkflows');
+        const raw = await response.text();
+        requireCurrentLogin();
+        return raw; // no JS parse/stringify (numeric defaults stay exact).
       };
     },
 

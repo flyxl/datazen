@@ -35,5 +35,15 @@ impl InventoryRequest {
 /// A result can only publish into the particular modal that asked for it.
 pub(super) mod creation_catalog;
 
+pub(super) fn decode_workflow_inventory(text: String) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
+    let invalid = || "The server returned an invalid workflow inventory.".to_owned();
+    let rows: Vec<datazen_ui_api::WorkflowListItem> = serde_json::from_str(&text).map_err(|_| invalid())?;
+    let mut ids = std::collections::BTreeSet::new();
+    if rows.iter().any(|row| row.id.is_empty() || !ids.insert(row.id.as_str())) {
+        return Err(invalid());
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests;

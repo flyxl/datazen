@@ -233,6 +233,7 @@ impl AppState {
     /// `openEditPanel(editingId, workflowDefinitionToDraft(workflow))`. The
     /// lookup's miss is React's catch branch (the feedback line).
     pub fn edit_workflow_from_list(&mut self, workflow_id: &str) {
+        if self.desktop.workflow_inventory_only() { return; }
         let Some(flow) = self
             .host_workflows()
             .into_iter()
@@ -247,6 +248,7 @@ impl AppState {
 
     /// The list's saved ID, not its display title, owns this edit.
     pub(crate) fn edit_saved_workflow_from_list(&mut self, saved_id: &str) {
+        if self.desktop.workflow_inventory_only() { return; }
         if self.active != Section::Workflows
             || self.workflow_side_tab != WorkflowSideTab::Workflows
             || self
@@ -288,6 +290,7 @@ impl AppState {
 
     /// React's `openEditPanel`: reactivate that exact draft or create a new one.
     fn open_workflow_edit_panel_with(&mut self, editing_id: Option<&str>, draft: WorkflowDraft) {
+        if self.desktop.workflow_inventory_only() { return; }
         if let Some(existing) = self.workflow_panels.iter().find(
             |panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.editing_id() == editing_id),
         ) {

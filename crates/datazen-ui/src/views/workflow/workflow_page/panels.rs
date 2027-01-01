@@ -205,6 +205,7 @@ pub(super) fn variables_row(
     layer: &mut Vec<El>,
 ) -> El {
     let executing = state.workflow_panel_is_running(&run.id);
+    let inventory_only = state.desktop.workflow_inventory_only();
     let success = run.result.as_ref().is_some_and(|result| result.success);
 
     let mut body = crate::ui::layout::full_column("workflow-variables")
@@ -238,7 +239,7 @@ pub(super) fn variables_row(
         ButtonVariant::Submit,
     )
     .icon(&ICON_PLAY)
-    .disabled(executing)
+    .disabled(executing || inventory_only)
     .on_press(|state: &mut AppState| state.execute_active_workflow())
     .build_keyed(k, "workflow-execute-button")
     .h(32.0);
@@ -250,7 +251,7 @@ pub(super) fn variables_row(
         .items_center()
         .flex_wrap()
         .child(execute);
-    if success {
+    if success && !inventory_only {
         actions = actions.child(
             button::regular(
                 t("workflows.addToDashboard").to_owned(),

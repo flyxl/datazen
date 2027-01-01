@@ -535,6 +535,8 @@ crate::state_macros::state_with_defaults! {
         pub workflow_list: std::rc::Rc<[WorkflowListItem]>,
         /// T145: the list's loading flag (React `workflowsLoading`).
         pub workflow_list_loading: bool,
+        pub(crate) workflow_list_generation: u64,
+        pub(crate) workflow_list_refresh_again: bool,
         /// T145: the store's error slot (React `workflowError`) — the pane branch
         /// the page renders while it is `Some`.
         pub workflow_store_error: Option<String>,

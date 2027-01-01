@@ -1,0 +1,112 @@
+use super::*;
+use crate::types::Section;
+use datazen_ui_api::{AdapterDelivery, DesktopAdapter};
+use std::cell::RefCell;
+
+struct ReadOnlyInventory(Rc<RefCell<Vec<u64>>>);
+datazen_ui_api::default_desktop_ports!(ReadOnlyInventory, except WorkflowPort);
+impl datazen_ui_api::ports::ConnectionPort for ReadOnlyInventory {}
+impl datazen_ui_api::ports::TablePort for ReadOnlyInventory {}
+impl datazen_ui_api::ports::WorkflowPort for ReadOnlyInventory {
+    fn workflow_inventory_only(&self) -> bool {
+        true
+    }
+
+    fn begin_workflow_inventory(&mut self, generation: u64) -> bool {
+        self.0.borrow_mut().push(generation);
+        true
+    }
+}
+impl DesktopAdapter for ReadOnlyInventory {}
+
+fn row(id: &str) -> datazen_ui_api::WorkflowListItem {
+    datazen_ui_api::WorkflowListItem {
+        id: id.into(),
+        name: "Same title".into(),
+        description: "Authoritative server inventory".into(),
+        variables: vec![datazen_ui_api::WorkflowVariable {
+            name: "limit".into(),
+            r#type: "number".into(),
+            description: "Exact limit".into(),
+            required: Some(true),
+            default: Some(serde_json::json!(i64::MAX)),
+        }],
+        scheduled: Some(false),
+    }
+}
+
+#[test]
+fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let mut state = AppState::default();
+    state.desktop = Box::new(ReadOnlyInventory(requests.clone()));
+    state.active = Section::Workflows;
+    state.fetch_workflow_list();
+    state.fetch_workflow_list();
+    state.reload_workflows();
+    state.reload_workflows();
+    assert_eq!(requests.borrow().as_slice(), &[1]);
+    assert!(state.workflow_list_loading);
+    state.deliver_host_job(AdapterDelivery::WorkflowInventory {
+        generation: 1,
+        result: Ok(vec![row("superseded")]),
+    });
+    assert_eq!(requests.borrow().as_slice(), &[1, 2]);
+    assert!(state.workflow_list.is_empty());
+    state.deliver_host_job(AdapterDelivery::WorkflowInventory {
+        generation: 1,
+        result: Ok(vec![row("retired")]),
+    });
+    assert!(state.workflow_list_loading);
+    state.deliver_host_job(AdapterDelivery::WorkflowInventory {
+        generation: 2,
+        result: Ok(vec![row("one"), row("two")]),
+    });
+    assert_eq!(state.workflow_list.len(), 2);
+    let owner = Rc::downgrade(&state.workflow_list);
+    state.select_rendered_workflow_row(&owner, 1);
+    let panel = state.active_workflow_run_panel().unwrap();
+    assert_eq!(panel.saved_id.as_deref(), Some("two"));
+    assert_eq!(panel.variables[0].1.text, i64::MAX.to_string());
+    state.execute_active_workflow();
+    assert!(!state.workflow_run_is_pending());
+    state.open_workflow_edit_panel(None);
+    state.open_workflow_ai_create_panel();
+    state.edit_saved_workflow_from_list("two");
+    state.ask_workflow_row_delete("two", Some("two"));
+    assert!(state.workflow_confirm_request.is_none());
+    assert_eq!(state.workflow_panels.len(), 1);
+    state.set_workflow_side_tab(WorkflowSideTab::History);
+    assert_eq!(state.workflow_side_tab, WorkflowSideTab::Workflows);
+    let mut runtime = rune::Runtime::new(
+        state,
+        crate::view,
+        (960.0, 720.0),
+        rune::Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    runtime.frame(0.0);
+    assert!(runtime.find("workflow-inventory-readonly-hint").is_some());
+    assert!(runtime.find("workflow-create").is_none());
+    assert!(runtime.find("workflow-ai-create-button").is_none());
+    let (x, y) = runtime.find("workflow-execute-button").unwrap();
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(1.0);
+    assert!(!runtime.state.workflow_run_is_pending());
+    runtime.state.reload_workflows();
+    assert_eq!(requests.borrow().as_slice(), &[1, 2, 3]);
+    runtime
+        .state
+        .deliver_host_job(AdapterDelivery::WorkflowInventory {
+            generation: 3,
+            result: Err("The signed-in identity changed.".into()),
+        });
+    assert!(runtime.state.workflow_list.is_empty());
+    assert!(runtime.state.workflow_panels.is_empty());
+    assert!(owner.upgrade().is_none());
+    runtime.state.select_rendered_workflow_row(&owner, 0);
+    assert!(runtime.state.workflow_panels.is_empty());
+}

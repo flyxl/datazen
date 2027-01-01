@@ -81,9 +81,29 @@ impl AppState {
     /// boundary to cross here) — the store's error slot clears with the
     /// answer, the wapps fetch's shape.
     pub fn fetch_workflow_list(&mut self) {
+        // Ordinary mounts coalesce; an explicit Reload reserves at most one
+        // fresh request, never an unbounded queue of stale inventories.
+        if self.workflow_list_loading {
+            return;
+        }
+        let Some(generation) = self.workflow_list_generation.checked_add(1) else {
+            self.workflow_store_error = Some("Workflow inventory generation exhausted.".into());
+            return;
+        };
         self.workflow_context_menu = None;
+        self.workflow_list_generation = generation;
         self.workflow_list_loading = true;
+        if self.workflow_store_error.is_some() && self.workflow_store_error == self.workflow_operation_error {
+            self.workflow_operation_error = None;
+        }
         self.workflow_store_error = None;
+        if self.desktop.begin_workflow_inventory(generation) {
+            return;
+        }
+        if self.desktop.workflow_inventory_only() {
+            self.finish_workflow_inventory(generation, Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
+            return;
+        }
         match self.desktop.native_workflow_list() {
             Ok(flows) => {
                 self.workflow_list = flows
@@ -105,6 +125,41 @@ impl AppState {
             }
         }
         self.workflow_list_loading = false;
+    }
+
+    pub(crate) fn finish_workflow_inventory(
+        &mut self, generation: u64, result: Result<Vec<datazen_ui_api::WorkflowListItem>, String>,
+    ) {
+        if !self.workflow_list_loading || self.workflow_list_generation != generation {
+            return;
+        }
+        self.workflow_list_loading = false;
+        let rerun = std::mem::take(&mut self.workflow_list_refresh_again);
+        if rerun && result.is_ok() {
+            self.fetch_workflow_list();
+            return;
+        }
+        match result {
+            Ok(flows) => {
+                self.workflow_list = flows.into_iter().map(WorkflowListItem::from_native).collect();
+            }
+            Err(error) => {
+                // A rejected/rotated login may no longer own the last list
+                // or its read-only panels. Never show them as current data.
+                self.workflow_list = Rc::default();
+                if self.desktop.workflow_inventory_only() {
+                    self.workflow_panels.clear();
+                    self.activate_workflow_panel(None);
+                    self.workflow_active_step = None;
+                    self.workflow_variable_select = None;
+                }
+                self.workflow_store_error = Some(error.clone());
+                self.workflow_operation_error = Some(error);
+            }
+        }
+        if rerun {
+            self.fetch_workflow_list();
+        }
     }
 
     /// Reload from the real connection port. Asynchronous hosts share the
@@ -169,7 +224,11 @@ impl AppState {
     /// This port runs the refetch half it owns; the rescan command lands with
     /// the workflow host wiring.
     pub fn reload_workflows(&mut self) {
-        self.fetch_workflow_list();
+        if self.workflow_list_loading {
+            self.workflow_list_refresh_again = true;
+        } else {
+            self.fetch_workflow_list();
+        }
     }
 
     // ── the panel lifecycle ──────────────────────────────────────────────────
@@ -259,6 +318,11 @@ impl AppState {
 
     /// Each run tab keeps its own input state when another tab is selected.
     pub fn select_workflow_list_item(&mut self, workflow: &WorkflowListItem) {
+        if self.desktop.workflow_inventory_only()
+            && (self.workflow_list_loading || !self.workflow_list.iter().any(|row| std::ptr::eq(row, workflow)))
+        {
+            return;
+        }
         self.workflow_variable_select = None;
         self.open_workflow_run_panel(workflow);
     }
@@ -266,6 +330,9 @@ impl AppState {
     /// React's `handleAiCreate` — the ai-create panel opens once; a second
     /// press reactivates the open one.
     pub fn open_workflow_ai_create_panel(&mut self) {
+        if self.desktop.workflow_inventory_only() {
+            return;
+        }
         if let Some(existing) = self
             .workflow_panels
             .iter()
@@ -286,6 +353,7 @@ impl AppState {
     /// entry this build holds (the success flag and the total time — no step
     /// detail; the full entry is the history use case's seam).
     pub fn open_workflow_history_detail(&mut self, history_id: &str, name: &str) {
+        if self.desktop.workflow_inventory_only() { return; }
         self.retire_workflow_csv_picker();
         if let Some(existing) = self
             .workflow_panels
@@ -400,6 +468,9 @@ impl AppState {
     /// vars)`: the native job uses only this panel's declarations and inputs.
     /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
+        if self.desktop.workflow_inventory_only() {
+            return;
+        }
         self.retire_workflow_csv_picker();
         if self.workflow_run_is_pending() {
             return;
@@ -487,6 +558,9 @@ impl AppState {
     }
 
     pub(crate) fn ask_workflow_delete_kind(&mut self, kind: WorkflowConfirmKind) {
+        if self.desktop.workflow_inventory_only() {
+            return;
+        }
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
             kind,
             title: t("workflows.delete").to_owned(),
@@ -501,7 +575,7 @@ impl AppState {
     }
 
     pub(crate) fn ask_workflow_history_clear_from(&mut self, surface: HistorySurface) {
-        if !surface.is_current(self) || self.workflow_confirm_request.is_some() {
+        if self.desktop.workflow_inventory_only() || !surface.is_current(self) || self.workflow_confirm_request.is_some() {
             return;
         }
         self.workflow_confirm_request = Some(WorkflowConfirmRequest {
@@ -519,7 +593,7 @@ impl AppState {
         let Some(request) = self.workflow_confirm_request.take() else {
             return;
         };
-        if !ok {
+        if !ok || self.desktop.workflow_inventory_only() {
             // React: `if (!confirmed) return;`.
             return;
         }
@@ -642,6 +716,10 @@ impl AppState {
     /// React's side-tab click; entering the history tab runs the load
     /// (`useEffect`'s `sideTab === 'history'` arm — the seam's no-op).
     pub fn set_workflow_side_tab(&mut self, tab: WorkflowSideTab) {
+        if self.desktop.workflow_inventory_only() && tab == WorkflowSideTab::History {
+            return;
+        }
+
         self.workflow_context_menu = None;
         self.workflow_side_tab = tab;
         if tab == WorkflowSideTab::History {
@@ -736,6 +814,11 @@ impl AppState {
         let row = visible.next().ok_or(())?;
         if visible.next().is_some() {
             return Err(());
+        }
+        if self.desktop.workflow_inventory_only() {
+            if self.workflow_list_loading { return Err(()); }
+            return row.saved_id.as_ref().filter(|id| id.as_str() == row_key)
+                .cloned().map(Some).ok_or(());
         }
         match self.desktop.native_workflow_list() {
             Ok(records) => {
@@ -838,3 +921,6 @@ mod visual_mount_lifecycle_tests;
 
 #[cfg(test)]
 mod row_owner_tests;
+
+#[cfg(test)]
+mod inventory_tests;

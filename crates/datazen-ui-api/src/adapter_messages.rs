@@ -405,6 +405,10 @@ pub enum AdapterDelivery {
     },
 
     ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
+    WorkflowInventory {
+        generation: u64,
+        result: Result<Vec<WorkflowListItem>, String>,
+    },
     NativeLegacyDashboardReportRan {
         request: native_legacy_dashboard_report::RunRequest,
         result: Result<

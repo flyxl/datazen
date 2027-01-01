@@ -386,6 +386,10 @@ fn local_labels(key: &str) -> Option<Labels> {
             "所选的已保存工作流已不存在。",
             "The selected saved workflow is no longer available.",
         ),
+        "workflows.inventoryReadOnly" => (
+            "当前仅可查看已保存的工作流。执行、编辑和历史暂不可用。",
+            "Saved workflows are view-only here. Execution, editing, and history are unavailable.",
+        ),
         "workflows.nativeEdit.unavailable" => (
             "已保存工作流的编辑器不可用。",
             "The saved workflow editor is unavailable.",

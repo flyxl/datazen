@@ -1,6 +1,18 @@
 use super::*;
 
 pub trait WorkflowPort {
+    /// Asynchronous, authenticated inventory. True promises one matching
+    /// delivery, including failure. Native synchronous adapters decline.
+    fn begin_workflow_inventory(&mut self, _generation: u64) -> bool {
+        false
+    }
+
+    /// This adapter exposes the inventory, not definition/history mutations
+    /// or execution. An unsupported operation must never fall into demo data.
+    fn workflow_inventory_only(&self) -> bool {
+        false
+    }
+
     /// Read the static workflow-capable command catalog for a driver type.
     /// Native workflow forms use this to fill the shared React-equivalent
     /// command picker without opening a database session.

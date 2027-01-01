@@ -195,6 +195,7 @@ export function createRuneDispatch(
   client: BackendClient,
   clientInstanceId: string,
   readTableData: RawTableRead,
+  readWorkflowInventory?: () => Promise<string>,
 ): RuneDispatch {
   let active: WorkspaceSession | undefined;
   let tail: Promise<unknown> = Promise.resolve();
@@ -546,6 +547,9 @@ export function createRuneDispatch(
       // session. They cannot serialize Stop or other workspace operations.
       case 'probeConnection':
         next = probeConnection(client, argument);
+        break;
+      case 'listWorkflowInventory':
+        next = readWorkflowInventory?.() ?? Promise.reject(new Error('Workflow inventory is unavailable.'));
         break;
       case 'runQuery':
         next = runQuery(argument);

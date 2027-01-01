@@ -193,7 +193,8 @@ async fn handler_list_workflows(
         return store_unavailable(error);
     }
     let items = state.registry.list(&scope).await;
-    (StatusCode::OK, Json(items)).into_response()
+    // No cached inventory can outlive the authenticated response boundary.
+    (StatusCode::OK, [(axum::http::header::CACHE_CONTROL, "no-store")], Json(items)).into_response()
 }
 
 /// `saveWorkflow`（PUT /api/v1/workflows/{id}）→ 204。体 =
