@@ -140,7 +140,7 @@ describe('checkModuleLayers · @datazen/ui must stay a host-free leaf', () => {
     expect(rule.forbidden).toEqual(
       expect.arrayContaining([
         'packages/frontend/src',
-        'packages/desktop/src',
+        'packages/web/src',
         'crates/drivers',
         'packages/driver-sdk',
         'packages/wapp-sdk',

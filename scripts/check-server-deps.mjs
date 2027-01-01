@@ -10,7 +10,7 @@
  *
  * - `tauri`、`tauri-plugin-*`、`tauri-build`、`tauri-codegen`……一切 `tauri` 前缀；
  * - `wry` / `tao`（WebView 与其窗口层）；
- * - `datazen_desktop`（桌面宿主 crate；注意 `datazen`（modules 内核）是**允许**
+ * - `datazen-rune-host`（原生桌面宿主 crate；注意 `datazen`（业务内核）是**允许**
  *   且预期的——两个 crate 名只差一个词，这是本脚本存在的原因之一：人眼
  *   review 分不清「依赖了内核」和「依赖了桌面宿主」）；
  * - 前端 UI runtime（dioxus / egui / iced / slint / leptos / yew / sycamore / gpui）。
@@ -32,7 +32,7 @@
  * ## 自测
  *
  * `node scripts/check-server-deps.mjs --self-test` 用内置的三组样本跑判定
- * 逻辑（干净闭包过 / tauri 混入败 / datazen_desktop 混入败 / datazen 内核放行），
+ * 逻辑（干净闭包过 / 桌面宿主混入败 / datazen 内核放行），
  * 供 CI 的变异自证与本脚本的独立回归使用。
  */
 
@@ -45,7 +45,7 @@ const FORBIDDEN = [
   { name: 'tauri', kind: 'prefix' },
   { name: 'wry', kind: 'exact' },
   { name: 'tao', kind: 'exact' },
-  { name: 'datazen_desktop', kind: 'exact' },
+  { name: 'datazen-rune-host', kind: 'exact' },
   { name: 'dioxus', kind: 'exact' },
   { name: 'egui', kind: 'exact' },
   { name: 'iced', kind: 'exact' },
@@ -127,7 +127,7 @@ function main(argv) {
       );
     fail(
       `${violations.length} forbidden crate(s). The server host must depend on the shared ` +
-        `kernel (datazen), never on the desktop host (datazen_desktop) or any UI/WebView layer — ` +
+        `kernel (datazen), never on the desktop host (datazen-rune-host) or any UI layer — ` +
         `see docs/architecture/platform/web-server-host.md §2.2.`,
     );
     return 1;
@@ -157,7 +157,7 @@ function selfTest() {
     },
     {
       what: 'desktop host crate sneaks in (the near-miss name)',
-      text: ['datazen v0.1.0', 'datazen_desktop v0.1.0 (path+…/src-tauri)'].join('\n'),
+      text: ['datazen v0.1.0', 'datazen-rune-host v0.1.0 (path+…/crates/datazen-rune-host)'].join('\n'),
       expect: 1,
     },
     {

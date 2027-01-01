@@ -76,6 +76,13 @@ impl DatabaseDriverFactory for RedisFactory {
         "redis"
     }
 
+    fn host_profile(&self) -> datazen_driver_api::DriverHostProfile {
+        datazen_driver_api::DriverHostProfile {
+            category: Some(datazen_driver_api::DriverCategory::KeyValue),
+            ..datazen_driver_api::DriverHostProfile::default()
+        }
+    }
+
     /// Redis reaches a real provider, so
     /// [`DatabaseDriverFactory::require_resource_provider`] returns a
     /// handle-issuing provider instead of `ResourceProviderMissing`.

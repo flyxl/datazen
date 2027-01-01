@@ -107,7 +107,7 @@ export function parseUnitDriverSetArgs(argv = process.argv.slice(2), env = proce
  * byte-identical on Windows, macOS and Linux (no pnpm.cmd re-parse, no shell
  * quoting of the driver set).
  *
- *  1. `resolve-drivers --codegen-only` writes `packages/frontend/src/extensions/generated.ts`,
+ *  1. `resolve-drivers` writes `packages/frontend/src/extensions/generated.ts`,
  *     so vitest imports the driver set it is about to be judged against.
  *  2. `generate-builtin-locales` writes `packages/frontend/src/locales/builtinLocales.ts`, which
  *     `packages/frontend/src/locales/index.ts` imports **statically**. On a fresh clone that file
@@ -126,12 +126,9 @@ export function planDriverSetCommands(options) {
   const root = options.root ?? ROOT;
   const vitestArgs = options.vitestArgs ?? [];
   return [
-    // `--codegen-only`: this gate needs the frontend driver set only. Skip the
-    // full path so Cargo.toml is never touched and no stash/restore is needed
-    // (driver-file-stash.mjs owns Cargo.toml / Cargo.lock, not generated.ts).
     {
       cmd: process.execPath,
-      args: [join(root, RESOLVE_DRIVERS), '--codegen-only', `--drivers=${options.drivers}`],
+      args: [join(root, RESOLVE_DRIVERS), `--drivers=${options.drivers}`],
     },
     { cmd: process.execPath, args: [join(root, GENERATE_BUILTIN_LOCALES)] },
     { cmd: process.execPath, args: [join(root, VITEST), 'run', ...vitestArgs] },

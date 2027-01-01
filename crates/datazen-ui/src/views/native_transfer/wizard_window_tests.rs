@@ -52,7 +52,7 @@ impl datazen_ui_api::ports::TablePort for WindowAdapter {
 
 impl datazen_ui_api::ports::TransferPort for WindowAdapter {
     fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
-        crate::native_transfer_state::engines::TEST_ENGINES
+        crate::native_transfer_state::engines::test_engines()
     }
 
     fn supports_native_transfer(&self) -> bool {

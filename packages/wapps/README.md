@@ -46,7 +46,7 @@ packages/wapps/<publisher>.<name>/
 
 ## 安装测试
 
-1. 启动 DataZen（`pnpm tauri:dev`）
+1. 启动 DataZen Native 或 Web 版本
 2. 左侧边栏 → **应用**（Wapps） → **安装应用…**
 3. 在弹窗中粘贴包的**绝对目录路径**（如 `…/DataZen/packages/wapps/datazen.playground`），或使用预打包的 zip：**`packages/wapps/dist/<id>.zip`**（该目录已 gitignore）。手动重打：
 

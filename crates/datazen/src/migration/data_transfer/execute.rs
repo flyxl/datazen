@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-#[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+#[cfg(test)]
 use std::sync::Mutex;
 
 use datazen_driver_api::TableSchema;
@@ -20,13 +20,13 @@ use super::model::{
 };
 use super::structure::{drop_and_recreate_table, table_eligible_for_data};
 
-/// One-shot fault seam used only by unit tests and debug webdriver builds.
+/// One-shot fault seam used only by unit tests.
 /// It is keyed to one exact target table and is consumed only after the real
 /// driver commit call has returned success.
-#[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+#[cfg(test)]
 static TEST_COMMIT_ACK_LOSS_TABLE: Mutex<Option<String>> = Mutex::new(None);
 
-#[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+#[cfg(test)]
 pub fn arm_test_commit_ack_loss(target_table: &str) -> Result<(), String> {
     let target_table = target_table.trim();
     if target_table.is_empty() {
@@ -42,7 +42,7 @@ pub fn arm_test_commit_ack_loss(target_table: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+#[cfg(test)]
 pub fn clear_test_commit_ack_loss() -> bool {
     TEST_COMMIT_ACK_LOSS_TABLE
         .lock()
@@ -50,7 +50,7 @@ pub fn clear_test_commit_ack_loss() -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+#[cfg(test)]
 pub fn consume_test_commit_ack_loss(target_table: &str) -> bool {
     let Ok(mut armed) = TEST_COMMIT_ACK_LOSS_TABLE.lock() else {
         return false;

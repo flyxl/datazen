@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Format Rust and frontend code before the commit, then restore plugin-managed files.
+# Format staged Rust and frontend code, then check version metadata.
 
 set -e
 
@@ -14,9 +14,5 @@ if [ -n "$FRONTEND_FILES" ]; then
   git add -- $FRONTEND_FILES
 fi
 
-# Restore driver-injected tracked files (Cargo.toml / capabilities).
-# Implementation lives in scripts/driver-stash-precommit.mjs for testability.
-node scripts/driver-stash-precommit.mjs
-
-# Guard version consistency across package.json / Cargo.toml / tauri.conf.json.
+# Guard the public package version.
 node scripts/check-version-consistency.mjs

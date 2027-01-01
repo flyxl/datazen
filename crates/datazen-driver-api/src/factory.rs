@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::capabilities::CapabilitySet;
 use crate::resource::ResourceProvider;
 use crate::traits::DatabaseDriver;
+use crate::DriverHostProfile;
 
 /// Factory that plugins implement to register their driver.
 /// Use the [`register_driver!`] macro for convenient registration.
@@ -14,6 +15,12 @@ pub trait DatabaseDriverFactory: Send + Sync + 'static {
 
     /// Unique string identifier for this driver (e.g. "kiwi", "redis").
     fn driver_id(&self) -> &'static str;
+
+    /// Driver-declared host workflow capabilities. Unknown features default
+    /// to unavailable and may be advertised by a factory when implemented.
+    fn host_profile(&self) -> DriverHostProfile {
+        DriverHostProfile::default()
+    }
 
     /// Protocol version this plugin was compiled against.
     fn protocol_version(&self) -> u32 {

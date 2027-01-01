@@ -169,7 +169,7 @@ impl FileConnectionRepository {
                         return Ok((Unchanged, false));
                     }
                     // The first explicit list materializes inferred groups in
-                    // display order, as in Tauri's saveGroups([...groups, name]).
+                    // display order, matching the saved-group ordering contract.
                     let mut groups = names;
                     groups.push(name.to_owned());
                     s.groups = Some(groups);

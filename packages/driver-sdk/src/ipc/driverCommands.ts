@@ -1,4 +1,3 @@
-import { Channel } from '@tauri-apps/api/core';
 import type { DriverCommandDefinition, QueryStreamEvent } from '@datazen/backend-client';
 import { useBackendClient } from '@datazen/backend-client';
 
@@ -37,11 +36,9 @@ export interface CommandResult {
 /**
  * Thin re-export over the bound `BackendTransport` (§7.2 薄再导出过渡).
  *
- * Same exported names, same signatures, same arguments — the payload handed to
- * the backend is byte-identical to what the previous direct `invoke` sent. Only
- * the routing moved: the transport is what a non-desktop build replaces, and
- * the `Channel` wiring below is the desktop half of that seam, kept here where
- * the push callback is still part of this signature.
+ * Driver commands go through the bound backend transport. Streaming callbacks
+ * stay adapter-owned: HTTP adapters omit them from JSON and deliver events
+ * through their event stream, while an in-process adapter can call them directly.
  */
 export const driverCommands = {
   getConnectionCommands: (dbSessionId: string) =>
@@ -55,11 +52,11 @@ export const driverCommands = {
     >,
 
   execute: (request: ExecuteDriverCommandRequest) =>
-    useBackendClient().transport.call('execute_driver_command', { request }) as Promise<CommandResult>,
+    useBackendClient().transport.call('execute_driver_command', {
+      request,
+    }) as Promise<CommandResult>,
 
   executeStream: async (request: ExecuteDriverCommandStreamRequest) => {
-    const onEventChannel = new Channel<QueryStreamEvent>();
-    onEventChannel.onmessage = request.onEvent;
     await useBackendClient().transport.call('execute_driver_command_stream', {
       request: {
         dbSessionId: request.dbSessionId,
@@ -68,7 +65,7 @@ export const driverCommands = {
         database: request.database ?? null,
         schema: request.schema ?? null,
       },
-      onEvent: onEventChannel,
+      onEvent: request.onEvent,
       applyResultLimit: request.applyResultLimit,
       recordHistory: request.recordHistory,
     });

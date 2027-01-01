@@ -1,8 +1,7 @@
 //! WR-F2 验收：MCP golden 契约两形态逐字节一致。
 //!
-//! 直接 include 桌面形态的 golden fixture
-//! `crates/datazen-desktop/src/mcp/fixtures/mcp_external_contract.json`（与
-//! 桌面 `contract_tests.rs` 同一文件），server 形态
+//! 直接 include 共享 MCP 领域的 golden fixture
+//! `crates/datazen/src/mcp/fixtures/mcp_external_contract.json`，server 形态
 //! （`crates/datazen-server/src/mcp/contract.rs`）的快照必须与其逐字节一致。
 //!
 //! 本测试经 `#[path]` 直接编译 `crates/datazen-server/src/mcp` 模块（依赖 serde_json /
@@ -13,8 +12,7 @@ use datazen_server::mcp::{contract, wire};
 
 use serde_json::{json, Value};
 
-const GOLDEN: &str =
-    include_str!("../../datazen-desktop/src/mcp/fixtures/mcp_external_contract.json");
+const GOLDEN: &str = include_str!("../../datazen/src/mcp/fixtures/mcp_external_contract.json");
 
 fn golden() -> Value {
     serde_json::from_str(GOLDEN).expect("golden MCP contract JSON must parse")
@@ -22,15 +20,15 @@ fn golden() -> Value {
 
 /// 两形态快照逐字节一致（验收标准原文：两形态逐字节一致）。
 #[test]
-fn server_form_snapshot_is_byte_identical_to_desktop_golden() {
+fn server_snapshot_is_byte_identical_to_shared_golden() {
     let snapshot = contract::build_mcp_contract_snapshot();
     let serialized_snapshot = serde_json::to_string_pretty(&snapshot).expect("snapshot serializes");
     let serialized_golden = serde_json::to_string_pretty(&golden()).expect("golden serializes");
     assert_eq!(
         serialized_snapshot, serialized_golden,
-        "MCP external contract changed between forms.\n\
-         If intentional, update BOTH the desktop fixture \
-         (crates/datazen-desktop/src/mcp/fixtures/mcp_external_contract.json) and \
+        "MCP external contract changed.\n\
+         If intentional, update the shared fixture \
+         (crates/datazen/src/mcp/fixtures/mcp_external_contract.json) and \
          crates/datazen-server/src/mcp/contract.rs in the same PR."
     );
 }
@@ -54,8 +52,7 @@ fn golden_tool_names_match_server_tool_table() {
     }
 }
 
-/// 每个工具的输入属性键/必填键与 golden 无漂移（从桌面
-/// `contract_tests.rs` 学到的断言样式）。
+/// 每个工具的输入属性键/必填键与共享 golden 无漂移。
 #[test]
 fn per_tool_input_property_keys_match_golden() {
     let golden_value = golden();

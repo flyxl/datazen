@@ -3,7 +3,6 @@ use super::{
     disk::ExistingChange, saved_delete::SavedDeleteTicket, ConnectionRepositoryError,
     FileConnectionRepository, StoreFile, StoredConnection,
 };
-use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::native_kv::KvOverviewRecentEntry as RecentKey;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -87,7 +86,7 @@ fn committed_ticket(
 fn denied() -> ConnectionRepositoryError {
     ConnectionRepositoryError::BackendUnavailable(format!(
         "saved {} Recent storage unavailable",
-        datazen_driver_bundle::key_value::NAME
+        "key-value"
     ))
 }
 
@@ -213,7 +212,7 @@ impl FileConnectionRepository {
             let Some(row) = row(store, id) else {
                 return Ok(ExistingChange::Reject);
             };
-            if !ops::key_value(&row.config().database_type) {
+            if !datazen_driver_api::driver_is_key_value(&row.config().database_type) {
                 return Ok(ExistingChange::Reject);
             }
             let config = self.reveal_snapshot(row)?;
@@ -254,7 +253,7 @@ impl FileConnectionRepository {
                 let Some(row) = row(store, id) else {
                     return Ok(ExistingChange::Reject);
                 };
-                if !ops::key_value(&row.config().database_type)
+                if !datazen_driver_api::driver_is_key_value(&row.config().database_type)
                     || !expected.delete_ticket.matches_row(row, file)?
                 {
                     return Ok(ExistingChange::Reject);
@@ -307,7 +306,7 @@ impl FileConnectionRepository {
                 let Some(mut bucket) = read(row)? else {
                     return Ok(ExistingChange::Reject);
                 };
-                if !ops::key_value(&row.config().database_type)
+                if !datazen_driver_api::driver_is_key_value(&row.config().database_type)
                     || bucket.incarnation != grant.incarnation
                 {
                     return Ok(ExistingChange::Reject);

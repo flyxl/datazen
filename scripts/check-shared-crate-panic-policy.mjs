@@ -122,7 +122,7 @@ const TEST_ATTR_RE =
 const BARE_UNWRAP_RE = /(?:\.\s*(?:r#)?unwrap\s*\(\s*\)|::\s*(?:r#)?unwrap(?![A-Za-z0-9_]))/g;
 
 /** Build output is not authored source. */
-const RUST_SKIP_DIR_NAMES = new Set(['target', 'node_modules', '.git', 'packages/desktop/dist']);
+const RUST_SKIP_DIR_NAMES = new Set(['target', 'node_modules', '.git']);
 
 const isIdentChar = (c) => c !== undefined && /[A-Za-z0-9_]/.test(c);
 

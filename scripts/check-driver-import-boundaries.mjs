@@ -115,14 +115,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SKIPPED_CODEGEN_FILES = new Set([
   'packages/frontend/src/extensions/generated.ts',
   'packages/frontend/src/extensions/generated-locales.ts',
-  'packages/frontend/src/extensions/generated-pro.ts',
 ]);
 
 // form-split F6-c1: the host frontend tree moved to packages/frontend/src.
-// The desktop app assembly layer (packages/desktop/src) is host territory too —
+// The desktop app assembly layer (packages/web/src) is host territory too —
 // drivers may not climb into either.
 export const HOST_SRC_DIR = 'packages/frontend/src';
-export const APP_SRC_DIR = 'packages/desktop/src';
+export const APP_SRC_DIR = 'packages/web/src';
 export const DRIVER_DIR = 'crates/drivers';
 /**
  * Shared design system. Every driver, extension and the host itself bundle
@@ -186,9 +185,9 @@ export const R6_LEGACY_TAURI_FILES = new Set([]);
  * ride the platform ports (the accessor form), and the tauriBackendTransport
  * fallback shim is deleted (queryPanelSessionRoot fails loudly through
  * `requireBackendClient`). What remains sanctioned: the app entry (main.tsx),
- * which becomes `packages/desktop/src/` with the directory move.
+ * which becomes `packages/web/src/` with the directory move.
  */
-export const R7_SANCTIONED_BRIDGES = new Set(['packages/desktop/src/main.tsx']);
+export const R7_SANCTIONED_BRIDGES = new Set(['packages/web/src/main.tsx']);
 
 /**
  * Rule metadata. `blocking: false` keeps a rule visible in the report without
@@ -327,11 +326,11 @@ export function rulesForFile(rel) {
   const rules = [];
   if (rel.startsWith(`${DRIVER_DIR}/`)) rules.push(RULES.R1);
   // form-split F6-c3 (ruling D1): @datazen/frontend's legal consumers are the
-  // two application shells (packages/desktop, packages/web since the W7-A
+  // two application shells (packages/web, packages/web since the W7-A
   // crates/packages migration; they lived under apps/* before it) — every
   // other package reaching for it (bare or relative) inverts the dependency
   // direction the whole split exists to establish.
-  const isAppShell = rel.startsWith('packages/desktop/') || rel.startsWith('packages/web/');
+  const isAppShell = rel.startsWith('packages/web/') || rel.startsWith('packages/web/');
   // W7-A: driver UI trees moved to crates/drivers/*/ui, so the "not the host,
   // not an app shell" scope is now the correct R2/R5 predicate — restricting
   // to packages/* would silently drop the driver UI files from both rules.

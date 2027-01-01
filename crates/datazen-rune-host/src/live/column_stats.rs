@@ -60,11 +60,9 @@ pub(super) async fn read(
     let include_avg = is_averagable_type(Some(&data_type.data_type));
     let engine = driver.driver_type();
 
-    let schema = datazen_driver_bundle::operations::table_qualifier(
-        driver.sql_literal_dialect(),
-        &target.database,
-        target.schema.as_deref(),
-    );
+    let schema = datazen_driver_api::registered_driver_profile(&engine)
+        .and_then(|profile| profile.file_catalog.map(|_| target.database.as_str()))
+        .or(target.schema.as_deref());
     let sql = build_column_stats_sql(
         &ColumnStatsTable {
             database_type: engine.as_str(),

@@ -2,7 +2,6 @@
 //! foreground mutex is visible to request dispatch and write authorization.
 use super::{native_kv, LiveSession};
 use datazen_driver_api::ConnectionConfig;
-use datazen_driver_bundle::{key_value::NAME as ENGINE, operations as ops};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -10,18 +9,19 @@ use std::{
 };
 
 type Live = Arc<Mutex<LiveSession>>;
+const ENGINE: &str = "key-value";
 const LIMIT: usize = 8;
 const UNAVAILABLE: &str = "The live session is unavailable.";
 
 pub(super) fn fingerprint(config: &ConnectionConfig) -> Result<Option<[u8; 32]>, String> {
-    if !ops::key_value(&config.database_type) {
+    if !datazen_driver_api::driver_is_key_value(&config.database_type) {
         return Ok(None);
     }
     // Hash the complete saved record, not just its address. Stream it: no
     // duplicate plaintext profile is cached, logged, or sent to the view.
     let mut digest = Sha256::new();
     serde_json::to_writer(&mut digest, config)
-        .map_err(|_| format!("Cannot verify the saved {ENGINE} configuration."))?;
+        .map_err(|_| "Cannot verify the saved key-value connection configuration.".to_owned())?;
     Ok(Some(digest.finalize().into()))
 }
 

@@ -1,8 +1,7 @@
 /**
  * Shared platform layer (form-split): implementations that answer shared
- * contracts with browser APIs only — no host runtime (R6-clean). Assemblies
- * (packages/web, packages/desktop) bind these alongside the ports; shared features
- * import through this barrel.
+ * contracts with browser APIs only — no native host runtime. The Web assembly
+ * binds these alongside the ports; shared features import through this barrel.
  */
 export {
   formatCallToolResult,

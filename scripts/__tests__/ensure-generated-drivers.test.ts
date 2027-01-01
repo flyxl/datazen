@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import {
@@ -10,13 +10,8 @@ import {
   staleGeneratedFiles,
   runEnsureGeneratedDrivers,
 } from '../ensure-generated-drivers.mjs';
-import { FULLY_GENERATED_MANAGED } from '../driver-deinject.mjs';
-import { resetDir } from './fixture';
 
-const ALL_GENERATED = [
-  ...FULLY_GENERATED_MANAGED,
-  'crates/datazen-desktop/capabilities/default.json',
-];
+const ALL_GENERATED = ['packages/frontend/src/extensions/generated.ts'];
 
 /** Content that satisfies every marker `generated.ts` is required to export. */
 const CURRENT_GENERATED_TS = Object.entries(REQUIRED_CODEGEN_MARKERS)
@@ -44,7 +39,7 @@ describe('ensure-generated-drivers', () => {
   });
 
   afterEach(() => {
-    resetDir(root);
+    rmSync(root, { recursive: true, force: true });
   });
 
   it('reports all codegen files missing on a fresh tree', () => {
@@ -101,7 +96,7 @@ describe('ensure-generated-drivers', () => {
     });
     expect(result.generated).toBe(true);
     expect(result.stale).toEqual(['packages/frontend/src/extensions/generated.ts']);
-    expect(calls).toEqual(['--codegen-only']);
+    expect(calls).toEqual(['']);
     expect(logged.some((m) => m.includes('stale'))).toBe(true);
   });
 
@@ -111,7 +106,7 @@ describe('ensure-generated-drivers', () => {
     expect(staleGeneratedFiles(root)).toEqual([]);
   });
 
-  it('runs --codegen-only when files are missing', () => {
+  it('runs the driver resolver when files are missing', () => {
     const calls: string[] = [];
     const result = runEnsureGeneratedDrivers({
       root,
@@ -123,7 +118,7 @@ describe('ensure-generated-drivers', () => {
     });
     expect(result.generated).toBe(true);
     expect(result.missing).toEqual(ALL_GENERATED);
-    expect(calls).toEqual(['--codegen-only --drivers=basic']);
+    expect(calls).toEqual(['--drivers=basic']);
   });
 
   it('forwards --force even when files exist', () => {
@@ -138,6 +133,6 @@ describe('ensure-generated-drivers', () => {
       },
     });
     expect(result.generated).toBe(true);
-    expect(calls).toEqual(['--codegen-only --drivers=all']);
+    expect(calls).toEqual(['--drivers=all']);
   });
 });

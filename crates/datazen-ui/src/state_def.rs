@@ -460,7 +460,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) bound_table: Option<(
             u32,
             datazen_ui_api::NativeStructureTarget,
-            Option<Result<datazen_ui_api::NativeTablePage, String>>,
+            Option<()>,
         )>,
         pub(crate) bound_structure: Option<(
             u32,

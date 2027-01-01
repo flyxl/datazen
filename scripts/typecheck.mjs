@@ -63,10 +63,9 @@ import { isDirectInvocation } from './lib/isDirectInvocation.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * The programs the gate covers. These are exactly the three that
- * `pnpm typecheck` has always gated on — the root program, the scripts test
- * program, and the EP packaging program. Nothing else in the repository is
- * a gate: `tsconfig.scripts-checkjs.json` is an explicit backlog ("HONEST
+ * The programs the gate covers are the root app and scripts test program.
+ * Nothing else in the repository is a gate: `tsconfig.scripts-checkjs.json`
+ * is an explicit backlog ("HONEST
  * BACKLOG, NOT A GATE"), `tsconfig.node.json` covers vite/tailwind configs
  * that no program builds, and the per-package `packages/<id>/tsconfig.json`
  * files are
@@ -75,7 +74,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const TYPECHECK_PROGRAMS = [
   { id: 'root', config: '.' },
   { id: 'scripts', config: 'tsconfig.scripts.json' },
-  { id: 'pack-ep', config: 'tsconfig.pack-ep.json' },
 ];
 
 /**

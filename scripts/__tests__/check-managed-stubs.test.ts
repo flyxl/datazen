@@ -1,65 +1,34 @@
-/** @vitest-environment node */
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { checkManagedStubs } from '../check-managed-stubs.mjs';
-import { MANAGED_FILES } from '../driver-file-stash.mjs';
-import { CLEAN_CONTENTS, INJECTED_CONTENTS, writeManagedFiles, resetDir } from './fixture';
+import { describe, expect, it } from 'vitest';
+import { checkManagedStubs, serverDriverDeclarationProblems } from '../check-managed-stubs.mjs';
 
-describe('checkManagedStubs', () => {
-  let root: string;
+const registry = {
+  postgres: { source: 'path', feature: 'driver-postgres' },
+  kiwi: { source: 'git', feature: 'driver-kiwi' },
+};
 
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'check-stubs-'));
+const cleanManifest = `[features]
+driver-postgres = ["dep:datazen-driver-postgres"]
+deploy-drivers = ["driver-postgres"]
+
+[dependencies]
+datazen-driver-postgres = { workspace = true, optional = true }
+`;
+
+describe('check-managed-stubs', () => {
+  it('accepts a server manifest that matches the driver registry', () => {
+    expect(serverDriverDeclarationProblems({ registry, cargoToml: cleanManifest })).toEqual([]);
   });
 
-  afterEach(() => {
-    resetDir(root);
+  it('reports missing driver dependencies and aggregate features', () => {
+    const problems = serverDriverDeclarationProblems({ registry, cargoToml: '[features]\n' });
+    expect(problems.join('\n')).toContain('missing optional workspace dependency');
+    expect(problems.join('\n')).toContain('missing deploy-drivers aggregate');
   });
 
-  it('returns 0 when tracked managed files are clean', () => {
-    writeManagedFiles(root, CLEAN_CONTENTS);
+  it('checks the current workspace declaration', () => {
     const logs: string[] = [];
-    expect(
-      checkManagedStubs({
-        root,
-        log: (msg) => logs.push(String(msg)),
-        error: () => {},
-      }),
-    ).toBe(0);
-    expect(logs).toHaveLength(MANAGED_FILES.length);
-    expect(logs.every((l) => l.startsWith('[check-managed-stubs] ok '))).toBe(true);
-  });
-
-  it('returns 1 when a tracked file is missing', () => {
-    writeManagedFiles(root, CLEAN_CONTENTS);
-    const errors: string[] = [];
-    expect(
-      checkManagedStubs({
-        root,
-        files: ['Cargo.toml', 'does-not-exist.toml'],
-        log: () => {},
-        error: (msg) => errors.push(String(msg)),
-      }),
-    ).toBe(1);
-    expect(errors.some((e) => /missing does-not-exist\.toml/.test(e))).toBe(true);
-  });
-
-  it('returns 1 when a tracked file looks injected', () => {
-    writeManagedFiles(root, {
-      ...CLEAN_CONTENTS,
-      'Cargo.toml': INJECTED_CONTENTS['Cargo.toml'],
-    });
-    const errors: string[] = [];
-    expect(
-      checkManagedStubs({
-        root,
-        log: () => {},
-        error: (msg) => errors.push(String(msg)),
-      }),
-    ).toBe(1);
-    expect(errors.some((e) => /Cargo\.toml looks injected/.test(e))).toBe(true);
-    expect(errors.some((e) => /driver-file-stash\.mjs restore/.test(e))).toBe(true);
+    expect(checkManagedStubs({ log: (line) => logs.push(String(line)), error: () => {} })).toBe(0);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain('server driver declaration');
   });
 });

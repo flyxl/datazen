@@ -242,10 +242,9 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
             !session.read_only
                 && bound_structure::resolve(target, &session).is_some()
                 && !bound_structure::is_view(target, &session)
-                && session
-                    .driver
-                    .as_ref()
-                    .is_some_and(|driver| ops::index_changes(&driver.driver_type()))
+                && session.driver.as_ref().is_some_and(|driver| {
+                    datazen_driver_api::driver_supports_index_changes(&driver.driver_type())
+                })
         })
     }
 

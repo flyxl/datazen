@@ -20,6 +20,6 @@ pub use body::{apply_payload, prepare_payload, ApplySpec, PrepareSpec};
 pub use handler::DataSyncHandler;
 pub use host::{DataSyncHost, EndpointSession, KeysetPageSource, TargetExecutor, TransactionScope};
 pub use runtime_host::{
-    CommitFaultHook, DriverKeysetPageSource, DriverTargetExecutor, FailureSink,
-    HostConnectionConfigs, RecordingDataSyncHost, RuntimeDataSyncHost, SyncArtifactStore,
+    DriverKeysetPageSource, DriverTargetExecutor, FailureSink, HostConnectionConfigs,
+    RecordingDataSyncHost, RuntimeDataSyncHost, SyncArtifactStore,
 };

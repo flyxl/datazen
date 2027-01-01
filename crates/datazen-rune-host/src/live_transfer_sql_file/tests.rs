@@ -3,6 +3,38 @@ use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
 use datazen_ui_api::ports::TransferPort;
 use datazen_ui_api::{AdapterDelivery, AdapterJob, DesktopAdapter};
 
+#[test]
+fn native_migration_targets_reflect_registered_driver_capabilities() {
+    let engines = crate::live::live_transfer::engines();
+    assert!(engines.is_file("sqlite"));
+    assert!(engines.valid_file_scope(Some("main"), None));
+    assert!(engines.supports_server("postgresql"));
+    assert!(engines.supports_server("mysql"));
+    assert!(!engines.supports_server("redis"));
+    assert!(datazen_driver_api::server_transfer_supported(
+        "postgresql",
+        "mysql"
+    ));
+    assert!(datazen_driver_api::server_transfer_supported(
+        "mysql",
+        "postgresql"
+    ));
+    assert!(datazen_driver_api::reverse_validation_required(
+        "mysql",
+        "postgresql"
+    ));
+    assert!(!datazen_driver_api::reverse_validation_required(
+        "postgresql",
+        "mysql"
+    ));
+    assert!(datazen_driver_api::driver_supports_index_changes("mariadb"));
+    assert!(!datazen_driver_api::driver_supports_index_changes(
+        "unknown"
+    ));
+    assert!(datazen_driver_api::validate_transfer_truncate("sqlite").is_err());
+    assert!(datazen_driver_api::validate_transfer_truncate("mysql").is_ok());
+}
+
 fn answer(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {

@@ -99,7 +99,7 @@ jobs:
 
       # WR-E1/WR-C4：web 宿主的独立类型面（packages/web 自带 tsconfig——
       # 编译期同形的 web 半边，typecheck.mjs 的三个 program 不覆盖它）
-      # 与 vite 生产构建。构建走与 desktop 相同的共享前端树
+      # 与 vite 生产构建。构建走 packages/frontend 的共享 React UI
       # （@datazen/frontend），是 `packages/web` 存在后的第一位 CI 消费者。
       - name: Web host typecheck
         run: pnpm --filter datazen-web typecheck
@@ -238,7 +238,7 @@ jobs:
 
     # 本地冷构建纪律（磁盘易满）搬到 CI（2026-11-04 run 1376 教训）：
     # debuginfo 是 target 目录的头号膨胀源（dev/test 默认 debug=2 全量符号，
-    # 本 job 一轮要编 4 驱动 tests + datazen 全量 lib（~20.9 万行）+ desktop
+    # 本 job 一轮要编 4 驱动 tests + datazen 全量 lib + Rune native host
     # 宿主），关掉后产物体积大幅缩水；增量编译产物对一次性 CI 无收益，纯占盘。
     # 代价：panic 回溯无符号，排障时用本地 debug 构建补齐。
     env:
@@ -302,9 +302,7 @@ jobs:
           echo "Available after cleanup: $(( $(available_kb) / 1024 / 1024 )) GiB"
           df -h /
 
-      # resolve-drivers.mjs → resolve-pro.mjs → pack-ep.mjs 顶层 import 了
-      # fflate（ESM 静态解析），所以驱动注入同样需要 node_modules。
-      # pnpm store 走 setup-node 缓存，这一步开销很小。
+      # Driver registry generation uses the installed workspace packages.
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -322,30 +320,17 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      # 为什么缓存 + 超时（2026-10-23 实测三数据点）：同一份代码，run
-      # 39977765626 的本步在 15:23 挂起 >21 分钟、无报错无进展（runner 到
-      # Ubuntu 归档的连接停滞），而相邻两次 run 同一步分别 32s（#123 旧
-      # head 07f944293）与 24s（main 0de838522）。apt 对「已连接但静默」
-      # 的归档连接默认几乎不限时，所以停滞不红、只挂，直到 job 超时。
-      # 两层修法：
-      #   1) 显式 30s 超时 + 5 次重试——停滞要么恢复，要么几分钟内红；
-      #   2) 缓存下载过的 .deb（Dir::Cache::archives 重定向到 runner
-      #      可写目录）——首个绿 run 之后下载段从归档消失，归档抽风日免疫。
-      # 缓存键随本文件哈希：依赖列表一变自动失效，无需手工簿记。
-      - name: Cache apt archives (Tauri Linux system deps)
+      # Native Rune uses XKB and Vulkan; no WebKit, GTK, or Tauri libraries are needed.
+      - name: Cache apt archives (Rune native dependencies)
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/apt-archives
-          key: apt-tauri-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: apt-rune-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
           restore-keys: |
-            apt-tauri-${{ runner.os }}-
+            apt-rune-${{ runner.os }}-
 
-      - name: Install Linux system deps (Tauri / webkit2gtk)
+      - name: Install Linux native dependencies
         run: |
-          # 缓存 miss 时 cache action 不建目录；命中时恢复的目录也不含
-          # partial/。apt 要求两者齐备（2026-10-23 run 39981783597 实测：
-          # E: Archives directory .../apt-archives/partial is missing），
-          # 故每轮显式创建。
           mkdir -p ${{ runner.temp }}/apt-archives/partial
           sudo apt-get update \
             -o Acquire::Retries=5 \
@@ -359,13 +344,10 @@ jobs:
             -o Dir::Cache::archives=${{ runner.temp }}/apt-archives \
             build-essential \
             pkg-config \
-            libglib2.0-dev \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            patchelf
+            libxkbcommon-dev \
+            libvulkan1 \
+            mesa-vulkan-drivers \
+            libssl-dev
 
       - name: Cache Rust compilation
         uses: swatinem/rust-cache@v2
@@ -434,96 +416,8 @@ jobs:
       - name: Driver integration tests (basic path drivers, tests/)
         run: DATAZEN_CONTRACT_ALLOW_UNVERIFIED=1 cargo test -p datazen-driver-postgres -p datazen-driver-mysql -p datazen-driver-sqlite -p datazen-driver-redis --tests
 
-      # 本步是 datazen_desktop（src-tauri 宿主 crate）。此前与下面已删除的
-      # modules 步骤重名（都叫 "Rust unit tests (datazen)"），CI 日志里难以
-      # 区分，改为显式点名宿主。
-      # 2026-10-27 起 features 追加 `datazen/test-harness`（限定语法，只开
-      # datazen 的同名 feature，不连带宿主自己的 test-harness 门控模块——那是
-      # src-tauri/tests/ 集成跑用的）：宿主腿编译 datazen 的 feature 集由此等于
-      # 下方 platform-crates 无选择器腿的显式清单（全 feature 减 default /
-      # webdriver；等式由 run-platform-crate-tests 的测试对两份真实 manifest
-      # 钉死）。两腿同集 = 同一编译单元，datazen（~20.9 万行 lib）从每轮编译
-      # 两次变为共享一次。任何一侧增删 datazen feature 而不同步时，那组
-      # 对齐测试会先红，而不是悄悄退回双份编译。
-      - name: Rust unit tests (datazen desktop host)
-        run: |
-          FEATURES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.driver-features.json','utf8')).features.join(','))")
-          cargo test -p datazen_desktop --lib --features "$FEATURES,datazen/test-harness"
-
-      # ── 宿主集成测试（crates/datazen-desktop/tests/）──
-      #
-      # 上面的 `--lib` 步按 cargo 目标选择语义只编译宿主 lib 的单元测试，
-      # src-tauri/tests/ 下的集成 target 一个都不编译——该目录因此在 CI 里
-      # 长期处于「零编译、零执行」状态。后果不是假设：mcp_stdio_auth.rs 的
-      # `env!("CARGO_BIN_EXE_datazen")` 在 F6 目录拆分后指向了不存在的 bin
-      # （宿主包的 bin 名是 datazen_desktop），该文件从那时起就无法编译，
-      # 却直到本步加入才被发现——没有任何 CI 消费者会碰它。
-      #
-      # 逐 target 选择而非 `--tests`：
-      #   - driver_command_ipc：required-features = ["test-harness"]，真实
-      #     `#[tauri::command]` 入口 + Mock Driver（无浏览器/无外部服务），
-      #     是 E2E driver-commands.ts 的 IPC 平替，价值最高；
-      #   - data_sync_public_api：公共 API 面回归（纯导入+反序列化）；
-      #   - mcp_stdio_auth：spawn 宿主二进制的 stdio 认证端到端（tempdir
-      #     隔离 DATAZEN_DATA_DIR，10s deadline 后 kill，全程封闭）；
-      #   - workflow_db_tests：跨库真 DB 用例（原 workflow_tests 的
-      #     tc02/04/05/06/07/13），全部 `#[ignore]`——本步只编译防烂
-      #     （libtest 记成显式 ignored），真跑在 workflow-db-tests.yml
-      #     的定时任务（PG/MySQL service 容器）或本地 --include-ignored。
-      #     纯逻辑用例已归位 crates/datazen/src/workflow/domain/model_tests.rs
-      #     （随 platform-crates 腿编译执行），历史持久化用例删除
-      #     （宿主 workflow/history.rs 内联测试已逐例覆盖）。
-      #   - ai_e2e 已移回 crates/datazen/tests/（被测本体是 datazen 的 AI 能力，
-      #     文件零宿主依赖）：由 platform-crates 无选择器腿自动编译执行，
-      #     不再占用宿主步名额。无 .env.test 时按设计自跳过——其
-      #     「passed」行不是 AI 冒烟跑过的证据，读日志时以本注释为准。
-      # 不用 `--tests` 一次性收编：目录里若再进一个需要外部服务的文件，
-      # fail-fast 的整步红掉会掩盖已可用 target 的信号；显式名单让「新
-      # tests/*.rs 进 CI」是一次有意识的编辑（与 runner 拒绝维护第二份
-      # target 名单的理由相反：那边 cargo 自带名单，这边名单就是门禁）。
-      #
-      # features 与上面 `--lib` 步同集（$FEATURES）再换成宿主自己的
-      # test-harness（= datazen/test-harness + tauri/test，是限定语法的
-      # 严格超集）：datazen 的 feature 闭包与 `--lib` 步完全一致，依赖
-      # 编译继续共享；宿主 lib 本身因多出 pub use commands::test_harness
-      # 重编译一次（该模块在 cfg(test) 下本就编译，增量极小）。driver
-      # feature 集取自同一份 .driver-features.json，与 `--lib` 步断言同一份
-      # codegen 态。（W3-c：本 job 只跑 --drivers=basic，全是静态声明的 path
-      # 驱动，不再注入/恢复 tracked 文件。）
-      - name: Rust integration tests (datazen desktop host, src-tauri/tests/)
-        run: |
-          FEATURES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.driver-features.json','utf8')).features.join(','))")
-          cargo test -p datazen_desktop \
-            --test driver_command_ipc \
-            --test data_sync_public_api \
-            --test mcp_stdio_auth \
-            --test workflow_db_tests \
-            --test connections_sessions_use_case_contract_ipc \
-            --features "$FEATURES,test-harness"
-
-      # （原 "Restore managed files" 步骤已随 W3-c 删除：本 job 只跑
-      # `--drivers=basic`，全部是静态声明的 path 驱动，resolve-drivers 对
-      # tracked 文件零写入；git 驱动注入的 restore 仍由 release/dev 流程内的
-      # with-driver-inject / dev.mjs / husky pre-commit 负责。）
-
-      # 此处曾有一步（datazen-ai-api 于 D1.5 退役后的换代步骤）：
-      #   cargo test -p datazen --lib --features settings,ai,connection,named_views
-      # 2026-10-27 删除，依据如下（恢复前先读完）：
-      #
-      # 1. 其 feature 闭包 = platform-crate runner（scripts/
-      #    run-platform-crate-tests.mjs 的 FEATURE_TESTS）`ai` 腿闭包 ∪
-      #    `named_views` 腿闭包：ai → settings, connection, mcp, workflow
-      #    （modules/Cargo.toml），workflow → execution, schema, table-editing；
-      #    加上 named_views 自身。即 F1 = {settings, ai, connection,
-      #    named_views, mcp, workflow, execution, schema, table-editing}。
-      # 2. crates/datazen/src 全仓无任何 cfg(all(feature = …)) 组合门控（rg 验证），
-      #    feature 组合是纯并集：F1 编译出的每个测试函数都已在 `ai` 腿或
-      #    `named_views` 腿中编译并执行（~1,317 个测试函数每轮重复跑一遍）。
-      # 3. 组合层面的依赖统一冲突由 runner 的无选择器腿覆盖（2026-10-27 起
-      #    由 `--all-features` 改为与宿主腿对齐的显式清单：全 feature 减
-      #    default / webdriver，仍是 F1 特征集的严格超集），F1 不提供任何
-      #    独有的编译检查信号。
-      # 净效果：删除前多付一次完整 datazen lib（~209k 行）编译，零覆盖增益。
+      - name: Rust tests (Rune native host)
+        run: RUST_MIN_STACK=16777216 cargo test -p datazen-rune-host --lib
 
       # ── 平台内核架构门禁 ──
       #
@@ -541,7 +435,7 @@ jobs:
 
       # server 宿主的依赖闭包门禁（web-server-host §2.2，WR-D1 随 server crate 一并
       # 新增，与上面两条门禁并列）。断的是：datazen-server 的闭包里不得出现任何
-      # tauri* / wry / tao / datazen_desktop / 前端 UI runtime——「HTTP 宿主依赖共享
+      # tauri* / wry / tao / datazen-rune-host / 前端 UI runtime——「HTTP 宿主依赖共享
       # 内核、永不依赖桌面宿主或 UI 层」是 server crate 的存在前提。先跑脚本自测
       # （判定逻辑的内置样本回归），再跑真实 cargo tree 闭包；两段都在
       # `pnpm test:server-deps` 里。

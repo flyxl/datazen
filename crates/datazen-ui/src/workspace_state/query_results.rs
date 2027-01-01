@@ -343,8 +343,12 @@ impl AppState {
     /// Load a query result into the selected result tab's grid (and legacy mirror).
     pub fn load_result_page(&mut self, columns: Vec<String>, rows: Vec<Vec<String>>) {
         let page = self.workspace.open_result(columns, rows);
+        self.install_result_page(page);
+    }
+
+    fn install_result_page(&mut self, page: TablePage) {
         let mut grid = DataGrid::new();
-        grid.load_page(&page);
+        grid.load_page_owned(page);
         grid.set_editable(false);
         self.result_grid = Some(grid);
         self.result_focused = false;
@@ -354,10 +358,16 @@ impl AppState {
     }
 
     pub(super) fn load_native_query_result(&mut self, result: NativeQueryPage) {
-        self.load_result_page(result.page.columns, result.page.rows);
+        let NativeQueryPage {
+            page,
+            column_types,
+            null_cells,
+        } = result;
+        let page = self.workspace.open_result(page.columns, page.rows);
+        self.install_result_page(page);
         if let Some(grid) = self.result_grid.as_mut() {
-            grid.set_query_column_types(result.column_types);
-            grid.set_result_nulls(result.null_cells);
+            grid.set_query_column_types(column_types);
+            grid.set_result_nulls(null_cells);
             grid.size_query_columns();
         }
     }

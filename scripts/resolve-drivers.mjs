@@ -10,13 +10,10 @@ import { isDirectInvocation } from './lib/isDirectInvocation.mjs';
  *   --drivers="all"              (all path drivers only; excludes git drivers)
  *   --drivers="basic,kiwi,superset"  (basic / :basic expands core path drivers, then adds listed ids)
  *   --drivers="all,kiwi,superset"   (all / :all expands to all path drivers, then adds listed ids)
- *   --drivers="stub"             (empty selection; empty generated.ts / driver_init)
+ *   --drivers="stub"             (empty selection; empty generated.ts)
  *   --drivers=                   (same as stub — explicit empty value)
  *   --drivers="postgres,mongodb,kiwi"  (explicit list; use this for custom SKUs)
  *   --drivers="kiwi" / --drivers="superset"  (single git driver id from the registry)
- *   --codegen-only               (write generated.ts / driver_init.rs only;
- *                                 do not inject Cargo.toml or capabilities)
- *   --restore                    (restore stashed clean managed files and exit)
  *
  * Environment variable: DATAZEN_DRIVERS="basic" (overrides default when no --drivers flag)
  *
@@ -24,74 +21,23 @@ import { isDirectInvocation } from './lib/isDirectInvocation.mjs';
  * Custom release SKUs (e.g. akulaku) must pass an explicit comma list in CI —
  * do not add more named presets beyond basic|all|stub; use expanders in lists instead.
  *
- * WR-A3 P2 构建期主手术面（W3-c）：15 个 path 驱动已**静态声明**在
- * crates/datazen-desktop/Cargo.toml（optional 依赖 + driver-* feature + drivers 聚合），
- * 本脚本对它们只做 codegen（generated.ts / driver_init.rs / capabilities /
- * .driver-features.json），不再改写任何共享 tracked 文件，也不再 stash。
- * 仅当选择了 **git 驱动**（kiwi/superset：构建期克隆，路径不存在，无法静态化）时，
- * 才注入 desktop Cargo.toml 标记块与根 Cargo.toml [patch]，并走
- * `.driver-file-stash/` 的 stash → inject → restore 生命周期。
- * Gitignored codegen files are written in place and left as-is.
+ * This script only selects driver frontend modules and writes the generated
+ * React/Web registry. Native host driver composition stays in its Rust bundle.
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import {
-  stashManagedFiles,
-  restoreManagedFiles,
-  managedReadPath,
-  workPath,
-  allStashed,
-  evaluateStashFreshness,
-  gitHeadAt,
-  gitManagedFilesChangedBetween,
-  readStashMeta,
-  MANAGED_FILES,
-  ROOT as STASH_ROOT,
-} from './driver-file-stash.mjs';
-import { resolvePro } from './resolve-pro.mjs';
-import { hasUpdaterChannel, normalizeVariant } from './release-variants.mjs';
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = STASH_ROOT;
+const ROOT = resolve(__dirname, '..');
 const DRIVERS_DIR = resolve(ROOT, 'crates/drivers');
-
-/** CLI flag / env var naming the release SKU this build belongs to. */
-export const VARIANT_FLAG = '--variant';
-export const VARIANT_ENV = 'DATAZEN_VARIANT';
-
-/**
- * Release SKU for this build.
- *
- * `--variant=<sku>` wins over `DATAZEN_VARIANT`; a build that names no SKU is
- * `custom`, which has no published updater channel and therefore never
- * self-updates. CI sets this from the release matrix — see
- * `scripts/release-variants.mjs` for why the app must know its own SKU.
- *
- * @param {string[]} [argv]
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {string}
- */
-export function parseVariant(argv = process.argv.slice(2), env = process.env) {
-  const flag = argv.find((a) => a.startsWith(`${VARIANT_FLAG}=`));
-  if (flag) {
-    return normalizeVariant(flag.slice(`${VARIANT_FLAG}=`.length));
-  }
-  return normalizeVariant(env[VARIANT_ENV]);
-}
 
 /**
  * Write a generated file only when its content actually changed.
  *
- * `driver_init.rs` is a real source file of the `datazen` crate, and Cargo
- * fingerprints crate sources by mtime — so rewriting a byte-identical
- * `driver_init.rs` on every build invalidates the host lib and forces a full
- * recompile (~5m for `--drivers=all`) that produces the same rlib. Skipping
- * the no-op write keeps repeat builds warm. Content comparison still writes
- * whenever the output genuinely differs, so self-healing stale files is
- * unaffected.
+ * Avoid touching generated output when its content is unchanged. This keeps
+ * incremental Web builds warm while still repairing stale generated files.
  *
  * @returns {boolean} true when the file was actually written.
  */
@@ -235,10 +181,6 @@ export function resolveDrivers(driversArg, registry) {
   }
 
   return resolved;
-}
-
-function generateCargoFeatures(drivers, registry) {
-  return drivers.map((name) => registry[name]?.feature).filter(Boolean);
 }
 
 /**
@@ -502,7 +444,7 @@ const FRONTEND_DRIVER_CONFIG = {
  * it needs the real generator rather than a restatement of
  * `FRONTEND_DRIVER_CONFIG`. Pure apart from reading `drivers-registry.json`.
  */
-export function renderFrontendRegistry(drivers, variant) {
+export function renderFrontendRegistry(drivers) {
   const importLines = [];
   const iconImportLines = [];
   const dbEntryLines = [];
@@ -648,19 +590,6 @@ export function renderFrontendRegistry(drivers, variant) {
   const typeUnion =
     driverDbTypes.length > 0 ? driverDbTypes.map((t) => `'${t}'`).join(' | ') : 'never';
 
-  // Driver commands registry
-  const driverCommandLines = [];
-  for (const id of drivers) {
-    const cfg = FRONTEND_DRIVER_CONFIG[id];
-    if (!cfg) continue;
-    const registryEntry = JSON.parse(readFileSync(resolve(ROOT, 'drivers-registry.json'), 'utf-8'));
-    const meta = registryEntry[id];
-    if (meta?.tauriPlugin?.commands?.length > 0) {
-      const cmds = meta.tauriPlugin.commands.map((c) => `'${c}'`).join(', ');
-      driverCommandLines.push(`  { driverId: '${meta.tauriPlugin.id}', commands: [${cmds}] },`);
-    }
-  }
-
   const content = `/**
  * AUTO-GENERATED by resolve-drivers.mjs — DO NOT EDIT MANUALLY
  *
@@ -681,25 +610,9 @@ import type { ComponentType } from 'react';
  */
 export const DRIVER_PROTOCOL_VERSION = 1;
 
-/**
- * Release SKU this build was produced as (\`basic\` / \`all\` / \`akulaku\`), or
- * \`custom\` for local and private builds.
- *
- * The updater needs it because \`tauri.conf.json\` compiles one global endpoint
- * into every build and Tauri selects a manifest entry by platform alone — with
- * no SKU in hand, a variant would install the Basic build and lose the drivers
- * Basic does not ship. \`packages/frontend/src/lib/updater.ts\` shows a manual-download card
- * instead unless this is a SKU with its own published channel. Set by
- * \`--variant=<sku>\` / \`DATAZEN_VARIANT\`; see scripts/release-variants.mjs.
- */
-export const DATAZEN_VARIANT: string = '${variant}';
-
-/**
- * Whether this SKU publishes signed updater artifacts plus its own manifest.
- * Derived at build time from scripts/release-variants.mjs so the frontend gate
- * and the release pipeline cannot disagree about which SKUs may self-update.
- */
-export const DATAZEN_UPDATER_CHANNEL: boolean = ${hasUpdaterChannel(variant)};
+/** The native and Web shells do not ship an in-app updater. */
+export const DATAZEN_VARIANT: string = 'native';
+export const DATAZEN_UPDATER_CHANNEL: boolean = false;
 
 /** Database types contributed by active drivers in this build. */
 export type DatabaseType = ${typeUnion};
@@ -860,41 +773,15 @@ export const DRIVER_SETTINGS_ENTRIES: DriverSettingsContribution[] = [
 ${settingsEntryLines.join('\n')}
 ];
 
-// ===== Driver Commands =====
 
-export interface DriverCommandMeta {
-  driverId: string;
-  commands: string[];
-}
-
-/** Commands registered by active drivers via Tauri Plugin system. */
-export const DRIVER_COMMANDS: DriverCommandMeta[] = [
-${driverCommandLines.join('\n')}
-];
-
-// form-split R6: driverInvoke was dead code (zero consumers across src/ and
-// packages/) and carried the LAST @tauri-apps/api/core import in the shared
-// production tree. Driver-side plugin commands that need a host rail go
-// through the driverGateway domain client on the backend transport instead.
-
-/** Check whether a specific plugin command is available in this build. */
-export function hasDriverCommand(driverId: string, command: string): boolean {
-  return DRIVER_COMMANDS.some(
-    (p) => p.driverId === driverId && p.commands.includes(command),
-  );
-}
 `;
 
   return content;
 }
 
-function generateFrontendRegistry(drivers, variant) {
-  const outPath = workPath('packages/frontend/src/extensions/generated.ts');
-  reportWrite(
-    outPath,
-    writeIfChanged(outPath, renderFrontendRegistry(drivers, variant)),
-    `(variant: ${variant})`,
-  );
+function generateFrontendRegistry(drivers) {
+  const outPath = resolve(ROOT, 'packages/frontend/src/extensions/generated.ts');
+  reportWrite(outPath, writeIfChanged(outPath, renderFrontendRegistry(drivers)));
 }
 
 /**
@@ -977,571 +864,15 @@ function cloneDrivers(drivers, registry) {
   }
 }
 
-function escapeRegex(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function crateDepPath(name) {
-  // Cargo resolves this relative to crates/datazen-desktop/Cargo.toml; each
-  // driver checkout is its sibling under crates/drivers/<id>.
-  return `../drivers/${name}`;
-}
-
-/** Path drivers use datazen-driver-*; git drivers keep their published crate name (usually datazen-plugin-*). */
-function cratePackageName(name, meta) {
-  if (meta?.source === 'path') {
-    return `datazen-driver-${name}`;
-  }
-  return `datazen-plugin-${name}`;
-}
-
-function crateRustIdent(name, meta) {
-  return cratePackageName(name, meta).replaceAll('-', '_');
-}
-
-/**
- * Generate crates/datazen-desktop/src/driver_init.rs — Rust plugin Tauri-plugin registration.
- *
- * For each plugin that declares a `tauriPlugin` block in the registry,
- * generates a #[cfg(feature = "...")] guarded .plugin() call.
- */
-function generateRustDriverInit(drivers, registry) {
-  const externEntries = [];
-  const driverInitLines = [];
-
-  for (const name of drivers) {
-    const meta = registry[name];
-    if (!meta.feature) continue;
-
-    const feature = meta.feature;
-    const crateName = crateRustIdent(name, meta);
-
-    externEntries.push({ feature, crateName });
-
-    if (meta.tauriPlugin) {
-      const initFn = meta.tauriPlugin.initFn;
-      driverInitLines.push(`    #[cfg(feature = "${feature}")]`);
-      driverInitLines.push(`    let builder = builder.plugin(${initFn}());`);
-      driverInitLines.push('');
-    }
-  }
-
-  // rustfmt's `reorder_modules` (on by default) sorts a run of `extern crate`
-  // items alphabetically by crate path, carrying each item's `#[cfg]`
-  // attribute along with it. Emitting them in --drivers order never matched
-  // that: `rustfmt --check` exited 1 for both the 4-driver and the 15-driver
-  // set before this sort was added. Sort by the *crate ident*, not the driver
-  // id — crateRustIdent rewrites `-` to `_`, so the two orders can disagree.
-  // Plain byte-wise `<`/`>` rather than localeCompare, so the emitted order
-  // does not depend on the machine's locale.
-  externEntries.sort((a, b) =>
-    a.crateName < b.crateName ? -1 : a.crateName > b.crateName ? 1 : 0,
-  );
-
-  const externCrateLines = [];
-  for (const { feature, crateName } of externEntries) {
-    externCrateLines.push(`#[cfg(feature = "${feature}")]`);
-    externCrateLines.push(`extern crate ${crateName};`);
-  }
-
-  const externBlock = externCrateLines.length > 0 ? externCrateLines.join('\n') + '\n' : '';
-
-  // Each plugin block appends a trailing blank line so blocks stay separated.
-  // The last one must not survive into the template, or the emitted file ends
-  // up with two blank lines before `builder` — which rustfmt collapses, so
-  // `cargo fmt --check` fails. Strip trailing newlines from the joined body.
-  const body =
-    driverInitLines.length > 0
-      ? driverInitLines.join('\n').replace(/\n+$/, '')
-      : '    // No drivers with Tauri commands enabled';
-
-  const content = `// AUTO-GENERATED by resolve-drivers.mjs — DO NOT EDIT MANUALLY
-//
-// Ensures driver crates are linked into the binary (extern crate)
-// so that inventory-based driver registration takes effect.
-// Also registers Tauri plugins for crates that declare a tauriPlugin block.
-
-${externBlock}use tauri::Runtime;
-
-pub fn register_drivers<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    let builder = builder;
-
-${body}
-
-    builder
-}
-`;
-
-  const outPath = workPath('crates/datazen-desktop/src/driver_init.rs');
-  reportWrite(outPath, writeIfChanged(outPath, content));
-}
-
-/**
- * Replace content between start/end marker comments (idempotent).
- * Markers look like: # <<name>>  ...content...  # <</name>>
- */
-function replaceMarkerBlock(content, name, lines) {
-  const startTag = `# <<${name}>>`;
-  const endTag = `# <</${name}>>`;
-  const re = new RegExp(escapeRegex(startTag) + '[\\s\\S]*?' + escapeRegex(endTag));
-  const replacement =
-    lines.length > 0 ? `${startTag}\n${lines.join('\n')}\n${endTag}` : `${startTag}\n${endTag}`;
-  return content.replace(re, replacement);
-}
-
-/**
- * Inject **git-driver** dependencies and features into crates/datazen-desktop/Cargo.toml.
- * Uses start/end markers for idempotent injection; the caller passes only git-sourced
- * drivers — the 15 path drivers are statically declared outside the markers (W3-c),
- * so writing their lines here would duplicate the dep keys and break TOML parsing.
- *
- * The `default = [...]` rewrite is gone (W3-c): the default feature set is now a
- * static fact of the manifest. Every scripted build passes its driver features
- * explicitly via `-f <.driver-features.json features>` (ci-tauri-build / tauri-dev /
- * CI cargo invocations), so SKU semantics are unchanged.
- *
- * Drivers that declare `tauriPlugin` also enable the crate's `tauri-plugin` feature
- * so permissions/build.rs and init() are compiled in.
- */
-function injectCargoToml(drivers, registry) {
-  const relPath = 'crates/datazen-desktop/Cargo.toml';
-  let content = readFileSync(managedReadPath(relPath), 'utf-8');
-
-  // Build dependency lines (path-based, optional)
-  const depLines = [];
-  for (const name of drivers) {
-    const meta = registry[name];
-    if (!meta.feature) continue;
-    const crateName = cratePackageName(name, meta);
-    const depPath = crateDepPath(name, meta);
-    if (meta.tauriPlugin) {
-      depLines.push(
-        `${crateName} = { path = "${depPath}", optional = true, features = ["tauri-plugin"] }`,
-      );
-    } else {
-      depLines.push(`${crateName} = { path = "${depPath}", optional = true }`);
-    }
-  }
-
-  // Build feature lines
-  const featureLines = [];
-  for (const name of drivers) {
-    const meta = registry[name];
-    if (!meta.feature) continue;
-    const crateName = cratePackageName(name, meta);
-    featureLines.push(`${meta.feature} = ["dep:${crateName}"]`);
-  }
-
-  content = replaceMarkerBlock(content, 'driver-dependencies', depLines);
-  content = replaceMarkerBlock(content, 'driver-features', featureLines);
-
-  writeIfChanged(workPath(relPath), content);
-  console.log(
-    `[resolve-drivers] injected ${depLines.length} deps + ${featureLines.length} features into Cargo.toml (git drivers only; path drivers are static)`,
-  );
-}
-
-/**
- * Generate Tauri ACL capabilities by merging host + plugin permissions.
- *
- * Reads `default_host.json` (git-tracked, host-only permissions) and appends
- * `{tauriPlugin.id}:default` for each active plugin that exposes commands.
- * Writes the merged result to `default.json` (gitignored).
- */
-function syncDriverCapabilities(drivers, registry) {
-  const hostPath = workPath('crates/datazen-desktop/capabilities/default.json.host');
-  if (!existsSync(hostPath)) {
-    console.warn(`[resolve-drivers] host capabilities file not found: ${hostPath}`);
-    return;
-  }
-
-  const tomlPath = workPath('crates/datazen-desktop/Cargo.toml');
-  const toml = existsSync(tomlPath) ? readFileSync(tomlPath, 'utf-8') : '';
-  const effective = drivers.filter((name) => {
-    const feat = registry[name]?.feature;
-    return Boolean(feat) && toml.includes(feat);
-  });
-  const skipped = drivers.filter((name) => !effective.includes(name));
-  if (skipped.length > 0) {
-    console.log(
-      `[resolve-drivers] skipping capabilities for not-injected drivers: [${skipped.join(', ')}]`,
-    );
-  }
-
-  const cap = JSON.parse(readFileSync(hostPath, 'utf-8'));
-  if (!Array.isArray(cap.permissions)) {
-    console.warn('[resolve-drivers] capabilities.permissions is not an array');
-    return;
-  }
-
-  const added = [];
-  for (const name of effective) {
-    const tp = registry[name]?.tauriPlugin;
-    if (!tp?.id) continue;
-    // Skip drivers with no commands — they don't generate an ACL permissions
-    // manifest, so referencing `<id>:default` would fail at build time.
-    if (!Array.isArray(tp.commands) || tp.commands.length === 0) continue;
-    const perm = `${tp.id}:default`;
-    if (!cap.permissions.includes(perm) && !added.includes(perm)) {
-      added.push(perm);
-    }
-  }
-
-  const nextPermissions = [...cap.permissions, ...added];
-  cap.permissions = nextPermissions;
-  const windowsJson = `[${cap.windows.map((w) => JSON.stringify(w)).join(', ')}]`;
-  const content = [
-    `{`,
-    `  "identifier": ${JSON.stringify(cap.identifier)},`,
-    `  "description": ${JSON.stringify(cap.description)},`,
-    `  "windows": ${windowsJson},`,
-    `  "permissions": [`,
-    cap.permissions.map((p) => `    ${JSON.stringify(p)}`).join(',\n'),
-    `  ]`,
-    `}`,
-    ``,
-  ].join('\n');
-  // tauri-build re-runs on changes under crates/datazen-desktop/capabilities, so avoid
-  // touching the file when the merged permissions are identical.
-  const capPath = workPath('crates/datazen-desktop/capabilities/default.json');
-  writeIfChanged(capPath, content);
-  console.log(
-    `[resolve-drivers] generated capabilities (host + drivers): [${added.join(', ') || 'no drivers'}]`,
-  );
-}
-
-/**
- * Git drivers consume `datazen-driver-api` from crates.io. When building inside
- * the Host workspace, patch crates.io to the local path so inventory registration
- * reaches the same API crate as the Host (avoids "Driver not found for type: …").
- */
-/** Build root Cargo.toml patch entries for git drivers (+ crates.io driver-api unify). */
-export function buildRootCargoPatchLines(drivers, registry) {
-  const patchLines = [];
-  let hasGitDriver = false;
-  for (const name of drivers) {
-    const meta = registry[name];
-    if (meta.source !== 'git' || !meta.git) continue;
-    hasGitDriver = true;
-    const crateName = cratePackageName(name, meta);
-    patchLines.push('');
-    patchLines.push(`[patch."${meta.git}"]`);
-    patchLines.push(`${crateName} = { path = "crates/drivers/${name}" }`);
-  }
-  if (hasGitDriver) {
-    // The managed block lives inside the existing [patch.crates-io] table.
-    // Put this key first, before per-git-source tables switch TOML context.
-    patchLines.unshift('datazen-driver-api = { path = "crates/datazen-driver-api" }');
-  }
-  return patchLines;
-}
-
-/**
- * Inject [patch] entries into root Cargo.toml for drivers using git sources.
- * Uses start/end markers for idempotent injection.
- */
-function injectRootCargoPatches(drivers, registry) {
-  const relPath = 'Cargo.toml';
-  let content = readFileSync(managedReadPath(relPath), 'utf-8');
-
-  const patchLines = buildRootCargoPatchLines(drivers, registry);
-
-  content = replaceMarkerBlock(content, 'driver-patches', patchLines);
-
-  writeIfChanged(workPath(relPath), content);
-  if (patchLines.length > 0) {
-    console.log(`[resolve-drivers] injected.*drivers.length} patch(es) into root Cargo.toml`);
-  }
-}
-
-function wantsRestoreOnly(argv = process.argv.slice(2)) {
-  return argv.includes('--restore');
-}
-
-export function wantsCodegenOnly(argv = process.argv.slice(2)) {
-  return argv.includes('--codegen-only');
-}
-
-/**
- * Thrown when an existing `.driver-file-stash/` cannot be proven fresh.
- *
- * Deliberately raised *before* the try/catch in `main()` that runs
- * `restoreManagedFiles()`: restoring a stale stash would write the pre-merge
- * copies straight back over the working tree, which is the very failure this
- * check exists to stop.
- */
-export class StaleDriverFileStashError extends Error {
-  /**
-   * @param {string} message
-   * @param {{ stale: boolean, reason: string, changed: string[] }} verdict
-   */
-  constructor(message, verdict) {
-    super(message);
-    this.name = 'StaleDriverFileStashError';
-    this.verdict = verdict;
-  }
-}
-
-/**
- * Build the operator-facing explanation for a rejected stash. Pure so the test
- * suite can assert on the wording without a repository.
- *
- * @param {{
- *   reason: string,
- *   stashHead: string | null,
- *   currentHead: string | null,
- *   createdAt: string | null,
- *   changed: string[],
- * }} info
- * @returns {string}
- */
-export function staleStashMessage({ reason, stashHead, currentHead, createdAt, changed }) {
-  const short = (sha) => (sha ? sha.slice(0, 12) : 'unknown');
-  const when = createdAt ? ' (created at ' + createdAt + ')' : '';
-  let reasonBlock;
-  if (reason === 'missing-metadata') {
-    reasonBlock =
-      '  reason:   missing-metadata\n' +
-      '            This stash predates the freshness sidecar, or\n' +
-      '            .driver-file-stash/.stash-meta.json is missing/unreadable, so its\n' +
-      '            age cannot be proven. Refusing to reuse it is the safe default.';
-  } else if (reason === 'unknown-current-head') {
-    reasonBlock =
-      '  reason:   unknown-current-head\n' +
-      '            The current git HEAD could not be read, so freshness cannot be\n' +
-      '            proven. Refusing to reuse it is the safe default.';
-  } else {
-    reasonBlock =
-      '  reason:   managed-files-changed\n' +
-      '            A managed file differs between the two HEADs. Reusing the stash\n' +
-      '            would re-inject the older copy of it.';
-  }
-  const changedBlock =
-    changed.length > 0
-      ? '\n  Managed files changed since the stash was taken:\n' +
-        changed.map((f) => '    - ' + f).join('\n') +
-        '\n'
-      : '';
-  const managedArgs = MANAGED_FILES.join(' ');
-
-  return [
-    '[resolve-drivers] refusing to reuse a stale .driver-file-stash.',
-    '',
-    '  stash created at HEAD ' + short(stashHead) + when,
-    '  current HEAD is        ' + short(currentHead),
-    reasonBlock,
-    changedBlock,
-    '  Injection reads its baseline from the stash copy (managedReadPath), so reusing',
-    '  this stash would overwrite the current working tree with pre-merge content and',
-    '  exit 0 \u2014 a silent rollback, not an error anyone would notice.',
-    '',
-    'Recovery:',
-    '  # 1. save any uncommitted edits to the managed files first:',
-    '  git diff -- ' + managedArgs + ' > /tmp/managed-files.patch',
-    '  # 2. drop the stale stash and reset the managed files to HEAD',
-    '  rm -rf .driver-file-stash',
-    '  git checkout HEAD -- ' + managedArgs,
-    '  # 3. re-run this script with the same arguments',
-    '  node scripts/resolve-drivers.mjs <same arguments>',
-    '',
-    'Do NOT run `node scripts/driver-file-stash.mjs restore` (or `--restore`) in this',
-    'state: restore copies the stale stash contents back over the working files, which',
-    'overwrites the current merge result with the old pre-merge content.',
-    '',
-    'See docs/development/worktree-isolation.md \u2014 the section on stale .driver-file-stash.',
-  ].join('\n');
-}
-
-/**
- * Reuse the existing stash only when it is provably fresh; otherwise hard-fail.
- *
- * @param {{
- *   readMeta?: () => ({ head: string | null, createdAt: string | null } | null),
- *   resolveHead?: () => string | null,
- *   listChanged?: (fromSha: string, toSha: string) => string[],
- * }} [deps] injection seam for tests; defaults query the real repository.
- * @returns {{ stale: boolean, reason: string, changed: string[] }}
- */
-export function assertStashReusable({
-  readMeta = readStashMeta,
-  resolveHead = () => gitHeadAt(ROOT),
-  listChanged = (fromSha, toSha) => gitManagedFilesChangedBetween(ROOT, fromSha, toSha),
-} = {}) {
-  const meta = readMeta();
-  const stashHead = meta?.head ?? null;
-  const currentHead = resolveHead();
-  const changed =
-    stashHead && currentHead && stashHead !== currentHead
-      ? listChanged(stashHead, currentHead)
-      : [];
-  const verdict = evaluateStashFreshness({
-    stashHead,
-    currentHead,
-    managedFilesChangedBetween: changed,
-  });
-  if (verdict.stale) {
-    throw new StaleDriverFileStashError(
-      staleStashMessage({
-        reason: verdict.reason,
-        stashHead,
-        currentHead,
-        createdAt: meta?.createdAt ?? null,
-        changed: verdict.changed,
-      }),
-      verdict,
-    );
-  }
-  return verdict;
-}
-
 function main() {
-  // tauri.conf.json declares `resources/builtin-ep` unconditionally and the
-  // directory is gitignored, so tauri-build fails on a clean checkout ("resource
-  // path ... doesn't exist"); every cargo path runs this script first — create it.
-  mkdirSync(resolve(ROOT, 'crates/datazen-desktop', 'resources', 'builtin-ep'), {
-    recursive: true,
-  });
-
-  if (wantsRestoreOnly()) {
-    restoreManagedFiles();
-    return;
-  }
-
   const registry = loadRegistry();
   const driversArg = parseArgs();
-  const variant = parseVariant();
-  const codegenOnly = wantsCodegenOnly();
-
-  console.log(`[resolve-drivers] drivers arg: "${driversArg}"`);
-  console.log(`[resolve-drivers] release variant: "${variant}"`);
-  if (codegenOnly) {
-    console.log('[resolve-drivers] --codegen-only (skip Cargo.toml / capabilities inject)');
-  }
-
   const resolvedDrivers = resolveDrivers(driversArg, registry);
-  // W3-c: path 驱动静态化后，只有 git 驱动还需要构建期注入 tracked 文件。
-  const gitDrivers = resolvedDrivers.filter((name) => registry[name]?.source === 'git');
-
-  console.log(`[resolve-drivers] resolved drivers: [${resolvedDrivers.join(', ')}]`);
-  console.log(
-    gitDrivers.length > 0
-      ? `[resolve-drivers] git drivers need build-time injection: [${gitDrivers.join(', ')}]`
-      : '[resolve-drivers] path drivers are static; no tracked-file injection, no stash',
-  );
-
-  // Stash tracked managed files, then write injected copies at original paths —
-  // git-driver builds only (W3-c). Idempotent: if an outer caller already
-  // stashed *in this session*, re-inject over the working copies. A stash left
-  // over from an earlier session is not automatically reusable —
-  // .driver-file-stash/ is gitignored, so it survives `git checkout -- .` /
-  // `git reset --hard` while the managed files are reset or merged; reusing it
-  // would silently roll those changes back. Reuse is therefore gated on
-  // assertStashReusable() proving the stash is fresh. Codegen-only never
-  // touches Cargo.toml / capabilities.
-  if (!codegenOnly && gitDrivers.length > 0) {
-    if (allStashed()) {
-      const verdict = assertStashReusable();
-      console.log(
-        `[resolve-drivers] stash already present and fresh (${verdict.reason}); re-injecting without re-stash`,
-      );
-    } else {
-      stashManagedFiles();
-    }
-  }
-
-  try {
-    // Clone/update git driver repos (path drivers use workspace members)
-    cloneDrivers(resolvedDrivers, registry);
-
-    const features = generateCargoFeatures(resolvedDrivers, registry);
-
-    console.log(`[resolve-drivers] cargo features: [${features.join(', ')}]`);
-
-    // Show plugin sources
-    for (const name of resolvedDrivers) {
-      const meta = registry[name];
-      if (meta.source === 'git') {
-        console.log(`  ${name}: ${meta.git}`);
-      } else if (meta.source === 'path' || meta.source === 'workspace') {
-        console.log(`  ${name}: path (${meta.path})`);
-      }
-    }
-
-    if (!codegenOnly && gitDrivers.length > 0) {
-      injectCargoToml(gitDrivers, registry);
-      injectRootCargoPatches(gitDrivers, registry);
-    }
-    // Always generate capabilities (default.json is gitignored, built from default_host.json + drivers).
-    // Capabilities ALWAYS mirror crates/datazen-desktop/Cargo.toml's actual feature state: only drivers whose
-    // cargo feature is present may contribute permissions. Path-driver features are static now, git-driver
-    // features land via injectCargoToml first, so every selected plugin qualifies in full mode; in codegen-only /
-    // post-restore states the file stays consistent with what cargo will actually compile (otherwise tauri-build
-    // fails with "Permission <plugin>:default not found"). This also self-heals stale capabilities left by a
-    // stash restore after a full build.
-    syncDriverCapabilities(resolvedDrivers, registry);
-
-    // Write the features file for the build system to consume.
-    // `variant` is how ci-tauri-build.mjs learns which updater endpoint to
-    // compile in, without re-parsing argv or relying on a second env channel.
-    const output = {
-      drivers: resolvedDrivers,
-      features,
-      variant,
-      cargoArgs: features.length > 0 ? `--features "${features.join(',')}"` : '',
-    };
-
-    const outPath = resolve(ROOT, '.driver-features.json');
-    reportWrite(outPath, writeIfChanged(outPath, JSON.stringify(output, null, 2) + '\n'));
-
-    generateFrontendRegistry(resolvedDrivers, variant);
-    generateRustDriverInit(resolvedDrivers, registry);
-    if (!existsSync(resolve(ROOT, 'packages/frontend/src/extensions/generated-pro.ts'))) {
-      resolvePro({ codegenOnly: true });
-    }
-
-    // Also output to stdout for scripts that pipe this
-    console.log(`\nCargo build command:`);
-    if (features.length > 0) {
-      console.log(`  cargo build --features "${features.join(',')}"`);
-    } else {
-      console.log(`  cargo build`);
-    }
-    if (codegenOnly) {
-      console.log('[resolve-drivers] codegen-only: wrote generated.ts / driver_init.rs');
-    } else if (gitDrivers.length > 0) {
-      console.log(
-        `[resolve-drivers] managed files are injected (git drivers); run \`node scripts/driver-file-stash.mjs restore\` after build`,
-      );
-    } else {
-      console.log(
-        '[resolve-drivers] codegen complete; path drivers are static in crates/datazen-desktop/Cargo.toml (no managed-file injection)',
-      );
-    }
-  } catch (err) {
-    if (codegenOnly || gitDrivers.length === 0) {
-      throw err;
-    }
-    console.error('[resolve-drivers] failed; attempting stash restore...');
-    try {
-      restoreManagedFiles();
-    } catch (restoreErr) {
-      console.error(
-        '[resolve-drivers] stash restore also failed:',
-        restoreErr instanceof Error ? restoreErr.message : restoreErr,
-      );
-    }
-    throw err;
-  }
+  console.log(`[resolve-drivers] selected drivers: [${resolvedDrivers.join(', ')}]`);
+  cloneDrivers(resolvedDrivers, registry);
+  generateFrontendRegistry(resolvedDrivers);
 }
 
 if (isDirectInvocation(import.meta.url)) {
-  try {
-    main();
-  } catch (err) {
-    if (err instanceof StaleDriverFileStashError) {
-      console.error(err.message);
-      process.exit(1);
-    }
-    throw err;
-  }
+  main();
 }

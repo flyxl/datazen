@@ -697,7 +697,7 @@ impl AppState {
                 && self.visible_profiles().iter().any(|profile| {
                     profile.id == choice.connection_id
                         && match tool {
-                            NativeTool::SyncPreview => profile.engine != engines.file,
+                            NativeTool::SyncPreview => !engines.is_file(&profile.engine),
                             _ => engines.supports_server(&profile.engine),
                         }
                 }));
@@ -709,7 +709,7 @@ impl AppState {
             return;
         };
         let engines = self.desktop.native_migration_engines();
-        let file = profile.engine == engines.file;
+        let file = engines.is_file(&profile.engine);
         if file && !engines.valid_file_scope(Some(&source.database), source.schema.as_deref()) {
             self.native_transfer.source.error =
                 Some(crate::i18n::with_language(self.builtin_language(), || {

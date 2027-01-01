@@ -9,9 +9,7 @@ use datazen_driver_api::{create_driver, iter_driver_factories, ConnectionConfig,
 use serde_json::json;
 
 use crate::app_data::AppDataStore;
-use crate::cli::{
-    AgentAction, Cli, Command, ContextArgs, OpenArgs, OutputArgs, QueryArgs, SchemaArgs,
-};
+use crate::cli::{AgentAction, Cli, Command, ContextArgs, OutputArgs, QueryArgs, SchemaArgs};
 use crate::error::{CliError, E_CONFIG, E_DRIVER, E_NOT_FOUND, E_TIMEOUT, E_USAGE};
 use crate::output::{emit, Table};
 use crate::query::{
@@ -49,7 +47,6 @@ pub async fn run_with(command: Command, deps: &Deps) -> Result<(), CliError> {
         Command::Schema(args) => schema(deps, args).await,
         Command::Query(args) => query(deps, args).await,
         Command::Context(args) => context(deps, args).await,
-        Command::Open(args) => open(deps, args).await,
         Command::Agent(args) => agent(deps, args).await,
     }
 }
@@ -300,25 +297,6 @@ async fn query(deps: &Deps, args: QueryArgs) -> Result<(), CliError> {
     )
     .await?;
     emit(&output, &output.table(), &opts(&args.output))
-}
-
-async fn open(deps: &Deps, args: OpenArgs) -> Result<(), CliError> {
-    let (_store, config) = resolve_connection(deps, &args.connection).await?;
-    let data_dir = std::path::absolute(&deps.data_dir)
-        .map_err(|error| CliError::new(E_CONFIG, format!("cannot resolve data dir: {error}")))?;
-    crate::desktop_launch::launch(&config.id, args.query.as_deref(), Some(&data_dir))?;
-    let report = json!({
-        "connection": summary(&config),
-        "launched": true,
-        "queryProvided": args.query.is_some(),
-    });
-    let mut table = Table::new(["connection", "launched", "query"]);
-    table.push([
-        config.name.clone(),
-        "true".to_string(),
-        if args.query.is_some() { "yes" } else { "no" }.to_string(),
-    ]);
-    emit(&report, &table, &opts(&args.output))
 }
 
 async fn agent(deps: &Deps, args: crate::cli::AgentArgs) -> Result<(), CliError> {

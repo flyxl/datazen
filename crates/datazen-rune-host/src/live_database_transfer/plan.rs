@@ -1,5 +1,4 @@
 use super::super::live_sql_transfer::Side;
-use datazen_driver_bundle::operations as ops;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{
@@ -269,7 +268,7 @@ pub(super) async fn prepare(
         NativeSqlFileWriteMode::DropCreateInsert => WriteMode::DropCreateInsert,
     };
     if write_mode == WriteMode::TruncateInsert {
-        ops::validate_transfer_truncate(&target_engine)?;
+        datazen_driver_api::validate_transfer_truncate(&target_engine)?;
     }
     let mode = match (request.mode, write_mode) {
         (NativeSqlFileMode::Structure, WriteMode::Insert) => TransferMode::Structure,
@@ -337,7 +336,7 @@ pub(super) async fn prepare(
                 return Err("A selected target table no longer exists.".into());
             }
             let schema = sides.target.schema(&handles.target, name).await?;
-            if ops::server(&target_engine).is_some()
+            if datazen_driver_api::driver_server_profile(&target_engine).is_some()
                 && schema.table_options.supports_consistent_snapshot != Some(true)
             {
                 return Err("The selected target table is not proven transactional.".into());
@@ -500,7 +499,7 @@ pub(super) async fn prepare(
             entry.target_table.clone(),
             metadata.into_iter().collect::<BTreeMap<_, _>>(),
         );
-        if ops::requires_reverse_validation(&source_engine, &target_engine) {
+        if datazen_driver_api::reverse_validation_required(&source_engine, &target_engine) {
             let columns: Vec<_> = entry
                 .column_mappings
                 .iter()

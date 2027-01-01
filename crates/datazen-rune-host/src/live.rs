@@ -36,7 +36,6 @@ use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, Workflo
 use datazen_driver_api::filters::{FilterCondition, FilterOperator, SortCondition};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableType, Value as Cell};
 use datazen_driver_bundle::file as local_db;
-use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::native_kv::{KvProbeError, KvRead, KvReply};
 use datazen_ui_api::ports::{ConnectionPort, PreferencesPort, TunnelPort};
 use datazen_ui_api::{
@@ -2465,7 +2464,7 @@ impl LiveAdapter {
                             let outcome = { drop(request); Outcome::Unavailable };
                             if let Outcome::Removed { id } = &outcome {
                                 if runtime.block_on(retained.invalidate(&worker_session, id)).is_err() {
-                                    tracing::warn!("Could not retire the removed {} connection", datazen_driver_bundle::key_value::NAME);
+                                    tracing::warn!("Could not retire the removed {} connection", "key-value");
                                 }
                                 runtime.block_on(worker_runtime.close_sessions_for_connection(
                                     crate::host_request_context(),
@@ -2643,7 +2642,7 @@ impl LiveAdapter {
                                     }
                                     _ => runtime.block_on(native_kv::read(&worker_session, &request)),
                                 },
-                                _ => Err(format!("This {} request belongs to an earlier activation.", datazen_driver_bundle::key_value::NAME)),
+                                _ => Err(format!("This {} request belongs to an earlier activation.", "key-value")),
                             };
                             Deliver(AdapterDelivery::KvRead { request, result })
                         }
@@ -2673,7 +2672,7 @@ impl LiveAdapter {
                                 ).ok().flatten()?;
                                 let driver = runtime.block_on(registry.get(&config.database_type))?;
                                 (driver.driver_category() == datazen_driver_api::DriverCategory::Sql
-                                    || (ops::key_value(&driver.driver_type()) && !repo.kv_recent_default_eligible()))
+                                    || (datazen_driver_api::driver_is_key_value(&driver.driver_type()) && !repo.kv_recent_default_eligible()))
                                     .then_some((ticket, config))
                             });
                             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
@@ -4001,7 +4000,7 @@ async fn open_connection_config(
         .get(&config.database_type)
         .await
         .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
-    let kv_route = ops::key_value(&config.database_type)
+    let kv_route = datazen_driver_api::driver_is_key_value(&config.database_type)
         .then(|| native_kv::configured_route(&config))
         .transpose()?;
     let (effective, tunnel) =
@@ -4311,10 +4310,7 @@ async fn retire_edited_connection(
         .lock()
         .is_ok_and(|session| session.connection.as_deref() == Some(id));
     if retained.invalidate(live, id).await.is_err() {
-        tracing::warn!(
-            "Could not retire the saved {} connection",
-            datazen_driver_bundle::key_value::NAME
-        );
+        tracing::warn!("Could not retire the saved {} connection", "key-value");
     }
     let previous = live.lock().ok().and_then(|mut session| {
         (session.connection.as_deref() == Some(id)).then(|| std::mem::take(&mut *session))
@@ -4634,7 +4630,7 @@ async fn read_table(
     };
     let driver_type = driver.driver_type();
     let file_source = local_db::supports(&driver_type);
-    let server_source = ops::server(&driver_type).is_some();
+    let server_source = datazen_driver_api::driver_server_profile(&driver_type).is_some();
     let manual = bound
         .is_none()
         .then(|| {
@@ -6226,7 +6222,7 @@ fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Optio
     // Only these two linked canonical drivers have audited direct-pool
     // consumers. Resource capabilities describe leased/fixed purposes, not
     // the direct connect config knob; do not infer this from a pooled budget.
-    ops::server(engine)?;
+    datazen_driver_api::driver_server_profile(engine)?;
     stored_pool_default(settings).ok().flatten()
 }
 
@@ -6234,7 +6230,7 @@ fn seed_new_profile_pool_default(
     config: &mut datazen_driver_api::ConnectionConfig,
     data_dir: &Path,
 ) {
-    if ops::server(&config.database_type).is_none() {
+    if datazen_driver_api::driver_server_profile(&config.database_type).is_none() {
         return;
     }
     let file =

@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/datazen-desktop",
     "crates/datazen-cli",
     "crates/datazen-driver-api",
     "crates/datazen-driver-support",
@@ -115,11 +114,6 @@ tokio-rustls = "0.26"
 url = "2"
 reqwest = { version = "0.13.3", default-features = false, features = ["rustls", "json", "stream", "cookies", "query", "form"] }
 sqlparser = { version = "0.59", features = ["visitor"] }
-
-[patch.crates-io]
-# Git-driver API unification — injected by resolve-drivers.mjs when needed.
-# <<driver-patches>>
-# <</driver-patches>>
 
 [workspace.lints.rust]
 # 标识符只许 ASCII：中文测试名（2026-10-27 存量 160 个已全部改英文，

@@ -2,31 +2,86 @@
 use crate::native_transfer_scope::{SourceSelection, SourceSelectionReview};
 
 /// Selection hints for the migration UI. The worker revalidates each request.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MigrationEngines {
-    pub targets: &'static [&'static str],
-    pub file: &'static str,
-    pub catalog: &'static str,
+    pub targets: Vec<MigrationTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationTarget {
+    pub id: String,
+    pub kind: MigrationTargetKind,
+    pub catalog: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MigrationTargetKind {
+    File,
+    Server,
+}
+
+impl MigrationTarget {
+    pub fn file(id: impl Into<String>, catalog: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            kind: MigrationTargetKind::File,
+            catalog: Some(catalog.into()),
+        }
+    }
+
+    pub fn server(id: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            kind: MigrationTargetKind::Server,
+            catalog: None,
+        }
+    }
 }
 
 impl MigrationEngines {
-    pub fn supports(self, engine: &str, servers: bool) -> bool {
-        (servers || engine == self.file) && self.targets.contains(&engine)
+    pub fn supports(&self, engine: &str, servers: bool) -> bool {
+        self.targets.iter().any(|target| {
+            target.id == engine && (servers || target.kind == MigrationTargetKind::File)
+        })
     }
 
-    pub fn supports_server(self, engine: &str) -> bool {
-        engine != self.file && self.targets.contains(&engine)
+    pub fn supports_server(&self, engine: &str) -> bool {
+        self.targets
+            .iter()
+            .any(|target| target.id == engine && target.kind == MigrationTargetKind::Server)
     }
 
-    pub fn valid_file_scope(self, database: Option<&str>, schema: Option<&str>) -> bool {
-        [database, schema]
-            .into_iter()
-            .flatten()
-            .all(|name| name == self.catalog)
+    pub fn is_file(&self, engine: &str) -> bool {
+        self.targets
+            .iter()
+            .any(|target| target.id == engine && target.kind == MigrationTargetKind::File)
     }
 
-    pub fn engine(self, scope: Option<&NativeSqlScope>) -> &str {
-        scope.map_or(self.file, |scope| scope.engine.as_str())
+    pub fn file_engine(&self) -> Option<&str> {
+        self.targets
+            .iter()
+            .find(|target| target.kind == MigrationTargetKind::File)
+            .map(|target| target.id.as_str())
+    }
+
+    pub fn valid_file_scope(&self, database: Option<&str>, schema: Option<&str>) -> bool {
+        self.targets
+            .iter()
+            .filter(|target| target.kind == MigrationTargetKind::File)
+            .filter_map(|target| target.catalog.as_deref())
+            .any(|catalog| {
+                [database, schema]
+                    .into_iter()
+                    .flatten()
+                    .all(|name| name == catalog)
+            })
+    }
+
+    pub fn engine<'a>(&'a self, scope: Option<&'a NativeSqlScope>) -> &'a str {
+        scope
+            .map(|scope| scope.engine.as_str())
+            .or_else(|| self.file_engine())
+            .unwrap_or_default()
     }
 }
 

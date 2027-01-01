@@ -3,16 +3,9 @@
  *
  * The package's sanctioned surface is its narrow entries:
  *
- *   `.`            the light surface — platform ports & capability bits
- *                  (`configurePlatform`, `requirePlatform`, the contract
- *                  types, `DESKTOP_CAPABILITIES`, `WEB_CAPABILITIES`,
- *                  `IS_DESKTOP_BUILD`) plus the host-support helpers the
- *                  desktop adapters consume (updater variant rules, window
- *                  kind, browser event rail)
- *   `./app`        `startSharedApp` — the app bootstrap; owns the whole
- *                  shared app graph (App, stores, CSS, PRO table), kept out
- *                  of `.` so light consumers (and their tests) stay light
- *   `./shell`      the shell-facing slice for desktop chrome components
+ *   `.`            platform ports, capability bits, and shared host helpers
+ *   `./app`        `startSharedApp` — the browser application bootstrap
+ *   `./shell`      the small shared surface used by app shell components
  *   `./styles.css` the global stylesheet
  *   `./testing/*`  deep test-only mirror of `src/` — allowed exclusively in
  *                  test files, enforced by
@@ -26,9 +19,8 @@ export { DESKTOP_CAPABILITIES, WEB_CAPABILITIES } from './platform/capabilities'
 export { IS_DESKTOP_BUILD } from './platform/env';
 export * from './platform/contracts';
 export { createBrowserEventChannel } from './lib/crossWindowBus';
-// WR-F4: the wapp asset-origin service — the web assembly binds the web
-// resolver; shared shells call the build helpers. Desktop stays on the
-// custom scheme without any binding.
+// Wapp asset-origin services are bound by the Web assembly. Rune's native UI
+// resolves its assets through the native host.
 export {
   DESKTOP_WAPP_ASSET_RESOLVER,
   WAPP_ASSET_CSP,

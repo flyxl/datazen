@@ -1,11 +1,9 @@
 /**
  * @datazen/frontend/shell — the shell-facing slice (host-boundary follow-up F2).
  *
- * Desktop-owned shell components (TitleBar, WindowControls in
- * `packages/desktop/src/shell/desktop/`) render inside the app frame but live in
- * the app, not in this package. This subpath is the minimal shared surface
- * they may pull from: the i18n hook, the OS-dimension platform hook, the UI
- * store and the window-surface color helper.
+ * Native shell chrome belongs to the Rune host. This subpath exposes the small
+ * shared surface used by browser shell components: i18n, platform state, the
+ * UI store, and the window-surface color helper.
  *
  * It deliberately does NOT re-export the store family — anything beyond
  * shell chrome belongs behind a platform port or a real feature entry, not

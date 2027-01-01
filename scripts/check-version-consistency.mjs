@@ -2,10 +2,7 @@
 /**
  * Version consistency guard.
  *
- * Ensures the application semver stays in sync across:
- *   - package.json
- *   - crates/datazen-desktop/Cargo.toml
- *   - crates/datazen-desktop/tauri.conf.json
+ * Ensures the public package version is valid semantic version text.
  *
  * Run: node scripts/check-version-consistency.mjs
  * Exit 0 when all match; exit 1 with a diff report otherwise.
@@ -16,36 +13,14 @@ import { fileURLToPath } from 'url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-const VERSION_SOURCES = [
-  {
-    label: 'package.json',
-    path: resolve(ROOT, 'package.json'),
-    extract(text) {
-      const parsed = JSON.parse(text);
-      return parsed.version ?? null;
-    },
-  },
-  {
-    label: 'crates/datazen-desktop/Cargo.toml',
-    path: resolve(ROOT, 'crates/datazen-desktop/Cargo.toml'),
-    extract(text) {
-      const match = text.match(/^version\s*=\s*"([^"]+)"/m);
-      return match?.[1] ?? null;
-    },
-  },
-  {
-    label: 'crates/datazen-desktop/tauri.conf.json',
-    path: resolve(ROOT, 'crates/datazen-desktop/tauri.conf.json'),
-    extract(text) {
-      const parsed = JSON.parse(text);
-      return parsed.version ?? null;
-    },
-  },
-];
+const VERSION_SOURCE = {
+  label: 'package.json',
+  path: resolve(ROOT, 'package.json'),
+};
 
 function readVersion(source) {
   const text = readFileSync(source.path, 'utf-8');
-  const version = source.extract(text);
+  const version = JSON.parse(text).version ?? null;
   if (!version) {
     throw new Error(`Could not read version from ${source.label}`);
   }
@@ -55,24 +30,5 @@ function readVersion(source) {
   return version;
 }
 
-const versions = VERSION_SOURCES.map((source) => ({
-  label: source.label,
-  version: readVersion(source),
-}));
-
-const canonical = versions[0].version;
-const mismatches = versions.filter((entry) => entry.version !== canonical);
-
-if (mismatches.length > 0) {
-  console.error('[check-version-consistency] Version mismatch detected:');
-  for (const entry of versions) {
-    const marker = entry.version === canonical ? '✓' : '✗';
-    console.error(`  ${marker} ${entry.label}: ${entry.version}`);
-  }
-  console.error(
-    `\nExpected all sources to match "${canonical}". Update via .cursor/skills/bump-version/scripts/bump.sh`,
-  );
-  process.exit(1);
-}
-
-console.log(`[check-version-consistency] OK — all sources at ${canonical}`);
+const version = readVersion(VERSION_SOURCE);
+console.log(`[check-version-consistency] OK — package version ${version}`);

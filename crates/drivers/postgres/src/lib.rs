@@ -75,6 +75,21 @@ impl DatabaseDriverFactory for PostgresFactory {
     fn driver_id(&self) -> &'static str {
         "postgresql"
     }
+    fn host_profile(&self) -> datazen_driver_api::DriverHostProfile {
+        datazen_driver_api::DriverHostProfile {
+            category: Some(datazen_driver_api::DriverCategory::Sql),
+            server: Some(datazen_driver_api::ServerProfile {
+                label: "PostgreSQL",
+                default_schema: Some("public"),
+                verify_column_modifiers: true,
+            }),
+            migration_target: true,
+            index_changes: true,
+            transfer_truncate: true,
+            server_transfer_peer: Some("mysql"),
+            ..datazen_driver_api::DriverHostProfile::default()
+        }
+    }
     fn supports_explain(&self) -> bool {
         true
     }

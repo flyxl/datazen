@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor, screen, fireEvent } from '@testing-library/react';
 import { ConnectionPage } from '../ConnectionPage';
-import { tauriWindowTestState } from '../../../test/mocks/tauriWindow';
+import { windowTestState } from '../../../test/mocks/windowTestState';
 
 /**
  * Journey: the content column must never keep showing the previous connection.
@@ -317,8 +317,8 @@ describe('ConnectionPage — the content column follows the selected connection'
     const store = await import('../../../stores/panelStore');
     panelTest = (store as unknown as { __panelTest: typeof panelTest }).__panelTest;
     panelTest.reset();
-    tauriWindowTestState.closeRequestedHandler.current = null;
-    tauriWindowTestState.closeHandlerRegistrationCount.current = 0;
+    windowTestState.closeRequestedHandler.current = null;
+    windowTestState.closeHandlerRegistrationCount.current = 0;
   });
 
   afterEach(() => {

@@ -73,24 +73,24 @@ DataZen 文档只保留四类长期有效内容：**功能使用**（`features/`
 - [Windows](architecture/windows.md)
 - [Testing](architecture/testing.md)
 
-### 桌面 / Web 平台演进设计（部分已实现，未落地部分为目标设计）
+### Native / Web 平台设计
 
-以下文档按用户明确要求保存，是本次设计交付的范围例外。它们标明基线和目标状态；P1（共享边界）、P3（Runtime 会话/资源/网关）、P4（桌面会话迁移）、P5（JobRuntime 与迁移三件套）、P6（消费者迁移/命令薄壳化，2026-11-04 核实收口）与 **P7（单实例团队 Web 服务，W8 于 2026-11-09 交付：`crates/datazen-server/` 十五域 + `packages/web/` 浏览器壳，契约 v1.10.1）**已落地；P8 桌面团队认证（契约 §5 在账目标）、P9 多实例协调与 P10 全驱动发布验收仍为目标设计。已落地部分以各架构文档与代码为准。
+以下文档包括当前实现契约和仍在推进的团队服务设计。代码行为以对应架构文档与当前 Host 实现为准；目标设计会单独标注。
 
 概要、契约与归档计划：
 
-- [系统概要设计](architecture/platform/system-overview.md)：三种运行方式、模块职责、交互与接口。
+- [系统概要设计](architecture/platform/system-overview.md)：Rune 原生桌面端、React 浏览器端与团队服务、模块职责、交互与接口。
 - [连接管理详细设计](architecture/platform/connection-management.md)：数据契约、状态机、算法、验收标准与 74 个测试用例，是接口契约、错误码与验收的唯一权威。
 - [Web HTTP API 契约](architecture/platform/web-http-api.md)：团队 Web 服务 HTTP 面的唯一权威契约——路由总账（112 域客户端方法 / 108 路由 / 4 排除）、逐域路由表与 web 能力差异（`WEB_CAPABILITIES` / `unsupportedMethods`），现行为 v1.10.1。
 - [分阶段开发计划（已归档）](archive/development/platform-development-plan.md)：连接重构、多应用形态、团队服务和多 worker 的依赖与交付门槛——P 系列阶段→补充契约归属的原始权威，已随 P7 交付归档。
 - [DDD 模块化重构（已归档）](archive/development/ddd-refactor-plan.md)：单一内核 crate 按功能内分 application/domain，Repository 由领域定义、宿主实现，执行机制归 execution/runtime。D0–D8 已全部完成（旧 kernel crate 已退役），方案归档留档。
 - [前端形态拆分（已归档）](archive/development/frontend-form-split-plan.md)：`packages/frontend`（共享 lib）+ `packages/desktop`（唯一 `@tauri-apps` 领地）的拓扑与 F1–F6 实施计划。已全部落地，方案归档留档。
 
-**目标代码组织已按归档 DDD 指南落地**：单一内核 crate（`crates/datazen/`）按功能内分 application/domain，桌面（`crates/datazen-desktop/`）与服务端（`crates/datazen-server/`）宿主按需装配，浏览器壳在 `packages/web/`。下面各文的既有协议、安全、资源与恢复契约继续有效；已实现位置以代码为准。
+**目标代码组织已按归档 DDD 指南落地**：单一内核 crate（`crates/datazen/`）按功能内分 application/domain，桌面（`crates/datazen-rune-host/`）与服务端（`crates/datazen-server/`）宿主按需装配，浏览器壳在 `packages/web/`。下面各文的既有协议、安全、资源与恢复契约继续有效；已实现位置以代码为准。
 
 补充详细设计（P0–P2）：
 
-- [共享应用边界与端口详细设计](architecture/platform/shared-boundaries-and-ports.md)：包边界与依赖矩阵、runtime 内部模块、端口 trait 签名、请求上下文三来源与 Tauri 组装根。
+- [共享应用边界与端口详细设计](architecture/platform/shared-boundaries-and-ports.md)：包边界与依赖矩阵、runtime 内部模块、端口 trait 签名、请求上下文来源与 Native/Web 组装边界。
 - [P0 假资源夹具与基准 harness 详细设计](architecture/platform/fake-runtime-fixtures.md)：transport-neutral fake 的资源契约、F1～F12 故障注入矩阵、CommandJournal、Barrier/DrainBarrier 与 FakeClock。
 - [持久化模型详细设计](architecture/platform/persistence-model.md)：可落盘白名单与禁落盘清单、管理库表的 DDL 与 CHECK、本地 Store ↔ 服务端 DB 映射、schema 版本与 expand/contract。
 
@@ -122,7 +122,6 @@ DataZen 文档只保留四类长期有效内容：**功能使用**（`features/`
 - [Wapp Development](development/wapp-development.zh-CN.md)（中文）
 - [SQL Editor Pro Development](development/sql-editor-pro-development.zh-CN.md)（中文）
 - [Packaging](development/packaging.md)
-- [Updater](development/updater.md)
 - [GitHub Pages](development/github-pages.md)
 
 ## 公开架构文章

@@ -772,7 +772,7 @@ pub(super) async fn execute_transfer_data_internal(
             partial = true;
             TableExecutionOutcome::Unknown
         } else {
-            #[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+            #[cfg(test)]
             {
                 if consume_test_commit_ack_loss(&table.target_table) {
                     table_error = Some(
@@ -786,7 +786,7 @@ pub(super) async fn execute_transfer_data_internal(
                     TableExecutionOutcome::Committed
                 }
             }
-            #[cfg(not(any(test, all(debug_assertions, feature = "webdriver"))))]
+            #[cfg(not(test))]
             {
                 TableExecutionOutcome::Committed
             }

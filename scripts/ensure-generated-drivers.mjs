@@ -4,15 +4,12 @@ import { isDirectInvocation } from './lib/isDirectInvocation.mjs';
  * Ensure gitignored driver codegen files exist.
  *
  * Files:
- *   src/extensions/generated.ts
- *   crates/datazen-desktop/src/driver_init.rs
- *   crates/datazen-desktop/capabilities/default.json (merged from default_host.json + drivers)
+ *   packages/frontend/src/extensions/generated.ts
  *
- * Used by `pnpm install` (prepare) and `pnpm build` so tsc / rust-analyzer /
- * beforeBuildCommand work on a fresh clone without injecting Cargo.toml.
+ * Used by `pnpm install` (prepare) and `pnpm build` so Web typechecking works
+ * on a fresh clone.
  *
- * If all files exist, skip (keeps the last `tauri:dev --drivers=...`
- * selection). Pass `--force` to regenerate. Driver set follows
+ * If all files exist, skip. Pass `--force` to regenerate. Driver set follows
  * `--drivers=...` / DATAZEN_DRIVERS / default `basic`.
  */
 
@@ -20,14 +17,12 @@ import { existsSync, readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { FULLY_GENERATED_MANAGED } from './driver-deinject.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(__dirname, '..');
 
 const GENERATED_FILES = [
-  ...FULLY_GENERATED_MANAGED,
-  'crates/datazen-desktop/capabilities/default.json',
+  'packages/frontend/src/extensions/generated.ts',
 ];
 
 /**
@@ -112,16 +107,11 @@ export function runEnsureGeneratedDrivers(options = {}) {
     log('[ensure-generated] --force; regenerating driver codegen files');
   }
 
-  const resolveArgs = `--codegen-only${extra ? ` ${extra}` : ''}`;
+  const resolveArgs = extra;
   const runResolve =
     options.runResolve ??
     ((args) => {
       execSync(`node scripts/resolve-drivers.mjs ${args}`, {
-        cwd: root,
-        stdio: 'inherit',
-        env: process.env,
-      });
-      execSync(`node scripts/resolve-pro.mjs --codegen-only`, {
         cwd: root,
         stdio: 'inherit',
         env: process.env,

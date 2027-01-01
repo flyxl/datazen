@@ -23,6 +23,7 @@ pub mod event_sink;
 mod explain_plan;
 mod factory;
 pub mod filters;
+pub mod host_profile;
 pub mod keyset;
 pub mod mock_driver;
 pub mod namespace;
@@ -83,6 +84,13 @@ pub use dialect::{BoundParameterLimit, LegacySqlDialect, SqlDialect};
 pub use event_sink::{iter_event_outlets, DriverEvent, DriverEventOutlet, DriverEventSink};
 pub use explain_plan::{normalize_mysql_explain_plan, normalize_postgres_explain_plan};
 pub use factory::*;
+pub use host_profile::{
+    driver_is_key_value, driver_server_profile, driver_supports_index_changes,
+    registered_driver_profile, registered_driver_profiles, registered_migration_targets,
+    registered_native_migration_targets, reverse_validation_required, server_transfer_supported,
+    validate_transfer_truncate, DriverHostProfile, RegisteredDriverProfile, ServerProfile,
+    UNSUPPORTED_SERVER_TRANSFER_PAIR,
+};
 pub use query_stream::{
     append_select_limit, emit_execute_statement, emit_multi_query_as_stream, stream_decoded_rows,
     QueryRowBatcher, QueryStreamCallback, QueryStreamEvent, QUERY_STREAM_BATCH_SIZE,

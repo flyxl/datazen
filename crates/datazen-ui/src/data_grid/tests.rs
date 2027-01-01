@@ -544,7 +544,7 @@ fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_loca
         NativeTablePage, NativeTableRowCount, TablePage,
     };
     let mut grid = DataGrid::new();
-    grid.load_native_table_page(&NativeTablePage {
+    grid.load_native_table_page_owned(NativeTablePage {
         page: TablePage {
             table: "customers".into(),
             columns: vec!["id".into(), "memo".into()],

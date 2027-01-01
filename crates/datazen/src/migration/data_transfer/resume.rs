@@ -623,7 +623,7 @@ pub async fn execute_chunked_table(
                         stop_later_tables_reason: None,
                     });
                 }
-                #[cfg(any(test, all(debug_assertions, feature = "webdriver")))]
+                #[cfg(test)]
                 if super::execute::consume_test_commit_ack_loss(&context.table.target_table) {
                     context.checkpoint.invalidate();
                     let source_close =

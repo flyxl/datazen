@@ -75,7 +75,7 @@ const MUST_VISIT: &[&str] = &[
     "crates/datazen/src/execution/runtime/gateway/owner_binding.rs",
     "crates/datazen/src/execution/runtime/connection/types.rs",
     "crates/datazen/src/shared/context.rs",
-    "crates/datazen-desktop/src/platform/identity.rs",
+    "crates/datazen-rune-host/src/lib.rs",
 ];
 
 pub(super) fn repo_root() -> PathBuf {

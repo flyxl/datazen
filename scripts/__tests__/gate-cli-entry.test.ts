@@ -21,7 +21,6 @@ const cases = [
   ['run-platform-crate-tests', ['--unknown'], 'unknown argument'],
   ['check-managed-stubs', [], '[check-managed-stubs]'],
   ['check-module-layers', [], '[check-module-layers]'],
-  ['check-release-variants', [], '[check-release-variants]'],
   ['platform-arch-selfcheck', [], 'REFUSING TO RUN'],
 ] as const;
 
@@ -80,14 +79,9 @@ syncBuiltinESMExports();`,
 // Build and injection wrappers run against copied sources in a disposable root.
 // External commands are blocked so entry detection cannot launch a real build.
 const wrapperCases = [
-  ['ci-union-typecheck', [], '[ci-union-typecheck]'],
   ['ensure-generated-drivers', ['--force'], '[ensure-generated]'],
-  ['with-driver-inject', ['--plugins'], '[with-driver-inject]'],
-  ['ci-tauri-build', [], '[ci-tauri-build]'],
-  ['driver-file-stash', ['--unknown'], 'Usage:'],
   ['run-unit-driver-set', ['--drivers='], 'Empty driver set'],
   ['resolve-drivers', ['--plugins'], '[resolve-drivers]'],
-  ['driver-stash-precommit', [], '[pre-commit] Deinjecting'],
 ] as const;
 
 for (const [script, args, marker] of wrapperCases) {
@@ -112,10 +106,7 @@ for (const [script, args, marker] of wrapperCases) {
         dereference: true,
       });
       copyFileSync(join(root, 'drivers-registry.json'), join(scratch, 'drivers-registry.json'));
-      writeFileSync(
-        join(scratch, 'Cargo.toml'),
-        '# <<driver-patches>>\n[patch."https://example.invalid"]\nprobe = { path = "probe" }\n# <</driver-patches>>\n',
-      );
+      writeFileSync(join(scratch, 'Cargo.toml'), '[workspace]\nmembers = []\n');
       const link = join(scratch, '入口 link.mjs');
       symlinkSync(join(scratch, 'scripts', `${script}.mjs`), link);
       const preload = join(scratch, 'preload.mjs');

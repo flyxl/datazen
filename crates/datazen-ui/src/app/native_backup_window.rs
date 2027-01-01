@@ -5,7 +5,7 @@
 //! are fresh read-only opens through the Backup port, never the main
 //! window's SQL session, and its jobs run on the shared host lane.
 //!
-//! Sizes follow the React/Tauri reference (`windowManager.ts`
+//! Sizes follow the shared React reference (`windowManager.ts`
 //! `openBackupWindow`): 750×520 default, 600×400 minimum, singleton
 //! `backup-singleton`, title `win.backup`.
 use std::{cell::Cell, rc::Rc, time::Duration};

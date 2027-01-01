@@ -93,7 +93,7 @@ function fixture(
 }
 
 const CORE = [
-  { name: 'datazen_desktop', dir: 'crates/datazen-desktop' },
+  { name: 'datazen-rune-host', dir: 'crates/datazen-rune-host' },
   { name: 'datazen-driver-api', dir: 'crates/datazen-driver-api' },
   { name: 'datazen', dir: 'crates/datazen' },
   { name: 'datazen-server', dir: 'crates/datazen-server' },
@@ -157,7 +157,7 @@ function run(metadata: object, specText = SPEC, options: { requireLayers?: strin
 describe('classifyMemberDir', () => {
   it('maps every path §2.4 names to a layer', () => {
     for (const dir of [
-      'crates/datazen-desktop',
+      'crates/datazen-rune-host',
       'crates/datazen-server',
       'crates/datazen-ui',
       'crates/datazen-er-layout',
@@ -336,10 +336,10 @@ describe('checkPlatformCrateBoundaries', () => {
   });
 
   it('F-14: modules reaching the desktop host are rejected', () => {
-    const result = run(fixture(CORE, { ...clean, datazen: ['datazen_desktop'] }), SPEC, {
+    const result = run(fixture(CORE, { ...clean, datazen: ['datazen-rune-host'] }), SPEC, {
       requireLayers: ['modules'],
     });
-    expect(result.violations.join('\n')).toMatch(/F-14.*datazen.*datazen_desktop/);
+    expect(result.violations.join('\n')).toMatch(/F-14.*datazen.*datazen-rune-host/);
   });
 
   it.each(['datazen-driver-api', 'datazen', 'datazen-rune-host'])(
@@ -557,23 +557,6 @@ describe('checkPlatformCrateBoundaries', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
-
-  it("F-01: the host's own dormant tauri declaration is not adjudicated by F-01", () => {
-    // The trap this rule must not fall into. `crates/datazen-desktop/Cargo.toml` declares
-    // `tauri-plugin-webdriver` for the macOS silent-E2E feature, and the host
-    // is *supposed* to depend on Tauri — F-01's subjects are the `driver`
-    // layer, so that edge is outside the rule. Reading it as a violation would
-    // be the gate punishing the one member that is allowed to have it.
-    //
-    // The real `crates/datazen-desktop/Cargo.toml` is read here, so this case is about the
-    // real tree's host manifest, not a synthetic one.
-    const result = run(fixture(CORE, { ...clean }));
-    expect(result.violations.filter((v) => v.startsWith('F-01'))).toEqual([]);
-    expect(result.advisories.join('\n')).toMatch(
-      /datazen_desktop \(crates\/datazen-desktop\/Cargo\.toml\) declares .*tauri-plugin-webdriver/,
-    );
-    expect(result.advisories.join('\n')).toMatch(/Not blocking: F-01's subjects are/);
   });
 
   it('a declared edge the resolve graph drops is reported once, by the rule that owns it', () => {
@@ -972,7 +955,7 @@ describe('F-07 transport tokens respect identifier boundaries', () => {
         root,
         metadata: fixture(
           [
-            { name: 'datazen_desktop', dir: 'crates/datazen-desktop' },
+            { name: 'datazen-rune-host', dir: 'crates/datazen-rune-host' },
             { name: 'datazen', dir: 'crates/datazen' },
           ],
           {},
@@ -1036,7 +1019,7 @@ describe('declaredDependencies — the manifest-side scan', () => {
     // `[target.'cfg(windows)'.dependencies]` is common in cross-platform drivers
     // and was the open question: a scanner that only matches a literal
     // `[dependencies]` header misses it, and a door that misses the side door is
-    // not a door. The real occurrence is `crates/datazen-desktop/Cargo.toml`.
+    // not a door. A host declaration is still parsed as a crate edge.
     expect(
       declaredDependencies(`[target.'cfg(target_os = "macos")'.dependencies]\nobjc2 = "0.6.4"\n`),
     ).toEqual([

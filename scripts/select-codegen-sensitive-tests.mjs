@@ -80,8 +80,7 @@ export const CODEGEN_TARGETS = Object.freeze(['packages/frontend/src/extensions/
 /** Directories that can neither be collected by `include` nor imported. */
 const SKIP_DIRS = new Set([
   'node_modules',
-  'packages/desktop/dist',
-  'pro-extensions',
+  'packages/web/dist',
   '.git',
   'target',
 ]);
@@ -197,7 +196,7 @@ export function collectSourceFiles(root) {
     }
   };
   // F6/W7-A layout: shared sources live under packages/frontend/src, the desktop
-  // app under packages/desktop/src (Rust crates under crates/ carry no TS test
+  // app under packages/web/src (Rust crates under crates/ carry no TS test
   // roots). Walking 'packages' and 'scripts' covers every root a test file can
   // import from.
   walk('packages');

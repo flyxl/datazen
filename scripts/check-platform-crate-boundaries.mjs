@@ -74,9 +74,8 @@ export const PREFIX = '[check-platform-arch]';
  *
  * Independent of any single rule on purpose: the scan is a **canary** over
  * every workspace member, so a dormant `tauri*` edge anywhere is reported even
- * where no rule adjudicates it (the host's own `tauri-plugin-webdriver` is the
- * live example). The rules that *do* adjudicate it name the same family in
- * their own `forbiddenCrates`.
+ * where no rule adjudicates it. The rules that *do* adjudicate it name the
+ * same family in their own `forbiddenCrates`.
  */
 export const TAURI_FAMILY = 'tauri';
 
@@ -341,7 +340,7 @@ function specLayerId(pathToken) {
   // layer-first while LAYERS carries the post-rename paths.
   const byId = LAYERS.find((l) => l.id === pathToken);
   if (byId) return byId.id;
-  // `crates/datazen-desktop` never appears as a F-row subject, but keep the miss loud rather
+  // `crates/datazen-rune-host` never appears as a F-row subject, but keep the miss loud rather
   // than silently mapping it onto something plausible.
   return { unclassified: `spec names \`${pathToken}\`, which matches no LAYERS entry` };
 }
@@ -799,12 +798,9 @@ export function checkPlatformCrateBoundaries(options) {
   // are the `driver` layer (`crates/drivers/*`), so:
   //
   //   * a dormant `tauri*` edge in a **driver** is a violation;
-  //   * the same edge in the **host** is not. `crates/datazen-desktop/Cargo.toml` declares
-  //     `tauri-plugin-webdriver` for the macOS silent-E2E feature, and the host
-  //     is *supposed* to depend on Tauri — F-01 does not cover it, so it is
-  //     reported (an advisory) but never adjudicated. Reading the host's own
-  //     tauri edge as an F-01 violation would be the guard punishing the one
-  //     member that is allowed to have it.
+  //   * the same edge in a non-driver member is not an F-01 violation because
+  //     F-01's subjects are drivers. Other rules still reject such dependencies
+  //     in core and server layers.
   //
   // Deliberately scoped to declared-minus-resolved (D∖R), not declared-in-full:
   //   * a declared edge that DID resolve is already a violation above, and
@@ -814,12 +810,7 @@ export function checkPlatformCrateBoundaries(options) {
   // The two are complements, not two views of one set. Measured on this repo:
   // redis DECLARES {tauri, tauri-plugin} and RESOLVES {tauri-plugin,
   // tauri-utils} — neither contains the other, so each scan sees exactly one
-  // crate the other cannot. The host is the other shape: it declares 9 tauri
-  // crates and resolves 17 — but 17-9=8 is the wrong subtraction, not a wrong
-  // tally: only 8 of the 9 declared resolve (`tauri-plugin-webdriver` is
-  // `optional = true` behind the non-default `webdriver` feature), so the true
-  // split is 8 declared-and-resolved + 9 purely transitive = 17. Take set
-  // differences, never sizes.
+  // crate the other cannot. Take set differences, never sizes.
   for (const member of index.members.values()) {
     let manifest;
     try {

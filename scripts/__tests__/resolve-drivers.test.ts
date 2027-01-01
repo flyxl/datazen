@@ -13,11 +13,8 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import {
-  parseVariant,
   resolveDrivers,
   resolveDriverIconImport,
-  crateDepPath,
-  wantsCodegenOnly,
   writeIfChanged,
   collectDriverKvSlotEntries,
   KV_SLOT_NAMES,
@@ -92,91 +89,11 @@ describe('resolveDrivers', () => {
   });
 });
 
-describe('wantsCodegenOnly', () => {
-  it('detects --codegen-only anywhere in argv', () => {
-    expect(wantsCodegenOnly(['--drivers=basic'])).toBe(false);
-    expect(wantsCodegenOnly(['--codegen-only'])).toBe(true);
-    expect(wantsCodegenOnly(['--codegen-only', '--drivers=basic'])).toBe(true);
-  });
-});
-
-describe('parseVariant', () => {
-  it('reads --variant=<sku>', () => {
-    expect(parseVariant(['--variant=all'], {})).toBe('all');
-    expect(parseVariant(['--drivers=basic', '--variant=akulaku'], {})).toBe('akulaku');
-  });
-
-  it('falls back to DATAZEN_VARIANT', () => {
-    expect(parseVariant([], { DATAZEN_VARIANT: 'all' })).toBe('all');
-  });
-
-  it('lets the flag win over the environment', () => {
-    expect(parseVariant(['--variant=basic'], { DATAZEN_VARIANT: 'all' })).toBe('basic');
-  });
-
-  it('defaults to custom so a plain local build never self-updates', () => {
-    // `custom` has no published channel: a build that names no SKU must not be
-    // offered the manifest of whichever SKU happens to be published.
-    expect(parseVariant([], {})).toBe('custom');
-    expect(parseVariant([], { DATAZEN_VARIANT: '' })).toBe('custom');
-  });
-
-  it('tolerates the matrix -all spelling', () => {
-    expect(parseVariant(['--variant=-all'], {})).toBe('all');
-    expect(parseVariant([], { DATAZEN_VARIANT: '-akulaku' })).toBe('akulaku');
-  });
-});
-
-describe('buildRootCargoPatchLines', () => {
-  it('patches git driver crates and unifies datazen-driver-api onto the Host path', async () => {
-    const { buildRootCargoPatchLines } = await import('../resolve-drivers.mjs');
-    const lines = buildRootCargoPatchLines(['postgres', 'kiwi', 'superset'], {
-      postgres: { source: 'path', path: 'crates/drivers/postgres' },
-      kiwi: {
-        source: 'git',
-        git: 'https://github.com/flyxl/datazen-driver-kiwi.git',
-      },
-      superset: {
-        source: 'git',
-        git: 'https://github.com/flyxl/datazen-driver-superset.git',
-      },
-    });
-    const text = lines.join('\n');
-    expect(text).toContain('[patch."https://github.com/flyxl/datazen-driver-kiwi.git"]');
-    expect(text).toContain('datazen-plugin-kiwi = { path = "crates/drivers/kiwi" }');
-    expect(text).toContain('[patch."https://github.com/flyxl/datazen-driver-superset.git"]');
-    expect(text).not.toContain('[patch.crates-io]');
-    expect(text).toContain('datazen-driver-api = { path = "crates/datazen-driver-api" }');
-    expect(lines[0]).toBe('datazen-driver-api = { path = "crates/datazen-driver-api" }');
-  });
-
-  it('emits no patches when only path drivers are selected', async () => {
-    const { buildRootCargoPatchLines } = await import('../resolve-drivers.mjs');
-    expect(
-      buildRootCargoPatchLines(['postgres'], {
-        postgres: { source: 'path', path: 'crates/drivers/postgres' },
-      }),
-    ).toEqual([]);
-  });
-});
-
-describe('crateDepPath', () => {
-  it('resolves injected git-driver dependencies from the desktop crate directory', () => {
-    const repoRoot = resolve(tmpdir(), 'datazen-driver-path-test');
-    const desktopManifestDir = resolve(repoRoot, 'crates/datazen-desktop');
-
-    expect(resolve(desktopManifestDir, crateDepPath('kiwi'))).toBe(
-      resolve(repoRoot, 'crates/drivers/kiwi'),
-    );
-  });
-});
-
 describe('writeIfChanged', () => {
-  // Cargo fingerprints crate sources by mtime, so a byte-identical rewrite of
-  // src-tauri/src/driver_init.rs forces a full host-lib recompile for nothing.
+  // Avoid rewriting generated frontend code when the driver set is unchanged.
   it('writes a missing file and creates its directory', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dz-wic-'));
-    const target = join(dir, 'nested', 'driver_init.rs');
+    const target = join(dir, 'nested', 'generated.ts');
     expect(writeIfChanged(target, 'fn main() {}\n')).toBe(true);
     expect(readFileSync(target, 'utf-8')).toBe('fn main() {}\n');
     rmSync(dir, { recursive: true, force: true });
@@ -184,7 +101,7 @@ describe('writeIfChanged', () => {
 
   it('skips the write and preserves mtime when content is identical', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dz-wic-'));
-    const target = join(dir, 'driver_init.rs');
+    const target = join(dir, 'generated.ts');
     writeIfChanged(target, 'same\n');
     // Pin mtime to a known past instant; a rewrite would move it forward.
     const pinned = new Date('2020-01-01T00:00:00Z');
@@ -199,7 +116,7 @@ describe('writeIfChanged', () => {
 
   it('still writes when the content genuinely differs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dz-wic-'));
-    const target = join(dir, 'driver_init.rs');
+    const target = join(dir, 'generated.ts');
     writeIfChanged(target, 'driver-postgres\n');
     expect(writeIfChanged(target, 'driver-postgres\ndriver-mysql\n')).toBe(true);
     expect(readFileSync(target, 'utf-8')).toBe('driver-postgres\ndriver-mysql\n');
@@ -208,7 +125,7 @@ describe('writeIfChanged', () => {
 
   it('rewrites when the file was tampered with, so stale output self-heals', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dz-wic-'));
-    const target = join(dir, 'driver_init.rs');
+    const target = join(dir, 'generated.ts');
     writeFileSync(target, 'corrupted\n');
     expect(writeIfChanged(target, 'expected\n')).toBe(true);
     expect(readFileSync(target, 'utf-8')).toBe('expected\n');
