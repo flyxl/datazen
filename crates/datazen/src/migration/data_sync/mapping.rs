@@ -144,7 +144,6 @@ pub fn classify_tables(
                 auto.iter()
                     .map(|mapping| (mapping.source_table.as_str(), mapping.target_table.as_str())),
             )
-            .into_iter()
             .map(|name| match name {
                 UnmappedTable::Source(name) => TableResult::unmapped_source(name),
                 UnmappedTable::Target(name) => TableResult::unmapped_target(name),

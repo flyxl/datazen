@@ -904,7 +904,7 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
             "data-sync-source-filter",
             "data-sync-recordset",
             "schema-diff",
-            "data-transfer",
+            "data-sync-open-transfer",
         ] {
             assert!(rt.find(&format!("{key}-{suffix}")).is_none());
         }

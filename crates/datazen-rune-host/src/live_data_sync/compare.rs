@@ -217,7 +217,8 @@ pub(super) async fn inspect_mappings(
                                 row.table.target_table.as_str(),
                             )
                         }),
-                    );
+                    )
+                    .collect::<Vec<_>>();
                     inspections.extend(unmatched.into_iter().map(|name| {
                         let (source, target, status) = match name {
                             UnmappedTable::Source(name) => {

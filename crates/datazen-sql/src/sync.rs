@@ -40,12 +40,19 @@ pub enum UnmappedTable<'a> {
 /// Preserve source then target catalog order (including repeated names).
 /// Call only for automatic discovery over the already scoped base tables.
 /// Explicit pairs reserve their original names; an empty target does not.
-pub fn unmapped_tables<'a, 'b>(
-    source: impl IntoIterator<Item = &'a str>,
-    target: impl IntoIterator<Item = &'a str>,
-    pairs: impl IntoIterator<Item = (&'b str, &'b str)>,
-) -> Vec<UnmappedTable<'a>> {
-    let (mut sources, mut targets) = (HashSet::new(), HashSet::new());
+pub fn unmapped_tables<'a, 'b, S, T, P>(
+    source: S,
+    target: T,
+    pairs: P,
+) -> impl Iterator<Item = UnmappedTable<'a>> + use<'a, 'b, S, T, P>
+where
+    S: IntoIterator<Item = &'a str>,
+    T: IntoIterator<Item = &'a str>,
+    P: IntoIterator<Item = (&'b str, &'b str)>,
+{
+    let pairs = pairs.into_iter();
+    let mut sources = HashSet::with_capacity(pairs.size_hint().0);
+    let mut targets = HashSet::new();
     for (source, target) in pairs {
         sources.insert(source);
         if !target.is_empty() {
@@ -54,13 +61,12 @@ pub fn unmapped_tables<'a, 'b>(
     }
     source
         .into_iter()
-        .filter(|name| !sources.contains(name))
+        .filter(move |name| !sources.contains(name))
         .map(UnmappedTable::Source)
         .chain(
             target
                 .into_iter()
-                .filter(|name| !targets.contains(name))
+                .filter(move |name| !targets.contains(name))
                 .map(UnmappedTable::Target),
         )
-        .collect()
 }
