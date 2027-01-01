@@ -173,21 +173,21 @@ pub fn build(
         super::chrome::tab_strip_with_context(state, theme, dark, layer)
     });
 
-    let mut main = crate::ui::layout::full_row("content-view-main").flex_pane();
-
+    // Keep the existing body selection and AI admission. An overriding
+    // connecting/monitor/object view or the KV workbench did not mount the
+    // regular workspace AI aside. The live workspace's own content is now
+    // bare, so its actual Detail and AI peers can be composed in order here.
+    let override_body = super::connection_open_view::workspace_connecting_pane(state, dark)
+        .or_else(|| super::navigator::native_monitor::view(state, dark))
+        .or_else(|| super::navigator::native_objects::view(state, dark));
+    let show_live_ai = override_body.is_none()
+        && state.active == crate::types::Section::Workspace
+        && state.native_kv.is_none()
+        && state.ai_chat_open;
     let mut panes = crate::ui::layout::full_column("content-view-panes")
         .flex_pane()
-        // The single window overlay layer is owned by `connection_page` and
-        // threaded here: `page_body` appends the workspace's select listboxes
-        // to it, and the page mounts the layer exactly once at its root.
-        // A pending switch to another saved connection swaps the panes to the
-        // connecting spinner (the Connections home composes its own).
-        .child(
-            super::connection_open_view::workspace_connecting_pane(state, dark)
-                .or_else(|| super::navigator::native_monitor::view(state, dark))
-                .or_else(|| super::navigator::native_objects::view(state, dark))
-                .unwrap_or_else(|| super::page_body(state, theme, dark, layer)),
-        );
+        // The single overlay layer is shared by the body and both asides.
+        .child(override_body.unwrap_or_else(|| super::page_body(state, theme, dark, layer)));
 
     if vm.split_secondary {
         panes = panes
@@ -202,7 +202,24 @@ pub fn build(
                     .label("Secondary pane"),
             );
     }
-    main = main.child(panes);
+    // Build the AI aside at its previous point in the overlay sequence;
+    // only its layout position changes, after Detail.
+    let live_ai_aside = show_live_ai.then(|| super::ai_chat_aside(state, theme, dark, layer));
+    let mut main = if show_live_ai {
+        // Preserve the original AI group's and content pane's keys. Detail
+        // must be a peer between the flexible content and the AI aside.
+        crate::ui::layout::full_row("workspace-with-ai-chat")
+            .flex_pane()
+            .child(
+                crate::ui::layout::split_column("workspace-content")
+                    .min_h(0.0)
+                    .child(panes),
+            )
+    } else {
+        crate::ui::layout::full_row("content-view-main")
+            .flex_pane()
+            .child(panes)
+    };
     if let Some(detail) = crate::data_grid::detail::mount(state, dark, layer) {
         main = main.child(detail);
     }
@@ -256,7 +273,13 @@ pub fn build(
     } else {
         main = main.child(row().key("content-view-drawers-absent").size(0.0, 0.0));
     }
-    root = root.child(main);
+    root = root.child(if let Some(aside) = live_ai_aside {
+        crate::ui::layout::full_row("content-view-main")
+            .flex_pane()
+            .child(main.child(aside))
+    } else {
+        main
+    });
 
     if !plain_home && (!vm.react_status_gate || vm.show_status_bar()) {
         let live_panel = state.active == crate::types::Section::Workspace && vm.has_active_panel;

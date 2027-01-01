@@ -81,6 +81,7 @@ pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Ve
 /// The workspace is driven by the tabs: a query tab shows the SQL editor above the
 /// results, a loaded table page shows the grid, and anything else is an empty state.
 /// The old standalone editor and demo-grid sections are no longer product pages.
+/// ContentView composes the real Details and AI peers beside this body.
 pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if let Some(workbench) = &state.native_kv {
         return super::native_kv::workbench_view(state, workbench, theme, dark);
@@ -133,7 +134,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     } else {
         workspace_empty(theme)
     };
-    let content = if let Some(notice) = super::navigator_saved_delete::workspace_notice(state) {
+    if let Some(notice) = super::navigator_saved_delete::workspace_notice(state) {
         crate::ui::layout::full_column("workspace-saved-delete-feedback")
             .h_full()
             .child(super::notice_row(
@@ -144,22 +145,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
             .child(col().flex_height().w_full().child(content))
     } else {
         content
-    };
-    if !state.ai_chat_open {
-        return content;
     }
-    // T009-S7: the AI assistant aside (React `ContentViewDrawers`'s
-    // right-hand `<aside>`) rides beside the workspace content; the
-    // content takes the leftover width and the panel's header selects
-    // push their listboxes into the root-level `layer`.
-    crate::ui::layout::full_row("workspace-with-ai-chat")
-        .h_full()
-        .child(
-            crate::ui::layout::split_column("workspace-content")
-                .min_h(0.0)
-                .child(content),
-        )
-        .child(ai_chat_aside(state, theme, dark, layer))
 }
 
 /// The ER page: one box per table of the open schema. Wide tables (more than 12

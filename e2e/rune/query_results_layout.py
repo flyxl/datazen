@@ -344,6 +344,74 @@ class QueryResultsLayoutJourney:
                              if "content-view-detail" in n.get("path", "") and not n.get("exiting")))
         self.assertEqual(self.db.read_bytes(), before)
 
+    def _exercise_real_details_ai_order(self, panel):
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        # Fresh profile and no AI credentials. Only open/close the local AI
+        # aside; no send/run action or remote model request is issued.
+        (self.root / "settings.json").write_text(
+            '{"ui":{"themeMode":"light","language":"en"}}', encoding="utf-8",
+        )
+        before = self.db.read_bytes()
+        if panel == "query":
+            steps = [
+                *query_steps("SELECT id, customer_name FROM customers ORDER BY id;"),
+                tap(9.4, "result-cell-0-0"),
+            ]
+            start, detail, close = 10.5, "content-view-detail", "content-view-detail-close"
+        else:
+            steps = [tap(.65, "conn-open-e2e-sqlite"), tap(3.0, "tree-table-customers"),
+                     tap(4.3, "cell-0-0")]
+            start, detail, close = 4.9, "detail-panel", "content-toolbar-detail-toggle"
+        for size in ("1440x900", "960x640"):
+            with self.subTest(panel=panel, size=size):
+                final = self.replay([
+                    *steps, tap(start, "content-toolbar-detail-toggle"),
+                    tap(start+1.4, "conn-toolbar-ai"),
+                    tap(start+3.7, close),
+                    tap(start+5.5, "content-toolbar-detail-toggle"),
+                    tap(start+7.2, "conn-toolbar-ai"),
+                ], until=start+8.5, size=size, theme="light",
+                    checkpoints=(start+2.6, start+4.7, start+6.5))
+                both, detail_closed, reopened = [
+                    json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(3)
+                ]
+                for tree in (both, reopened):
+                    self.expect_rendered(tree, text="fixture-ada", within=detail)
+                    main, middle, ai = [self._settled_rect(tree, key) for key in (
+                        "workspace-content", detail, "ai-chat-aside")]
+                    ai_body = self._settled_rect(tree, "ai-chat-aside-body")
+                    self.assertGreater(main[2], 0)
+                    self.assertAlmostEqual(middle[2], 288, delta=.5)
+                    self.assertAlmostEqual(ai_body[2], 320, delta=.5)
+                    self.assertLessEqual(main[0]+main[2], middle[0]+.5)
+                    self.assertLessEqual(middle[0]+middle[2], ai[0]+.5,
+                                         "Detail precedes AI as it does in React")
+                    viewport_w, viewport_h = tree["viewport"]
+                    for x,y,w,h in (main,middle,ai):
+                        self.assertGreaterEqual(x, -.5)
+                        self.assertGreaterEqual(y, -.5)
+                        self.assertLessEqual(x+w, viewport_w+.5)
+                        self.assertLessEqual(y+h, viewport_h+.5)
+                    self.expect_rendered(tree, key="content-toolbar-detail-toggle")
+                    self.expect_rendered(tree, key="conn-toolbar-ai")
+                self.assertFalse(visible(detail_closed, key=detail))
+                self.expect_rendered(detail_closed, key="ai-chat-aside")
+                self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle"
+                                    and n.get("focused") and not n.get("exiting")
+                                    for n in detail_closed["elements"]))
+                self.assertFalse(visible(final, key="ai-chat-aside"))
+                self.expect_rendered(final, text="fixture-ada", within=detail)
+                self.assertEqual(self.db.read_bytes(), before)
+
+    def test_real_query_detail_and_ai_drawers_follow_shared_order(self):
+        self._exercise_real_details_ai_order("query")
+
+    def test_real_table_detail_and_ai_drawers_follow_shared_order(self):
+        self._exercise_real_details_ai_order("table")
+
     def test_query_result_export_json_preserves_result_types(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
