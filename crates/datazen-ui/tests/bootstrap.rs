@@ -16,6 +16,11 @@
 
 use datazen_ui::bootstrap::start_shared_app_state;
 use datazen_ui::state_def::AppState;
+use datazen_ui::test_support::{Env, Runtime, view};
+use datazen_ui_api::{
+    AdapterDelivery, ColumnFilter, ColumnSort, ConnectionProfile, DESKTOP_NOT_IMPLEMENTED,
+    DesktopAdapter, Setting, TablePage, UnimplementedAdapter, WorkspaceApi,
+};
 
 use datazen_ui::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 
@@ -43,12 +48,16 @@ fn bootstrap_registers_the_bundled_contribution() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn bootstrap_installs_the_host_adapter_and_syncs_connections() {
-    let state = start_shared_app_state(Some(demo_adapter()));
+    let state = start_shared_app_state(Some(Box::new(Inventory(Some(Ok(vec![profile()]))))));
+    assert_eq!(state.visible_connections(), vec![profile()]);
+    assert!(state.workspace.connections().is_empty());
+    assert!(state.host_workflows().is_empty());
+    assert!(state.host_widgets().is_empty());
     // The first-paint guarantee: the adapter was consulted before the
     // first frame (the sync ran during construction, not after).
     assert!(
         state.desktop_connections.is_some(),
-        "the demo adapter's connection list must be on the state already"
+        "the host's connection list must be on the state already"
     );
     assert!(state.desktop_error.is_none());
 }
@@ -67,6 +76,8 @@ fn bootstrap_without_adapter_keeps_the_unwired_fallback() {
         state.desktop_error.is_some(),
         "the unimplemented adapter's fixed error must be recorded by the sync"
     );
+    assert_eq!(state.visible_connections().len(), 2);
+    assert_eq!(state.host_workflows().len(), 3);
 }
 
 #[test]
@@ -89,8 +100,126 @@ fn demo_entry_state_matches_the_shared_chain() {
         chain.value_presentation_registry.list().len(),
         entry.value_presentation_registry.list().len()
     );
+    assert_eq!(chain.visible_connections(), entry.visible_connections());
+    assert!(chain.host_workflows().is_empty());
     assert_eq!(
-        chain.desktop_connections.is_some(),
-        entry.desktop_connections.is_some()
+        entry.host_workflows().len(),
+        3,
+        "only the explicit demo seeds workflows"
     );
+}
+
+// The actual shared bootstrap receives either an immediate host answer
+// (Native) or an async delivery (the browser). This port covers both paths
+// without real accounts; the Native cold-launch journey is separate.
+struct Inventory(Option<Result<Vec<ConnectionProfile>, String>>);
+
+datazen_ui_api::default_desktop_ports!(Inventory);
+
+impl datazen_ui_api::ports::ConnectionPort for Inventory {
+    fn begin_connection_list(&mut self) -> bool {
+        self.0.is_none()
+    }
+
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        self.0
+            .take()
+            .expect("async host may not read synchronously")
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Inventory {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for Inventory {}
+
+fn profile() -> ConnectionProfile {
+    ConnectionProfile {
+        id: "isolated-db".into(),
+        name: "Configured SQLite".into(),
+        engine: "sqlite".into(),
+        host: None,
+    }
+}
+
+#[test]
+fn a_host_without_an_inventory_gets_defaults_but_no_demo_business_data() {
+    let mut state = start_shared_app_state(Some(Box::new(UnimplementedAdapter)));
+    assert_eq!(
+        state.desktop_error.as_deref(),
+        Some(DESKTOP_NOT_IMPLEMENTED)
+    );
+    assert!(state.visible_connections().is_empty());
+    assert!(state.catalog().databases.is_empty());
+    assert!(state.host_workflows().is_empty());
+    assert!(state.host_widgets().is_empty());
+    assert!(state.workspace.connect("local").is_err());
+    assert_eq!(
+        state.ui_settings(),
+        vec![
+            Setting::Theme { dark: true },
+            Setting::TablePageSize { rows: 25 },
+            Setting::QueryMaxRows { rows: 100 },
+        ],
+    );
+}
+
+#[test]
+fn hosted_pending_denial_and_recovery_never_render_demo_profiles() {
+    let state = start_shared_app_state(Some(Box::new(Inventory(None))));
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (960.0, 640.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    assert!(rt.find("connections-empty").is_some());
+    assert!(rt.state.visible_connections().is_empty());
+    assert!(rt.state.host_workflows().is_empty());
+
+    let denied = "Not permitted to list connections";
+    rt.update(|state, _| {
+        state.deliver_host_job(AdapterDelivery::ConnectionsListed(Err(denied.into())))
+    });
+    rt.frame(0.1);
+    assert!(rt.find("main-load-retry").is_some());
+    assert_eq!(rt.state.connections_load_error.as_deref(), Some(denied));
+    assert!(rt.state.visible_connections().is_empty());
+
+    rt.update(|state, _| {
+        state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile()])))
+    });
+    rt.frame(0.2);
+    assert!(rt.state.connections_load_error.is_none());
+    assert_eq!(rt.state.visible_connections(), vec![profile()]);
+    assert!(rt.state.workspace.connections().is_empty());
+
+    rt.update(|state, _| {
+        state.deliver_host_job(AdapterDelivery::ConnectionsListed(Err(denied.into())))
+    });
+    rt.frame(0.3);
+    assert_eq!(
+        rt.state.visible_connections(),
+        vec![profile()],
+        "a failed refresh preserves the last real inventory"
+    );
+    assert!(rt.state.host_workflows().is_empty());
 }

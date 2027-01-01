@@ -41,7 +41,7 @@ pub(crate) use results::{
 pub use results::{FkBreadcrumb, QueryResultTab, StructureState, WidgetBarsState};
 
 crate::state_macros::state_with_defaults! {
-    pub struct AppState {
+    pub struct AppState(workspace: MemoryWorkspace = MemoryWorkspace::new()) {
         pub active: Section = Section::Connections,
         pub(crate) hub: crate::views::hub::Hub,
         pub(crate) settings_return_section: Option<Section>,
@@ -53,10 +53,10 @@ crate::state_macros::state_with_defaults! {
         pub(crate) query_editor_tabs: crate::query_editor_tabs::QueryEditorTabs,
         pub grid: DataGrid = DataGrid::new(),
         pub(crate) table_drafts: crate::workspace_state::table_drafts::TableDrafts,
-        pub workspace: MemoryWorkspace = MemoryWorkspace::new(),
+        pub workspace: MemoryWorkspace = workspace,
         /// All desktop operations go through the adapter.
         pub desktop: Box<dyn DesktopAdapter> = Box::new(UnimplementedAdapter),
-        /// Fall back to the in-memory list until the adapter first answers.
+        /// Only explicit demo state has profiles before a host answers.
         /// Preserve the last successful list if a refresh fails.
         pub desktop_connections: Option<Vec<ConnectionProfile>>,
         /// The adapter's last error, displayed on the connections page.
@@ -691,5 +691,11 @@ crate::state_macros::state_with_defaults! {
         /// The system appearance preference, updated by the root view so helpers
         /// like `dark_theme()` can fall back consistently when no theme is saved.
         pub system_dark: Cell<bool> = Cell::new(true),
+    }
+}
+
+impl AppState {
+    pub(crate) fn without_demo_data() -> Self {
+        Self::initialize(MemoryWorkspace::empty())
     }
 }

@@ -179,7 +179,7 @@ fn native_app(
         fonts: APP_FONTS,
         families: APP_FONT_FAMILIES,
         min_size: Some(WINDOW_MIN_SIZE),
-        ..AppSpec::new("DataZen", (1440.0, 900.0), init_state, view)
+        ..AppSpec::without_init("DataZen", (1440.0, 900.0), view)
     })
     .titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     #[cfg(target_os = "macos")]
@@ -189,12 +189,10 @@ fn native_app(
     ));
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let app = app.on_close_request(AppState::native_close_request);
-    // The spec's `init` is a plain fn pointer; `App::init` takes the closure
-    // that captured the host's adapter instead.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let opener = app.handle();
     app.init(move || {
-        let mut state = crate::bootstrap::start_main_window(Some(adapter));
+        let mut state = crate::bootstrap::start_main_window(adapter);
         state.query_tool.provider = provider;
         state.wapp_page_surface_host = wapp_page_host;
         if let Some(operation) = initial_tool {
@@ -226,16 +224,18 @@ fn native_app(
     .on_visibility(crate::shell_feedback::window_visibility)
 }
 
-/// The native demo starts with its in-memory adapter. The web build uses
-/// the shared bootstrap's default adapter until a host injects one.
+/// The standalone demo deliberately keeps its in-memory workspace.
+/// The server-backed Web entry uses `app_with_web_tool` instead.
 pub fn init_state() -> AppState {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        crate::bootstrap::start_main_window(Some(Box::new(DemoAdapter::default())))
+        let mut state = AppState::default();
+        state.desktop = Box::new(DemoAdapter::default());
+        crate::bootstrap::finish_startup(state)
     }
     #[cfg(target_arch = "wasm32")]
     {
-        crate::bootstrap::start_main_window(None)
+        crate::bootstrap::start_shared_app_state(None)
     }
 }
 

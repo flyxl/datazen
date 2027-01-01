@@ -2,11 +2,14 @@
 //! for ordinary records. Here an initializer overrides Default for one field,
 //! and the same platform gates apply to the declaration and construction.
 //! One optional type parameter lets a view store callbacks on a state
-//! without requiring that state itself to implement Default.
+//! without requiring that state itself to implement Default. An optional
+//! constructor input lets a host replace a default before any data is built.
 macro_rules! state_with_defaults {
     (
         $(#[$attr:meta])*
-        $visibility:vis struct $name:ident $(<$param:ident>)? {
+        $visibility:vis struct $name:ident $(<$param:ident>)?
+            $(($input:ident: $input_type:ty = $input_default:expr))?
+        {
             $(
                 $(#[doc = $doc:literal])*
                 $(#[cfg($cfg:meta)])?
@@ -25,6 +28,12 @@ macro_rules! state_with_defaults {
 
         impl $(<$param>)? Default for $name $(<$param>)? {
             fn default() -> Self {
+                Self::initialize($($input_default)?)
+            }
+        }
+
+        impl $(<$param>)? $name $(<$param>)? {
+            fn initialize($($input: $input_type)?) -> Self {
                 Self {
                     $(
                         $(#[cfg($cfg)])?

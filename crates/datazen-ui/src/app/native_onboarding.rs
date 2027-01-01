@@ -510,7 +510,7 @@ pub fn first_run(
     ready: impl FnOnce(AppHandle<AppState>) + Send + 'static,
 ) -> App<AppState> {
     let mut main = super::app_with_adapter(Box::new(datazen_ui_api::UnimplementedAdapter))
-        .init(AppState::default)
+        .init(AppState::without_demo_data)
         .windowless()
         .on_close(|state, tx| {
             if let Some(host) = state.wapp_page_surface_host.as_ref() {
@@ -571,7 +571,7 @@ pub fn first_run(
                     let handle = owner.clone();
                     owner.update(move |s, _| {
                         let (adapter, page_host) = adapter();
-                        *s = crate::bootstrap::start_main_window(Some(adapter));
+                        *s = crate::bootstrap::start_main_window(adapter);
                         s.wapp_page_surface_host = page_host;
                         s.set_native_app_handle(handle.clone());
                         #[cfg(target_os = "macos")]

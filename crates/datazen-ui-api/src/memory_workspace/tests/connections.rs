@@ -1,4 +1,4 @@
-use crate::{ConnectionDraft, MemoryWorkspace, WorkspaceApi};
+use crate::{ConnectionDraft, MemoryWorkspace, QueryApi, SettingsApi, WorkspaceApi};
 
 #[test]
 fn the_catalog_reports_three_levels_in_a_stable_order() {
@@ -73,4 +73,59 @@ fn replica_session_omits_the_demo_analytics_schema() {
     let session = workspace.session().unwrap();
     assert!(session.tables.contains(&"customers".to_owned()));
     assert!(!session.tables.contains(&"catalog".to_owned()));
+}
+
+#[test]
+fn only_demo_allocates_the_seeded_workspace() {
+    fn rows_profile(workspace: &MemoryWorkspace) -> (usize, usize, usize, usize) {
+        workspace
+            .tables
+            .iter()
+            .fold((0, 0, 0, 0), |(rows, cells, slots, bytes), (_, table)| {
+                (
+                    rows + table.rows.len(),
+                    cells + table.rows.iter().map(Vec::len).sum::<usize>(),
+                    slots
+                        + table.rows.capacity() * std::mem::size_of::<Vec<String>>()
+                        + table.rows.iter().map(Vec::capacity).sum::<usize>()
+                            * std::mem::size_of::<String>(),
+                    bytes
+                        + table
+                            .rows
+                            .iter()
+                            .flatten()
+                            .map(String::capacity)
+                            .sum::<usize>(),
+                )
+            })
+    }
+
+    let demo = MemoryWorkspace::new();
+    let mut hosted = MemoryWorkspace::empty();
+    let demo_rows = rows_profile(&demo);
+    assert_eq!((demo_rows.0, demo_rows.1), (101, 2122));
+    assert_eq!(
+        (
+            demo.connections.len(),
+            demo.tables.len(),
+            demo.workflows.len()
+        ),
+        (2, 3, 3),
+    );
+    assert_eq!(
+        (
+            hosted.connections.capacity(),
+            hosted.tables.capacity(),
+            hosted.workflows.capacity()
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(rows_profile(&hosted), (0, 0, 0, 0));
+    assert_eq!(hosted.read_settings(), demo.read_settings());
+    assert!(hosted.connect("local").is_err());
+    assert!(hosted.execute("SELECT 1").is_err());
+    println!(
+        "demo retained row payload: {} rows, {} cells, {} B row and cell slots, {} B UTF-8 capacity",
+        demo_rows.0, demo_rows.1, demo_rows.2, demo_rows.3,
+    );
 }

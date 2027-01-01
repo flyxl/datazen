@@ -71,6 +71,28 @@ impl Default for MemoryWorkspace {
 }
 
 impl MemoryWorkspace {
+    /// Host-backed state can use local UI defaults without seeing demo
+    /// profiles, relations, workflows or other business data.
+    pub fn empty() -> Self {
+        Self {
+            connections: Vec::new(),
+            session: None,
+            tables: Vec::new(),
+            open: None,
+            result_open: false,
+            applied_ddl: Vec::new(),
+            settings: vec![
+                Setting::Theme { dark: true },
+                Setting::TablePageSize { rows: 25 },
+                Setting::QueryMaxRows { rows: 100 },
+            ],
+            snippets: Vec::new(),
+            jobs: Vec::new(),
+            widgets: Vec::new(),
+            workflows: Vec::new(),
+        }
+    }
+
     fn queue_job(&mut self, format: String, range: String, detail: String) -> u64 {
         let job = self.jobs.last().map(|job| job.job + 1).unwrap_or(1);
         self.jobs.push(MemoryJob {
@@ -91,6 +113,7 @@ impl MemoryWorkspace {
             .any(|(_, table)| !table.staged.is_empty())
     }
 
+    /// The intentional demo workspace with browsable sample data.
     pub fn new() -> Self {
         let columns = vec![
             "id", "name", "city", "status", "note", "orders", "email", "country",
@@ -172,19 +195,7 @@ impl MemoryWorkspace {
                     host: None,
                 },
             ],
-            session: None,
             tables,
-            open: None,
-            result_open: false,
-            applied_ddl: Vec::new(),
-            settings: vec![
-                Setting::Theme { dark: true },
-                Setting::TablePageSize { rows: 25 },
-                Setting::QueryMaxRows { rows: 100 },
-            ],
-            snippets: Vec::new(),
-            jobs: Vec::new(),
-            widgets: Vec::new(),
             workflows: vec![
                 Workflow {
                     name: "weekly-report".into(),
@@ -199,6 +210,7 @@ impl MemoryWorkspace {
                     steps: vec!["backup".into(), "verify".into()],
                 },
             ],
+            ..Self::empty()
         }
     }
 }

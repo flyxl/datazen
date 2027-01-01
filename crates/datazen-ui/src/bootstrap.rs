@@ -1,12 +1,9 @@
 //! Port of `packages/frontend/src/bootstrap/startSharedApp.tsx` (host
 //! boundary follow-up F2; T046).
 //!
-//! The React bootstrap pulled the shared startup chain out of the desktop
-//! entry so a future web host could call the same function. The Rust
-//! mirror is the state-side chain both native entries share — the demo
-//! bin (`run`), the adapter-driven runs (`run_with_adapter`) and the
-//! live host's `app_with_adapter` all construct their first `AppState`
-//! through [`start_shared_app_state`]:
+//! Native, browser and standalone demo launchers share the startup chain.
+//! Only the demo initializes a sample workspace. Real Native and Web
+//! adapters own business data even before they can answer:
 //!
 //! 1. the adapter seam (the host's use-case bundle; the demo/unwired
 //!    fallback when none is given),
@@ -14,9 +11,8 @@
 //!    core built-in presentation contributions activate once at startup —
 //!    capability registration only, configuration loading stays with the
 //!    settings layer; never unregistered,
-//! 3. the connection sync — the Rust first-paint guarantee: the
-//!    connections page consults the adapter before the first frame, so
-//!    its answer (or its fixed error) is on the page from the start.
+//! 3. the connection sync before the first frame. Native can answer
+//!    synchronously; the browser can deliver its inventory later.
 //!
 //! # Known elisions (web-host machinery with no Rust counterpart)
 //!
@@ -45,32 +41,35 @@ use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 use datazen_ui_api::DesktopAdapter;
 
-/// The shared startup chain's state product: see the module header. The
-/// host bins pass their adapter; the demo passes `None` for the
-/// unwired/demo fallback.
+/// A real Native or Web adapter owns its data from the first frame.
+/// Only explicit demo/unwired callers pass `None`.
 pub fn start_shared_app_state(adapter: Option<Box<dyn DesktopAdapter>>) -> AppState {
-    let mut state = AppState::default();
-    if let Some(adapter) = adapter {
-        if let Some(version) = adapter.native_app_version() {
-            state.settings_content.note_app_version(&version);
-        }
-        state.desktop = adapter;
+    match adapter {
+        Some(adapter) => start_main_window(adapter),
+        None => finish_startup(AppState::default()),
+    }
+}
+
+/// Normal launches and the window handed off by first-run onboarding share
+/// this state. A host opening a specific tool can still select its own route.
+pub(crate) fn start_main_window(adapter: Box<dyn DesktopAdapter>) -> AppState {
+    let mut state = AppState::without_demo_data();
+    state.desktop = adapter;
+    finish_startup(state)
+}
+
+pub(crate) fn finish_startup(mut state: AppState) -> AppState {
+    if let Some(version) = state.desktop.native_app_version() {
+        state.settings_content.note_app_version(&version);
     }
     state.sync_native_theme_pack();
     // registerBundledValuePresentationContributions(): activation only
     // registers capability (design §6); the settings layer loads config.
     register_bundled_value_presentation_contributions(&mut state.value_presentation_registry);
     crate::data_grid::native_column_presentation::initialize(&mut state);
-    // The first-paint guarantee: the adapter is consulted before the
-    // first frame, not after.
+    // Ask the adapter before the first frame.
     state.sync_desktop_connections();
     state
-}
-
-/// Normal launches and the window handed off by first-run onboarding share the
-/// landing page. A host opening a specific tool can still select its own route.
-pub(crate) fn start_main_window(adapter: Option<Box<dyn DesktopAdapter>>) -> AppState {
-    start_shared_app_state(adapter)
 }
 
 /// The registry the shared chain installed (testing/inspection seam).
