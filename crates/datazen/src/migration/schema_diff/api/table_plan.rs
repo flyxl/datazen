@@ -5,13 +5,13 @@ use super::super::{
         normalize_dialect, uses_schema_scope, ColumnTypeOverride, PlanRequirement, SchemaDiffPlan,
     },
 };
+use super::table_catalog::read_plan_table_schema;
 use super::{
-    ensure_distinct_schema_scope, fetch_target_table_dependency_catalog, fetch_target_table_schema,
-    resolve_profile_table, schema_catalog_database, schema_catalog_scope, SchemaDiffAdapterHost,
-    SchemaDiffApiError, SchemaDiffEndpoint,
+    ensure_distinct_schema_scope, fetch_target_table_dependency_catalog, resolve_profile_table,
+    schema_catalog_database, schema_catalog_scope, SchemaDiffAdapterHost, SchemaDiffApiError,
+    SchemaDiffEndpoint,
 };
 use crate::shared::scope::OrganizationScope;
-use datazen_driver_api::{CatalogReader, LegacyCatalogReader};
 use std::collections::HashSet;
 
 /// 表级计划准备请求（source = desired → target）。
@@ -96,9 +96,6 @@ pub async fn prepare_table_plan(
     let src_handle = &source.handle;
     let tgt_driver = target.driver.as_ref();
     let tgt_handle = &target.handle;
-    // 表结构读取走窄契约，而不是整块驱动。
-    let src_catalog = LegacyCatalogReader::new(src_driver);
-    let tgt_catalog = LegacyCatalogReader::new(tgt_driver);
     let target_dependency_schema_scope = if uses_schema_scope(&tgt_config.database_type) {
         target_schema_scope.or(tgt_driver.default_schema())
     } else {
@@ -121,22 +118,10 @@ pub async fn prepare_table_plan(
         let src_table = resolve_profile_table(&src_config.database_type, table, source_schema);
         let tgt_table =
             resolve_profile_table(&tgt_config.database_type, target_table, target_schema);
-        let src_schema_snapshot = src_catalog
-            .get_table_schema(
-                src_handle,
-                &src_table,
-                schema_catalog_database(&src_config.database_type, src_config.database.as_deref()),
-                source_schema.or(src_config.schema.as_deref()),
-            )
-            .await?;
-        let tgt_schema_snapshot = fetch_target_table_schema(
-            tgt_driver,
-            tgt_handle,
-            &tgt_table,
-            tgt_config.database.as_deref().unwrap_or_default(),
-            target_schema.or(tgt_config.schema.as_deref()),
-        )
-        .await?;
+        let src_schema_snapshot =
+            read_plan_table_schema(source, &src_table, source_schema_scope, false).await?;
+        let tgt_schema_snapshot =
+            read_plan_table_schema(target, &tgt_table, target_schema_scope, true).await?;
         // DDL in the plan targets the target dialect, so the pair's table identifier must be
         // target-resolved. Using `table` here leaks the source's schema qualification into the
         // target DDL (e.g. `public.table` on MySQL) and breaks deploy.
@@ -155,14 +140,8 @@ pub async fn prepare_table_plan(
         // Target-only selection is an explicit destructive request. Read the
         // real target schema and fail closed if the selected table disappeared;
         // do not turn it into an empty source schema sentinel.
-        let tgt_schema_snapshot = tgt_catalog
-            .get_table_schema(
-                tgt_handle,
-                &tgt_table,
-                schema_catalog_database(&tgt_config.database_type, tgt_config.database.as_deref()),
-                target_schema.or(tgt_config.schema.as_deref()),
-            )
-            .await?;
+        let tgt_schema_snapshot =
+            read_plan_table_schema(target, &tgt_table, target_schema_scope, false).await?;
         if source_target_tables.contains(tgt_table.as_str()) {
             return Err(SchemaDiffApiError::Validation(format!(
                 "Table `{tgt_table}` cannot be selected as both a source table and target-only table"
@@ -237,7 +216,8 @@ pub async fn prepare_table_plan(
                     }
 
                     // 2. MySQL target: unbounded text columns default to pre-filled suggested VARCHAR(255)
-                    if tgt_is_mysql && super::super::plan::is_source_unbounded_text(&col.data_type) {
+                    if tgt_is_mysql && super::super::plan::is_source_unbounded_text(&col.data_type)
+                    {
                         return Ok("VARCHAR(255)".into());
                     }
 

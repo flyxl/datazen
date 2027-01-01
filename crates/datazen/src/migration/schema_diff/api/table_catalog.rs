@@ -3,7 +3,10 @@ use super::super::{
     object_selection::table_identities_from_catalog,
     types::{normalize_dialect, uses_schema_scope, SchemaDiffPlan},
 };
-use super::{is_table_missing_error, schema_catalog_database, SchemaDiffApiError};
+use super::{
+    is_table_missing_error, resolve_reviewed_table_snapshot, schema_catalog_database,
+    SchemaDiffApiError, SchemaDiffEndpoint,
+};
 use datazen_driver_api::{
     CatalogReader, ConnectionHandle, DatabaseDriver, LegacyCatalogReader, TableSchema,
 };
@@ -87,20 +90,28 @@ pub async fn fetch_target_table_schema(
     database: &str,
     schema: Option<&str>,
 ) -> Result<TableSchema, SchemaDiffApiError> {
-    // 表结构读取走窄契约，`driver_type()` 仍是驱动专属规则。
-    let catalog = LegacyCatalogReader::new(driver);
     let database = schema_catalog_database(&driver.driver_type(), Some(database));
-    match catalog
-        .get_table_schema(handle, table, database, schema)
+    read_catalog_schema(driver, handle, table, database, schema, Some(table)).await
+}
+
+async fn read_catalog_schema(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    relation: &str,
+    database: &str,
+    schema: Option<&str>,
+    missing_name: Option<&str>,
+) -> Result<TableSchema, SchemaDiffApiError> {
+    match LegacyCatalogReader::new(driver)
+        .get_table_schema(handle, relation, database, schema)
         .await
     {
         Ok(schema) => Ok(schema),
-        Err(e) => {
-            let msg = e.to_string();
-            if is_table_missing_error(&msg) {
+        Err(error) => match missing_name {
+            Some(table) if is_table_missing_error(&error.to_string()) => {
                 tracing::info!(%table, "target table does not exist, treating as empty schema");
                 Ok(TableSchema {
-                    table_name: table.to_string(),
+                    table_name: table.to_owned(),
                     columns: Vec::new(),
                     primary_keys: Vec::new(),
                     indexes: Vec::new(),
@@ -108,11 +119,69 @@ pub async fn fetch_target_table_schema(
                     check_constraints: Vec::new(),
                     table_options: datazen_driver_api::TableOptions::default(),
                 })
-            } else {
-                Err(SchemaDiffApiError::Driver(e))
             }
-        }
+            // Preserve the original optional-target vs mandatory-read error mapping.
+            Some(_) => Err(SchemaDiffApiError::Driver(error)),
+            None => Err(error.into()),
+        },
     }
+}
+
+/// A reviewed plan key is a DDL identity; catalog reads receive the raw
+/// relation and its namespace separately, just as review revalidation does.
+/// Only the paired target may use the existing missing-table sentinel.
+pub(super) async fn read_plan_table_schema(
+    endpoint: &SchemaDiffEndpoint,
+    plan_name: &str,
+    schema_scope: Option<&str>,
+    allow_missing_target: bool,
+) -> Result<TableSchema, SchemaDiffApiError> {
+    let config = &endpoint.config;
+    let database = config.database.as_deref().unwrap_or_default();
+    let resolved = plan_catalog_lookup(&config.database_type, plan_name, database, schema_scope)?;
+    let (relation, database, schema) = resolved.as_ref().map_or(
+        (plan_name, database, schema_scope),
+        |(relation, database, schema)| (relation.as_str(), database.as_str(), schema.as_deref()),
+    );
+    let driver = endpoint.driver.as_ref();
+    let database = if allow_missing_target {
+        schema_catalog_database(&driver.driver_type(), Some(database))
+    } else {
+        schema_catalog_database(&config.database_type, Some(database))
+    };
+    read_catalog_schema(
+        driver,
+        &endpoint.handle,
+        relation,
+        database,
+        schema,
+        allow_missing_target.then_some(plan_name),
+    )
+    .await
+}
+
+pub(super) fn plan_catalog_lookup(
+    dialect: &str,
+    plan_name: &str,
+    database: &str,
+    schema_scope: Option<&str>,
+) -> Result<Option<(String, String, Option<String>)>, SchemaDiffApiError> {
+    if !uses_schema_scope(dialect) {
+        return Ok(None);
+    }
+    let resolved = resolve_reviewed_table_snapshot(dialect, plan_name, database, schema_scope);
+    // Never let a legacy qualified name silently select another schema
+    // when the connection/request has an explicit authoritative scope.
+    if schema_scope
+        .map(str::trim)
+        .filter(|scope| !scope.is_empty())
+        .is_some_and(|scope| resolved.2.as_deref() != Some(scope))
+    {
+        return Err(SchemaDiffApiError::Validation(
+            "The selected table is outside the reviewed schema scope.".into(),
+        ));
+    }
+    Ok(Some(resolved))
 }
 
 pub async fn fetch_target_table_dependency_catalog(

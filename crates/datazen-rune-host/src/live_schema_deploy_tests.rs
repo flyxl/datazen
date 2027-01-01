@@ -831,18 +831,6 @@ fn postgres_compare_and_deploy_use_explicit_source_and_target_namespaces() {
             allow_destructive: false,
             include_indexes: true,
         };
-        let mut invalid = request.clone();
-        invalid.endpoints.target.sql_scope.as_mut().unwrap().engine = "mysql".into();
-        assert!(schema_objects::prepare(
-            &service, &registry, invalid, Default::default(),
-        ).await.is_err());
-        let slot = schema_objects::ReviewSlot::default();
-        let review = schema_objects::prepare(
-            &service, &registry, request.clone(), slot.clone(),
-        ).await.unwrap();
-        assert!(review.statements.iter().any(|statement| statement.sql.contains("wanted")));
-        assert!(review.statements.iter().all(|statement| !statement.sql.contains("decoy")));
-
         let columns = "SELECT table_schema || ':' || column_name FROM information_schema.columns
             WHERE table_schema IN ('public', 'qa_source', 'qa_target')
               AND table_name = 'entries' ORDER BY table_schema, ordinal_position";
@@ -854,6 +842,31 @@ fn postgres_compare_and_deploy_use_explicit_source_and_target_namespaces() {
             WHERE table_schema = 'qa_selected' AND table_name = 'entries' ORDER BY ordinal_position";
         assert_eq!(driver.query(&selected_handle, selected_columns).await.unwrap().rows,
             [vec![Some(Value::String("id".into()))]]);
+        let mut ambiguous = request.clone();
+        ambiguous.table_pairs[0].0 = "qa_source.entries".into();
+        assert!(schema_objects::prepare(
+            &service, &registry, ambiguous, Default::default(),
+        ).await.unwrap_err().contains("exact table name"));
+        let mut invalid = request.clone();
+        invalid.endpoints.target.sql_scope.as_mut().unwrap().engine = "mysql".into();
+        assert!(schema_objects::prepare(
+            &service, &registry, invalid, Default::default(),
+        ).await.is_err());
+        let slot = schema_objects::ReviewSlot::default();
+        let review = schema_objects::prepare(
+            &service, &registry, request.clone(), slot.clone(),
+        ).await.unwrap();
+        assert!(review.requirements.is_empty(), "{:?}", review.requirements);
+        assert_eq!(review.statements.len(), 1);
+        assert!(review.statements[0].sql.starts_with(
+            "ALTER TABLE \"qa_selected\".\"entries\" ADD COLUMN \"wanted\""
+        ), "{:?}", review.statements);
+        assert!(!review.statements[0].sql.contains("decoy"));
+        // Review and rejected ambiguous/scope requests must not write DDL.
+        assert_eq!(driver.query(&checker, columns).await.unwrap().rows, before);
+        assert_eq!(driver.query(&selected_handle, selected_columns).await.unwrap().rows,
+            [vec![Some(Value::String("id".into()))]]);
+
         let history = HistoryService::new(
             Arc::new(FileQueryHistory::open(&dir.path().join("query-history.json")).unwrap()),
             Arc::new(FileMigrationRuns::new(&dir.path().join("migration-runs.json"))),

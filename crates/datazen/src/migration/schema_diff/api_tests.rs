@@ -268,6 +268,35 @@ fn reviewed_relation_snapshot_uses_its_own_schema_scope() {
 }
 
 #[test]
+fn plan_catalog_lookup_separates_ddl_identity_without_rebinding_explicit_scope() {
+    use super::table_catalog::plan_catalog_lookup;
+    for dialect in ["postgresql", "postgres", "sqlserver"] {
+        for table in ["entries", "qa_selected.entries"] {
+            assert_eq!(
+                plan_catalog_lookup(dialect, table, "selected_db", Some("qa_selected")).unwrap(),
+                Some(("entries".into(), "selected_db".into(), Some("qa_selected".into())))
+            );
+        }
+        assert_eq!(
+            plan_catalog_lookup(dialect, "qa_selected.entries", "selected_db", None).unwrap(),
+            Some(("entries".into(), "selected_db".into(), Some("qa_selected".into())))
+        );
+        assert!(matches!(
+            plan_catalog_lookup(dialect, "qa_other.entries", "selected_db", Some("qa_selected")),
+            Err(SchemaDiffApiError::Validation(_))
+        ));
+    }
+    // Non-schema-scoped driver paths keep their previous arguments, including
+    // literal periods in SQLite names and database qualifiers in MySQL.
+    for dialect in ["mysql", "sqlite"] {
+        assert_eq!(
+            plan_catalog_lookup(dialect, "file.entries", "selected_db", None).unwrap(),
+            None
+        );
+    }
+}
+
+#[test]
 fn complete_target_dependency_catalog_rejects_new_relations_and_changed_foreign_keys() {
     let table = |name: &str| TableSchema {
         table_name: name.into(),

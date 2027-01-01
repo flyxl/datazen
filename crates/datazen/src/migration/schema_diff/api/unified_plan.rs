@@ -10,17 +10,16 @@ use super::super::{
     unified::build_unified_schema_diff_plan_with_source_scope,
 };
 use super::object_catalog::read_selected_object_catalog;
+use super::table_catalog::read_plan_table_schema;
 use super::{
     ensure_distinct_schema_scope, fetch_object_dependency_snapshot, fetch_object_snapshot,
-    fetch_target_table_dependency_catalog, fetch_target_table_schema, prepare_table_plan,
-    read_mysql_view_scope_context, read_target_object_catalog, read_target_table_identities,
-    resolve_profile_table, schema_catalog_database, schema_catalog_scope, PrepareTablePlanRequest,
-    SchemaDiffAdapterHost, SchemaDiffApiError, SchemaDiffEndpoint,
+    fetch_target_table_dependency_catalog, prepare_table_plan, read_mysql_view_scope_context,
+    read_target_object_catalog, read_target_table_identities, resolve_profile_table,
+    schema_catalog_database, schema_catalog_scope, PrepareTablePlanRequest, SchemaDiffAdapterHost,
+    SchemaDiffApiError, SchemaDiffEndpoint,
 };
 use crate::shared::scope::OrganizationScope;
-use datazen_driver_api::{
-    CatalogReader, DatabaseObject, LegacyCatalogReader, ObjectKind, SchemaMigration as _,
-};
+use datazen_driver_api::{DatabaseObject, ObjectKind, SchemaMigration as _};
 use std::collections::{BTreeSet, HashMap};
 
 /// 统一（表 + 对象）计划准备请求。
@@ -121,9 +120,6 @@ pub async fn prepare_unified_plan(
     let source_handle = &source.handle;
     let target_driver = target.driver.as_ref();
     let target_handle = &target.handle;
-    // 表结构读取走窄契约，而不是整块驱动。
-    let source_catalog_reader = LegacyCatalogReader::new(source_driver);
-    let target_catalog_reader = LegacyCatalogReader::new(target_driver);
     let target_dependency_schema_scope = if uses_schema_scope(&tgt_config.database_type) {
         target_schema_scope.or(target_driver.default_schema())
     } else {
@@ -195,14 +191,8 @@ pub async fn prepare_unified_plan(
             resolve_profile_table(&src_config.database_type, source_table, source_schema);
         let target_table =
             resolve_profile_table(&tgt_config.database_type, target_table, target_schema);
-        let source_schema_snapshot = source_catalog_reader
-            .get_table_schema(
-                source_handle,
-                &source_table,
-                schema_catalog_database(&src_config.database_type, src_config.database.as_deref()),
-                source_schema_scope,
-            )
-            .await?;
+        let source_schema_snapshot =
+            read_plan_table_schema(source, &source_table, source_schema_scope, false).await?;
         source_table_snapshots.push((source_table.clone(), source_schema_snapshot.clone()));
         let source_table_identity = table_identity_for_target(
             &source_table,
@@ -254,14 +244,8 @@ pub async fn prepare_unified_plan(
             type_dependency_usages,
             sequence_dependency_usages,
         });
-        let target_schema_snapshot = fetch_target_table_schema(
-            target_driver,
-            target_handle,
-            &target_table,
-            tgt_config.database.as_deref().unwrap_or_default(),
-            target_schema_scope,
-        )
-        .await?;
+        let target_schema_snapshot =
+            read_plan_table_schema(target, &target_table, target_schema_scope, true).await?;
         table_pairs.push((target_table, source_schema_snapshot, target_schema_snapshot));
     }
 
@@ -320,14 +304,7 @@ pub async fn prepare_unified_plan(
         .collect::<Vec<_>>();
     for table in &target_only_table_names {
         let table = resolve_profile_table(&tgt_config.database_type, table, target_schema);
-        let snapshot = target_catalog_reader
-            .get_table_schema(
-                target_handle,
-                &table,
-                schema_catalog_database(&tgt_config.database_type, tgt_config.database.as_deref()),
-                target_schema_scope,
-            )
-            .await?;
+        let snapshot = read_plan_table_schema(target, &table, target_schema_scope, false).await?;
         if table_pairs.iter().any(|(paired, _, _)| paired == &table) {
             return Err(SchemaDiffApiError::Validation(format!(
                 "Table `{table}` cannot be selected both as a source table and target-only table"
