@@ -3,9 +3,10 @@
 use std::fmt::Write;
 
 use super::export_text_outline::{ExportOutliner, OutlineError, TextPaths};
+use super::geometry::{anchor_y, edge_arrow};
 use super::{
-    anchor_y, edge_arrow, label_placement, rendered_edge_points, touched_read_only_ports,
-    GraphAnchor, GraphDecorations, GraphPalette, GraphSearchTone, GraphView,
+    label_placement, rendered_edge_points, touched_read_only_ports, GraphAnchor, GraphDecorations,
+    GraphPalette, GraphSearchTone, GraphView,
 };
 use crate::constants::{APP_FONTS, BUNDLED_FONT_FAMILIES};
 use rune::{tok::TextStyle, Color};
