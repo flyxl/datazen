@@ -14,11 +14,8 @@
 //! `struct-plan-preview` is React's `testId`; the rest are named after its
 //! elements (`struct-plan-header`, `struct-plan-warnings`, `struct-plan-statement-{i}`, ...).
 //!
-//! ## Local stand-ins (removal stage)
-//!
-//! No production host mounts this preview yet; the structure editor owns the
-//! plan. Every reusable item carries a per-item `#[allow(dead_code)]` with
-//! removal stage "drop when the structure editor host wires this preview".
+//! The connection-bound editor mounts this preview with the reviewed driver
+//! plan. Presentation never rewrites the plan used for execution.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -28,40 +25,33 @@ use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub const ROOT_KEY: &str = "struct-plan-preview";
 
-/// A host-owned projection: the plan plus a loading flag the React parent
-/// controls by mounting or not mounting this component.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructurePlanPreviewVm {
-    pub plan: StructureChangePlan,
+/// Borrow the driver plan. A create-table label is presentation only.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct StructurePlanPreviewVm<'a> {
+    pub plan: Option<&'a StructureChangePlan>,
     pub loading: bool,
+    pub summary_override: Option<&'a str>,
 }
 
-impl Default for StructurePlanPreviewVm {
-    fn default() -> Self {
-        Self {
-            plan: StructureChangePlan {
-                statements: Vec::new(),
-                warnings: None,
-            },
-            loading: false,
-        }
+impl StructurePlanPreviewVm<'_> {
+    pub fn statements(&self) -> &[PlanStatement] {
+        self.plan.map_or(&[], |plan| plan.statements.as_slice())
     }
-}
 
-impl StructurePlanPreviewVm {
+    fn warnings(&self) -> &[String] {
+        self.plan.map_or(&[], |plan| plan.warnings.as_slice())
+    }
+
     /// React's warnings block gate.
     pub fn has_warnings(&self) -> bool {
-        self.plan
-            .warnings
-            .as_ref()
-            .is_some_and(|warnings| !warnings.is_empty())
+        !self.warnings().is_empty()
     }
 
     /// React's statement-count line: `"{count} {t('structEditor.statements')}"`.
     pub fn count_text(&self) -> String {
         format!(
             "{} {}",
-            self.plan.statements.len(),
+            self.statements().len(),
             t("structEditor.statements")
         )
     }
@@ -82,7 +72,7 @@ pub type StructurePlanActionFn<S> = Rc<dyn Fn(&mut S, StructurePlanAction) + 'st
 
 /// Build the preview into `layer`.
 pub fn build<S: 'static>(
-    vm: &StructurePlanPreviewVm,
+    vm: &StructurePlanPreviewVm<'_>,
     on_action: &Option<StructurePlanActionFn<S>>,
     dark: bool,
     layer: &mut Vec<El>,
@@ -128,7 +118,7 @@ pub fn build<S: 'static>(
     );
 
     if vm.has_warnings() {
-        let warnings = vm.plan.warnings.as_ref().map_or(&[][..], |w| w.as_slice());
+        let warnings = vm.warnings();
         let mut block = layout::flexible_stack("struct-plan-warnings", 4.0)
             .mb(8.0)
             .px(16.0)
@@ -159,17 +149,22 @@ pub fn build<S: 'static>(
     let mut list = layout::flexible_stack("struct-plan-statements", 8.0)
         .px(16.0)
         .pb(12.0);
-    list.push_if(vm.plan.statements.is_empty(), || {
+    list.push_if(vm.statements().is_empty(), || {
         k.muted_text(t("structEditor.emptyPlan"), k.ty.body)
             .key("struct-plan-empty")
     });
-    for (at, stmt) in vm.plan.statements.iter().enumerate() {
-        list = list.child(statement_row(stmt, at, dark));
+    for (at, stmt) in vm.statements().iter().enumerate() {
+        list = list.child(statement_row(stmt, vm.summary_override, at, dark));
     }
     layer.push(root.child(list));
 }
 
-fn statement_row(stmt: &PlanStatement, at: usize, dark: bool) -> El {
+fn statement_row(
+    stmt: &PlanStatement,
+    summary_override: Option<&str>,
+    at: usize,
+    dark: bool,
+) -> El {
     let k = kit(dark);
     let risk_color = match stmt.risk {
         StatementRisk::Additive => k.c.success.fg,
@@ -186,7 +181,7 @@ fn statement_row(stmt: &PlanStatement, at: usize, dark: bool) -> El {
                         .key(format!("struct-plan-risk-text-{at}")),
                 )
                 .child(
-                    typography::body(k, stmt.summary.clone())
+                    typography::body(k, summary_override.unwrap_or(&stmt.summary).to_owned())
                         .key(format!("struct-plan-summary-{at}")),
                 ),
         )

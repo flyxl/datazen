@@ -225,12 +225,12 @@ fn every_contract_struct_constructs_with_all_fields_and_round_trips() {
     };
     let plan = StructureChangePlan {
         statements: vec![statement.clone()],
-        warnings: Some(vec!["verify".to_owned()]),
+        warnings: vec!["verify".to_owned()],
     };
     assert_eq!(plan.clone(), plan);
     assert_eq!(statement.risk.as_str(), "additive");
     assert_eq!(plan.statements[0].sql, statement.sql);
-    assert_eq!(plan.warnings.as_ref().map(|w| w.len()), Some(1));
+    assert_eq!(plan.warnings, vec!["verify"]);
 
     let capabilities = StructureCapabilities {
         create_table: true,

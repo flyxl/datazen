@@ -135,6 +135,37 @@ pub enum StatementRisk {
     Rewrite,
 }
 
+impl StatementRisk {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Additive => "additive",
+            Self::Destructive => "destructive",
+            Self::Rewrite => "rewrite",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "additive" => Some(Self::Additive),
+            "destructive" => Some(Self::Destructive),
+            "rewrite" => Some(Self::Rewrite),
+            _ => None,
+        }
+    }
+
+    pub const fn wire_str(self) -> &'static str {
+        self.as_str()
+    }
+
+    pub fn from_wire_str(value: &str) -> Option<Self> {
+        Self::from_str(value)
+    }
+
+    pub const fn is_risky(self) -> bool {
+        matches!(self, Self::Destructive | Self::Rewrite)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanStatement {

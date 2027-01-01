@@ -284,7 +284,7 @@ fn unsupported_loading_error_and_plan_preview_states() {
     let mut preview = vm(EditorMode::Create);
     preview.preview_plan = Some(StructureChangePlan {
         statements: Vec::new(),
-        warnings: None,
+        warnings: Vec::new(),
     });
     let mut rt = runtime(scene(preview, true), DESIGN);
     assert!(has_key(&rt, PLAN_KEY));
@@ -295,6 +295,28 @@ fn unsupported_loading_error_and_plan_preview_states() {
         .actions
         .borrow()
         .contains(&StructureEditorAction::ClosePreview));
+}
+
+#[test]
+fn native_create_preview_keeps_driver_plan_but_paints_localized_create_label() {
+    use datazen_ui::structure_editor::{PlanStatement, StatementRisk};
+    let plan = StructureChangePlan {
+        statements: vec![PlanStatement {
+            sql: "CREATE TABLE users(id INTEGER)".into(),
+            summary: "Driver-provided create description".into(),
+            risk: StatementRisk::Additive,
+        }],
+        warnings: vec!["Driver warning".into()],
+    };
+    let mut state = vm(EditorMode::Create);
+    state.require_preview = true;
+    state.preview_plan = Some(plan.clone());
+    let rt = runtime(scene(state, true), DESIGN);
+    assert_eq!(text(&rt, "struct-plan-summary-0"), t("structEditor.createTable"));
+    assert_eq!(text(&rt, "struct-plan-sql-0"), plan.statements[0].sql);
+    assert_eq!(text(&rt, "struct-plan-risk-text-0"), "additive");
+    assert_eq!(text(&rt, "struct-plan-warning-0"), "Driver warning");
+    assert_eq!(rt.state.vm.preview_plan.as_ref(), Some(&plan));
 }
 
 #[test]
@@ -336,7 +358,7 @@ fn geometry_both_sizes_both_palettes() {
             state.show_back_button = true;
             state.preview_plan = Some(StructureChangePlan {
                 statements: Vec::new(),
-                warnings: None,
+                warnings: Vec::new(),
             });
             state.error = "a fairly long failure message".to_owned();
             let rt = runtime(scene(state, dark), (w, h));

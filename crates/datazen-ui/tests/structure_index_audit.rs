@@ -135,19 +135,17 @@ fn column_patch_keeps_only_an_auto_generated_name() {
 
 #[test]
 fn plan_preview_empty_warnings_and_all_risk_labels() {
-    let mut p = StructurePlanPreviewVm::default();
-    p.plan.warnings = Some(Vec::new());
+    let empty = StructureChangePlan::default();
+    let p = StructurePlanPreviewVm { plan: Some(&empty), ..Default::default() };
     assert!(!p.has_warnings(), "audit: an empty warnings list is not a warnings block");
     for risk in [StatementRisk::Additive, StatementRisk::Destructive, StatementRisk::Rewrite] {
-        let p = StructurePlanPreviewVm {
-            plan: StructureChangePlan {
-                statements: vec![PlanStatement { sql: "SELECT 1".to_owned(), summary: "s".to_owned(), risk }],
-                warnings: None,
-            },
-            loading: false,
+        let plan = StructureChangePlan {
+            statements: vec![PlanStatement { sql: "SELECT 1".to_owned(), summary: "s".to_owned(), risk }],
+            warnings: Vec::new(),
         };
+        let p = StructurePlanPreviewVm { plan: Some(&plan), ..Default::default() };
         assert_eq!(p.count_text(), format!("1 {}", t("structEditor.statements")));
-        assert!(p.plan.statements[0].risk.as_str().len() > 0, "audit: risk label is a non-empty string");
+        assert!(p.statements()[0].risk.as_str().len() > 0, "audit: risk label is a non-empty string");
     }
 }
 

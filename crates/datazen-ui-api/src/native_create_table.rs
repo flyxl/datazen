@@ -29,11 +29,7 @@ pub struct Index {
     pub method: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Preview {
-    pub statements: Vec<String>,
-    pub warnings: Vec<String>,
-}
+pub use datazen_sql::schema::StructureChangePlan as Preview;
 
 pub type Reply = std::sync::mpsc::Receiver<Result<Preview, String>>;
 

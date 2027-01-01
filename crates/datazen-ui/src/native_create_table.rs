@@ -5,8 +5,7 @@ use crate::structure_editor::{
         build_structure_change_request, BuildStructureChangeRequestParams,
     },
     draft_defaults::{default_create_columns, empty_column_draft, empty_index_draft},
-    PlanStatement, StatementRisk, StructureCapabilities, StructureChangePlan,
-    StructureEditorUiConfig,
+    StructureCapabilities, StructureEditorUiConfig,
 };
 use crate::ui::button::KeyedButton;
 use crate::ui::layout::Flexible;
@@ -15,7 +14,7 @@ use crate::views::table_structure_editor::{
 };
 use crate::worker_reply;
 use datazen_ui_api::{
-    native_create_table::{Column, Index, Preview, Reply, Request, SetupReply},
+    native_create_table::{Column, Index, Reply, Request, SetupReply},
     NativeQueryToolTarget, TabKind,
 };
 use rune::{El, Tx};
@@ -274,20 +273,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     if let Some(result) = worker_reply::structure(&mut flow.preview, tx) {
         flow.draft.previewing = false;
         match result {
-            Ok(plan) => {
-                flow.draft.preview_plan = Some(StructureChangePlan {
-                    statements: plan
-                        .statements
-                        .into_iter()
-                        .map(|sql| PlanStatement {
-                            sql,
-                            summary: crate::i18n::t("structEditor.createTable").to_owned(),
-                            risk: StatementRisk::Additive,
-                        })
-                        .collect(),
-                    warnings: Some(plan.warnings),
-                })
-            }
+            Ok(plan) => flow.draft.preview_plan = Some(plan),
             Err(message) => flow.draft.error = message,
         };
         return true;
@@ -392,15 +378,7 @@ fn action(state: &mut AppState, action: StructureEditorAction) {
                 let Some(plan) = &flow.draft.preview_plan else {
                     return;
                 };
-                let reviewed = Preview {
-                    statements: plan
-                        .statements
-                        .iter()
-                        .map(|part| part.sql.clone())
-                        .collect(),
-                    warnings: plan.warnings.clone().unwrap_or_default(),
-                };
-                match state.desktop.submit_native_create_table(request, reviewed) {
+                match state.desktop.submit_native_create_table(request, plan.clone()) {
                     Ok(reply) => {
                         flow.draft.executing = true;
                         flow.submit = Some(reply);

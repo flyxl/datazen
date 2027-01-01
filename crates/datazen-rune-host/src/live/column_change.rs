@@ -133,13 +133,11 @@ pub(super) async fn apply(
     {
         return Err("The column plan or connection changed. Review the action again.".into());
     }
-    let statements = plan
-        .statements
-        .into_iter()
-        .map(|statement| statement.sql)
-        .collect::<Vec<_>>();
-    if let [sql] = statements.as_slice() {
-        return index_change::execute_plan(runtime, target, revision, relation.database, sql).await;
+    if let [statement] = plan.statements.as_slice() {
+        return index_change::execute_plan(
+            runtime, target, revision, relation.database, &statement.sql,
+        )
+        .await;
     }
     if driver.ddl_atomicity() != datazen_driver_api::DdlAtomicity::Transactional {
         return Err("This driver requires applying column changes individually.".into());
@@ -159,7 +157,7 @@ pub(super) async fn apply(
         ),
         "changeColumns",
         revision,
-        &statements,
+        &plan.statements,
     )
     .await
 }

@@ -1,6 +1,7 @@
 use datazen_ui_api::ports::{QueryPort, SchemaPort};
 use super::*;
 use datazen_ui_api::native_create_table::{Column, Index, Request};
+use datazen_driver_api::StatementRisk;
 
 #[test]
 fn preview_create_table_checks_live_scope_and_leaves_sqlite_unchanged() {
@@ -56,7 +57,9 @@ fn preview_create_table_checks_live_scope_and_leaves_sqlite_unchanged() {
     assert_eq!(preview.statements.len(), 2);
     let isolated = rusqlite::Connection::open_in_memory().unwrap();
     for statement in &preview.statements {
-        isolated.execute_batch(statement).unwrap();
+        assert_eq!(statement.risk, StatementRisk::Additive);
+        assert!(!statement.summary.is_empty());
+        isolated.execute_batch(&statement.sql).unwrap();
     }
     let primary_key: i64 = isolated
         .query_row(
@@ -75,8 +78,43 @@ fn preview_create_table_checks_live_scope_and_leaves_sqlite_unchanged() {
         .unwrap();
     assert_eq!(index_column, "id");
     assert_eq!(std::fs::read(&source).unwrap(), before);
+    for tamper in [
+        {
+            let mut changed = preview.clone();
+            changed.statements[0].sql.push_str(" -- changed");
+            changed
+        },
+        {
+            let mut changed = preview.clone();
+            changed.statements[0].risk = StatementRisk::Destructive;
+            changed
+        },
+        {
+            let mut changed = preview.clone();
+            changed.statements.swap(0, 1);
+            changed
+        },
+        {
+            let mut changed = preview.clone();
+            changed.warnings.push("changed warning".into());
+            changed
+        },
+    ] {
+        let error = adapter
+            .submit_native_create_table(request.clone(), tamper)
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error, "The table plan changed. Review the SQL again.");
+        assert_eq!(std::fs::read(&source).unwrap(), before);
+    }
+    // Display descriptions do not authorize SQL; the reviewed statement
+    // order, exact SQL, risk and warnings remain the execution identity.
+    let mut reviewed = preview;
+    reviewed.statements[0].summary = "Create table (localized label)".into();
     adapter
-        .submit_native_create_table(request.clone(), preview)
+        .submit_native_create_table(request.clone(), reviewed)
         .unwrap()
         .recv_timeout(Duration::from_secs(10))
         .unwrap()

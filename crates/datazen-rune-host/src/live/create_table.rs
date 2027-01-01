@@ -12,8 +12,8 @@ use datazen::execution::{
 };
 use datazen_driver_api::{BackupDialect, LegacyBackupDialect};
 use datazen_driver_api::{
-    StatementRisk, StructureChangeMode, StructureChangeRequest, StructureColumnDraft,
-    StructureIndexDraft,
+    PlanStatement, StatementRisk, StructureChangeMode, StructureChangeRequest,
+    StructureColumnDraft, StructureIndexDraft,
 };
 use datazen_ui_api::native_create_table::{Preview, Request, Setup};
 use std::sync::{Arc, Mutex};
@@ -192,14 +192,7 @@ pub(super) async fn preview(
     {
         return Err("The driver did not produce an additive create-table plan.".into());
     }
-    Ok(Preview {
-        statements: plan
-            .statements
-            .into_iter()
-            .map(|statement| statement.sql)
-            .collect(),
-        warnings: plan.warnings,
-    })
+    Ok(plan)
 }
 
 pub(super) async fn submit(
@@ -212,7 +205,16 @@ pub(super) async fn submit(
 ) -> Result<(), String> {
     let target = request.target.clone();
     let plan = preview(live, admission, request).await?;
-    if plan != reviewed {
+    // Review identity is the ordered SQL, risk and warnings. Driver summaries
+    // are explanatory text, not an executable part of the plan.
+    if plan.warnings != reviewed.warnings
+        || plan.statements.len() != reviewed.statements.len()
+        || plan
+            .statements
+            .iter()
+            .zip(&reviewed.statements)
+            .any(|(fresh, shown)| fresh.sql != shown.sql || fresh.risk != shown.risk)
+    {
         return Err("The table plan changed. Review the SQL again.".into());
     }
     let (driver, _) = live_target(live, admission, &target)?;
@@ -220,7 +222,7 @@ pub(super) async fn submit(
     if plan
         .statements
         .iter()
-        .any(|sql| dialect.split_restore_sql(sql).len() != 1)
+        .any(|statement| dialect.split_restore_sql(&statement.sql).len() != 1)
     {
         return Err("The create-table plan contains an invalid statement.".into());
     }
@@ -242,7 +244,7 @@ pub(super) async fn submit(
         )
         .await;
     }
-    let [sql] = plan.statements.as_slice() else {
+    let [statement] = plan.statements.as_slice() else {
         return Err("The table plan is empty.".into());
     };
     let context = crate::host_request_context();
@@ -264,7 +266,7 @@ pub(super) async fn submit(
                 expected_config_revision: Counter::new(revision),
                 call: CommandCall {
                     command: "execute".into(),
-                    input: serde_json::json!({ "sql": sql }),
+                    input: serde_json::json!({ "sql": statement.sql }),
                 },
                 idempotency_key: token.idempotency_key,
             },
@@ -292,7 +294,7 @@ pub(super) async fn submit_transaction(
     target: ExecutionTarget,
     purpose: &str,
     revision: u64,
-    statements: &[String],
+    statements: &[PlanStatement],
 ) -> Result<(), String> {
     let context = crate::host_request_context();
     let token = runtime
@@ -323,11 +325,11 @@ pub(super) async fn submit_transaction(
         execute_on_session(runtime, &handle, "execute", "BEGIN")
             .await
             .map_err(|_| "The table transaction could not begin.")?;
-        for sql in statements {
+        for statement in statements {
             if !admission.allows(live) {
                 return Err(STALE);
             }
-            execute_on_session(runtime, &handle, "execute", sql).await?;
+            execute_on_session(runtime, &handle, "execute", &statement.sql).await?;
         }
         execute_on_session(runtime, &handle, "execute", "COMMIT")
             .await

@@ -87,50 +87,7 @@ pub struct StructureEditorUiConfig {
     pub default_column_type: String,
 }
 
-crate::state_macros::named_enum! {
-    /// Mirror of `StatementRisk` (`'additive' | 'destructive' | 'rewrite'`).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum StatementRisk {
-        Additive => "additive",
-        Destructive => "destructive",
-        Rewrite => "rewrite",
-    }
-    /// The exact React string literal for this risk, used when the DDL warning
-    /// joins the de-duplicated risky statement labels.
-    pub fn as_str;
-    pub fn from_str;
-}
-
-impl StatementRisk {
-    /// Schema comparison and table editing use the same risk vocabulary.
-    pub fn wire_str(self) -> &'static str {
-        self.as_str()
-    }
-
-    pub fn from_wire_str(value: &str) -> Option<Self> {
-        Self::from_str(value)
-    }
-
-    /// The two risks `ddlApplyWarnings` treats as requiring confirmation.
-    pub fn is_risky(self) -> bool {
-        matches!(self, StatementRisk::Destructive | StatementRisk::Rewrite)
-    }
-}
-
-/// Mirror of `PlanStatement` (`{ sql, summary, risk }`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlanStatement {
-    pub sql: String,
-    pub summary: String,
-    pub risk: StatementRisk,
-}
-
-/// Mirror of `StructureChangePlan` (`{ statements, warnings? }`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StructureChangePlan {
-    pub statements: Vec<PlanStatement>,
-    pub warnings: Option<Vec<String>>,
-}
+pub use datazen_sql::schema::{PlanStatement, StatementRisk, StructureChangePlan};
 
 /// The subset of `DatabaseTypeMeta` read by `canOpenStructureEditor`.
 #[derive(Debug, Clone, PartialEq, Eq)]

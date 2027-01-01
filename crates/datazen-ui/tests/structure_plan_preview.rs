@@ -18,7 +18,8 @@ const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
 struct Scene {
-    vm: StructurePlanPreviewVm,
+    plan: StructureChangePlan,
+    loading: bool,
     actions: Rc<RefCell<Vec<StructurePlanAction>>>,
     dark: bool,
 }
@@ -31,22 +32,19 @@ fn stmt(risk: StatementRisk) -> PlanStatement {
     }
 }
 
-fn vm() -> StructurePlanPreviewVm {
-    StructurePlanPreviewVm {
-        plan: StructureChangePlan {
-            statements: vec![
-                stmt(StatementRisk::Additive),
-                stmt(StatementRisk::Destructive),
-                stmt(StatementRisk::Rewrite),
-            ],
-            warnings: Some(vec!["lossy".to_owned()]),
-        },
-        loading: false,
+fn plan() -> StructureChangePlan {
+    StructureChangePlan {
+        statements: vec![
+            stmt(StatementRisk::Additive),
+            stmt(StatementRisk::Destructive),
+            stmt(StatementRisk::Rewrite),
+        ],
+        warnings: vec!["lossy".to_owned()],
     }
 }
 
-fn scene(vm: StructurePlanPreviewVm, dark: bool) -> Scene {
-    Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
+fn scene(plan: StructureChangePlan, dark: bool) -> Scene {
+    Scene { plan, loading: false, actions: Rc::new(RefCell::new(Vec::new())), dark }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
@@ -54,7 +52,16 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let on_action: Option<StructurePlanActionFn<Scene>> =
         Some(Rc::new(move |_st, action| actions.borrow_mut().push(action)));
     let mut layer = Vec::new();
-    build(&s.vm, &on_action, s.dark, &mut layer);
+    build(
+        &StructurePlanPreviewVm {
+            plan: Some(&s.plan),
+            loading: s.loading,
+            ..Default::default()
+        },
+        &on_action,
+        s.dark,
+        &mut layer,
+    );
     col().w_full().h_full().children(layer)
 }
 
@@ -90,7 +97,9 @@ fn click(rt: &mut Runtime<Scene>, key: &str) {
 
 #[test]
 fn helpers_follow_react_contracts() {
-    let state = vm();
+    let plan = plan();
+    let state = StructurePlanPreviewVm { plan: Some(&plan), ..Default::default() };
+    assert!(std::ptr::eq(state.statements().as_ptr(), plan.statements.as_ptr()));
     assert!(state.has_warnings());
     assert_eq!(state.count_text(), format!("3 {}", t("structEditor.statements")));
     assert!(StructurePlanPreviewVm::risk_is_destructive(StatementRisk::Destructive));
@@ -102,7 +111,7 @@ fn helpers_follow_react_contracts() {
 
 #[test]
 fn header_warnings_and_statements_render() {
-    let rt = runtime(scene(vm(), true), DESIGN);
+    let rt = runtime(scene(plan(), true), DESIGN);
     assert!(has_key(&rt, ROOT_KEY));
     assert_eq!(text(&rt, "struct-plan-title"), t("common.sqlPreview"));
     assert_eq!(text(&rt, "struct-plan-close"), t("common.close"));
@@ -120,18 +129,18 @@ fn header_warnings_and_statements_render() {
 
 #[test]
 fn empty_loading_and_close_states() {
-    let empty = runtime(scene(StructurePlanPreviewVm::default(), false), MIN);
+    let empty = runtime(scene(StructureChangePlan::default(), false), MIN);
     assert!(has_key(&empty, "struct-plan-empty"));
     assert_eq!(text(&empty, "struct-plan-empty"), t("structEditor.emptyPlan"));
     assert!(!has_key(&empty, "struct-plan-warnings"));
 
-    let mut loading = StructurePlanPreviewVm::default();
+    let mut loading = scene(StructureChangePlan::default(), true);
     loading.loading = true;
-    let rt = runtime(scene(loading, true), MIN);
+    let rt = runtime(loading, MIN);
     assert!(has_key(&rt, "struct-plan-loading"));
     assert_eq!(text(&rt, "struct-plan-loading-text"), t("common.loading"));
 
-    let mut rt = runtime(scene(vm(), true), DESIGN);
+    let mut rt = runtime(scene(plan(), true), DESIGN);
     click(&mut rt, "struct-plan-close");
     assert_eq!(*rt.state.actions.borrow(), vec![StructurePlanAction::Close]);
 }
@@ -140,7 +149,7 @@ fn empty_loading_and_close_states() {
 fn geometry_both_sizes_both_palettes() {
     for (w, h) in [MIN, DESIGN] {
         for dark in [true, false] {
-            let rt = runtime(scene(vm(), dark), (w, h));
+            let rt = runtime(scene(plan(), dark), (w, h));
             for el in rt.elements().into_iter().filter(|e| !e.exiting) {
                 let [x, y, ew, eh] = el.rect;
                 assert!(x >= -0.5 && x + ew <= w + 0.5, "{w}x{h} dark={dark}: {:?} {:?} horizontal", el.key, el.rect);

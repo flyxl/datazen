@@ -437,8 +437,10 @@ pub fn build<S: 'static>(
     if let Some(plan) = vm.preview_plan.as_ref() {
         let mut plan_layer = Vec::new();
         let plan_vm = StructurePlanPreviewVm {
-            plan: plan.clone(),
+            plan: Some(plan),
             loading: false,
+            summary_override: (vm.require_preview && vm.mode == EditorMode::Create)
+                .then(|| t("structEditor.createTable")),
         };
         let plan_action: Option<StructurePlanActionFn<S>> = {
             let callback = on_action.clone();
