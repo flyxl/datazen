@@ -263,6 +263,11 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         request_id: u64,
         draft: &ConnectionDraft,
     ) -> ConnectionMutationStart<()> {
+        if !self.mailbox.driver_catalog.borrow().contains_key(&draft.engine) {
+            return ConnectionMutationStart::Complete(Err(
+                "This connection driver is not offered by the current server.".into(),
+            ));
+        }
         let (host, port) = match draft.network_endpoint() {
             Ok(endpoint) => endpoint,
             Err(error) => return ConnectionMutationStart::Complete(Err(error.into())),

@@ -579,7 +579,7 @@ impl AppState {
             engine => engine,
         }
         .to_owned();
-        if (!demo_fallback || !engines.is_empty()) && !engines.contains(&engine) {
+        if !engines.is_empty() && !engines.contains(&engine) {
             self.connection_error = Some(format!(
                 "the host links {} — '{engine}' is not among them",
                 engines.join(", ")
