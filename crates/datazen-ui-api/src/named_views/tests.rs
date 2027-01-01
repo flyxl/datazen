@@ -286,3 +286,64 @@ fn scope_filtering_compares_fields_even_when_names_contain_key_delimiters() {
     assert_ne!(view.scope, other);
     assert!(views_for_scope(&[view], &other).is_empty());
 }
+
+#[test]
+fn saved_view_import_keeps_typed_operands_dates_and_optional_defaults() {
+    let zone = "2027-01-01T17:30:00.123456789+05:30";
+    let filters = json!([
+        {"column": "total", "operator": "eq", "value": i64::MIN},
+        {"column": "when", "operator": "lt", "connector": "and", "value": zone},
+        {"column": "doc", "operator": "jsonContains", "connector": "or", "value": {
+            "id": u64::MAX, "marker": {"$datazenType":"bytes","encoding":"hex","value":"4143"},
+            "mixed": [null, "雪", [65, 67]]
+        }},
+        {"column": "nullable", "operator": "isNull", "value": null},
+    ]);
+    let sorts = json!([{"column": "when", "descending": true}]);
+    let input = json!({"version": 1, "exportedAt": false, "views": [{
+        "id": "named-1", "name": "Été", "scope": {"connectionId": "real-fixture", "database": "", "table": "a.b"},
+        "filters": filters, "filterLogic": "or", "sorts": sorts,
+        "visibleColumns": ["when", false], "columnOrder": ["doc", "when"],
+        "createdAt": zone, "updatedAt": null, "isDefault": true,
+    }]});
+    let output = parse_named_view_export(&input.to_string(), NOW).unwrap();
+    let mut wire_filters = filters;
+    wire_filters[3].as_object_mut().unwrap().remove("value");
+    let wire = json!({"version":1,"exportedAt":NOW,"views":[{
+        "id":"named-1","name":"Été","scope":{"connectionId":"real-fixture","database":"","schema":null,"table":"a.b"},
+        "filters":wire_filters,"filterLogic":"or","rawWhere":null,"sorts":sorts,"visibleColumns":null,
+        "columnOrder":["doc","when"],"createdAt":zone,"updatedAt":null,"isDefault":true
+    }]});
+    assert_eq!(serde_json::to_value(&output).unwrap(), wire);
+    let reloaded = parse_named_view_export(&serde_json::to_string(&output).unwrap(), NOW).unwrap();
+    assert_eq!(reloaded, output);
+}
+
+#[test]
+fn saved_view_import_keeps_invalid_conditions_as_all_file_errors() {
+    let saved = json!({"id":"v","name":"valid","scope":{"connectionId":"c","table":"t"},
+        "filters":[],"sorts":[],"filterLogic":"and"});
+    for (field, replacement) in [
+        (
+            "filters",
+            json!([{"column":"c","operator":"notYetKnown","value":1}]),
+        ),
+        (
+            "filters",
+            json!([{"column":"c","operator":"eq","connector":"xor"}]),
+        ),
+        ("filters", json!({"column":"c","operator":"isNull"})),
+        ("sorts", json!([{"column":"c"}])),
+        ("sorts", json!([{"column":"c","descending":"false"}])),
+        ("scope", json!(["c", "t"])),
+        ("filterLogic", json!("AND")),
+    ] {
+        let mut malformed = saved.clone();
+        malformed[field] = replacement;
+        let input = json!({"version":1,"views":[saved,malformed]});
+        assert_eq!(
+            parse_named_view_export(&input.to_string(), NOW).unwrap_err(),
+            "The file holds a view that is not a saved view."
+        );
+    }
+}
