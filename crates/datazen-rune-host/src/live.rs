@@ -121,6 +121,8 @@ mod navigator_values;
 mod sql_jobs;
 mod table_filters;
 mod table_schema_receipt;
+#[cfg(target_os = "linux")]
+mod toolbar_archive;
 mod toolbar_clear;
 mod worker_startup;
 use live_table_targets::LiveTableTargets;
@@ -907,39 +909,6 @@ impl QueuedSqlAdmission {
             }
         }
     }
-}
-
-#[cfg(target_os = "linux")]
-fn toolbar_history_session_database(
-    live: &Mutex<LiveSession>,
-    requested_connection: &str,
-    owner: Option<&QueuedSqlOwner>,
-) -> Result<Option<String>, datazen_ui_api::ToolbarQueryHistorySearchError> {
-    use datazen_ui_api::ToolbarQueryHistorySearchError::SessionChanged;
-    let owner = owner
-        .filter(|scope| scope.connection == requested_connection)
-        .ok_or(SessionChanged)?;
-    let session = live.lock().map_err(|_| SessionChanged)?;
-    if QueuedSqlAdmission::snapshot(&session).as_ref() != Some(owner) {
-        return Err(SessionChanged);
-    }
-    Ok(session.database.clone())
-}
-
-#[cfg(target_os = "linux")]
-fn toolbar_favorites_owner(
-    live: &Mutex<LiveSession>,
-) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
-    let admission = QueuedSqlAdmission::capture(live);
-    let token = admission.attachment_digest(b"datazen-native-toolbar-favorites-owner-v1")?;
-    let QueuedSqlAdmission::ExactSql(Some(owner)) = admission else {
-        return None;
-    };
-    Some(datazen_ui_api::ToolbarFavoritesOwner {
-        connection_id: owner.connection,
-        session_generation: owner.generation,
-        attachment_token: token,
-    })
 }
 
 /// An ordinary query explicitly targeted by the live editor. Carry the
@@ -2814,30 +2783,9 @@ impl LiveAdapter {
                         }
                         HostJob::SearchToolbarQueryHistory { generation, request, owner } => {
                             #[cfg(target_os = "linux")]
-                            let result = (|| {
-                                use crate::history::toolbar_search::ToolbarHistorySearch;
-                                use datazen_ui_api::ToolbarQueryHistorySearchError::{InvalidSearch, SessionChanged};
-                                let request = request.ok_or(InvalidSearch)?;
-                                let current_database = toolbar_history_session_database(
-                                    &worker_session, &request.connection_id, owner.as_ref(),
-                                )?;
-                                // The database is only a filter on cached records. Do not
-                                // hold a session guard across the read; verify ownership again.
-                                let result = worker_query_history.toolbar_history_page(&ToolbarHistorySearch {
-                                    connection_id: &request.connection_id,
-                                    scope: request.scope,
-                                    selected_database: request.selected_database.as_deref()
-                                        .or(current_database.as_deref()),
-                                    search: &request.search,
-                                });
-                                let after = toolbar_history_session_database(
-                                    &worker_session, &request.connection_id, owner.as_ref(),
-                                )?;
-                                if request.selected_database.is_none() && after != current_database {
-                                    return Err(SessionChanged);
-                                }
-                                result
-                            })();
+                            let result = toolbar_archive::search(
+                                &worker_session, &worker_query_history, request, owner.as_ref(),
+                            );
                             #[cfg(not(target_os = "linux"))]
                             let result = {
                                 let _ = (request, owner);
@@ -2847,38 +2795,9 @@ impl LiveAdapter {
                         }
                         HostJob::ReadToolbarFavorites { generation, owner, store } => {
                             #[cfg(target_os = "linux")]
-                            let result = (|| {
-                                use crate::favorites::toolbar_snapshot::ReadError;
-                                use datazen_ui_api::ToolbarFavoritesError as Error;
-                                let owner = owner.ok_or(Error::SessionChanged)?;
-                                if toolbar_favorites_owner(&worker_session).as_ref() != Some(&owner) {
-                                    return Err(Error::SessionChanged);
-                                }
-                                if !Arc::ptr_eq(&worker_favorites, &store) {
-                                    return Err(Error::RootChanged);
-                                }
-                                // Only this worker opens the immutable configured store root.
-                                // Its scanner checks the anchored node again before publishing.
-                                let read = store.toolbar_snapshot(&owner.connection_id);
-                                if toolbar_favorites_owner(&worker_session).as_ref() != Some(&owner) {
-                                    return Err(Error::SessionChanged);
-                                }
-                                if !Arc::ptr_eq(&worker_favorites, &store) {
-                                    return Err(Error::RootChanged);
-                                }
-                                let (root_instance, rows) = read.map_err(|error| match error {
-                                    ReadError::Unavailable => Error::Unavailable,
-                                    ReadError::Invalid => Error::Invalid,
-                                    ReadError::Bounds => Error::Bounds,
-                                    ReadError::Changed => Error::Changed,
-                                    ReadError::RootChanged => Error::RootChanged,
-                                })?;
-                                Ok(datazen_ui_api::ToolbarFavoritesSnapshot {
-                                    owner,
-                                    root_instance,
-                                    rows,
-                                })
-                            })();
+                            let result = toolbar_archive::favorites(
+                                &worker_session, &worker_favorites, owner, &store,
+                            );
                             #[cfg(not(target_os = "linux"))]
                             let result = {
                                 let _ = (owner, store);

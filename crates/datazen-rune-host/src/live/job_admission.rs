@@ -2,7 +2,7 @@
 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
 use super::legacy_dashboard_report;
 #[cfg(target_os = "linux")]
-use super::toolbar_favorites_owner;
+use super::toolbar_archive::favorites_owner;
 use super::{
     dashboard_rules, effective_native_row_count_mode, native_requested_row_count,
     native_table_default_order, retained_kv, toolbar_clear, AdapterJob, DesktopAdapter, HostJob,
@@ -291,7 +291,7 @@ impl LiveAdapter {
             }
             AdapterJob::ReadToolbarFavorites { generation, owner } => {
                 #[cfg(target_os = "linux")]
-                let owner = (toolbar_favorites_owner(&self.session).as_ref() == Some(&owner))
+                let owner = (favorites_owner(&self.session).as_ref() == Some(&owner))
                     .then_some(owner);
                 #[cfg(not(target_os = "linux"))]
                 let owner = {
