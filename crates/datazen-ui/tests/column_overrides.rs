@@ -238,7 +238,7 @@ fn save_failure_keeps_the_session_entry() {
     };
     let (outcome, session) = run_save(&stored, Some(source_base()), "epoch_ms", &custom_ms(), true);
     assert_eq!(outcome.result, Err(SaveColumnOverrideReason::SaveFailed));
-    assert!(outcome.persisted.is_some());
+    assert_eq!(outcome.persisted, Some(custom_ms()));
     // The session entry survives: the user's fresh choice is not lost.
     assert_eq!(
         session.state().overrides.get(&key_for("epoch_ms")),
@@ -286,7 +286,10 @@ fn save_refusal_matrix_never_touches_persistence_or_session() {
     assert!(session.state().overrides.is_empty());
 
     // invalid override (illegal custom options; bogus modes fail at the
-    // serde boundary)
+    // serde boundary independently of the actual save path)
+    assert!(
+        serde_json::from_value::<ColumnPresentationOverride>(json!({"mode":"bogus"})).is_err()
+    );
     let invalid_custom = ColumnPresentationOverride::Custom {
         renderer_id: "datazen.timestamp".to_string(),
         options: json!({
