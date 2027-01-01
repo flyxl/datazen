@@ -54,3 +54,56 @@ driver's `table_transport` live cases also compare the old command wire and
 the typed path on pool and retained handles, including two catalogs with the
 same relation name and protocol NULL versus JSON null. This does not add
 coverage for MariaDB or replace the driver line-coverage gate.
+
+### Table transport microbenchmark
+
+Use the [shared benchmark runner](../../../../scripts/rune-loc/bench-inline-table.py)
+with the same MySQL Community binaries as this E2E suite. From the repository
+root, this example builds the driver and reuses the existing loopback fixture:
+
+```sh
+cargo build --locked -p datazen-driver-mysql
+export BENCH_MYSQL_BIN=/path/to/verified/mysql/bin
+PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+Mysql = runpy.run_path("crates/drivers/mysql/e2e/coverage.py")["Mysql"]
+with tempfile.TemporaryDirectory(prefix="mysql-table-transport-") as tmp:
+    directory = Path(tmp)
+    mysql = Mysql(Path(os.environ["BENCH_MYSQL_BIN"]), directory, directory, os.environ)
+    try:
+        mysql.start()
+        subprocess.run(["python3", "scripts/rune-loc/bench-inline-table.py",
+                        "--driver", "mysql", "--output", "target/mysql-table-transport"],
+                       env=mysql.test_env(), check=True)
+    finally:
+        mysql.stop()
+PY
+```
+
+The conversion stage uses the same already-decoded MySQL rows on both paths,
+asserts equal output for the sample, and compares the legacy table decoder
+pinned to `8fe57118c7aa7985c24e353a3ffb3926e9cbb7b7` with the typed transfer.
+The SQL stage adds identical loopback queries on the candidate's shared
+executor. Both exclude setup, copying the conversion sample, and UI.
+
+Example on the same Linux x86-64 host, MySQL Community 8.4.13, Rust 1.101.0,
+and candidate code `3d019be76d2c2d38f65b9a8848d66aab5db0a105`:
+
+| Stage | Sample | Legacy p50 | Typed p50 |
+| --- | --- | ---: | ---: |
+| Conversion only | 10,000 rows × 8 mixed scalars | 8.621831 ms | 0.000771 ms |
+| SQL and conversion | 1,000 rows × 8 mixed scalars | 28.108105 ms | 26.623707 ms |
+| SQL and conversion | 128 rows with 4 KiB binary per row | 57.548138 ms | 6.924742 ms |
+
+The first sample had 80,132→2 allocation/reallocation requests
+(7,413,989→464 requested bytes). These are not peak memory counts. The SQL
+mixed-sample p95 rose in this run (44.625→64.127 ms); the benchmark is a local
+transfer measurement, not a tail-latency, UI, or application-wide claim.
+A repeat of the documented command measured p50 8.540→0.0024 ms for the
+10,000-row conversion, 33.976→25.456 ms for the mixed SQL batch, and
+61.946→6.798 ms for the binary SQL batch.

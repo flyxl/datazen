@@ -1,8 +1,8 @@
 """Compare the legacy JSON artifact and typed row transfer, without a UI.
 
 First build the selected driver or datazen-native with the same Rust toolchain.
-SQLite uses an in-memory database. PostgreSQL requires TEST_PG_* for a marked
-loopback datazen_e2e fixture and also measures SQL plus row transfer. The two
+SQLite uses an in-memory database. PostgreSQL and MySQL require TEST_PG_* or
+TEST_MYSQL_* for a marked loopback fixture and also measure SQL plus row transfer. The two
 CSV files separate timings from allocation counts/aggregate requested bytes.
 """
 import argparse
@@ -13,7 +13,7 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", required=True, type=Path)
-parser.add_argument("--driver", choices=("sqlite", "postgres"), default="sqlite")
+parser.add_argument("--driver", choices=("sqlite", "postgres", "mysql"), default="sqlite")
 parser.add_argument("--target-dir", type=Path, default=Path(os.getenv("CARGO_TARGET_DIR", "target")))
 args = parser.parse_args()
 r = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
@@ -23,6 +23,7 @@ work.mkdir(parents=True, exist_ok=True)
 base = {
     "sqlite": "3dd7d2ad69ad404da3dbfba1028a2d8735f18155",
     "postgres": "89cb2d6a1185f8fe081523add9cb1525a86f6d4b",
+    "mysql": "8fe57118c7aa7985c24e353a3ffb3926e9cbb7b7",
 }[args.driver]
 core = "crates/datazen/src/table_browsing/api.rs"
 
@@ -63,10 +64,10 @@ def main():
     source = ('use std::{collections::BTreeMap, hint::black_box};\n'
        '#[cfg(not(count_allocations))] use std::time::Instant;\n'
        'use datazen_driver_api::{DatabaseDriver, MultiQueryResult, SqlTarget, Value};\n'
-       '#[cfg(not(pg))] use datazen_driver_api::VERIFIED_SQL_NULLS;\n'
+       '#[cfg(sqlite)] use datazen_driver_api::VERIFIED_SQL_NULLS;\n'
        'use serde_json::{json, Value as Json};\n'
        'type TableRows = BTreeMap<u64, Vec<Vec<Option<Value>>>>;\n'
-       '#[cfg(pg)] type StatementRows = TableRows;\n'
+       '#[cfg(not(sqlite))] type StatementRows = TableRows;\n'
        'enum TableReadError { Validation(String) }\n'
        + decoder + r"""
 fn legacy(result: MultiQueryResult) -> TableRows {
@@ -75,7 +76,7 @@ fn legacy(result: MultiQueryResult) -> TableRows {
     """ + decode + r""".unwrap_or_else(|TableReadError::Validation(message)| panic!("{message}"))
 }
 fn typed(result: MultiQueryResult) -> TableRows {
-    #[cfg(not(pg))] let mut result = result;
+    #[cfg(sqlite)] let mut result = result;
 """ + normalize + r"""
     let project = """ + project.replace("|result|", "|result: MultiQueryResult|") + r""";
     project(result)
@@ -133,56 +134,76 @@ fn measure(samples: &MultiQueryResult, f: fn(MultiQueryResult)->TableRows) -> (f
 }
 fn main() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-        #[cfg(not(pg))]
-        let driver = datazen_driver_sqlite::SqliteDriver::new();
-        #[cfg(not(pg))]
-        let config = serde_json::from_value(json!({
-            "id":"bench", "name":"bench","databaseType":"sqlite","database":":memory:","maxPoolSize":1
-        })).unwrap();
-        #[cfg(pg)]
-        let driver = datazen_driver_postgres::PostgresDriver::new();
-        #[cfg(pg)]
-        let config = {
-            let required = |key| std::env::var(key).unwrap_or_else(|_| panic!("Missing {key}"));
-            assert_eq!(required("TEST_PG_HOST"), "127.0.0.1");
-            assert_eq!(required("TEST_PG_DATABASE"), "datazen_e2e");
-            serde_json::from_value(json!({
-                "id":"bench","name":"bench","databaseType":"postgresql",
-                "host":required("TEST_PG_HOST"),"port":required("TEST_PG_PORT").parse::<u16>().unwrap(),
-                "database":required("TEST_PG_DATABASE"),"username":required("TEST_PG_USER"),
-                "password":required("TEST_PG_PASSWORD"),"maxPoolSize":1,"sslMode":"disable","readOnly":true
-            })).unwrap()
+        #[cfg(sqlite)]
+        let (driver, config, target) = (
+            datazen_driver_sqlite::SqliteDriver::new(),
+            json!({"id":"bench","name":"bench","databaseType":"sqlite","database":":memory:","maxPoolSize":1}),
+            SqlTarget::default(),
+        );
+        #[cfg(postgres)]
+        let (driver, prefix, engine, database, schema, marker_query, marker) = (
+            datazen_driver_postgres::PostgresDriver::new(), "TEST_PG", "postgresql",
+            "datazen_e2e", Some("public"), "SELECT marker FROM public.rune_e2e_fixture",
+            "datazen-rune-disposable".to_string(),
+        );
+        #[cfg(mysql)]
+        let (driver, prefix, engine, database, schema, marker_query, marker) = (
+            datazen_driver_mysql::MysqlDriver::new(false), "TEST_MYSQL", "mysql",
+            "dz_fixture_mysql_a", None, "SELECT marker FROM rune_e2e_fixture",
+            std::env::var("DATAZEN_MYSQL_E2E_MARKER").expect("missing disposable marker"),
+        );
+        #[cfg(not(sqlite))]
+        let (config, target) = {
+            let required = |suffix| {
+                let key = format!("{prefix}_{suffix}");
+                std::env::var(&key).unwrap_or_else(|_| panic!("Missing {key}"))
+            };
+            assert_eq!(required("HOST"), "127.0.0.1");
+            assert_eq!(required("DATABASE"), database);
+            (
+                json!({"id":"bench","name":"bench","databaseType":engine,
+                       "host":required("HOST"),"port":required("PORT").parse::<u16>().unwrap(),
+                       "database":database,"username":required("USER"),"password":required("PASSWORD"),
+                       "maxPoolSize":1,"sslMode":"disable","readOnly":true}),
+                SqlTarget::new(Some(database), schema),
+            )
         };
+        let config = serde_json::from_value(config).unwrap();
         let handle = driver.connect(&config).await.unwrap();
         let query = driver.inline_table_query().unwrap();
-        #[cfg(pg)] {
-            let witness = driver.query(&handle, "SELECT marker FROM public.rune_e2e_fixture").await.unwrap();
-            assert_eq!(witness.rows, [vec![Some(Value::String("datazen-rune-disposable".into()))]]);
+        #[cfg(not(sqlite))] {
+            let witness = driver.query(&handle, marker_query).await.unwrap();
+            assert_eq!(witness.rows, [vec![Some(Value::String(marker))]]);
         }
         println!("stage,fixture,rows,columns,method,p50_ms,p95_ms,new_allocs,requested_bytes");
-        #[cfg(not(pg))]
-        let cases = [
-            ("mixed", 100, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
-            ("mixed", 1000, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
-            ("mixed", 10000, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
-            ("blob", 128, "SELECT x, zeroblob(4096), NULL FROM n"),
-        ];
-        #[cfg(pg)]
-        let cases = [
-            ("mixed",100,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
-            ("mixed",1000,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
-            ("mixed",10000,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
-            ("blob",128,"g, decode(repeat('00ff',2048),'hex'), 'ready'::text"),
-        ];
-        for (fixture, rows, select) in cases {
-            #[cfg(not(pg))]
+        #[cfg(sqlite)]
+        let (mixed, blob) = (
+            "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n",
+            "SELECT x, zeroblob(4096), NULL FROM n",
+        );
+        #[cfg(postgres)]
+        let (mixed, blob) = (
+            "g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0",
+            "g, decode(repeat('00ff',2048),'hex'), 'ready'::text",
+        );
+        #[cfg(mysql)]
+        let (mixed, blob) = (
+            "g, CAST(9223372036854775807 AS SIGNED), g * 0.25e0, CONCAT('用户', g), g%2=0, CAST('' AS CHAR), CAST('12345678901234567890.1200' AS DECIMAL(35,4)), 0",
+            "g, UNHEX(REPEAT('00ff',2048)), 'ready'",
+        );
+        for (fixture, rows, select) in [("mixed",100,mixed), ("mixed",1000,mixed),
+                                        ("mixed",10000,mixed), ("blob",128,blob)] {
+            #[cfg(sqlite)]
             let sql = format!("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < {rows}) {select}");
-            #[cfg(pg)]
+            #[cfg(postgres)]
             let sql = format!("SELECT {select} FROM generate_series(1,{rows}) AS g;");
-            #[cfg(not(pg))]
-            let target = SqlTarget::default();
-            #[cfg(pg)]
-            let target = SqlTarget::new(Some("datazen_e2e"), Some("public"));
+            #[cfg(mysql)]
+            let sql = format!("WITH digits AS (SELECT 0 v UNION ALL SELECT 1 UNION ALL SELECT 2
+                UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6
+                UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9),
+                ids AS (SELECT a.v+10*b.v+100*c.v+1000*d.v+1 g FROM digits a CROSS JOIN
+                digits b CROSS JOIN digits c CROSS JOIN digits d)
+                SELECT {select} FROM ids WHERE g <= {rows} ORDER BY g;");
             let samples = query.query_table_at(&handle, &sql, target).await.unwrap();
             let columns = samples.results[0].columns.len();
             assert_eq!(samples.results[0].rows.len(), rows);
@@ -191,9 +212,10 @@ fn main() {
                 let (p50,p95,allocs,bytes) = measure(&samples, f);
                 println!("conversion,{fixture},{rows},{columns},{method},{p50:.6},{p95:.6},{allocs},{bytes}");
             }
-            #[cfg(all(pg, not(count_allocations)))]
+            #[cfg(all(not(sqlite), not(count_allocations)))]
             if rows == 1000 || fixture == "blob" {
-                let input = json!({"sql":sql,"database":"datazen_e2e","schema":"public"});
+                let mut input = json!({"sql":sql,"database":target.database()});
+                if let Some(schema) = target.schema() { input["schema"] = json!(schema); }
                 let mut timing: [Vec<f64>;2] = Default::default();
                 for turn in 0..23 {
                     for order in [turn%2, (turn+1)%2] {
@@ -263,7 +285,7 @@ fn main() {
     for config in ["time", "heap"]:
         exe=work/config
         subprocess.run(["rustc","--edition","2021","-O",*externs,*deps,
-            *(["--cfg","pg"] if args.driver=="postgres" else []),
+            "--cfg", args.driver,
             *(["--cfg","count_allocations"] if config=="heap" else []),
             str(work/"main.rs"),"-o",str(exe)],check=True)
         output=subprocess.check_output([exe],text=True)
