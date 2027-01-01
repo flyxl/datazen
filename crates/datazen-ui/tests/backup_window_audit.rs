@@ -196,7 +196,7 @@ fn audit_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
     // Only the edit bindings are wired (a field without `on_edit`
     // cannot take focus in a debug probe); every action callback
     // stays unwired, like the coder's `unwired_view`.
-    let mut builder = BackupWindow::<AuditProbe>::new(s.vm.clone(), &s.edits)
+    let mut builder = BackupWindow::<AuditProbe>::new(&s.vm, &s.edits)
         .on_file_name_edit(|st: &mut AuditProbe| st.edits.file_name_edit())
         .on_search_conn_edit(|st: &mut AuditProbe| st.edits.search_conn_edit())
         .on_search_db_edit(|st: &mut AuditProbe| st.edits.search_db_edit());

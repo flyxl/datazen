@@ -492,74 +492,69 @@ fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     with_language(state.builtin_language(), || {
         let dark = state.theme_mode().resolve_dark(|| cx.system_dark());
-        let mut window =
-            BackupWindow::new(state.backup_window_vm.clone(), &state.backup_window_edits)
-                .on_select_connection(|state: &mut AppState, conn: BackupConnection| {
-                    if state.backup_window_vm.is_restore && state.backup_window_vm.backing {
-                        return;
-                    }
-                    if let SelectConnectionOutcome::NeedsConnect { connection_id } =
-                        state.backup_window_vm.begin_select_connection(&conn)
-                    {
-                        select_connection(state, &connection_id, None);
-                    }
-                })
-                .on_select_database(|state: &mut AppState, database: String| {
-                    if state.backup_window_vm.backing {
-                        return;
-                    }
-                    if state
-                        .backup_window_session
-                        .as_ref()
-                        .is_some_and(|session| session.database == database)
-                    {
-                        return;
-                    }
-                    if let Some(connection) = state.backup_window_vm.selected_conn_id.clone() {
-                        select_connection(state, &connection, Some(&database));
-                    }
-                })
-                .on_toggle_group(|state: &mut AppState, group: String| {
-                    state.backup_window_vm.toggle_group(&group);
-                })
-                .on_toggle_option(|state: &mut AppState, option: String| {
-                    state.backup_window_vm.toggle_option(&option);
-                })
-                .on_toggle_dropdown(|state: &mut AppState| {
-                    state.backup_window_vm.option_dropdown_open =
-                        !state.backup_window_vm.option_dropdown_open;
-                })
-                .on_close_dropdown(|state: &mut AppState| {
-                    state.backup_window_vm.option_dropdown_open = false;
-                })
-                .on_toggle_compress(|state: &mut AppState| {
-                    state.backup_window_vm.compress_gzip = !state.backup_window_vm.compress_gzip;
-                })
-                .on_start_restore_tx(choose_restore_file)
-                .on_confirm_restore_tx(submit_restore)
-                .on_cancel_restore_tx(cancel_confirmation)
-                .on_toggle_restore_overwrite(|state: &mut AppState, epoch| {
-                    if let Some(confirm) = state
-                        .restore_confirm
-                        .as_mut()
-                        .filter(|confirm| confirm.epoch == epoch)
-                    {
-                        confirm.overwrite = !confirm.overwrite;
-                    }
-                })
-                .on_start_backup(|state: &mut AppState, tx: &mut Tx| start_backup(state, tx))
-                .on_copy_log(|state: &mut AppState, tx: &mut Tx| copy_log(state, tx))
-                .log_copied(state.backup_window_log.copied)
-                .log_auto_scroll(state.backup_window_log.auto_scroll)
-                .on_file_name_edit(|state: &mut AppState| {
-                    state.backup_window_edits.file_name_edit()
-                })
-                .on_search_conn_edit(|state: &mut AppState| {
-                    state.backup_window_edits.search_conn_edit()
-                })
-                .on_search_db_edit(|state: &mut AppState| {
-                    state.backup_window_edits.search_db_edit()
-                });
+        let mut window = BackupWindow::new(&state.backup_window_vm, &state.backup_window_edits)
+            .on_select_connection(|state: &mut AppState, conn: BackupConnection| {
+                if state.backup_window_vm.is_restore && state.backup_window_vm.backing {
+                    return;
+                }
+                if let SelectConnectionOutcome::NeedsConnect { connection_id } =
+                    state.backup_window_vm.begin_select_connection(&conn)
+                {
+                    select_connection(state, &connection_id, None);
+                }
+            })
+            .on_select_database(|state: &mut AppState, database: String| {
+                if state.backup_window_vm.backing {
+                    return;
+                }
+                if state
+                    .backup_window_session
+                    .as_ref()
+                    .is_some_and(|session| session.database == database)
+                {
+                    return;
+                }
+                if let Some(connection) = state.backup_window_vm.selected_conn_id.clone() {
+                    select_connection(state, &connection, Some(&database));
+                }
+            })
+            .on_toggle_group(|state: &mut AppState, group: String| {
+                state.backup_window_vm.toggle_group(&group);
+            })
+            .on_toggle_option(|state: &mut AppState, option: String| {
+                state.backup_window_vm.toggle_option(&option);
+            })
+            .on_toggle_dropdown(|state: &mut AppState| {
+                state.backup_window_vm.option_dropdown_open =
+                    !state.backup_window_vm.option_dropdown_open;
+            })
+            .on_close_dropdown(|state: &mut AppState| {
+                state.backup_window_vm.option_dropdown_open = false;
+            })
+            .on_toggle_compress(|state: &mut AppState| {
+                state.backup_window_vm.compress_gzip = !state.backup_window_vm.compress_gzip;
+            })
+            .on_start_restore_tx(choose_restore_file)
+            .on_confirm_restore_tx(submit_restore)
+            .on_cancel_restore_tx(cancel_confirmation)
+            .on_toggle_restore_overwrite(|state: &mut AppState, epoch| {
+                if let Some(confirm) = state
+                    .restore_confirm
+                    .as_mut()
+                    .filter(|confirm| confirm.epoch == epoch)
+                {
+                    confirm.overwrite = !confirm.overwrite;
+                }
+            })
+            .on_start_backup(|state: &mut AppState, tx: &mut Tx| start_backup(state, tx))
+            .on_copy_log(|state: &mut AppState, tx: &mut Tx| copy_log(state, tx))
+            .log_copied(state.backup_window_log.copied)
+            .log_auto_scroll(state.backup_window_log.auto_scroll)
+            .on_file_name_edit(|state: &mut AppState| state.backup_window_edits.file_name_edit())
+            .on_search_conn_edit(|state: &mut AppState| {
+                state.backup_window_edits.search_conn_edit()
+            })
+            .on_search_db_edit(|state: &mut AppState| state.backup_window_edits.search_db_edit());
         if let Some(confirm) = &state.restore_confirm {
             window = window.restore_confirm(confirm.clone());
         }

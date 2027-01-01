@@ -215,14 +215,22 @@ impl BackupWindowVm {
     /// React's `grouped` memo: [`super::backup_grouping::group_connections`] over the current
     /// connections, groups, and connection search.
     pub fn grouped(&self) -> Vec<ConnectionGroup> {
-        group_connections(&self.connections, &self.groups, &self.search_conn)
+        self.grouped_with_search(&self.search_conn)
+    }
+
+    pub(super) fn grouped_with_search(&self, query: &str) -> Vec<ConnectionGroup> {
+        group_connections(&self.connections, &self.groups, query)
     }
 
     /// React's `filteredDbs` memo: a trimmed, case-insensitive
     /// substring match on the database name; an empty query returns
     /// every loaded database.
     pub fn filtered_dbs(&self) -> Vec<&DatabaseInfo> {
-        let q = self.search_db.trim().to_lowercase();
+        self.filtered_dbs_with_search(&self.search_db)
+    }
+
+    pub(super) fn filtered_dbs_with_search(&self, query: &str) -> Vec<&DatabaseInfo> {
+        let q = query.trim().to_lowercase();
         if q.is_empty() {
             return self.databases.iter().collect();
         }

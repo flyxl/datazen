@@ -74,9 +74,10 @@
 //!
 //! * **Text edits.** The three text fields edit through
 //!   [`BackupWindowEdits`] (Rune edits text through `TextEdit`, not
-//!   through the Vm's `String`s). The builder overlays the edits'
-//!   current text onto its render-time Vm clone, so typing shows up
-//!   without a host step; but before the host *reads* a text field
+//!   through the Vm's `String`s). The builder borrows the edits'
+//!   current search text when rendering a borrowed Vm, so typing shows
+//!   up without copying the connection catalog or progress log; before
+//!   the host *reads* a text field
 //!   (the file name for `default_file_name()`, the searches for
 //!   anything else) it must call
 //!   [`BackupWindowEdits::sync_into_vm`]. A host-driven reset of a
@@ -175,8 +176,8 @@ use super::progress_log::ProgressLog;
 /// The `TextEdit`s behind the window's three text fields. Rune edits
 /// text through `TextEdit`; the Vm keeps the `String` model, so the
 /// host owns one of these next to the Vm and keeps the two in sync
-/// (see the module docs: the builder overlays the edits onto its
-/// render-time Vm clone, the host syncs before reading).
+/// (see the module docs: the builder borrows the search text during
+/// rendering, the host syncs before reading).
 #[derive(Clone, Debug, Default)]
 pub struct BackupWindowEdits {
     pub file_name: TextEdit,
@@ -270,7 +271,7 @@ pub fn db_type_badge(key: impl Into<String>, db_type: &str, size: f32, dark: boo
 /// The Backup window. `S` is the host state that owns the Vm, the
 /// edits, and the async middle; every press calls back into it.
 pub struct BackupWindow<'a, S: 'static> {
-    vm: BackupWindowVm,
+    vm: &'a BackupWindowVm,
     edits: &'a BackupWindowEdits,
     dark: bool,
     restore_confirm: Option<RestoreConfirm>,
@@ -343,7 +344,7 @@ crate::ui::callback_group! {
 }
 
 impl<'a, S: 'static> BackupWindow<'a, S> {
-    pub fn new(vm: BackupWindowVm, edits: &'a BackupWindowEdits) -> Self {
+    pub fn new(vm: &'a BackupWindowVm, edits: &'a BackupWindowEdits) -> Self {
         Self {
             vm,
             edits,
@@ -411,31 +412,20 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
         let k = kit(dark);
-        let vm = self.view_vm();
+        let vm = self.vm;
         let mut layer: Vec<El> = Vec::new();
         let mut root = layout::full_column("backup-window")
             .fit_height()
             .fill(k.c.page);
-        root = root.child(self.chrome(&vm));
+        root = root.child(self.chrome(vm));
         root.push_if(!vm.is_restore, || self.file_name_row(k));
         let mut body = layout::full_row("backup-window-body").flex_height();
-        body = body.child(self.connections_column(&vm, k));
-        body = body.child(self.databases_column(&vm, k));
-        body = body.child(self.options_column(&vm, k, &mut layer));
+        body = body.child(self.connections_column(vm, k));
+        body = body.child(self.databases_column(vm, k));
+        body = body.child(self.options_column(vm, k, &mut layer));
         root = root.child(body);
         self.restore_confirm_dialog(k, &mut layer);
         (root, layer)
-    }
-
-    /// The Vm this frame renders: the host's Vm with the edits'
-    /// current text overlaid, so typing shows up without a host
-    /// sync step (see the module docs).
-    fn view_vm(&self) -> BackupWindowVm {
-        let mut vm = self.vm.clone();
-        vm.file_name = self.edits.file_name.text.clone();
-        vm.search_conn = self.edits.search_conn.text.clone();
-        vm.search_db = self.edits.search_db.text.clone();
-        vm
     }
 
     /// React `<WindowChromeSlot title={…} />`: the 40pt title band
@@ -504,7 +494,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             search = search.on_edit(move |s: &mut S| edit(s));
         }
         let mut list = layout::scroll_pane("backup-connection-list");
-        for group in vm.grouped() {
+        for group in vm.grouped_with_search(&self.edits.search_conn.text) {
             list = list.child(self.group_block(&group, vm, k));
         }
         col()
@@ -639,7 +629,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             search = search.on_edit(move |s: &mut S| edit(s));
         }
         let mut list = layout::scroll_pane("backup-database-list");
-        for db in vm.filtered_dbs() {
+        for db in vm.filtered_dbs_with_search(&self.edits.search_db.text) {
             list = list.child(self.database_row(db, vm, k));
         }
         if vm.databases.is_empty() && vm.selected_conn_id.is_some() {

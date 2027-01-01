@@ -283,7 +283,7 @@ fn finish_restore_flow(st: &mut Probe, options: Vec<String>) {
 }
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
-    let mut builder = BackupWindow::<Probe>::new(s.vm.clone(), &s.edits)
+    let mut builder = BackupWindow::<Probe>::new(&s.vm, &s.edits)
         .on_select_connection(select_connection)
         .on_select_database(|st: &mut Probe, name| st.vm.selected_db = Some(name))
         .on_toggle_group(|st: &mut Probe, group| st.vm.toggle_group(&group))
@@ -313,7 +313,7 @@ fn unwired_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     // Only the edit bindings are wired (a field without `on_edit`
     // cannot take focus, so a fully unwired view cannot even build
     // in a debug probe); every action callback stays unwired.
-    BackupWindow::<Probe>::new(s.vm.clone(), &s.edits)
+    BackupWindow::<Probe>::new(&s.vm, &s.edits)
         .on_file_name_edit(|st: &mut Probe| st.edits.file_name_edit())
         .on_search_conn_edit(|st: &mut Probe| st.edits.search_conn_edit())
         .on_search_db_edit(|st: &mut Probe| st.edits.search_db_edit())
@@ -943,8 +943,8 @@ fn typing_in_the_connection_search_filters_without_a_host_sync() {
     assert!(has_key(&rt, "backup-connection-row-pg"));
     assert!(has_key(&rt, "backup-connection-row-my"));
     type_into(&mut rt, "backup-search-connection", "pg");
-    // No host step ran: the builder overlays the edit text onto its
-    // render-time Vm clone, so the filter applies on the next frame.
+    // No host step ran: the builder reads the edit text while borrowing
+    // the existing Vm, so the filter applies on the next frame.
     assert!(has_key(&rt, "backup-connection-row-pg"));
     assert!(!has_key(&rt, "backup-connection-row-my"));
     assert_eq!(rt.state.edits.search_conn.text, "pg");
