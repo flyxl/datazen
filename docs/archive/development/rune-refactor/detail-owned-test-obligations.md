@@ -64,7 +64,7 @@
 
 ## 编辑行为与实际权限（11 项）
 
-真实 `data_grid::detail::inline::tests::{real_text_empty_and_sql_null_have_distinct_originals_and_drafts,text_editor_rejects_read_only_primary_key_unproven_stale_and_changed_source}`、`data_grid::model::detail_selection::tests`、300 修正 Native6/6（完整 single-line/long TEXT 输入、Escape 消失且只撤当前、Enter 换行、blur->本地暂存、SafeMode、显式 commit、成员变更拒绝、原有草稿保留、混合批次拒绝）及实际 JSON QuickLook save。旧 Escape 后编辑框仍留、旧回车单行假提交不是当前实际契约；普通 Table 非 TEXT 标量、可写 Query Detail 仍为真实能力缺口，不以旧 port 假回调充数。
+真实 `data_grid::detail::inline::tests::{real_text_empty_and_sql_null_have_distinct_originals_and_drafts,text_editor_rejects_read_only_primary_key_unproven_stale_and_changed_source}`、`data_grid::model::detail_selection::tests`、300 修正 Native6/6（普通 TEXT 单行内容及多行输入、Escape 消失且只撤当前、Enter 换行、blur->本地暂存、SafeMode、显式 commit、成员变更拒绝、原有草稿保留、混合批次拒绝）及实际 JSON QuickLook save。旧 Escape 后编辑框仍留、旧回车单行假提交不是当前实际契约；普通 Table 非 TEXT 标量、可写 Query Detail 仍为真实能力缺口，不以旧 port 假回调充数。
 
 对应旧测试：
 - `detail_panel::an_unchanged_or_blank_on_null_edit_commits_nothing`
@@ -94,7 +94,7 @@
 
 ## 列显示配置（3 项）
 
-新 `owned_action_gates_emit_actual_raw_ordinal_and_column_name` 与现 `native_column_presentation` 真 owner/目标复核；实际 Native `test_native_detail_panel_column_presentation_reuses_dialog_and_restores_focus`, `test_real_detail_and_grid_share_the_active_column_presentation` + raw/inherit/Copy/CSV stock 心证。实际 dialog 由 `data_grid::native_column_presentation::mount` 独立控制，旧 generic renderer 自己 dialog layer 仅旧测试使用。
+新 `owned_action_gates_emit_actual_raw_ordinal_and_column_name` 与现 `native_column_presentation` 真 owner/目标复核；实际 Native `test_native_detail_panel_column_presentation_reuses_dialog_and_restores_focus`, `test_real_detail_and_grid_share_the_active_column_presentation` + raw/inherit/Copy/CSV 既有 stock 实测。实际 dialog 由 `data_grid::native_column_presentation::mount` 独立控制，旧 generic renderer 自己 dialog layer 仅旧测试使用。
 
 对应旧测试：
 - `detail_panel::the_presentation_entry_calls_the_host_with_the_column`
