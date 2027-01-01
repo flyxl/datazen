@@ -13,7 +13,7 @@ fn log_path_edit(state: &mut LoggingState) -> &mut TextEdit {
 }
 
 fn logging_view(state: &LoggingState, _cx: &mut rune::Cx<LoggingState>) -> El {
-    SettingsContent::new(&state.settings, false, true)
+    SettingsContent::new(&state.settings, false)
         .native_log_level(datazen_ui_api::types::LogLevel::Warn, None)
         .native_log_path(None, None)
         .on_update_field(|state: &mut LoggingState, field: SettingsField| {

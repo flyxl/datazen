@@ -7,39 +7,22 @@
 
 use rune::{col, El, Env, Runtime, TextEdit};
 
-use datazen_ui::views::settings_content::{
-    ContributionControl, ContributionItem, ContributionTarget, SettingsContribution, SettingsContent,
+use datazen_ui::views::settings_content::SettingsContent;
+use datazen_ui::{AppState, Section, view as app_view};
+use datazen_ui_api::{
+    ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, NativeFkPrediction,
+    NativeKeymapSettings, NativeSelectLimit, TablePage, DESKTOP_NOT_IMPLEMENTED,
 };
+use datazen_ui_api::types::{DefaultTableSort, GridDensity, RowCountMode};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 use datazen_ui::views::settings_content_state::{
     format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, SettingsContentState,
     SettingsField, SettingsSelect,
 };
 
 /// The lenses as fn items (closure literals break HRTB inference).
-fn pool_lens(s: &mut AuditState) -> &mut TextEdit {
-    &mut s.content.pool_size_edit
-}
-
-fn font_lens(s: &mut AuditState) -> &mut TextEdit {
-    &mut s.content.font_family_edit
-}
-
 fn log_path_lens(s: &mut AuditState) -> &mut TextEdit {
     &mut s.content.log_path_edit
-}
-
-fn keymap_lens<'b>(s: &'b mut AuditState, action: &'static str) -> &'b mut TextEdit {
-    // The per-action lens: the builder takes one lens for all six;
-    // the seeded map always answers.
-    s.content.keymap_edit_mut(action)
-}
-
-fn contribution_lens<'b, 'd>(
-    s: &'b mut AuditState,
-    ext: &'d str,
-    key: &'d str,
-) -> &'b mut TextEdit {
-    s.content.contribution_edit_mut(ext, key)
 }
 
 #[derive(Clone)]
@@ -48,7 +31,6 @@ struct AuditState {
     dark: bool,
     // the host's records
     fields: Vec<SettingsField>,
-    ext_writes: Vec<(String, String, String)>,
     section_picks: Vec<&'static str>,
     back_presses: usize,
     log_dir_opens: usize,
@@ -61,7 +43,6 @@ impl AuditState {
             content: SettingsContentState::new(),
             dark: true,
             fields: Vec::new(),
-            ext_writes: Vec::new(),
             section_picks: Vec::new(),
             back_presses: 0,
             log_dir_opens: 0,
@@ -76,32 +57,8 @@ fn slot(key: &str) -> El {
     col().key(format!("{key}-slot")).h(8.0).w_full()
 }
 
-fn sample_contribution(target: ContributionTarget) -> SettingsContribution {
-    SettingsContribution {
-        extension_id: "sql-boost".to_owned(),
-        target,
-        group_title: Some("SQL Boost".to_owned()),
-        group_description: Some("Editor power-ups".to_owned()),
-        group: None,
-        items: vec![
-            ContributionItem {
-                key: "autoFormat".to_owned(),
-                label: "Auto format".to_owned(),
-                hint: None,
-                control: ContributionControl::Boolean(true),
-            },
-            ContributionItem {
-                key: "depth".to_owned(),
-                label: "Depth".to_owned(),
-                hint: None,
-                control: ContributionControl::Number(3.0),
-            },
-        ],
-    }
-}
-
 fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
-    SettingsContent::<AuditState>::new(&s.content, s.dark, false)
+    SettingsContent::<AuditState>::new(&s.content, s.dark)
         .language_options(
             &[
                 ("zh-CN".to_owned(), "重复包".to_owned()),
@@ -109,24 +66,9 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             ],
             &[("ja".to_owned(), "重複拡張".to_owned())],
         )
-        .syntax_presets(vec![
-            ("default".to_owned(), "Default (DataZen)".to_owned()),
-            ("monokai".to_owned(), "Monokai".to_owned()),
-        ])
-        .contributions(vec![sample_contribution(ContributionTarget::Editor)])
         .language_packs_card(Some(slot("language-packs")))
         .update_section(Some(slot("update-section")))
-        .table_data_section(Some(slot("table-data-section")))
-        .sql_snippets_card(Some(slot("sql-snippets")))
-        .appearance_section(Some(slot("appearance-section")))
-        .ai_section(Some(slot("ai-section")))
-        .prompts_section(Some(slot("prompts-section")))
-        .mcp_server_section(Some(slot("mcp-server-section")))
-        .mcp_client_section(Some(slot("mcp-client-section")))
-        .tunnel_section(Some(slot("tunnel-section")))
-        .extensions_section(Some(slot("extensions-section")))
         .data_cleanup_section(Some(slot("data-cleanup")))
-        .sql_syntax_preview(Some(slot("sql-syntax-preview")))
         .on_select_section(|s, id| {
             s.section_picks.push(id);
             s.content.select_section(id);
@@ -136,36 +78,15 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
             s.content.apply_field(&field);
             s.content.sync_edits_from_mirror(false);
         })
-        .on_extension_setting(|s, ext, key, value| {
-            s.ext_writes.push((ext.clone(), key.clone(), value.clone()));
-            s.content.apply_field(&SettingsField::ExtensionSetting {
-                extension_id: ext,
-                key,
-                value,
-            });
-        })
         .on_select_toggle(|s, which| s.content.toggle_select(which))
         .on_select_close(|s| s.content.close_select())
-        .on_contribution_toggle(|s, id| {
-            s.content.open_contribution_select =
-                if s.content.open_contribution_select.as_deref() == Some(&id) {
-                    None
-                } else {
-                    Some(id)
-                };
-        })
-        .on_contribution_close(|s| s.content.close_select())
         .on_browse_log_path(|s| {
             s.browse_presses += 1;
         })
         .on_open_log_dir(|s| {
             s.log_dir_opens += 1;
         })
-        .pool_size_edit(pool_lens)
-        .font_family_edit(font_lens)
         .log_path_edit(log_path_lens)
-        .keymap_edit(keymap_lens)
-        .contribution_edit(contribution_lens)
         .build()
 }
 
@@ -180,11 +101,11 @@ fn rt(scene: AuditState) -> Runtime<AuditState> {
     rt
 }
 
-fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
+fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
     rt.elements().into_iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-fn settle(rt: &mut Runtime<AuditState>) {
+fn settle<S: 'static>(rt: &mut Runtime<S>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
@@ -192,18 +113,123 @@ fn settle(rt: &mut Runtime<AuditState>) {
 
 /// A direct state mutation outside a handler: mark the state dirty
 /// (the next frame re-runs the view) and settle.
-fn reseed(rt: &mut Runtime<AuditState>) {
+fn reseed<S: 'static>(rt: &mut Runtime<S>) {
     rt.invalidate();
     settle(rt);
 }
 
-fn press(rt: &mut Runtime<AuditState>, key: &str) {
+fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out and pressable"));
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
     rt.pointer_up(point.0, point.1);
     settle(rt);
+}
+
+// The live page reads typed ports instead of the removed optimistic
+// editor/data-browsing mirror. This fixture is confined to the integration
+// test; it never fabricates an unsupported capability in product code.
+#[derive(Clone, Default)]
+struct LivePreferences {
+    keymap: Rc<RefCell<NativeKeymapSettings>>,
+    limit: Rc<Cell<bool>>,
+    limit_writes: Rc<Cell<usize>>,
+    reset_writes: Rc<Cell<usize>>,
+}
+
+datazen_ui_api::default_desktop_ports!(LivePreferences, except PreferencesPort);
+
+impl datazen_ui_api::ports::ConnectionPort for LivePreferences {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
+    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
+        Some(self.keymap.borrow().clone())
+    }
+
+    fn can_reset_native_custom_shortcuts(&self) -> bool {
+        true
+    }
+
+    fn reset_native_custom_shortcuts(&mut self) -> Result<(), String> {
+        self.reset_writes.set(self.reset_writes.get() + 1);
+        self.keymap.borrow_mut().custom.clear();
+        Ok(())
+    }
+
+    fn native_fk_prediction(&self) -> Option<NativeFkPrediction> {
+        Some(NativeFkPrediction { enabled: false, revision: 1 })
+    }
+
+    fn read_native_select_limit(&self) -> Result<NativeSelectLimit, String> {
+        Ok(NativeSelectLimit {
+            explicit: Some(self.limit.get()),
+            effective_rows: self.limit.get().then_some(1000),
+        })
+    }
+
+    fn write_native_select_limit(&mut self, enabled: bool) -> Result<(), String> {
+        self.limit_writes.set(self.limit_writes.get() + 1);
+        self.limit.set(enabled);
+        Ok(())
+    }
+
+    fn read_native_auto_chart_on_query(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn read_native_new_profile_pool_default(&self) -> Result<Option<u32>, String> {
+        Ok(Some(10))
+    }
+
+    fn read_native_row_count_mode(&self) -> Result<RowCountMode, String> {
+        Ok(RowCountMode::Auto)
+    }
+
+    fn read_native_default_table_sort(&self) -> Result<DefaultTableSort, String> {
+        Ok(DefaultTableSort::None)
+    }
+
+    fn read_native_grid_density(&self) -> Result<GridDensity, String> {
+        Ok(GridDensity::Standard)
+    }
+
+    fn read_native_row_count_estimate_threshold(&self) -> Result<u64, String> {
+        Ok(10000)
+    }
+
+    fn read_native_grid_alternating_rows(&self) -> Result<bool, String> { Ok(false) }
+    fn read_native_grid_row_numbers(&self) -> Result<bool, String> { Ok(true) }
+    fn read_native_grid_auto_hide_scrollbar(&self) -> Result<bool, String> { Ok(false) }
+}
+
+impl datazen_ui_api::ports::TablePort for LivePreferences {
+    fn read_table_page(
+        &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for LivePreferences {}
+
+fn live(host: LivePreferences, section: &str) -> Runtime<AppState> {
+    let mut state = AppState::default();
+    state.desktop = Box::new(host);
+    state.active = Section::Settings;
+    state.set_settings_section(section);
+    let mut rt = Runtime::new(state, app_view, (1100., 1600.), Env::new(false, 1.0));
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt
 }
 
 // ---- the nav ----------------------------------------------------------------
@@ -263,20 +289,19 @@ fn general_keeps_language_named_and_omits_empty_contribution_spacing() {
 /// previous section's rows disappear).
 #[test]
 fn the_nav_press_switches_sections() {
-    let mut rt = rt(AuditState::empty());
+    let mut rt = live(LivePreferences::default(), "general");
     press(&mut rt, "settings-nav-editor");
     assert!(has(&rt, "settings-section-editor"));
     assert!(!has(&rt, "settings-section-general"));
     assert!(!has(&rt, "settings-language-select-trigger"));
-    assert_eq!(rt.state.section_picks, vec!["editor"]);
-    // The delegated arms mount their slots.
+    assert_eq!(rt.state.settings_section(), "editor");
     press(&mut rt, "settings-nav-tunnels");
-    assert!(has(&rt, "tunnel-section-slot"));
-    assert!(!has(&rt, "sql-snippets-slot"));
+    assert!(has(&rt, "settings-section-tunnels"));
+    assert!(!has(&rt, "settings-snippets"));
     press(&mut rt, "settings-nav-ai");
-    assert!(has(&rt, "ai-section-slot"));
+    assert!(has(&rt, "settings-section-ai"));
     press(&mut rt, "settings-nav-extensions");
-    assert!(has(&rt, "extensions-section-slot"));
+    assert!(has(&rt, "settings-section-extensions"));
 }
 
 #[test]
@@ -316,29 +341,15 @@ fn inactive_nav_row_hover_tints_its_glyph_and_label_without_selecting_it() {
     }
 }
 
-/// An unlanded delegated section (no slot) still mounts its keyed
-/// placeholder column — the nav target and deep-link id exist.
+/// A port without saved tunnels remains honest about its capability.
 #[test]
 fn an_unslotted_delegated_section_mounts_its_key() {
-    let mut rt = Runtime::new(
-        AuditState::empty(),
-        |s: &AuditState, _cx: &mut rune::Cx<AuditState>| {
-            SettingsContent::<AuditState>::new(&s.content, s.dark, false)
-                .on_update_field(|_s, _f| {})
-                .on_select_toggle(|_s, _w| {})
-                .on_select_close(|_s| {})
-                .build()
-        },
-        (1100.0, 800.0),
-        Env { system_dark: true, scale: 1.0 },
-    );
-    rt.frame(0.0);
-    rt.state.content.select_section("tunnels");
-    reseed(&mut rt);
+    let rt = live(LivePreferences::default(), "tunnels");
     assert!(has(&rt, "settings-section-tunnels"));
-    assert!(!has(&rt, "tunnel-section-slot"), "no slot supplied");
-    // The rail still lists every section (the nav target exists).
     assert!(has(&rt, "settings-nav-tunnels"));
+    assert!(!rt.state.desktop.supports_native_saved_tunnels());
+    assert!(rt.elements().iter().any(|element| !element.exiting
+        && element.text.as_deref().is_some_and(|text| text.contains("尚不可用"))));
 }
 
 // ---- the back button ---------------------------------------------------------
@@ -350,7 +361,7 @@ fn the_back_button_follows_the_slot() {
     let mut rt = Runtime::new(
         scene,
         |s: &AuditState, _cx: &mut rune::Cx<AuditState>| {
-            SettingsContent::<AuditState>::new(&s.content, s.dark, false)
+            SettingsContent::<AuditState>::new(&s.content, s.dark)
                 .on_back(|s| {
                     s.back_presses += 1;
                 })
@@ -386,7 +397,7 @@ fn web_capabilities_narrow_the_nav_and_hide_update() {
     let mut rt = Runtime::new(
         scene,
         |s: &AuditState, _cx: &mut rune::Cx<AuditState>| {
-            SettingsContent::<AuditState>::new(&s.content, s.dark, false)
+            SettingsContent::<AuditState>::new(&s.content, s.dark)
                 .capabilities(&datazen_ui::platform::capabilities::WEB_CAPABILITIES)
                 .on_update_field(|_s, _f| {})
                 .on_select_toggle(|_s, _w| {})
@@ -425,27 +436,28 @@ fn web_capabilities_narrow_the_nav_and_hide_update() {
 
 #[test]
 fn the_data_browsing_section_mounts_its_rows() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.select_section("dataBrowsing");
-    reseed(&mut rt);
+    let host = LivePreferences::default();
+    let mut rt = live(host.clone(), "dataBrowsing");
     for key in [
-        "settings-default-page-size-trigger",
-        "table-data-section-slot",
-        "settings-connection-pool-size",
-        "settings-limit-select-switch",
-        "settings-auto-chart-switch",
+        "settings-page-size-preset-trigger",
+        "table-data-settings-section",
+        "settings-new-profile-pool-trigger",
+        "settings-limit-select-results",
+        "settings-auto-chart",
         "settings-workflow-step-order-trigger",
     ] {
         assert!(has(&rt, key), "{key} renders");
     }
-    // The max-rows select is gated by the limit toggle.
     assert!(!has(&rt, "settings-query-result-limit-trigger"));
-    press(&mut rt, "settings-limit-select-switch");
+    assert_eq!(host.limit_writes.get(), 0);
+    press(&mut rt, "settings-limit-select-results");
     assert!(has(&rt, "settings-query-result-limit-trigger"));
-    assert!(matches!(
-        rt.state.fields.last(),
-        Some(SettingsField::LimitSelectResults(true))
-    ));
+    assert!(host.limit.get());
+    assert_eq!(host.limit_writes.get(), 1);
+    press(&mut rt, "settings-limit-select-results");
+    assert!(!has(&rt, "settings-query-result-limit-trigger"));
+    assert!(!host.limit.get());
+    assert_eq!(host.limit_writes.get(), 2);
 }
 
 #[test]
@@ -474,16 +486,14 @@ fn the_limit_toggle_and_the_behavior_toggles_write_through() {
 
 #[test]
 fn the_editor_section_mounts_its_rows_and_the_keymap_card() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.select_section("editor");
-    reseed(&mut rt);
+    let rt = live(LivePreferences::default(), "editor");
     for key in [
         "settings-font-size-slider",
         "settings-font-size-value",
-        "settings-font-family",
+        "settings-editor-font-family-trigger",
         "settings-sql-syntax-theme-trigger",
-        "sql-syntax-preview-slot",
-        "settings-quote-policy-trigger",
+        "settings-sql-syntax-preview",
+        "settings-completion-quote-policy-trigger",
         "settings-completion-table-prefix-switch",
         "settings-toggle-enableFkPrediction-switch",
         "settings-keymap-preset-trigger",
@@ -496,35 +506,24 @@ fn the_editor_section_mounts_its_rows_and_the_keymap_card() {
         "settings-keymap-row-formatSql",
         "settings-keymap-input-execute",
         "settings-keymap-kbd-execute",
-        "sql-snippets-slot",
-        "settings-contrib-sql-boost",
+        "settings-snippets",
     ] {
         assert!(has(&rt, key), "{key} renders");
     }
-    // No custom entries: the reset button stays hidden.
     assert!(!has(&rt, "settings-keymap-reset"));
-    // The kbd chip shows the default preset's display format.
-    assert!(has(&rt, "settings-keymap-kbd-execute"));
 }
 
 #[test]
 fn the_keymap_reset_button_appears_with_custom_entries() {
-    let mut rt = rt(AuditState::empty());
-    rt.state
-        .content
-        .apply_field(&SettingsField::CustomKeymapEdit {
-            action: "execute",
-            input: "Ctrl-t".to_owned(),
-        });
-    rt.state.content.select_section("editor");
-    reseed(&mut rt);
+    let host = LivePreferences::default();
+    host.keymap.borrow_mut().custom.insert("execute".to_owned(), "Ctrl-t".to_owned());
+    let mut rt = live(host.clone(), "editor");
     assert!(has(&rt, "settings-keymap-reset"));
+    assert_eq!(host.reset_writes.get(), 0);
     press(&mut rt, "settings-keymap-reset");
-    assert!(matches!(
-        rt.state.fields.last(),
-        Some(SettingsField::CustomKeymap(_))
-    ));
-    assert!(rt.state.content.mirror.custom_keymap.is_empty(), "the reset emptied the map");
+    assert_eq!(host.reset_writes.get(), 1);
+    assert!(host.keymap.borrow().custom.is_empty());
+    assert!(!has(&rt, "settings-keymap-reset"));
 }
 
 // ---- the logging section -----------------------------------------------------
@@ -551,11 +550,9 @@ fn the_logging_section_mounts_its_rows() {
 
 #[test]
 fn the_appearance_section_mounts_the_slot() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.select_section("appearance");
-    reseed(&mut rt);
-    assert!(has(&rt, "appearance-section-slot"));
+    let rt = live(LivePreferences::default(), "appearance");
     assert!(has(&rt, "settings-section-appearance"));
+    assert!(has(&rt, "appearance-color-scheme-select-trigger"));
 }
 
 // ---- the general section's dynamic rows --------------------------------------
@@ -573,45 +570,24 @@ fn the_version_line_follows_the_read() {
 
 #[test]
 fn the_page_selects_open_one_at_a_time() {
-    let mut rt = rt(AuditState::empty());
-    // The language select opens through its trigger.
+    let mut rt = live(LivePreferences::default(), "general");
     press(&mut rt, "settings-language-select-trigger");
-    assert_eq!(rt.state.content.open_select, Some(SettingsSelect::Language));
-    rt.state.content.select_section("dataBrowsing");
+    assert!(has(&rt, "settings-language-select-content"));
+    // A real settings section transition retires the old listbox.
+    rt.state.set_settings_section("dataBrowsing");
     reseed(&mut rt);
-    // The open state survives the section switch in React (the list
-    // unmounts with its section; the state enum is the port's own —
-    // closing on switch keeps one-open-at-a-time honest).
-    rt.state.content.close_select();
-    press(&mut rt, "settings-default-page-size-trigger");
-    assert_eq!(rt.state.content.open_select, Some(SettingsSelect::PageSize));
-    press(&mut rt, "settings-default-page-size-trigger");
-    assert_eq!(rt.state.content.open_select, None, "the second press closes");
+    assert!(!has(&rt, "settings-language-select-content"));
+    press(&mut rt, "settings-page-size-preset-trigger");
+    assert!(has(&rt, "settings-page-size-preset-content"));
+    // Dismissal is still owned by the mounted live select.
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: Default::default() });
+    settle(&mut rt);
+    assert!(!has(&rt, "settings-page-size-preset-content"));
 }
 
-// ---- the contributions -------------------------------------------------------
-
-#[test]
-fn the_contributions_render_in_their_target_sections() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.select_section("editor");
-    reseed(&mut rt);
-    assert!(has(&rt, "settings-contrib-sql-boost"));
-    assert!(has(&rt, "settings-contrib-sql-boost-autoFormat-switch"));
-    assert!(has(&rt, "settings-contrib-sql-boost-depth-number"));
-    // The general section renders no editor contributions.
-    rt.state.content.select_section("general");
-    reseed(&mut rt);
-    assert!(!has(&rt, "settings-contrib-sql-boost"));
-    // The boolean item's switch writes through the extension seam.
-    rt.state.content.select_section("editor");
-    reseed(&mut rt);
-    press(&mut rt, "settings-contrib-sql-boost-autoFormat-switch");
-    assert_eq!(
-        rt.state.ext_writes.last(),
-        Some(&("sql-boost".to_owned(), "autoFormat".to_owned(), "false".to_owned()))
-    );
-}
+// The deleted enhancement contribution renderer was never supplied by
+// settings_page. Actual typed driver contributions are tested by
+// driver_settings_section/native_tests.rs and the mounted Extensions route.
 
 // ---- the keymap seam (lib/keymap.ts, segment 2's T541) -----------------------
 

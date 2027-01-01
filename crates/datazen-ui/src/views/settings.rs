@@ -103,8 +103,7 @@ pub mod value_presentation_settings_section;
 // T408: the AI skills settings panel (the opt-in switches, the
 // custom directory, the discovered listing).
 pub mod skills_section;
-// T390: the settings content shell (the nav rail + the six own
-// sections + the delegated section slots), split with its state.
+// Shared Settings nav and content pane, with live bodies for each route.
 pub mod settings_content;
 // T390: the shell's state (the section selection, the local settings
 // mirror, the host reads, the keymap seam).
@@ -119,7 +118,7 @@ fn settings_shell(
     content: &settings_content_state::SettingsContentState,
     dark: bool,
 ) -> settings_content::SettingsContent<'_, AppState> {
-    settings_content::SettingsContent::new(content, dark, cfg!(target_os = "macos"))
+    settings_content::SettingsContent::new(content, dark)
         .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
         .on_select_section(|state, section| state.set_settings_section(section))
 }

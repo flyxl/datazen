@@ -151,7 +151,7 @@ fn scene_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
                 .build(false, &mut layers);
             col().w_full().h_full().children(layers)
         } else {
-            SettingsContent::<Scene>::new(&s.settings, false, false)
+            SettingsContent::<Scene>::new(&s.settings, false)
                 .builtin_language(s.builtin)
                 .with_locale_witness(local)
                 .build()

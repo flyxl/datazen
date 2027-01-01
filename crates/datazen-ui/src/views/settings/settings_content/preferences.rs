@@ -14,17 +14,11 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         let mut layer = Vec::new();
         let body = match active {
             "general" => self.general_section(k, &mut layer, sections),
-            "dataBrowsing" => self.data_browsing_section(k, &mut layer),
-            "editor" => self.editor_section(k, &mut layer),
             "behavior" => self.behavior_section(k, &mut layer, sections),
             "logging" => self
                 .logging_section(k, &mut layer)
                 .children(self.native_startup_diagnostics.take()),
-            "appearance" => self.appearance_section_body(k, &mut layer),
-            _ => self
-                .section
-                .take()
-                .unwrap_or_else(|| Self::empty_section(k, active)),
+            _ => unreachable!("Settings section {active} requires its live body"),
         };
         // The selects' open listboxes ride the overlay layer (the
         // section convention: the pane carries the layer's elements
@@ -35,16 +29,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             layout::stack(format!("settings-section-{active}"), 20.0).child(body),
             layer,
         )
-    }
-
-    fn empty_section(k: &Kit, id: &str) -> El {
-        let label = SETTINGS_SECTIONS
-            .iter()
-            .find(|section| section.id == id)
-            .map(|section| section.label_key)
-            .unwrap_or("settings.title");
-        layout::full_column(format!("settings-section-{id}"))
-            .child(k.base_text(t(label).to_owned(), tok::type_::TITLE))
     }
 
     /// The general section.
@@ -120,15 +104,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             body = body.children(self.update_section.take());
         }
 
-        // An empty optional contribution should not consume a 20pt flex gap.
-        if self
-            .contributions
-            .iter()
-            .any(|entry| entry.target == ContributionTarget::General)
-        {
-            body = body.child(self.contributions_block(k, layer, ContributionTarget::General));
-        }
-
         // `{appVersion && <p>DataZen v{appVersion}</p>}` — a rejected
         // (or skipped — the `build-constant` gate) read never lands,
         // so the About line simply stays hidden.
@@ -141,134 +116,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             );
         }
         body = body.children(self.general_footer.take());
-        body
-    }
-
-    /// The data browsing section.
-    pub(super) fn data_browsing_section(&mut self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mirror = &self.state.mirror;
-        let mut body = Self::section_stack(k, "dataBrowsing", t("settings.dataBrowsing"));
-
-        // The default page size select.
-        let select = self.field_select(
-            Select::from_pairs(
-                "settings-default-page-size",
-                PAGE_SIZE_OPTIONS.map(|v| (v.to_string(), format!("{v} {}", t("common.rows")))),
-            )
-            .selected(&mirror.default_page_size.to_string())
-            .width(160.0),
-            SettingsSelect::PageSize,
-            |v| v.parse().ok().map(SettingsField::DefaultPageSize),
-        );
-        let select_el = select.build(k, layer);
-        body = body.child(plain_row(
-            k,
-            "settings-default-page-size-row",
-            t("settings.defaultPageSize"),
-            select_el,
-        ));
-
-        body = body.children(self.section.take());
-
-        // The connection pool size input (the lens + the per-edit
-        // clamp commit).
-        if let Some(lens) = &self.callbacks.pool_size_edit {
-            let lens = lens.clone();
-            let field = self.edit_field(
-                TextField::standard("settings-connection-pool-size", &self.state.pool_size_edit)
-                    .height(36.0)
-                    .width(96.0),
-                move |state| lens(state),
-                |text| {
-                    let n = text.trim().parse::<f64>().ok()?;
-                    n.is_finite().then(|| {
-                        SettingsField::ConnectionPoolSize(n.round().clamp(1.0, 100.0) as u32)
-                    })
-                },
-            );
-            body = body.child(setting_row(
-                k,
-                layer,
-                "settings-connection-pool-size-row".to_owned(),
-                t("settings.connectionPoolSize"),
-                Some(t("settings.connectionPoolSizeHint")),
-                field,
-            ));
-        }
-
-        body = body.child(self.field_toggle(
-            k,
-            layer,
-            ToggleRowSpec::new(
-                "settings-limit-select",
-                t("settings.limitSelect"),
-                mirror.limit_select_results,
-            ),
-            SettingsField::LimitSelectResults,
-        ));
-
-        // `{settings.limitSelectResults && <SettingRow …maxRows select…>}`
-        if mirror.limit_select_results {
-            let options = RESULT_LIMIT_OPTIONS.map(|v| {
-                let label = format!(
-                    "{} {}",
-                    SettingsContentState::formatted_rows(v),
-                    t("common.rows")
-                );
-                (v.to_string(), label)
-            });
-            let select = self.field_select(
-                Select::from_pairs("settings-query-result-limit", options)
-                    .selected(&mirror.query_result_limit.to_string())
-                    .width(160.0),
-                SettingsSelect::ResultLimit,
-                |v| v.parse().ok().map(SettingsField::QueryResultLimit),
-            );
-            let select_el = select.build(k, layer);
-            body = body.child(plain_row(
-                k,
-                "settings-max-rows-row",
-                t("settings.maxRows"),
-                select_el,
-            ));
-        }
-
-        body = body.child(
-            self.field_toggle(
-                k,
-                layer,
-                ToggleRowSpec::new(
-                    "settings-auto-chart",
-                    t("settings.autoChartOnQuery"),
-                    mirror.auto_chart_on_query,
-                )
-                .hint(t("settings.autoChartOnQueryHint")),
-                SettingsField::AutoChartOnQuery,
-            ),
-        );
-
-        // The workflow step result order select.
-        use datazen_ui_api::types::WorkflowStepResultOrder::{Asc, Desc};
-        let order = if mirror.workflow_step_result_order_asc {
-            Asc
-        } else {
-            Desc
-        };
-        let select = self.field_select(
-            super::super::settings_ui::workflow_order_select(order).width(160.0),
-            SettingsSelect::WorkflowOrder,
-            |v| Some(SettingsField::WorkflowStepResultOrderAsc(v == Asc.as_str())),
-        );
-        let select_el = select.build(k, layer);
-        body = body.child(setting_row(
-            k,
-            layer,
-            "settings-workflow-step-order-row".to_owned(),
-            t("settings.workflowStepResultOrder"),
-            Some(t("settings.workflowStepResultOrderHint")),
-            select_el,
-        ));
-
         body
     }
 
