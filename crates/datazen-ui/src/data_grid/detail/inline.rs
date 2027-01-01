@@ -126,14 +126,18 @@ fn finish(state: &mut AppState, token: Token) {
     );
 }
 
-fn cancel(state: &mut AppState, token: Token, tx: &mut Tx) {
-    if active(state, token).is_some() {
-        state.table_detail.inline.cancel();
-        tx.focus(
-            &format!("detail-owned-field-{}-edit", token.field.raw),
-            tx.by_keys(),
-        );
+fn cancel(state: &mut AppState, token: Token, tx: &mut Tx) -> bool {
+    if active(state, token).is_none() {
+        return false;
     }
+    // Retire only this input before any focus-change callback can stage it;
+    // previously staged cells on this table are not part of this draft.
+    state.table_detail.inline.cancel();
+    tx.focus(
+        &format!("detail-owned-field-{}-edit", token.field.raw),
+        tx.by_keys(),
+    );
+    true
 }
 
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
@@ -172,13 +176,10 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<(u32, El)> {
                 input.insert("\n");
             }
         })
-        .on_key(move |state: &mut AppState, ev, tx| {
-            if ev.key == Key::Escape && ev.mods == Mods::default() {
-                cancel(state, token, tx);
-                true
-            } else {
-                false
-            }
+        // Rune does not dispatch ordinary element on_key to focused inputs.
+        // Its input-key handler runs before the default Escape blur.
+        .on_input_key(move |state: &mut AppState, ev, tx| {
+            ev.key == Key::Escape && ev.mods == Mods::default() && cancel(state, token, tx)
         })
         .on_focus_change(move |state: &mut AppState, focused, _| {
             if focused {

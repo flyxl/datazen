@@ -283,6 +283,7 @@ class TableQuickLookJourneys:
         self.assertFalse(visible(escape, key=editor))
         self.assertFalse(visible(escape, key="pending-changes-bar"))
         self.expect_rendered(escape, key=offer)
+        self.assertEqual(self._focused(escape), [offer])
         self.assertEqual(rows(), original)
 
         cleared = [
@@ -345,6 +346,41 @@ class TableQuickLookJourneys:
         self.assertFalse(visible(readonly, key=offer))
         self.assertFalse(visible(readonly, key="pending-changes-bar"))
         self.assertEqual(rows(), [(1, "first\nsecond", 0), (2, "", 0), (3, None, 1)])
+
+    def test_native_table_inline_escape_does_not_clear_existing_pending_cell(self):
+        """Escape cancels the focused TEXT field only, preserving sibling Grid drafts."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers ADD COLUMN note TEXT")
+            db.execute("UPDATE customers SET note='prior' WHERE id=1")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"}, "safeMode": False,
+        }), encoding="utf-8")
+        offer = "detail-owned-field-2-edit"
+        escaped = self.replay([
+            *OPEN, {**tap(4.3, "cell-0-1"), "type": "double-click"},
+            chord(4.8, "a", cmd=True), type_steps(5.1, "prior-staged"), key(5.8, "Enter"),
+            tap(6.4, "cell-0-0"), tap(7.0, "content-toolbar-detail-toggle"),
+            tap(7.7, offer), chord(8.3, "a", cmd=True), type_steps(8.6, "discard-new"),
+            key(9.2, "Escape"),
+        ], until=10.0, checkpoints=(7.4, 9.0), size="1440x900", theme="light", fps=15, timeout=180)
+        before, typing = [
+            json.loads((self.root / f"tree.{i}.json").read_text(encoding="utf-8"))
+            for i in range(2)
+        ]
+        self.expect_rendered(before, key="pending-cells-count", text="1 cells changed")
+        self.expect_rendered(before, key="detail-owned-field-1-staged-text", text="prior-staged")
+        editor = self._prefix_key(typing, "detail-panel-inline-2-")
+        self.assertEqual(self._one(typing, editor).get("text"), "discard-new")
+        self.assertFalse(visible(escaped, key=editor))
+        self.expect_rendered(escaped, key=offer)
+        self.assertEqual(self._focused(escaped), [offer])
+        self.expect_rendered(escaped, key="pending-cells-count", text="1 cells changed")
+        self.expect_rendered(escaped, key="detail-owned-field-1-staged-text", text="prior-staged")
+        self.expect_rendered(escaped, key="detail-owned-field-2-text", text="prior")
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT customer_name,note FROM customers ORDER BY id").fetchall(),
+                             [("fixture-ada", "prior"), ("fixture-lin", None)])
 
     def test_native_detail_field_search_filters_clears_and_restores_quick_look(self):
         self._quick_look_fixture()
