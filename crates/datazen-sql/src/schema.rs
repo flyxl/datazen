@@ -66,11 +66,31 @@ impl AlterStrategy {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum StructureChangeMode {
+    #[default]
     Create,
     Alter,
+}
+
+impl StructureChangeMode {
+    pub const ALL: [Self; 2] = [Self::Create, Self::Alter];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Create => "create",
+            Self::Alter => "alter",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "create" => Some(Self::Create),
+            "alter" => Some(Self::Alter),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

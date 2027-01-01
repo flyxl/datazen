@@ -14,7 +14,7 @@ use crate::views::table_structure_editor::{
 };
 use crate::worker_reply;
 use datazen_ui_api::{
-    native_create_table::{Column, Index, Reply, Request, SetupReply},
+    native_create_table::{Index, Reply, Request, SetupReply},
     NativeQueryToolTarget, TabKind,
 };
 use rune::{El, Tx};
@@ -358,20 +358,7 @@ fn action(state: &mut AppState, action: StructureEditorAction) {
                         method: index.index_type,
                     })
                     .collect(),
-                columns: draft
-                    .current_columns
-                    .into_iter()
-                    .map(|column| Column {
-                        name: column.name,
-                        data_type: column.data_type,
-                        nullable: column.nullable,
-                        default_value: column.default_value,
-                        comment: column.comment,
-                        primary_key: column.is_primary_key,
-                        auto_increment: column.is_auto_increment,
-                        unique: column.is_unique,
-                    })
-                    .collect(),
+                columns: draft.current_columns,
             };
             flow.draft.error.clear();
             if action == StructureEditorAction::Execute {

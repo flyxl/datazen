@@ -11,35 +11,7 @@ pub mod is_control_enabled;
 // T156: contract verification + gap-fill for React lib/structureEditor/types.ts.
 pub mod types;
 
-crate::state_macros::named_enum! {
-    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-    pub enum StructureChangeMode {
-        #[default]
-        Create => "create",
-        Alter => "alter",
-    }
-    pub fn as_str;
-    pub fn from_str;
-}
-
-impl StructureChangeMode {
-    pub const ALL: [Self; 2] = [Self::Create, Self::Alter];
-}
-
-/// Mirror of `StructureColumnDraft`. Fields are public to the crate so the
-/// ported transformation and its tests can construct drafts verbatim.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StructureColumnDraft {
-    pub id: String,
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-    pub default_value: Option<String>,
-    pub comment: Option<String>,
-    pub is_primary_key: bool,
-    pub is_auto_increment: bool,
-    pub is_unique: bool,
-}
+pub use datazen_sql::schema::{StructureChangeMode, StructureColumnDraft};
 
 /// Mirror of `StructureIndexDraft`.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -12,8 +12,7 @@ use datazen::execution::{
 };
 use datazen_driver_api::{BackupDialect, LegacyBackupDialect};
 use datazen_driver_api::{
-    PlanStatement, StatementRisk, StructureChangeMode, StructureChangeRequest,
-    StructureColumnDraft, StructureIndexDraft,
+    PlanStatement, StatementRisk, StructureChangeMode, StructureChangeRequest, StructureIndexDraft,
 };
 use datazen_ui_api::native_create_table::{Preview, Request, Setup};
 use std::sync::{Arc, Mutex};
@@ -148,16 +147,12 @@ pub(super) async fn preview(
                     .columns
                     .into_iter()
                     .enumerate()
-                    .map(|(index, column)| StructureColumnDraft {
-                        id: index.to_string(),
-                        name: column.name.trim().to_owned(),
-                        data_type: column.data_type,
-                        nullable: column.nullable,
-                        default_value: column.default_value,
-                        comment: column.comment,
-                        is_primary_key: column.primary_key,
-                        is_auto_increment: column.auto_increment,
-                        is_unique: column.unique,
+                    .map(|(index, mut column)| {
+                        column.id = index.to_string();
+                        if column.name.trim().len() != column.name.len() {
+                            column.name = column.name.trim().to_owned();
+                        }
+                        column
                     })
                     .collect(),
                 original_indexes: Vec::new(),

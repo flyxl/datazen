@@ -9,17 +9,7 @@ pub struct Request {
     pub indexes: Vec<Index>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Column {
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-    pub default_value: Option<String>,
-    pub comment: Option<String>,
-    pub primary_key: bool,
-    pub auto_increment: bool,
-    pub unique: bool,
-}
+pub use datazen_sql::schema::StructureColumnDraft as Column;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Index {

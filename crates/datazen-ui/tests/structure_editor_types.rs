@@ -56,6 +56,38 @@ fn structure_capabilities_are_one_driver_contract_across_real_editor_and_column_
 }
 
 #[test]
+fn create_table_column_is_the_driver_draft_without_a_second_type() {
+    use datazen_sql::schema as driver;
+    use datazen_ui_api::native_create_table::Column;
+    let draft: StructureColumnDraft = Column {
+        id: "editor-id".into(),
+        name: "  訂單  ".into(),
+        data_type: "INTEGER".into(),
+        nullable: false,
+        default_value: Some("17".into()),
+        comment: Some("欄位".into()),
+        is_primary_key: true,
+        is_auto_increment: true,
+        is_unique: true,
+    };
+    let direct: driver::StructureColumnDraft = draft;
+    let mode: driver::StructureChangeMode = StructureChangeMode::default();
+    assert_eq!(mode, driver::StructureChangeMode::Create);
+    let fields = serde_json::to_value(&direct).unwrap();
+    assert_eq!(fields["id"], "editor-id");
+    assert_eq!(fields["name"], "  訂單  ");
+    assert_eq!(fields["defaultValue"], "17");
+    assert_eq!(fields["comment"], "欄位");
+    assert_eq!(fields["isPrimaryKey"], true);
+    assert_eq!(fields["isAutoIncrement"], true);
+    assert_eq!(fields["isUnique"], true);
+    assert_eq!(
+        serde_json::from_value::<driver::StructureColumnDraft>(fields).unwrap(),
+        direct
+    );
+}
+
+#[test]
 fn structure_change_mode_round_trips_both_react_values() {
     assert_eq!(StructureChangeMode::ALL.len(), 2);
     for (index, (variant, literal)) in [

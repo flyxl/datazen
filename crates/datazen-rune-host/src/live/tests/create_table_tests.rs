@@ -18,14 +18,15 @@ fn preview_create_table_checks_live_scope_and_leaves_sqlite_unchanged() {
             method: None,
         }],
         columns: vec![Column {
-            name: "id".into(),
+            id: "editor-draft-opaque-id".into(),
+            name: "  id  ".into(),
             data_type: "INTEGER".into(),
             nullable: false,
             default_value: None,
             comment: None,
-            primary_key: true,
-            auto_increment: false,
-            unique: false,
+            is_primary_key: true,
+            is_auto_increment: false,
+            is_unique: false,
         }],
     };
     let source = root.join("live.db");
