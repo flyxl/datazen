@@ -398,17 +398,21 @@ fn close_request(id: &str) -> CloseResource {
 
 /// Exercise the real backend/legacy provider, whose observed protocol is
 /// unobservable until an actual completed command has drained its output.
-async fn drained_resource(fx: &Fixture, id: &str) {
+async fn try_fixture_execution(
+    fx: &Fixture,
+    id: &str,
+    execution_id: &str,
+) -> Result<
+    datazen::execution::runtime::registry::backend::ResourceExecution,
+    datazen::execution::runtime::connection::ProviderError,
+> {
     fx.backend
         .set_publisher(Arc::new(|_, _| Box::pin(async { Ok(()) })))
         .unwrap();
     let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
-    let result = fx
-        .backend
+    fx.backend
         .execute(ExecuteOnResource {
-            execution_id: datazen::execution::runtime::connection::ExecutionId::new(
-                "test-execution",
-            ),
+            execution_id: datazen::execution::runtime::connection::ExecutionId::new(execution_id),
             resource_id: id.to_owned(),
             command: datazen::execution::runtime::connection::CommandCall {
                 command: "fixture-drain".into(),
@@ -417,6 +421,11 @@ async fn drained_resource(fx: &Fixture, id: &str) {
             expected_context_revision: 0,
             cancel_handle_sink: CancelHandleSink::new(sender),
         })
+        .await
+}
+
+async fn drained_resource(fx: &Fixture, id: &str) {
+    let result = try_fixture_execution(fx, id, "test-execution")
         .await
         .unwrap();
     assert_eq!(
@@ -486,6 +495,10 @@ async fn unconfirmed_close_retains_the_resource_and_budget_but_never_reborrows_o
         fx.backend.close(close_request(&id)).await.unwrap(),
         CloseResourceOutcome::Undecidable { .. }
     ));
+    assert!(matches!(
+        try_fixture_execution(&fx, &id, "forbidden-after-close").await,
+        Err(datazen::execution::runtime::connection::ProviderError::SessionLost(_))
+    ));
     fx.backend
         .reclaim_resources_due(std::time::Instant::now() + std::time::Duration::from_secs(301))
         .await;
@@ -518,6 +531,10 @@ async fn unresolved_protocol_quarantine_is_not_an_automatic_physical_close() {
         .open_live(request("close-unsafe", 9, &fx.connection_id))
         .await
         .is_err());
+    assert!(matches!(
+        try_fixture_execution(&fx, &id, "forbidden-after-close").await,
+        Err(datazen::execution::runtime::connection::ProviderError::SessionLost(_))
+    ));
     fx.backend
         .reclaim_resources_due(std::time::Instant::now() + std::time::Duration::from_secs(1000))
         .await;
