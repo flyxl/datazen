@@ -1,4 +1,14 @@
-# Rune 精简交接 · 第 293 轮
+# Rune 精简交接 · 第 294 轮
+
+第294轮产品 `75a4c0e1cf98f47535f170966195a103c4e98051`（15笔）已先fetch并核15/0、正常push核验远端。默认Native check1m36s、WGSL验收构建3m42s、WASM48.62s、Web225/225、typecheck/DDD/平台/命名通过，验收binary SHA-256 `214abbf910b8c85afb2e89398175dc193693970a7c80b6fd97e76ecc549362ed`。Core/Server独立暖构建与中心Native并行采用实际资源，无人为保护阈值。
+
+- 三crate320,968（UI218,417/API27,006/Host75,545）+归属外围3,324（本轮+176）=324,292，较293严格323,780净增512，缺88,154。非Rust生产累计838物理行（本轮不变）。新增真实Data Sync恢复UI/Core/Host authority、只读端点身份/owner/version/CAS、unknown/不可核验及禁止误报成功是功能/安全补缺成本；共享首块原值移交、Workflow借列与旧owned converter退役、旧sync拒绝stub、QuickFilter一次consume真实重复净减，不以搬文件、测试或代码压缩计。
+- **真实PG崩溃/重启核验1/1 77.842s**（同产品SHA）：隔离loopback fixture独立SQL见目标DML真正Lock blocked、真实durable Apply running，单独终止本测试Native进程；独立读回源目标仍原值，重启实际Pending与Verify；交换两原端点明确拒绝且receipt不变；正确原端点仅只读核验→版本增、原计数不变、ManualReview/syncEffectsRequireFreshComparison、无新Job/无重放；二次重启状态持久且Verify消失。此为真实恢复旅程，不是模拟数据；另Core/Host权限与UI完整专项实际等待，不冒称覆盖全部。
+- 真实双Drawer旧293顺序红→294同版3/3方法、Query/Table各1440与960+真正0行共5/5，82.862s，原内容→Detail→AI组合、独立Close/Focus、数据库未写。960窄窗两侧固定宽导致主区仅30pt，实际顺序无重叠，不宣称主编辑区宽裕；实际splitter另验。Workflow真实SQLite四旅程4/4：现/历史CSV原列与大整数9007199254740993、Unicode引号、NULL vs显式空串精确，实际Compact/整页图回表，原历史不重跑。
+- Web真实same-tab旧SQLite context变Unknown且第二Run被拒→新独立CLI 507af83a实际相同owner/handle/configRev/epoch的两次Run、main partial实际保留，第二次仅1新execution、无新session、真实0行schema；PG confirmed上下文同法回归通过。Core exact4及Server RBAC1实际通过，未绕外部IdP，中心Native同版后续完整实测。
+- 294中心four-package unit编译和其他实际回归进行：QuickFilter输入中真实descendant focus、NestedLogic拒绝、真实blur及Tab；Core唯一ValuePresentation mutation；真实首chunk移交/手动Table事务等。正负收据保留，不把源级meta或编译冒称功能通过。
+
+## 第 293 轮
 
 第293轮产品 `fbc6da164b2227dc9229b69f3a1eaee4c4b3050a`（10笔）已先fetch并核10/0、正常push并核对远端。默认Native check45.03s、WGSL验收build2m18s、WASM47.19s、Web225/225、typecheck/DDD/platform/测试命名通过；真实验收二进制SHA-256 `3760c172d7c66e5ac53a5f50bc26f7827988898306c197b46688326732f94218`。正式release feature没有为验收改变。
 
