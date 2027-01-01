@@ -58,15 +58,20 @@ def run_legacy_postgres_editor_database_context(self, primary, alternate):
     actions = [*opened, *choose_alt, *run_sql(8.5, before), *run_sql(13, qualified),
                *run_sql(17.5, before), *run_sql(22, script, script=True),
                tap(26, "query-library-history-toggle")]
-    # Instrumented parallel replays can render slowly; preserve the UI
-    # timeline while allowing a bounded wall-clock margin.
-    final = self.replay(actions, until=28.5, timeout=110)
-    self.expect_rendered(final, key="query-result-tab-4")
-    self.expect_rendered(final, key="query-result-tab-5")
-    self.expect_rendered(final, text=f"Database: {alternate.database}", key="history-current-db")
+    # The History dock takes the pane at this size. Inspect both real result
+    # tabs before opening it, then verify the database scope of History itself.
+    final = self.replay(actions, until=28.5, timeout=110, checkpoints=(25.3,))
+    result = json.loads((self.root / "tree.0.json").read_bytes())
+    if self.artifacts:
+        (self.artifacts / "postgres-editor-context-before-history.tree.json").write_text(json.dumps(result))
+    self.expect_rendered(result, key="query-result-tab-4")
+    self.expect_rendered(result, key="query-result-tab-5")
+    self.expect_rendered(final, key="history-current-db")
+    for part in ("Database", ":", alternate.database):
+        self.expect_rendered(final, text=part, within="history-current-db")
     self.expect_rendered(final, text=alternate.database, within=trigger)
-    self.expect_rendered(final, text=alternate.database, within="result-cell-0-0")
-    self.expect_rendered(final, text=table[alternate.database], within="result-cell-0-1")
+    self.expect_rendered(result, text=alternate.database, within="result-cell-0-0")
+    self.expect_rendered(result, text=table[alternate.database], within="result-cell-0-1")
     histories = json.loads((self.root / "query-history.json").read_text(encoding="utf-8"))
     self.assertEqual([(r["database"], r["success"]) for r in histories],
                      [(alternate.database, True)] * 4)
