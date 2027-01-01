@@ -1,4 +1,14 @@
-# Rune 精简交接 · 第 286 轮
+# Rune 精简交接 · 第 287 轮
+
+产品 `e69aed4cb02c3402af93ce75e9bb557e8701c70e`（30笔候选）已推送核实；默认 `cargo check` 8m02s、WASM41.58s、Web212/212、typecheck与DDD/平台/Server依赖门禁通过。为云端正式独立窗口验收启用既有 `rune/wgsl-compiler`（仅验收flag，不改变默认发行配置），统一Native构建6m34s，SHA-256 `23755cc74cd6037882dfaba27f2b17f567518d9c88a977d56d1a8bd2558042ff`。默认UI/Host正式 `--lib` 链接仍在执行，不把check冒充实际单测。
+
+- 真消重：映射rail共享 -12（`89e131e`）、迁移模式枚举跨层 -53（`223d3e9`保旧五路径/默认值与破坏性业务规则）、SchemaDiff同顺序风险类 -24（`f6cfe0a`保其它enum ordinal与风险升级）、Saved Views消费已拥有JSON -41（`a0205d0`，312输入旧/新精确输出或同错误，实际API1020/1020独立、局部解析分配减少41%/44%）、Workflow pending原三根字段与pane bool镜像去除 -26（`9f05aff`，冻结定向7/7；关闭只撤销接收，真正任务终态才解除busy），SchemaDiff Prepared只保Core原计划及token -1（`e69aed4`，2304种准入组合等价、200合成条目额外保留动态容量41352→36B，非真实数据库整体性能）。减少合计157跨层生产行。
+- 其它成本：Web真实连接创建/重命名 `a7b217f/4558af1/dd28a33` +227外围Rust/+39生产TS物理（同一事务profile/catalog/vault，已真实PG两种provision/replay模式及3次SQL完整chunks/精确B库/同名A隔离、CAS票据/旧版本拒绝/reopen；不标支持所有连接/密码修改）。ER opt-in阶段诊断 `2d7872c` +104，SmartFilter typed投递 +20（移除整Vec JSON桥，局部同合同8条件原分配390000→0，原始driver-only值转换保留），API小功能域归位+3；纯单测搬移不计生产减量。修复Extensions/扩展标题及TTL时间依赖测试/rail实际输入时序/SQLite与真实PG菜单测试均以明确原行为为准。
+- 同一验收binary：root真SQLite browse/query/Dashboard编辑回恢复3/3，Smart Filter/Saved Views 2/2真实SQLite+本地模型及v1导入/导出，Workflow运行/关闭与实际CSV取消/确认2/2，Mesa软件Vulkan正式独立Backup1/1（原无ICD失败保留，后实备份SQL独立还原读回、原库未变）；原Redis设置方法1/1（英/中2/2子旅程，原标题与交互断言全通过，非真实Redis连接），合成Wapp2/2。SchemaDiff rollback/regenerate、destructive gate、plan copy/export三项stock全部通过；正式独立Transfer stock75s超时后低FPS15/240上限重跑1/1、28.468s原脚本动作/断言/实际SQLite读回通过。PG正式Sync stock90s超时后低15fps到真实成功结果、独立源目标SQL readback通过，原几何宽88.36对86.390625（差1.969px超测试1.25阈值）仍红，无裁切或重叠，独立读回不代替原测试判定。WGSL启动问题在此验收SKU已解决，默认配置或实体OS桌面不宣称已通过。
+- ER原stock 200表/1000列/238FK全量、所有交互与286实际最终1438键rect/opacity及轨迹严格一致。37个后续ready view局部p50/p95：Catalog2.274/4.843ms、layout2.096/3.308ms、captions0.435/0.584ms、Decoration77.616/110.068ms（约77%局部view，非整个强制帧）、CanvasEl17.196/35.412ms、shell0.542/0.842ms，局部总100.376/141.934ms；强制帧CPU整程933.477/1651.856ms，验收feature与调度不同不能称release性能或回归。下一片优先同一lease批量解析authority、每项仍实时精确验证；不通过减少可见表来优化。
+- 正式同口径三crate 324,393（UI219,865/API29,070/Host75,458），归属外围2,815（同一精确变更路径单算+207），调整327,208，较286净增197（真减157、新增功能/可靠性/测量与维护开销354），严格缺91,070。非Rust生产TS累计722物理行另列。用户明确辅助任务“按功能模块拆大文件”，现有五核心crate超过800生产行共40（Rune22、Core12、Server6），以模块职责与可测试性衡量，绝不借纯文件拆分/测试搬移/宏缩写冲抵实际减半目标。当前未交后批：Host装配/worker、Workflow文档、Dashboard、UI API独立契约、Core SchemaDiff、Server jobs/sync按领域切片持续；同时真实DTO链路与性能工作不停止。
+
+## 第 286 轮
 
 第286轮产品与单测拆分 `9bef14903aaf972d94983571ae0ca725696708ee`（47笔）已推送核实，Native统一构建3m58s，SHA-256 `b304fff5110c71faae7b2bb30e75efbb5cd323f3b136bb9342adf945d9862e7e`；Web210/210、typecheck、WASM53.15s、DDD/平台、Server依赖门禁通过，Server实际--lib仍排队（不同于门禁通过）。
 
