@@ -363,7 +363,7 @@ fn late_variable_edit_after_reopening_the_same_workflow_cannot_mutate_its_new_pa
         required: true,
         default: None,
     });
-    state.workflow_list.push(workflow.clone());
+    state.workflow_list = [workflow.clone()].into();
     state.select_workflow_list_item(&workflow);
     let old = state.active_workflow_panel().unwrap().id().to_owned();
     state.set_workflow_variable("city", "old".into());

@@ -538,7 +538,7 @@ crate::state_macros::state_with_defaults! {
         /// T145: the page's workflow list (React `aiStore.workflows`) — the host
         /// registry's lite projection, refilled by `fetch_workflow_list`
         /// (`workflow_page_state.rs`).
-        pub workflow_list: Vec<WorkflowListItem>,
+        pub workflow_list: std::rc::Rc<[WorkflowListItem]>,
         /// T145: the list's loading flag (React `workflowsLoading`).
         pub workflow_list_loading: bool,
         /// T145: the store's error slot (React `workflowError`) — the pane branch

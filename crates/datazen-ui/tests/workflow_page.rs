@@ -644,7 +644,7 @@ fn the_variables_row_renders_the_declared_inputs() {
             default: None,
         },
     ];
-    rt.state.workflow_list = vec![workflow.clone()];
+    rt.state.workflow_list = [workflow.clone()].into();
     rt.state.select_workflow_list_item(&workflow);
     rt.settle_all();
     rt.frame(0.0);
@@ -1168,7 +1168,7 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
 
     // React 1386-1388: the empty list renders its sentence.
     rt.state.workflow_list_loading = false;
-    rt.state.workflow_list = Vec::new();
+    rt.state.workflow_list = Default::default();
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("workflow-list-empty").is_some());
@@ -1184,7 +1184,7 @@ fn the_sidebar_feedback_ink_the_loading_and_empty_arms_and_the_row_marks() {
     });
     scheduled.scheduled = true;
     scheduled.description = Some("nightly at 3am".to_owned());
-    rt.state.workflow_list = vec![scheduled];
+    rt.state.workflow_list = [scheduled].into();
     rt.settle_all();
     rt.frame(0.0);
     assert!(
@@ -1942,7 +1942,7 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
             default: None,
         },
     ];
-    rt.state.workflow_list = vec![workflow.clone()];
+    rt.state.workflow_list = [workflow.clone()].into();
     rt.state.select_workflow_list_item(&workflow);
     rt.settle_all();
     rt.frame(0.0);
@@ -2265,7 +2265,7 @@ fn the_variable_label_reads_its_description_and_the_empty_feedback_hides() {
         required: false,
         default: None,
     }];
-    rt.state.workflow_list = vec![workflow.clone()];
+    rt.state.workflow_list = [workflow.clone()].into();
     rt.state.select_workflow_list_item(&workflow);
     rt.settle_all();
     rt.frame(0.0);
@@ -3334,7 +3334,7 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
     first.saved_id = Some("A".into());
     let mut second = first.clone();
     second.saved_id = Some("B".into());
-    rt.update(|state, _| state.workflow_list = vec![first, second]);
+    rt.update(|state, _| state.workflow_list = [first, second].into());
     rt.frame(0.0);
 
     for expected in [
@@ -3369,7 +3369,12 @@ fn same_title_saved_workflow_row_focus_follows_id_after_reorder() {
     }
     assert!(element(&rt, a).focused);
 
-    rt.update(|state, _| state.workflow_list.swap(0, 1));
+    rt.update(|state, _| {
+        let [first, second] = &*state.workflow_list else {
+            panic!("expected the original two rows");
+        };
+        state.workflow_list = [second.clone(), first.clone()].into();
+    });
     rt.frame(0.0);
     rt.settle_all();
     rt.frame(1.0 / 60.0);

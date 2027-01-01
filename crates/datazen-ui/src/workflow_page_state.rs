@@ -103,7 +103,7 @@ impl AppState {
                     .collect();
             }
             Err(error) => {
-                self.workflow_list.clear();
+                self.workflow_list = Rc::default();
                 self.workflow_store_error = Some(error.clone());
                 self.workflow_operation_error = Some(error);
             }
@@ -244,6 +244,24 @@ impl AppState {
         // React's `clearWorkflowResult()` — the store's slot (the page's other
         // panels keep their own results).
         self.workflow_runs.clear_latest();
+    }
+
+    /// The current snapshot owns the mounted row ordinal, not its name.
+    pub(crate) fn select_rendered_workflow_row(
+        &mut self,
+        mounted: &std::rc::Weak<[WorkflowListItem]>,
+        ordinal: usize,
+    ) {
+        let Some(rows) = mounted.upgrade().filter(|rows| {
+            self.active == crate::types::Section::Workflows
+                && self.workflow_side_tab == WorkflowSideTab::Workflows
+                && Rc::ptr_eq(rows, &self.workflow_list)
+        }) else {
+            return;
+        };
+        if let Some(row) = rows.get(ordinal) {
+            self.select_workflow_list_item(row);
+        }
     }
 
     /// Each run tab keeps its own input state when another tab is selected.
@@ -819,17 +837,13 @@ impl AppState {
         {
             return;
         }
-        let Some(row) = self
-            .workflow_list
-            .iter()
-            .find(|row| row.id == row_key)
-            .cloned()
-        else {
+        let rows = Rc::clone(&self.workflow_list);
+        let Some(row) = rows.iter().find(|row| row.id == row_key) else {
             return;
         };
         match action {
-            WorkflowRowMenuAction::Open => self.select_workflow_list_item(&row),
-            WorkflowRowMenuAction::CopyName => tx.copy(row.name),
+            WorkflowRowMenuAction::Open => self.select_workflow_list_item(row),
+            WorkflowRowMenuAction::CopyName => tx.copy(row.name.clone()),
             WorkflowRowMenuAction::Delete => {
                 let Some(saved_id) = request.saved_id else {
                     return;
@@ -848,3 +862,6 @@ mod context_menu_tests;
 
 #[cfg(test)]
 mod visual_mount_lifecycle_tests;
+
+#[cfg(test)]
+mod row_owner_tests;

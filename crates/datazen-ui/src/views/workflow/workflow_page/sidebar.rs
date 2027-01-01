@@ -11,6 +11,7 @@ use crate::views::workflow::page_model::{
     WorkflowListItem, WorkflowRowMenuAction, WorkflowSideTab,
 };
 use rune::{el, Color, PointerPress, ScrollSpec};
+use std::rc::Rc;
 
 /// The toolbar's `border-b border-edge px-3 py-2` (the embedded branch).
 const TOOLBAR_PAD_X: f32 = 12.0;
@@ -317,11 +318,11 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
     }
     let active_run = state.active_workflow_run_panel();
     let mut list = layout::full_column("workflow-list").shrink().padding(6.0);
-    for workflow in &state.workflow_list {
+    for (ordinal, workflow) in state.workflow_list.iter().enumerate() {
         let active = active_run
             .as_ref()
             .is_some_and(|run| run.workflow_id == workflow.id);
-        list = list.child(workflow_row(state, workflow, active, k, layer));
+        list = list.child(workflow_row(state, workflow, ordinal, active, k, layer));
     }
     if state.workflow_list.is_empty() {
         list = list.child(
@@ -348,6 +349,7 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
 fn workflow_row(
     state: &AppState,
     workflow: &WorkflowListItem,
+    ordinal: usize,
     active: bool,
     k: &Kit,
     layer: &mut Vec<El>,
@@ -396,9 +398,8 @@ fn workflow_row(
             k.alpha(k.c.layer_02, 0.5)
         })
         .on_press({
-            // React's `onSelect(w)`: the run panel plus the variable defaults.
-            let workflow = workflow.clone();
-            move |state: &mut AppState| state.select_workflow_list_item(&workflow)
+            let rows = Rc::downgrade(&state.workflow_list);
+            move |state: &mut AppState| state.select_rendered_workflow_row(&rows, ordinal)
         })
         .on_secondary_press(
             move |state: &mut AppState, point: PointerPress, _: &mut rune::Tx| {
