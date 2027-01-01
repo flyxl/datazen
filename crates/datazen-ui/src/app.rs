@@ -114,7 +114,7 @@ pub fn run() {
     .on_visibility(crate::shell_feedback::window_visibility);
     #[cfg(target_os = "macos")]
     let app = crate::native_window_close::install(app);
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let app = app.on_close_request(AppState::native_close_request);
     app.run();
 }
@@ -184,7 +184,7 @@ fn native_app(
         app,
         adapter.as_ref(),
     ));
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let app = app.on_close_request(AppState::native_close_request);
     // The spec's `init` is a plain fn pointer; `App::init` takes the closure
     // that captured the host's adapter instead.
