@@ -173,8 +173,8 @@ impl AiSettingsSectionState {
     }
 
     /// `handleEditModel` — open the dialog editing `profile`.
-    pub fn begin_edit_model(&mut self, profile: &AiModelProfile) {
-        self.editing_profile = Some(profile.clone());
+    pub fn begin_edit_model(&mut self, profile: AiModelProfile) {
+        self.editing_profile = Some(profile);
         self.dialog_open = true;
     }
 
@@ -277,13 +277,11 @@ crate::ui::callback_group! {
         on_add_model(&mut S);
         /// A row's edit press (`handleEditModel`).
         on_edit_model(&mut S, AiModelProfile);
-        /// A row's duplicate press (`handleDuplicateModel`: the host builds
-        /// the copy — new uuid, `` `${name || model} (Copy)` ``, default
-        /// false — and saves it).
-        on_duplicate_model(&mut S, AiModelProfile);
-        /// A row's set-default press (`handleSetDefault`: save with
-        /// `isDefault: true`, then `setActiveProfile(id)`).
-        on_set_default(&mut S, AiModelProfile);
+        /// A row's duplicate press. The host resolves the exact saved id
+        /// and builds the copy from its authoritative profile store.
+        on_duplicate_model(&mut S, String);
+        /// Set default on the authoritative saved profile by id.
+        on_set_default(&mut S, String);
         /// A row's delete press (`handleDeleteModel`).
         on_delete_model(&mut S, String);
         /// The strict-egress toggle's press (the decision runs in the
@@ -534,15 +532,12 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 let mut item = ModelProfileListItem::<S>::new(profile)
                     .is_default(profile.is_default == Some(true) || profile.id == active_profile_id)
                     .is_active(profile.id == active_profile_id);
-                // The callback slots are `+ 'static` (Rc<dyn Fn>), so the
-                // row's payload is cloned out of the borrow before each
-                // capture — the press hands the host an owned profile.
+                // Edit retains the complete original redacted snapshot for
+                // stale checks. Commands resolved by the host need only id.
                 if let Some(on_set_default) = &self.callbacks.on_set_default {
                     let on_set_default = Rc::clone(on_set_default);
-                    let owned = profile.clone();
-                    item = item.on_set_default(move |s: &mut S| {
-                        on_set_default(s, owned.clone());
-                    });
+                    let id = profile.id.clone();
+                    item = item.on_set_default(move |s: &mut S| on_set_default(s, id.clone()));
                 }
                 if let Some(on_edit) = &self.callbacks.on_edit_model {
                     let on_edit = Rc::clone(on_edit);
@@ -551,10 +546,8 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 }
                 if let Some(on_duplicate) = &self.callbacks.on_duplicate_model {
                     let on_duplicate = Rc::clone(on_duplicate);
-                    let owned = profile.clone();
-                    item = item.on_duplicate(move |s: &mut S| {
-                        on_duplicate(s, owned.clone());
-                    });
+                    let id = profile.id.clone();
+                    item = item.on_duplicate(move |s: &mut S| on_duplicate(s, id.clone()));
                 }
                 if let Some(on_delete) = &self.callbacks.on_delete_model {
                     let on_delete = Rc::clone(on_delete);

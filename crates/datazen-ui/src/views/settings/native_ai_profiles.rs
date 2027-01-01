@@ -308,23 +308,22 @@ impl AppState {
             return;
         }
         let ui = &mut self.native_ai_profiles;
-        match &profile {
-            Some(profile)
-                if ui
-                    .settings
-                    .as_ref()
-                    .is_some_and(|settings| settings.profiles.contains(profile)) =>
-            {
-                ui.view.begin_edit_model(profile)
-            }
-            Some(_) => return,
-            None => ui.view.begin_add_model(),
+        if profile.as_ref().is_some_and(|profile| {
+            !ui.settings
+                .as_ref()
+                .is_some_and(|settings| settings.profiles.contains(profile))
+        }) {
+            return;
         }
         ui.retire_model_actions();
         ui.open_epoch = ui.open_epoch.wrapping_add(1);
         ui.error = None;
         ui.dropdown = None;
         ui.draft.reseed(profile.as_ref(), "", &[]);
+        match profile {
+            Some(profile) => ui.view.begin_edit_model(profile),
+            None => ui.view.begin_add_model(),
+        }
     }
 
     fn edit_native_ai_profiles(&mut self, edit: NativeAiProfileEdit) -> bool {
@@ -420,11 +419,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     .config_error(ui.error_label())
     .on_add_model(|s: &mut AppState| s.open_native_ai_profile_dialog(None))
     .on_edit_model(|s, profile| s.open_native_ai_profile_dialog(Some(profile)))
-    .on_duplicate_model(|s, profile| {
-        s.edit_native_ai_profiles(NativeAiProfileEdit::Duplicate(profile.id));
+    .on_duplicate_model(|s, id| {
+        s.edit_native_ai_profiles(NativeAiProfileEdit::Duplicate(id));
     })
-    .on_set_default(|s, profile| {
-        s.edit_native_ai_profiles(NativeAiProfileEdit::SetDefault(profile.id));
+    .on_set_default(|s, id| {
+        s.edit_native_ai_profiles(NativeAiProfileEdit::SetDefault(id));
     })
     .on_delete_model(|s, id| {
         s.edit_native_ai_profiles(NativeAiProfileEdit::Delete(id));

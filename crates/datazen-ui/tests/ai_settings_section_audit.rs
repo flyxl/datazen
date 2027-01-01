@@ -126,14 +126,14 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         })
         .on_edit_model(|s: &mut AuditState, profile: AiModelProfile| {
             s.edits.push(profile.id.clone());
-            s.section.begin_edit_model(&profile);
+            s.section.begin_edit_model(profile);
         })
-        .on_duplicate_model(|s: &mut AuditState, profile: AiModelProfile| {
-            s.duplicates.push(profile.id.clone());
+        .on_duplicate_model(|s: &mut AuditState, id: String| {
+            s.duplicates.push(id);
         })
-        .on_set_default(|s: &mut AuditState, profile: AiModelProfile| {
-            s.set_defaults.push(profile.id.clone());
-            s.actives_set.push(profile.id);
+        .on_set_default(|s: &mut AuditState, id: String| {
+            s.set_defaults.push(id.clone());
+            s.actives_set.push(id);
         })
         .on_delete_model(|s: &mut AuditState, id: String| s.deleted.push(id))
         .on_toggle_strict_egress(|s: &mut AuditState, enabled: bool, _title, _message| {
@@ -241,8 +241,15 @@ fn add_and_edit_drive_the_dialog_state() {
     assert!(state.dialog_open);
     assert!(state.editing_profile.is_none(), "add carries no profile");
     let p = profile("p1", "GPT", "gpt-4", None);
-    state.begin_edit_model(&p);
+    let owned_strings = (p.id.as_ptr(), p.name.as_ptr(), p.model.as_ptr());
+    state.begin_edit_model(p);
     assert!(state.dialog_open);
+    let edited = state.editing_profile.as_ref().unwrap();
+    assert_eq!(
+        (edited.id.as_ptr(), edited.name.as_ptr(), edited.model.as_ptr()),
+        owned_strings,
+        "the original profile owner moves into the editor without copying its strings"
+    );
     assert_eq!(
         state.editing_profile.as_ref().map(|p| p.id.as_str()),
         Some("p1")
