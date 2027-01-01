@@ -1,7 +1,8 @@
 use super::*;
 use super::super::types::StatementRisk;
 use datazen_driver_api::{
-    MigrationOperation as DriverOperation, MigrationRisk, MigrationStatement,
+    MigrationCapabilities, MigrationOperation as DriverOperation, MigrationRenderer, MigrationRisk,
+    MigrationStatement,
 };
 
 struct TestRenderer;
