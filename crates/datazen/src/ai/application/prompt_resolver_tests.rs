@@ -181,8 +181,109 @@ async fn test_resolver_driver_specific_override() {
 
 #[test]
 fn test_scenario_to_key() {
-    assert_eq!(scenario_to_key(PromptScenario::Nl2Sql), "nl2sql");
-    assert_eq!(scenario_to_key(PromptScenario::Chat), "chat");
+    assert_eq!(PromptScenario::Nl2Sql.as_str(), "nl2sql");
+    assert_eq!(PromptScenario::Chat.as_str(), "chat");
+    for scenario in PromptScenario::all() {
+        let wire = serde_json::to_value(scenario).unwrap();
+        assert_eq!(wire.as_str(), Some(scenario.as_str()));
+        assert_eq!(scenario.to_string(), scenario.as_str());
+    }
+}
+
+#[tokio::test]
+async fn exact_override_scenarios_preserve_stored_order_and_scope_without_prompt_clones() {
+    let tmp = tempfile::tempdir().unwrap();
+    let file = PromptOverridesFile {
+        overrides: [
+            ("*", PromptScenario::Chat),
+            ("sqlite", PromptScenario::Diagnose),
+            ("SQLite", PromptScenario::Nl2Sql),
+            ("sqlite", PromptScenario::Chat),
+            ("sqlite", PromptScenario::Diagnose),
+        ]
+        .into_iter()
+        .map(|(scope, scenario)| PromptOverrideEntry {
+            driver_type: scope.into(),
+            scenario,
+            system: "Synthetic multiline\n第二行".repeat(1024),
+        })
+        .collect(),
+    };
+    let path = tmp.path().join("prompt_overrides.json");
+    let bytes = serde_json::to_vec(&file).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let resolver = PromptResolver::new(tmp.path(), None);
+    resolver.load().await.unwrap();
+    let all = resolver.get_all_overrides().await;
+    for scope in ["*", "sqlite", "SQLite", "missing"] {
+        let expected: Vec<_> = all
+            .iter()
+            .filter(|entry| entry.driver_type == scope)
+            .map(|entry| entry.scenario)
+            .collect();
+        assert_eq!(resolver.exact_override_scenarios(scope).await, expected);
+    }
+    assert_eq!(
+        resolver.exact_override_scenarios("sqlite").await,
+        [
+            PromptScenario::Diagnose,
+            PromptScenario::Chat,
+            PromptScenario::Diagnose,
+        ]
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn settings_inventory_and_effective_prompts_share_exact_override_precedence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scenario = PromptScenario::Chat;
+    let driver = StubDialectDriver::new(None).with_prompt_override(scenario, "driver only", None);
+    let resolver = PromptResolver::new(tmp.path(), None);
+    let defaults = resolver.list_prompts(None).await;
+    let default = defaults
+        .iter()
+        .find(|prompt| prompt.scenario == scenario)
+        .unwrap();
+    // Keep the global entry before the exact entry to guard against selecting first by list order.
+    for (scope, system) in [("*", "global"), ("stub-dialect", "exact")] {
+        resolver
+            .set_override(PromptOverrideEntry {
+                driver_type: scope.into(),
+                scenario,
+                system: system.into(),
+            })
+            .await
+            .unwrap();
+    }
+    for (expected_source, expected_system, next_remove) in [
+        (PromptSource::User, "exact", Some("stub-dialect")),
+        (PromptSource::User, "global", Some("*")),
+        (PromptSource::Driver, "driver only", None),
+    ] {
+        let listed = resolver.list_prompts(Some(&driver)).await;
+        let prompt = listed
+            .iter()
+            .find(|prompt| prompt.scenario == scenario)
+            .unwrap();
+        assert_eq!(prompt.source, expected_source);
+        assert_eq!(prompt.system, expected_system);
+        assert_eq!(prompt.default_system, default.default_system);
+        assert_eq!(
+            resolver.resolve(scenario, Some(&driver), "en").await,
+            expected_system
+        );
+        if let Some(scope) = next_remove {
+            resolver.remove_override(scope, scenario).await.unwrap();
+        }
+    }
+    let listed = resolver.list_prompts(None).await;
+    let prompt = listed
+        .iter()
+        .find(|prompt| prompt.scenario == scenario)
+        .unwrap();
+    assert_eq!(prompt.source, PromptSource::Default);
+    assert_eq!(prompt.system, default.system);
 }
 
 /// A stub driver for testing dialect_notes integration.

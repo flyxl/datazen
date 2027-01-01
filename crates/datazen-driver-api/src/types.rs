@@ -912,6 +912,22 @@ impl PromptScenario {
         ]
     }
 
+    /// Stable wire and template-file key for this scenario.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Nl2Sql => "nl2sql",
+            Self::Diagnose => "diagnose",
+            Self::NlFilter => "nl_filter",
+            Self::SchemaDocSelectTables => "schema_doc_select_tables",
+            Self::SchemaDoc => "schema_doc",
+            Self::ConnectionDiagnose => "connection_diagnose",
+            Self::QuerySummary => "query_summary",
+            Self::ExplainAnalysis => "explain_analysis",
+            Self::Chat => "chat",
+            Self::WorkflowGenerate => "workflow_generate",
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Nl2Sql => "NL → SQL",
@@ -930,11 +946,7 @@ impl PromptScenario {
 
 impl std::fmt::Display for PromptScenario {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = serde_json::to_value(self)
-            .ok()
-            .and_then(|v| v.as_str().map(String::from))
-            .unwrap_or_else(|| format!("{:?}", self));
-        f.write_str(&s)
+        f.write_str(self.as_str())
     }
 }
 

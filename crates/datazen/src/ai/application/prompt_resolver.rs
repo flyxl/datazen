@@ -227,29 +227,11 @@ impl PromptResolver {
         driver: Option<&dyn DatabaseDriver>,
         _lang: &str,
     ) -> String {
-        let driver_type_name = driver.and_then(|d| {
-            serde_json::to_value(&d.driver_type())
-                .ok()
-                .and_then(|v| v.as_str().map(String::from))
-        });
+        let driver_type_name = driver.map(DatabaseDriver::driver_type);
 
         let overrides = self.user_overrides.read().await;
 
-        // 1. User override for (driver_type, scenario)
-        if let Some(ref dt) = driver_type_name {
-            if let Some(entry) = overrides
-                .iter()
-                .find(|o| o.driver_type == *dt && o.scenario == scenario)
-            {
-                return entry.system.clone();
-            }
-        }
-
-        // 2. User override for (*, scenario)
-        if let Some(entry) = overrides
-            .iter()
-            .find(|o| o.driver_type == "*" && o.scenario == scenario)
-        {
+        if let Some(entry) = user_override(&overrides, driver_type_name.as_deref(), scenario) {
             return entry.system.clone();
         }
 
@@ -271,9 +253,9 @@ impl PromptResolver {
         }
 
         // 4. Template from files (cached)
-        let key = scenario_to_key(scenario);
+        let key = scenario.as_str();
         let cache = self.template_cache.read().await;
-        if let Some(tpl) = cache.get(&key) {
+        if let Some(tpl) = cache.get(key) {
             // BUG-05: Apply dialect_notes even for cached templates (steps 3 & 5 already do this).
             let mut result = tpl.clone();
             if let Some(d) = driver {
@@ -306,11 +288,7 @@ impl PromptResolver {
 
     /// Get all prompt infos for a specific driver type (for settings UI).
     pub async fn list_prompts(&self, driver: Option<&dyn DatabaseDriver>) -> Vec<PromptInfo> {
-        let driver_type_name = driver.and_then(|d| {
-            serde_json::to_value(&d.driver_type())
-                .ok()
-                .and_then(|v| v.as_str().map(String::from))
-        });
+        let driver_type_name = driver.map(DatabaseDriver::driver_type);
         let driver_prompts = driver.map(|d| d.prompt_overrides()).unwrap_or_default();
         let overrides = self.user_overrides.read().await;
         let cache = self.template_cache.read().await;
@@ -318,39 +296,20 @@ impl PromptResolver {
         PromptScenario::all()
             .iter()
             .map(|&scenario| {
-                let key = scenario_to_key(scenario);
-                let fallback = embedded_default(scenario).to_string();
-                let default_system = cache.get(&key).cloned().unwrap_or(fallback);
-                let mut source = PromptSource::Default;
-                let mut system = default_system.clone();
-
-                // Check driver override
-                if let Some(tpl) = driver_prompts.get(&scenario) {
-                    source = PromptSource::Driver;
-                    system = tpl.system.clone();
-                }
-
-                // Check user override (exact driver match)
-                if let Some(ref dt) = driver_type_name {
-                    if let Some(entry) = overrides
-                        .iter()
-                        .find(|o| o.driver_type == *dt && o.scenario == scenario)
-                    {
-                        source = PromptSource::User;
-                        system = entry.system.clone();
-                    }
-                }
-
-                // Check user override (global)
-                if source != PromptSource::User {
-                    if let Some(entry) = overrides
-                        .iter()
-                        .find(|o| o.driver_type == "*" && o.scenario == scenario)
-                    {
-                        source = PromptSource::User;
-                        system = entry.system.clone();
-                    }
-                }
+                let key = scenario.as_str();
+                let default_system = cache
+                    .get(key)
+                    .cloned()
+                    .unwrap_or_else(|| embedded_default(scenario).to_owned());
+                let (source, system) = if let Some(entry) =
+                    user_override(&overrides, driver_type_name.as_deref(), scenario)
+                {
+                    (PromptSource::User, entry.system.clone())
+                } else if let Some(tpl) = driver_prompts.get(&scenario) {
+                    (PromptSource::Driver, tpl.system.clone())
+                } else {
+                    (PromptSource::Default, default_system.clone())
+                };
 
                 PromptInfo {
                     scenario,
@@ -388,6 +347,32 @@ impl PromptResolver {
     pub async fn get_all_overrides(&self) -> Vec<PromptOverrideEntry> {
         self.user_overrides.read().await.clone()
     }
+
+    /// Only the scenarios overridden in the exact scope, in stored order.
+    pub async fn exact_override_scenarios(&self, scope: &str) -> Vec<PromptScenario> {
+        self.user_overrides
+            .read()
+            .await
+            .iter()
+            .filter(|entry| entry.driver_type == scope)
+            .map(|entry| entry.scenario)
+            .collect()
+    }
+}
+
+// The first exact driver override wins; the first global override is its
+// fallback. Both effective resolution and Settings inventory use this rule.
+fn user_override<'a>(
+    overrides: &'a [PromptOverrideEntry],
+    scope: Option<&str>,
+    scenario: PromptScenario,
+) -> Option<&'a PromptOverrideEntry> {
+    let find = |scope: &str| {
+        overrides
+            .iter()
+            .find(|entry| entry.driver_type == scope && entry.scenario == scenario)
+    };
+    scope.and_then(&find).or_else(|| find("*"))
 }
 
 fn stage_overrides(path: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> {
@@ -430,14 +415,6 @@ fn stage_overrides_with(
     }
     staged.as_file().sync_all()?;
     Ok(staged)
-}
-
-/// Convert a `PromptScenario` to its file-system key (matches `.md` / `.txt` file stems).
-fn scenario_to_key(scenario: PromptScenario) -> String {
-    serde_json::to_value(&scenario)
-        .ok()
-        .and_then(|v| v.as_str().map(String::from))
-        .unwrap_or_else(|| format!("{scenario:?}").to_lowercase())
 }
 
 /// Embedded English defaults compiled into the binary as a last-resort fallback.

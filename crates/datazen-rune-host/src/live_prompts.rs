@@ -89,7 +89,7 @@ pub(super) async fn run(
     // will actually read, not a second alias-only override.
     let scope = driver
         .as_ref()
-        .map(|value| value.driver_type().to_string())
+        .map(|value| value.driver_type())
         .unwrap_or_else(|| "*".to_owned());
     let resolver = PromptResolver::new(data_dir, None); // production embedded defaults
                                                         // Unlike lazy AI readiness, abort on a corrupt override file so a request
@@ -110,10 +110,9 @@ pub(super) async fn run(
         NativePromptChange::Reset { scenario } => {
             let scenario = core_scenario(scenario);
             let exact = resolver
-                .get_all_overrides()
+                .exact_override_scenarios(&scope)
                 .await
-                .into_iter()
-                .any(|entry| entry.driver_type == scope && entry.scenario == scenario);
+                .contains(&scenario);
             if !exact {
                 return Err(UNAVAILABLE.into());
             }
@@ -124,11 +123,10 @@ pub(super) async fn run(
         }
     }
     let resettable = resolver
-        .get_all_overrides()
+        .exact_override_scenarios(&scope)
         .await
         .into_iter()
-        .filter(|entry| entry.driver_type == scope)
-        .map(|entry| ui_scenario(entry.scenario))
+        .map(ui_scenario)
         .collect();
     Ok(NativePromptView {
         prompts: resolver
