@@ -4,9 +4,11 @@
 
 - 规范三crate 323,112（UI218,738/API28,934/Host75,440）+归属外围3,086（本轮+85）=326,198，较严格上轮327,614净减1,416，较初始472,278下降30.9%，缺90,060。迁移生产Mock/旧同步链实际退役、空启动不创建演示数据、Grid真实空数据；测试搬移与纯职责模块拆分不计减量。
 - 中心实际全量lib：UI991/991、API1021/1021（对应d1b53b8，后续仅Host测试），Host `8bb99fb49a4a6bcfaa4ff08b3f8216e4c826751d` 624通过/0失败/9按fixture忽略，实际633项注册，ELF SHA `5b45ce86fdf41a767cda49c44db62d00b8688abc98951cf1db37d7d60032cfb3`。先前两处外置测试路径重复/漏注册及Transfer fixture非真实请求问题已在独立测试提交修正，实际新注册Bound1/plan2、真实SQLite schema diff必要列、transfer精确60行、catalog碰撞等定向11/11（已在全套内，不叠加）。同一源（883fb46仅文档差异）专项真实integration：bootstrap 8/8、Prompt 13/13、Memory 12/12、MCP Client 16/16，共49/49，0失败/跳过；单package feature图初次误重链已中止，三package联合暖链17.14s，前后ELF hash一致。迁移专项仍待执行，不宣称全套或覆盖率达标。
-- 同版真实Native：root browse/query/Dashboard3/3；PG/Oracle/SQLite structure、显式DDL与真实视图、PG200目录、三个独立SQLite工具18/18（原并发Transfer超时保留，正式重跑通过）；隔离真实PG精确keyset、1003行多页/独立数据库读回与SQLite mapped/composite/SchemaDiff rollback 5/5；Hosted空冷启动及Onboarding总6/6（样例8行7300）；Prompt/Memory/MCP本地生命周期4/4。整AI Skills旧测试因SKU缺feature仍非通过；Query真实SQLite错误修复后Retry和AI Ask脱敏草稿2/2（隔离loopback零请求，原SQL/结果断言保留）。Grid原方法2/5，旧locale/隐私tab title契约修正后空表三尺寸与筛空两方法真实复验2/2，Tab切换已通过，原无确认直接关期望与真实未保存SQL保护冲突，余Cancel/Discard旅程正在实际复验，保原红；ER3/3。
+- 同版真实Native：root browse/query/Dashboard3/3；PG/Oracle/SQLite structure、显式DDL与真实视图、PG200目录、三个独立SQLite工具18/18（原并发Transfer超时保留，正式重跑通过）；隔离真实PG精确keyset、1003行多页/独立数据库读回与SQLite mapped/composite/SchemaDiff rollback 5/5；Hosted空冷启动及Onboarding总6/6（样例8行7300）；Prompt/Memory/MCP本地生命周期4/4。整AI Skills旧测试因SKU缺feature仍非通过；Query真实SQLite错误修复后Retry和AI Ask脱敏草稿2/2（隔离loopback零请求，原SQL/结果断言保留）。Grid原方法2/5，旧locale/隐私tab title契约修正后空表三尺寸与筛空两方法真实复验2/2，Tab切换已通过，原无确认直接关期望与真实未保存SQL保护冲突，最后真实Cancel保查询与数据库、Discard关闭未保存查询、关表返回Home及独立DB原值读回1/1；产品同一SHA，Grid按方法5/5均有真实证据，原旧红记录保留；ER3/3。
 - 第290轮正式Tauri 0.3.0 deb已在隔离配置真实启动，exit101 GTK初始化失败（无DISPLAY/Wayland、AF_UNIX EPERM），不得把Native截图当两版对照；用户已授权视觉延期，下一295轮重试。
 - 下一批按有序计划：真实旧Dialog壳退役、迁移typed progress/result、Core/Host过时Workflow name入口与owned记录、Web真实连接目录/创建改名、真实Workflow Chart；先各对口真实验证，保现有Native/Web语义、权限、精确数值及公开接口。生产净减候选未正式合流不计成绩。
+
+**远端合流检查点**：先获取并保留独立远端提交 `e2935575aceeb6d69efe029d91e51ab545d92265`，仅交接文档冲突合并两份报告，普通merge `3b15a262e8d562a082f7a8bf0325cd22870b5b4f` 已再次fetch并push核验。相同规范计数器实际复计三crate323,142（UI218,768/API28,934/Host75,440），外围3,086不变，严格326,228，缺90,090；新增+30为真实连接表单与建表功能补齐成本，净减1,386。已验的73697产品及8bb99fb测试收据不自动等于合流新源验证；须按新源实际编译、真实连接/建表与相关功能复验，Web下一批保留远端真实port与连接反馈。
 
 ## 第 290 轮 · 连接表单 P0 批：退役迁移期 Mock、接回同一份真实实现（Z CLI 会话，用户 2027-01-02 指定「只做这一批」）
 
