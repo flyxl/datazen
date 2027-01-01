@@ -9,31 +9,10 @@
 //! template field), the override save, and the user-source reset with
 //! its confirm dialog.
 //!
-//! ## What maps where
-//!
-//! - `aiCommands.promptList / promptSetOverride / promptRemoveOverride`
-//!   are host action slots; the requests are the `commands::ai::wire`
-//!   shapers ([`prompt_list_request`] and friends, T278's port).
-//! - `useConfirmDialog` is the [`ConfirmDialogState`] /
-//!   [`ConfirmDialogHost`] pair (the hook's own port): the reset's
-//!   warning confirm gates the removal.
-//! - The mount/`[driverType]` effect is
-//!   [`PromptSettingsSectionState::load_due`]: the host re-calls
-//!   [`Self::begin_load`] when the driver filter changes and delivers
-//!   through [`Self::deliver_prompts`] (which closes any open edit —
-//!   React's `setEditingIdx(null)` in `loadPrompts`).
-//! - `handleEdit` / `handleSave` / `handleReset` are the state's
-//!   `begin_edit` / `begin_save` (the entry build + the 2s feedback
-//!   window) / `begin_reset` (the confirm gate) plans.
-//! - `SCENARIO_VARIABLES` is the table, verbatim (the variables hint's
-//!   `{{var}}` list).
-//! - The 2s feedback (`setTimeout(() => setFeedback(''), 2000)`) is
-//!   the `feedback_until` deadline.
-//! - `SectionTitle` / `SettingRow` are the `settingsUi.tsx` port; the
-//!   driver filter is the kit [`Select`] (the open state in
-//!   [`PromptSettingsSectionState::open_driver_select`], the kit's
-//!   one-open rule); React `Button` variants map per T022
-//!   (`secondary` → `Outline`, `primary` → `Submit`).
+//! The host owns all load/save/reset work. The section builds typed requests,
+//! accepts only host-delivered rows and exact resettable scope, and renders
+//! the feedback deadline. The window-level confirmation owner handles reset;
+//! the component itself never mounts a competing inline modal.
 //!
 //! ## Keys
 //!
@@ -46,7 +25,7 @@
 //! the form `prompt-card-{scenario}-form` with the field
 //! `prompt-edit-system`, save `prompt-edit-save`, cancel
 //! `prompt-edit-cancel`), and the confirm dialog the
-//! [`ConfirmDialogHost`]'s own keys.
+//! window-level confirmation host's own keys.
 //!
 //! The multi-line editor and its vertical size belong to the current draft;
 //! resizing does not modify the text or its persisted override.
@@ -57,13 +36,12 @@ use std::rc::Rc;
 use crate::ui::prelude::*;
 use rune::{el, text_input, Cursor, Phase, ScrollSpec, TextEdit};
 
-use datazen_ui_api::native_prompts::{NativePromptChange, NativePromptRequest};
-
-use crate::commands::ai::wire::{
-    prompt_list_request, prompt_remove_override_request, prompt_set_override_request, PromptInfo,
-    PromptOverrideEntry, PromptScenario, PromptSource,
+use datazen_ui_api::native_prompts::{
+    NativePromptChange, NativePromptRequest, NativePromptView, PromptInfo, PromptScenario,
+    PromptSource,
 };
-use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
+
+use crate::hooks::confirm_dialog::{ConfirmDialogState, ConfirmOptionsVm};
 use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::confirm_dialog::ConfirmKind;
 use crate::ui::select::Select;
@@ -107,9 +85,8 @@ pub struct PromptSettingsSectionState {
     pub driver_type: String,
     /// `prompts` (the loaded list).
     pub prompts: Vec<PromptInfo>,
-    /// Native host identifies exact resettable scopes. The standalone
-    /// legacy-shaped component accepts its original source-only default.
-    pub(super) resettable: Option<Vec<PromptScenario>>,
+    /// The host's exact resettable scenarios, not inherited global previews.
+    resettable: Vec<PromptScenario>,
     /// `editingIdx`.
     pub editing_idx: Option<usize>,
     /// `editSystem`.
@@ -138,22 +115,19 @@ impl PromptSettingsSectionState {
         }
     }
 
-    /// `loadPrompts`'s request: `promptList(dt)` with the `*` sentinel
-    /// as `None`.
-    pub fn list_request(&self) -> crate::commands::ai::AiRequest {
-        let dt = if self.driver_type == PROMPT_ALL_DRIVERS {
-            None
-        } else {
-            Some(self.driver_type.as_str())
-        };
-        prompt_list_request(dt)
-    }
-
-    /// The load's answer: the list replaces and any open edit closes
-    /// (`setEditingIdx(null)`).
-    pub fn deliver_prompts(&mut self, prompts: Vec<PromptInfo>) {
-        self.prompts = prompts;
+    /// Apply the host's accepted reply: close the draft and start its feedback.
+    pub fn accept_delivery(
+        &mut self,
+        answer: NativePromptView,
+        feedback: Option<&'static str>,
+        now: f64,
+    ) {
+        self.prompts = answer.prompts;
+        self.resettable = answer.resettable;
         self.cancel_edit();
+        self.edit_system = TextEdit::new("");
+        self.feedback_key = feedback;
+        self.feedback_until = feedback.map(|_| now + PROMPT_FEEDBACK_WINDOW);
     }
 
     /// The driver filter changed (`setDriverType`): the reload's
@@ -184,46 +158,27 @@ impl PromptSettingsSectionState {
         }
     }
 
-    /// `handleSave`'s entry build (`{ driverType, scenario, system }`)
-    /// — the CURRENT driver filter rides (the `*` sentinel verbatim,
-    /// React sends it as-is) — plus the 2s feedback window.
-    pub fn begin_save(
-        &mut self,
-        now: f64,
-    ) -> Option<(PromptOverrideEntry, crate::commands::ai::AiRequest)> {
-        let idx = self.editing_idx?;
-        let prompt = self.prompts.get(idx)?;
-        let entry = PromptOverrideEntry {
-            driver_type: self.driver_type.clone(),
+    /// Request the current draft without closing it or reporting success before
+    /// the host's reply.
+    pub fn save_request(&self) -> Option<NativePromptRequest> {
+        let prompt = self.prompts.get(self.editing_idx?)?;
+        Some(self.native_request(NativePromptChange::Save {
             scenario: prompt.scenario,
             system: self.edit_system.text.clone(),
+        }))
+    }
+
+    fn can_reset(&self, scenario: PromptScenario) -> bool {
+        self.resettable.contains(&scenario)
+    }
+
+    /// Open confirmation only for a host-authorized exact reset scope.
+    pub fn begin_reset(&mut self, idx: usize) -> bool {
+        let Some(prompt) = self.prompts.get(idx) else {
+            return false;
         };
-        let request = prompt_set_override_request(&entry);
-        self.feedback_key = Some("settings.prompts.saved");
-        self.feedback_until = Some(now + PROMPT_FEEDBACK_WINDOW);
-        self.cancel_edit();
-        Some((entry, request))
-    }
-
-    pub(super) fn can_reset(&self, scenario: PromptScenario) -> bool {
-        self.resettable.as_ref().map_or_else(
-            || {
-                self.prompts
-                    .iter()
-                    .any(|p| p.scenario == scenario && p.source == PromptSource::User)
-            },
-            |scoped| scoped.contains(&scenario),
-        )
-    }
-
-    /// `handleReset(p)`: the warning confirm's gate — `None` refuses
-    /// (the dialog opened), `Some(request)` proceeds.
-    pub fn begin_reset(&mut self, idx: usize) -> Option<crate::commands::ai::AiRequest> {
-        let prompt = self.prompts.get(idx)?;
-        // Only a user source may reset (the button's own rule; the
-        // guard here keeps the plan total).
         if !self.can_reset(prompt.scenario) {
-            return None;
+            return false;
         }
         self.pending_reset = Some(self.native_request(NativePromptChange::Reset {
             scenario: prompt.scenario,
@@ -238,35 +193,19 @@ impl PromptSettingsSectionState {
             code_preview: None,
             description: None,
         });
-        None
+        true
     }
 
-    pub(super) fn native_request(&self, change: NativePromptChange) -> NativePromptRequest {
+    pub fn native_request(&self, change: NativePromptChange) -> NativePromptRequest {
         NativePromptRequest {
             driver: self.driver_type.clone(),
             change,
         }
     }
 
-    pub(super) fn answer_reset_plan(&mut self, id: u64, ok: bool) -> Option<NativePromptRequest> {
+    pub fn answer_reset_plan(&mut self, id: u64, ok: bool) -> Option<NativePromptRequest> {
         self.confirm.answer(id, ok)?;
         self.pending_reset.take().filter(|_| ok)
-    }
-
-    /// The confirm answered: `true` proceeds with the removal (the
-    /// resetDone feedback arms), `false` cancels. Either way the
-    /// dialog closes (the `handleClose` both buttons run).
-    pub fn resolve_reset(&mut self, ok: bool, now: f64) -> Option<crate::commands::ai::AiRequest> {
-        let plan = self.answer_reset_plan(self.confirm.pending_id, ok)?;
-        let NativePromptChange::Reset { scenario } = plan.change else {
-            return None;
-        };
-        // Compatibility for the standalone render audit; the real settings
-        // route dispatches the typed plan directly after the window modal.
-        let request = prompt_remove_override_request(&plan.driver, scenario);
-        self.feedback_key = Some("settings.prompts.resetDone");
-        self.feedback_until = Some(now + PROMPT_FEEDBACK_WINDOW);
-        Some(request)
     }
 
     /// Whether the feedback line shows.
@@ -293,7 +232,6 @@ pub struct PromptSettingsSection<'a, S: 'static> {
     on_cancel: Option<Rc<dyn Fn(&mut S)>>,
     on_resize_draft: Option<Rc<dyn Fn(&mut S, usize, f32)>>,
     busy: bool,
-    inline_reset_confirmation: bool,
     callbacks: Callbacks<S>,
 }
 
@@ -311,8 +249,6 @@ crate::ui::callback_group! {
         on_save(&mut S);
         /// One card's reset button (opens the confirm).
         on_begin_reset(&mut S, usize);
-        /// The confirm dialog's answer.
-        on_reset_resolved(&mut S, bool);
     }
 }
 
@@ -336,7 +272,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             on_cancel: None,
             on_resize_draft: None,
             busy: false,
-            inline_reset_confirmation: true,
         }
     }
 
@@ -354,14 +289,7 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         pub(super) busy: bool;
     }
 
-    /// The real Settings page uses the window-level modal route. Keep the
-    /// standalone port's inline host for its other callers.
-    pub(super) fn without_inline_reset_confirmation(mut self) -> Self {
-        self.inline_reset_confirmation = false;
-        self
-    }
-
-    /// The section body (the confirm dialog lands in `layer`).
+    /// The section body; only select and metadata overlays use `layer`.
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
         let k = kit(dark);
@@ -442,15 +370,6 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             .enumerate()
             .map(|(idx, prompt)| self.card(&k, layer, idx, prompt));
         body = body.child(layout::stack("prompt-settings-list", 8.0).children(cards));
-
-        if self.inline_reset_confirmation {
-            let mut dialog = ConfirmDialogHost::<S>::new(&state.confirm);
-            if let Some(f) = &self.callbacks.on_reset_resolved {
-                let f = Rc::clone(f);
-                dialog = dialog.on_resolved(move |s: &mut S, ok| f(s, ok));
-            }
-            dialog.build(dark, layer);
-        }
 
         body
     }

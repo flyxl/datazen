@@ -8,8 +8,15 @@
 
 use std::rc::Rc;
 
-use datazen_ui::commands::ai::wire::{PromptInfo, PromptScenario, PromptSource};
-use datazen_ui_api::native_prompts::{NativePromptChange, NativePromptRequest};
+use datazen_ui::commands::ai::wire::{
+    prompt_list_request, prompt_remove_override_request, prompt_set_override_request,
+    PromptOverrideEntry,
+};
+use datazen_ui::hooks::confirm_dialog::ConfirmDialogHost;
+use datazen_ui_api::native_prompts::{
+    NativePromptChange, NativePromptRequest, NativePromptView, PromptInfo, PromptScenario,
+    PromptSource,
+};
 use rune::{col, El, Env, Runtime, TextEdit};
 
 use datazen_ui::views::prompt_settings_section::{
@@ -25,6 +32,57 @@ fn info(scenario: PromptScenario, source: PromptSource, system: &str) -> PromptI
         system: system.to_owned(),
         default_system: "default".to_owned(),
     }
+}
+
+// A component audit supplies a host reply with explicitly authored fixture
+// scopes. No production state infers reset rights from a preview badge.
+fn fixture_view(prompts: Vec<PromptInfo>) -> NativePromptView {
+    let resettable = prompts
+        .iter()
+        .filter(|prompt| prompt.source == PromptSource::User)
+        .map(|prompt| prompt.scenario)
+        .collect();
+    NativePromptView {
+        prompts,
+        resettable,
+    }
+}
+
+fn deliver_fixture_prompts(section: &mut PromptSettingsSectionState, prompts: Vec<PromptInfo>) {
+    section.accept_delivery(fixture_view(prompts), None, 0.0);
+}
+
+fn accept_fixture_reply(
+    section: &mut PromptSettingsSectionState,
+    request: NativePromptRequest,
+    now: f64,
+) {
+    assert_eq!(request.driver, section.driver_type);
+    let mut prompts = std::mem::take(&mut section.prompts);
+    let key = match request.change {
+        NativePromptChange::Save { scenario, system } => {
+            let prompt = prompts
+                .iter_mut()
+                .find(|prompt| prompt.scenario == scenario)
+                .unwrap();
+            prompt.system = system;
+            prompt.source = PromptSource::User;
+            "settings.prompts.saved"
+        }
+        NativePromptChange::Reset { scenario } => {
+            let prompt = prompts
+                .iter_mut()
+                .find(|prompt| prompt.scenario == scenario)
+                .unwrap();
+            prompt.system = prompt.default_system.clone();
+            prompt.source = PromptSource::Default;
+            "settings.prompts.resetDone"
+        }
+        NativePromptChange::List => panic!("fixture reply requires a save or reset"),
+    };
+    // The same real state reducer handles a typed accepted reply. This test
+    // fixture is not a second production save/reset implementation.
+    section.accept_delivery(fixture_view(prompts), Some(key), now);
 }
 
 #[derive(Clone)]
@@ -83,18 +141,27 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_resize_draft(|s, idx, height| s.section.resize_draft(idx, height))
     .on_save(|s| {
-        s.saves += 1;
-        let _ = s.section.begin_save(s.now);
+        if let Some(request) = s.section.save_request() {
+            s.saves += 1;
+            accept_fixture_reply(&mut s.section, request, s.now);
+        }
     })
     .on_begin_reset(|s, idx| {
         s.resets_begun.push(idx);
         let _ = s.section.begin_reset(idx);
     })
-    .on_reset_resolved(|s, ok| {
-        s.resets_resolved.push(ok);
-        let _ = s.section.resolve_reset(ok, s.now);
-    })
     .build(&mut layer);
+    // The component no longer mounts a competing dialog; this audit uses the
+    // shared modal host as an outer layer, as the real Settings owner does.
+    let id = s.section.confirm.pending_id;
+    ConfirmDialogHost::<AuditState>::new(&s.section.confirm)
+        .on_resolved(move |s, ok| {
+            s.resets_resolved.push(ok);
+            if let Some(request) = s.section.answer_reset_plan(id, ok) {
+                accept_fixture_reply(&mut s.section, request, s.now);
+            }
+        })
+        .build(s.dark, &mut layer);
     col().max_w(720.0).h_full().child(section).children(layer)
 }
 
@@ -173,13 +240,21 @@ fn the_scenario_variables_table_is_verbatim() {
 fn the_list_request_maps_the_sentinel_to_null() {
     let state = PromptSettingsSectionState::new();
     assert_eq!(state.driver_type, "*");
+    let request = state.native_request(NativePromptChange::List);
+    assert_eq!(request.driver, "*");
+    assert_eq!(request.change, NativePromptChange::List);
     assert_eq!(
-        state.list_request().value["driverType"],
+        prompt_list_request(None).value["driverType"],
         serde_json::Value::Null
     );
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("postgres");
-    assert_eq!(state.list_request().value["driverType"], "postgres");
+    let request = state.native_request(NativePromptChange::List);
+    assert_eq!(request.driver, "postgres");
+    assert_eq!(
+        prompt_list_request(Some(&request.driver)).value["driverType"],
+        "postgres"
+    );
 }
 
 /// `handleSave`'s entry build and the 2s feedback window.
@@ -187,27 +262,36 @@ fn the_list_request_maps_the_sentinel_to_null() {
 fn the_save_builds_the_entry_and_arms_the_feedback() {
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("mysql");
-    state.deliver_prompts(vec![info(
-        PromptScenario::Nl2sql,
-        PromptSource::Default,
-        "base",
-    )]);
+    deliver_fixture_prompts(
+        &mut state,
+        vec![info(PromptScenario::Nl2sql, PromptSource::Default, "base")],
+    );
     state.begin_edit(0);
     state.edit_system = TextEdit::new("my override".to_owned());
-    let Some((entry, request)) = state.begin_save(100.0) else {
-        panic!("the save builds");
+    let request = state.save_request().expect("the save builds");
+    let NativePromptChange::Save { scenario, system } = &request.change else {
+        panic!("the typed request is a save");
     };
-    assert_eq!(entry.driver_type, "mysql", "the CURRENT filter rides");
-    assert_eq!(entry.scenario, PromptScenario::Nl2sql);
-    assert_eq!(entry.system, "my override");
-    assert_eq!(request.value["entry"]["driverType"], "mysql");
-    assert_eq!(request.value["entry"]["scenario"], "nl2sql");
-    assert_eq!(state.editing_idx, None, "the form closed");
+    assert_eq!(request.driver, "mysql", "the CURRENT filter rides");
+    assert_eq!(*scenario, PromptScenario::Nl2sql);
+    assert_eq!(system, "my override");
+    // Preserve the old wire oracle independently of the real native request.
+    let wire = prompt_set_override_request(&PromptOverrideEntry {
+        driver_type: request.driver.clone(),
+        scenario: *scenario,
+        system: system.clone(),
+    });
+    assert_eq!(wire.value["entry"]["driverType"], "mysql");
+    assert_eq!(wire.value["entry"]["scenario"], "nl2sql");
+    assert_eq!(state.editing_idx, Some(0), "no optimistic close");
+    assert_eq!(state.feedback(100.0), None, "no optimistic success");
+    accept_fixture_reply(&mut state, request, 100.0);
+    assert_eq!(state.editing_idx, None, "the form closed on accepted reply");
     assert_eq!(state.feedback_key, Some("settings.prompts.saved"));
     assert_eq!(state.feedback(101.9), Some("settings.prompts.saved"));
     assert_eq!(state.feedback(102.0), None, "the window closes at +2s");
     // No open edit: nothing saves.
-    assert!(state.begin_save(200.0).is_none());
+    assert!(state.save_request().is_none());
 }
 
 /// `handleReset`: the confirm gates the removal; a non-user source
@@ -216,18 +300,18 @@ fn the_save_builds_the_entry_and_arms_the_feedback() {
 fn the_reset_gates_on_the_confirm() {
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("postgres");
-    state.deliver_prompts(vec![
-        info(PromptScenario::Chat, PromptSource::User, "mine"),
-        info(PromptScenario::Diagnose, PromptSource::Default, "stock"),
-    ]);
+    deliver_fixture_prompts(
+        &mut state,
+        vec![
+            info(PromptScenario::Chat, PromptSource::User, "mine"),
+            info(PromptScenario::Diagnose, PromptSource::Default, "stock"),
+        ],
+    );
     // A default source never resets (the button's rule).
-    assert!(state.begin_reset(1).is_none());
+    assert!(!state.begin_reset(1));
     assert!(!state.confirm.is_open(), "no dialog for a non-user source");
     // A user source opens the warning confirm.
-    assert!(
-        state.begin_reset(0).is_none(),
-        "the dialog opens, no request yet"
-    );
+    assert!(state.begin_reset(0), "the dialog opens, no request yet");
     assert!(state.confirm.is_open());
     assert_eq!(
         state.pending_reset,
@@ -239,19 +323,32 @@ fn the_reset_gates_on_the_confirm() {
         })
     );
     // A cancelled confirm removes nothing.
-    assert!(state.resolve_reset(false, 100.0).is_none());
+    assert!(state
+        .answer_reset_plan(state.confirm.pending_id, false)
+        .is_none());
     assert!(state.pending_reset.is_none());
     assert!(!state.confirm.is_open());
     assert_eq!(state.feedback(100.5), None, "no feedback on cancel");
     // A confirmed one proceeds with the removal + the resetDone line.
-    assert!(state.begin_reset(0).is_none());
+    assert!(state.begin_reset(0));
     // The old standalone contract captured scope before confirmation.
     state.set_driver_type("mysql");
     let request = state
-        .resolve_reset(true, 200.0)
-        .expect("the removal proceeds");
-    assert_eq!(request.value["driverType"], "postgres");
-    assert_eq!(request.value["scenario"], "chat");
+        .answer_reset_plan(state.confirm.pending_id, true)
+        .expect("the typed removal is authorized for the original scope");
+    assert_eq!(request.driver, "postgres");
+    assert_eq!(
+        request.change,
+        NativePromptChange::Reset {
+            scenario: PromptScenario::Chat
+        }
+    );
+    let wire = prompt_remove_override_request(&request.driver, PromptScenario::Chat);
+    assert_eq!(wire.value["driverType"], "postgres");
+    assert_eq!(wire.value["scenario"], "chat");
+    assert_eq!(state.feedback(200.0), None, "no optimistic reset success");
+    state.set_driver_type("postgres");
+    accept_fixture_reply(&mut state, request, 200.0);
     assert_eq!(state.feedback(200.5), Some("settings.prompts.resetDone"));
 }
 
@@ -259,11 +356,58 @@ fn the_reset_gates_on_the_confirm() {
 #[test]
 fn the_load_answer_closes_the_edit() {
     let mut state = PromptSettingsSectionState::new();
-    state.deliver_prompts(vec![info(PromptScenario::Chat, PromptSource::User, "x")]);
+    deliver_fixture_prompts(
+        &mut state,
+        vec![info(PromptScenario::Chat, PromptSource::User, "x")],
+    );
     state.begin_edit(0);
     assert_eq!(state.editing_idx, Some(0));
-    state.deliver_prompts(vec![info(PromptScenario::Chat, PromptSource::User, "x")]);
+    deliver_fixture_prompts(
+        &mut state,
+        vec![info(PromptScenario::Chat, PromptSource::User, "x")],
+    );
     assert_eq!(state.editing_idx, None, "loadPrompts resets the edit");
+}
+
+#[test]
+fn inherited_user_preview_has_no_reset_authority_without_the_exact_host_scope() {
+    let mut scene = AuditState::empty();
+    scene.section.accept_delivery(
+        NativePromptView {
+            prompts: vec![info(PromptScenario::Chat, PromptSource::User, "inherited")],
+            resettable: vec![],
+        },
+        None,
+        0.0,
+    );
+    assert!(!scene.section.begin_reset(0));
+    assert!(scene.section.pending_reset.is_none());
+    let rt = rt(scene);
+    assert!(has(&rt, "prompt-card-chat-preview"));
+    assert!(!has(&rt, "prompt-card-chat-reset"));
+}
+
+#[test]
+fn outer_modal_cancel_and_confirm_share_the_typed_reset_plan() {
+    let mut scene = AuditState::empty();
+    deliver_fixture_prompts(
+        &mut scene.section,
+        vec![info(PromptScenario::Chat, PromptSource::User, "mine")],
+    );
+    let mut rt = rt(scene);
+    press(&mut rt, "prompt-card-chat-reset");
+    assert!(has(&rt, "confirm-dialog-ok"));
+    assert_eq!(rt.state.section.prompts[0].system, "mine");
+    press(&mut rt, "confirm-dialog-cancel");
+    assert!(rt.state.section.pending_reset.is_none());
+    assert_eq!(rt.state.section.prompts[0].system, "mine");
+    assert!(!has(&rt, "prompt-settings-feedback"));
+    press(&mut rt, "prompt-card-chat-reset");
+    press(&mut rt, "confirm-dialog-ok");
+    assert!(rt.state.section.pending_reset.is_none());
+    assert_eq!(rt.state.section.prompts[0].system, "default");
+    assert_eq!(rt.state.resets_resolved, [false, true]);
+    assert!(has(&rt, "prompt-settings-feedback"));
 }
 
 // ---- the element evidence ------------------------------------------------------
@@ -273,19 +417,22 @@ fn the_load_answer_closes_the_edit() {
 #[test]
 fn mount_renders_the_cards_by_source() {
     let mut scene = AuditState::empty();
-    scene.section.deliver_prompts(vec![
-        info(
-            PromptScenario::Nl2sql,
-            PromptSource::Default,
-            "default text",
-        ),
-        info(PromptScenario::Chat, PromptSource::User, "user text"),
-        info(
-            PromptScenario::ExplainAnalysis,
-            PromptSource::Driver,
-            "driver text",
-        ),
-    ]);
+    deliver_fixture_prompts(
+        &mut scene.section,
+        vec![
+            info(
+                PromptScenario::Nl2sql,
+                PromptSource::Default,
+                "default text",
+            ),
+            info(PromptScenario::Chat, PromptSource::User, "user text"),
+            info(
+                PromptScenario::ExplainAnalysis,
+                PromptSource::Driver,
+                "driver text",
+            ),
+        ],
+    );
     let rt = rt(scene);
     assert!(has(&rt, "prompt-settings-section"));
     assert!(has(&rt, "prompt-settings-driver-trigger"));
@@ -326,7 +473,8 @@ fn source_pills_are_localized_and_card_border_reserves_layout() {
     for dark in [false, true] {
         let mut scene = AuditState::empty();
         scene.dark = dark;
-        scene.section.deliver_prompts(
+        deliver_fixture_prompts(
+            &mut scene.section,
             rows.iter()
                 .map(|&(scenario, source, _, _)| info(scenario, source, "preview line"))
                 .collect(),
@@ -377,11 +525,14 @@ fn source_pills_are_localized_and_card_border_reserves_layout() {
 #[test]
 fn the_edit_flow_renders_and_saves() {
     let mut scene = AuditState::empty();
-    scene.section.deliver_prompts(vec![info(
-        PromptScenario::Nl2sql,
-        PromptSource::Default,
-        "base template",
-    )]);
+    deliver_fixture_prompts(
+        &mut scene.section,
+        vec![info(
+            PromptScenario::Nl2sql,
+            PromptSource::Default,
+            "base template",
+        )],
+    );
     let mut rt = rt(scene);
     assert!(!has(&rt, "prompt-card-nl2sql-form"));
     press(&mut rt, "prompt-card-nl2sql-edit");
@@ -411,14 +562,17 @@ fn overflowing_preview_has_its_own_idle_thumb_and_fitting_preview_has_no_gutter(
     for dark in [false, true] {
         let mut scene = AuditState::empty();
         scene.dark = dark;
-        scene.section.deliver_prompts(vec![
-            info(
-                PromptScenario::Nl2sql,
-                PromptSource::Default,
-                &"a line\n".repeat(18),
-            ),
-            info(PromptScenario::Chat, PromptSource::Default, "one line"),
-        ]);
+        deliver_fixture_prompts(
+            &mut scene.section,
+            vec![
+                info(
+                    PromptScenario::Nl2sql,
+                    PromptSource::Default,
+                    &"a line\n".repeat(18),
+                ),
+                info(PromptScenario::Chat, PromptSource::Default, "one line"),
+            ],
+        );
         let mut rt = rt(scene);
         rt.set_system_scroll_bars(rune::ScrollBars::WhenScrolling);
         settle(&mut rt);
@@ -477,10 +631,13 @@ fn resizing_the_light_prompt_draft_keeps_focus_and_resets_for_the_next_edit() {
     let mut scene = AuditState::empty();
     scene.dark = false;
     let original = "example 模板\n".repeat(28);
-    scene.section.deliver_prompts(vec![
-        info(PromptScenario::Nl2sql, PromptSource::Default, &original),
-        info(PromptScenario::Chat, PromptSource::Default, "another draft"),
-    ]);
+    deliver_fixture_prompts(
+        &mut scene.section,
+        vec![
+            info(PromptScenario::Nl2sql, PromptSource::Default, &original),
+            info(PromptScenario::Chat, PromptSource::Default, "another draft"),
+        ],
+    );
     let mut rt = Runtime::new(scene, view, (960.0, 900.0), Env::new(false, 1.0));
     rt.frame(0.0);
     press(&mut rt, "prompt-card-nl2sql-edit");
@@ -518,11 +675,10 @@ fn preview_cuts_at_a_unicode_character_and_keeps_the_full_edit() {
     for tail in ["", "余下的内容"] {
         let system = base.clone() + tail;
         let mut scene = AuditState::empty();
-        scene.section.deliver_prompts(vec![info(
-            PromptScenario::Nl2sql,
-            PromptSource::User,
-            &system,
-        )]);
+        deliver_fixture_prompts(
+            &mut scene.section,
+            vec![info(PromptScenario::Nl2sql, PromptSource::User, &system)],
+        );
         let mut rt = rt(scene);
         let preview = rt
             .elements()

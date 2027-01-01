@@ -120,9 +120,6 @@ impl AppState {
         };
         match result {
             Ok(answer) => {
-                ui.editor.deliver_prompts(answer.prompts);
-                ui.editor.resettable = Some(answer.resettable);
-                ui.editor.edit_system = TextEdit::new("");
                 let key = match pending {
                     Pending::List => None,
                     Pending::Save(scenario) => {
@@ -134,9 +131,7 @@ impl AppState {
                         Some("settings.prompts.resetDone")
                     }
                 };
-                ui.editor.feedback_key = key;
-                ui.editor.feedback_until =
-                    key.map(|_| ui.clock + super::prompt_settings_section::PROMPT_FEEDBACK_WINDOW);
+                ui.editor.accept_delivery(answer, key, ui.clock);
             }
             Err(_) => ui.error = Some(UNAVAILABLE.into()),
         }
@@ -161,16 +156,9 @@ impl AppState {
     }
 
     fn save_native_prompt(&mut self) {
-        let editor = &self.prompt_settings.editor;
-        let Some(prompt) = editor.editing_idx.and_then(|idx| editor.prompts.get(idx)) else {
-            return;
-        };
-        let change = NativePromptChange::Save {
-            scenario: prompt.scenario,
-            system: editor.edit_system.text.clone(),
-        };
-        let request = editor.native_request(change);
-        self.start_prompt_request(request);
+        if let Some(request) = self.prompt_settings.editor.save_request() {
+            self.start_prompt_request(request);
+        }
     }
 
     fn ask_native_prompt_reset(&mut self, idx: usize) {
@@ -263,7 +251,6 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
             &mut state.prompt_settings.editor.edit_system
         })
         .busy(ui.pending.is_some())
-        .without_inline_reset_confirmation()
         .on_set_driver_type(move |state, value| {
             if ready(state) {
                 state.choose_prompt_driver(&value);
@@ -465,8 +452,7 @@ mod tests {
             });
         }
         ui.editor = PromptSettingsSectionState::new();
-        ui.editor.deliver_prompts(answer.prompts);
-        ui.editor.resettable = Some(answer.resettable);
+        ui.editor.accept_delivery(answer, None, ui.clock);
         let mut rt = Runtime::new(
             state,
             crate::app::view,
