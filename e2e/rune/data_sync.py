@@ -37,6 +37,45 @@ class DataSyncJourneys:
             tap(8.5, "data-sync-next"),
         ]
 
+    def verify_mapping_objects(self, table, excluded, source_only, target_only, *, decoy=None, theme="light"):
+        """One real detached wizard: matched, disabled, single sides and comparison scope."""
+        excluded_key = f"data-sync-mapping-row-{excluded}->{excluded}"
+        source_key = f"data-sync-mapping-row-{source_only}->"
+        target_key = f"data-sync-mapping-row-->{target_only}"
+        actions = [
+            *self.sync_wizard_start(),
+            tap(10.0, "data-sync-next"),
+            tap(15.0, f"{excluded_key}-include"),
+            {"t": 17.5, "type": "wheel", "key": "data-sync-mapping-panel-list-scroll-area", "dy": -900},
+            tap(22.0, "native-sync-compare"),
+        ]
+        final = self.replay(actions, until=29.0, timeout=180, size="1000x700",
+                            desktop=desktop_backdrop(self.root), window="data-sync-singleton",
+                            theme=theme, checkpoints=[13.5, 16.5, 20.5])
+        before, disabled, scrolled = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(3)
+        ]
+        self.expect_rendered(before, key=f"{excluded_key}-status", text="Matched")
+        self.expect_rendered(disabled, key=f"{excluded_key}-status", text="Disabled")
+        self.assertFalse(visible(disabled, key=f"{excluded_key}-data-sync-recordset"))
+        self.assertFalse(visible(disabled, key=f"{excluded_key}-data-sync-source-filter"))
+        self.assertTrue(any(node.get("key") == "data-sync-mapping-summary"
+                            and "2 unmapped" in (node.get("text") or "")
+                            for node in scrolled["elements"]))
+        for row, label in [(source_key, "Unmapped source"), (target_key, "Unmapped target")]:
+            self.expect_rendered(scrolled, key=f"{row}-status", text=label)
+            self.expect_disabled(scrolled, f"{row}-include")
+            for action in ("data-sync-recordset", "data-sync-source-filter", "schema-diff", "data-sync-open-transfer"):
+                self.assertFalse(any(node.get("key") == f"{row}-{action}" and not node.get("exiting")
+                                     for node in scrolled["elements"]))
+        if decoy:
+            self.assertFalse(any(decoy in (node.get("key") or "") for node in scrolled["elements"]))
+        self.expect_rendered(final, key=f"data-sync-compare-table-{table}")
+        for name in (excluded, source_only, target_only):
+            self.assertFalse(visible(final, key=f"data-sync-compare-table-{name}"))
+        self.expect_rendered(final, key="data-sync-summary-inserts", text="+2 inserts")
+        self.expect_rendered(final, key="data-sync-summary-updates", text="~1 updates")
+
     def expect_disabled(self, tree, key):
         self.expect_rendered(tree, key=key)
         self.assertFalse(any(
@@ -512,4 +551,25 @@ class DataSyncJourneys:
             shown(frame, expected)
         shown(frames[7], [renamed])
         shown(final, [])
+        self.expect_sync_files_unchanged(originals)
+
+    def test_sqlite_objects_reports_unmapped_and_disabled_without_writes(self):
+        target = self.root / "sync-mapping-verdict-target.sqlite"
+        for path, values, one_side in [
+            (self.db, "(1,'a'),(2,'B-new'),(3,'c'),(4,'d'),(5,'e')", "z_source_only"),
+            (target, "(1,'a'),(2,'b'),(3,'c')", "z_target_only"),
+        ]:
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript(f"""
+                    CREATE TABLE a_matched (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                    INSERT INTO a_matched VALUES {values};
+                    CREATE TABLE b_disabled (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                    INSERT INTO b_disabled VALUES (1, '{one_side}');
+                    CREATE TABLE c_incompatible (id INTEGER, value TEXT);
+                    CREATE TABLE {one_side} (id INTEGER PRIMARY KEY, value TEXT);
+                    INSERT INTO {one_side} VALUES (1, 'single-side sentinel');
+                """)
+        self.sync_wizard_profiles(target, read_only_target=True)
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+        self.verify_mapping_objects("a_matched", "b_disabled", "z_source_only", "z_target_only")
         self.expect_sync_files_unchanged(originals)

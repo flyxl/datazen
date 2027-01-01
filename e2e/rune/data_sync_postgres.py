@@ -118,6 +118,36 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
             snap=snap,
         )
 
+    def test_postgres_objects_reports_scoped_unmapped_and_disabled_without_writes(self):
+        source, target, table = self.fixture_pair()
+        tag = uuid.uuid4().hex[:10]
+        excluded = f"aab_disabled_{tag}"
+        source_only, target_only = f"z_source_only_{tag}", f"z_target_only_{tag}"
+        other_schema = f"qa_hidden_{tag}"
+        decoy = f"z_outside_scope_{tag}"
+        for db, name, value in [
+            (source, excluded, "before-source"), (target, excluded, "before-target"),
+            (source, source_only, "source-only"), (target, target_only, "target-only"),
+        ]:
+            db.query(f"CREATE TABLE public.{name}(id BIGINT PRIMARY KEY, value TEXT NOT NULL)")
+            self.addCleanup(db.query, f"DROP TABLE public.{name}")
+            db.query(f"INSERT INTO public.{name} VALUES (9007199254740993, '{value}')")
+        source.query(f"CREATE SCHEMA {other_schema}")
+        self.addCleanup(source.query, f"DROP SCHEMA {other_schema} CASCADE")
+        source.query(f"CREATE TABLE {other_schema}.{decoy}(id BIGINT PRIMARY KEY)")
+        source.query(f"INSERT INTO {other_schema}.{decoy} VALUES (9007199254740995)")
+        # Read every fixture relation outside the app, before and after.
+        def rows(db, names):
+            return {name: db.query(f"SELECT id::text || '|' || value FROM public.{name} ORDER BY id")
+                    for name in names}
+        source_names = [table, excluded, source_only]
+        target_names = [table, excluded, target_only]
+        expected_source, expected_target = rows(source, source_names), rows(target, target_names)
+        self.verify_mapping_objects(table, excluded, source_only, target_only, decoy=decoy, theme=THEME)
+        self.assertEqual(rows(source, source_names), expected_source)
+        self.assertEqual(rows(target, target_names), expected_target)
+        self.assertEqual(source.query(f"SELECT id::text FROM {other_schema}.{decoy}"), "9007199254740995")
+
     def test_incompatible_mapping_opens_native_migration_sibling(self):
         _, _, table = self.fixture_pair()
         incompatible = "data-sync-mapping-row-rune_e2e_fixture->rune_e2e_fixture"
