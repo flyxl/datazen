@@ -344,6 +344,36 @@ class QueryResultsLayoutJourney:
                              if "content-view-detail" in n.get("path", "") and not n.get("exiting")))
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_real_empty_result_detail_has_no_selection(self):
+        """A true SQLite zero-row result still has a header, but no detail row."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8",
+        )
+        sql = "SELECT id, customer_name FROM customers WHERE id=-1;"
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            cursor = db.execute(sql)
+            self.assertEqual([column[0] for column in cursor.description],
+                             ["id", "customer_name"])
+            self.assertEqual(cursor.fetchall(), [])
+        before = self.db.read_bytes()
+        final = self.replay([
+            *query_steps(sql), tap(10.1, "content-toolbar-detail-toggle"),
+            tap(12.2, "content-view-detail-close"),
+        ], until=13.6, size="1440x900", theme="light", checkpoints=(11.3,))
+        opened = json.loads((self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(opened, key="content-view-detail")
+        self.expect_rendered(opened, key="detail-panel-no-selection")
+        self.assertFalse(any((n.get("key") or "").startswith("detail-owned-field-")
+                             for n in opened["elements"] if not n.get("exiting")))
+        self.assertFalse(visible(final, key="content-view-detail"))
+        self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle" and n.get("focused")
+                            for n in final["elements"] if not n.get("exiting")))
+        self.assertEqual(self.db.read_bytes(), before)
+
     def _exercise_real_details_ai_order(self, panel):
         fixture(self.store, self.db)
         profile = json.loads(self.store.read_text(encoding="utf-8"))
