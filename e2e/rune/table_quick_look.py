@@ -347,6 +347,129 @@ class TableQuickLookJourneys:
         self.assertFalse(visible(readonly, key="pending-changes-bar"))
         self.assertEqual(rows(), [(1, "first\nsecond", 0), (2, "", 0), (3, None, 1)])
 
+    def _bulk_detail_fixture(self, last):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers ADD COLUMN note TEXT")
+            db.execute("UPDATE customers SET note='first' WHERE id=1")
+            db.execute("UPDATE customers SET note='' WHERE id=2")
+            db.execute("INSERT INTO customers(id, customer_name, note) VALUES(3, 'fixture-third', ?)", (last,))
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light", "tablePageSize": 25},
+            "safeMode": False,
+        }), encoding="utf-8")
+
+    def _bulk_detail_rows(self):
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            return db.execute("SELECT id,note,note IS NULL FROM customers ORDER BY id").fetchall()
+
+    def _bulk_detail_route(self, first, last):
+        return [
+            *self._detail_route(), tap(5.5, f"rownum-{first}"), {"t": 6.0, "hold": "cmd"},
+            tap(6.3, f"rownum-{last}"), {"t": 6.7, "hold": ""},
+        ]
+
+    def test_real_table_detail_bulk_text_updates_only_selected_rows(self):
+        """The former multi-row empty drawer becomes a real owned bulk-edit route."""
+        self._bulk_detail_fixture("third")
+        original = [(1, "first", 0), (2, "", 0), (3, "third", 0)]
+        self.assertEqual(self._bulk_detail_rows(), original)
+        route = self._bulk_detail_route(0, 2)
+        options = {"size": "1440x900", "theme": "light", "fps": 15, "timeout": 180}
+        base = self.replay(route, until=7.3, **options)
+        self.assertTrue(visible(base, text="2/3 selected", within="table-grid-selection-bar"))
+        self.expect_rendered(base, key="detail-panel-editing-rows", text="Editing 2 rows")
+        self.expect_rendered(base, key="detail-owned-field-2-text", text="third")
+        offer = "detail-owned-field-2-edit"
+        self.expect_rendered(base, key=offer)
+        self.assertFalse(visible(base, key="detail-owned-field-0-edit"))
+        self.assertFalse(visible(base, key="detail-panel-export"))
+        self.assertFalse(visible(base, key="detail-panel-no-selection"))
+        search = self._prefix_key(base, "detail-panel-search-input-")
+        opened = [
+            *route, tap(7.6, offer), chord(8.1, "a", cmd=True), type_steps(8.4, "bulk"),
+        ]
+        escaped = self.replay(
+            [*opened, key(8.9, "Escape")], until=9.5,
+            checkpoints=(8.7,), **options,
+        )
+        typing = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+        edit_key = self._prefix_key(typing, "detail-panel-inline-2-")
+        self.assertEqual(self._one(typing, edit_key).get("text"), "bulk")
+        self.assertFalse(visible(escaped, key=edit_key))
+        self.assertFalse(visible(escaped, key="pending-changes-bar"))
+        self.assertEqual(self._focused(escaped), [offer])
+        self.assertEqual(self._bulk_detail_rows(), original)
+
+        # Changing the exact selected membership is not a blur commit to
+        # either the old or the new set. It retires the old input ticket.
+        changed = self.replay([
+            *opened, {"t": 8.9, "hold": "cmd"}, tap(9.2, "rownum-1"),
+            {"t": 9.6, "hold": ""},
+        ], until=10.2, **options)
+        self.assertTrue(visible(changed, text="3/3 selected", within="table-grid-selection-bar"))
+        self.expect_rendered(changed, key="detail-panel-editing-rows", text="Editing 3 rows")
+        self.assertFalse(visible(changed, key=edit_key))
+        self.assertFalse(visible(changed, key="pending-changes-bar"))
+        self.assertEqual(self._bulk_detail_rows(), original)
+
+        staged_steps = [*opened, tap(8.9, search)]
+        staged = self.replay(staged_steps, until=9.6, **options)
+        self.expect_rendered(staged, key="pending-cells-count", text="2 cells changed")
+        self.expect_rendered(staged, key="detail-owned-field-2-staged-text", text="bulk")
+        self.assertEqual(self._bulk_detail_rows(), original)
+        committed = self.replay([*staged_steps, tap(10.0, "pending-commit")], until=11.5, **options)
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        self.assertEqual(self._bulk_detail_rows(), [(1, "bulk", 0), (2, "", 0), (3, "bulk", 0)])
+
+    def test_real_table_detail_bulk_clear_and_ambiguous_selection(self):
+        """An empty string and SQL NULL stay distinct; no implicit all-row edit."""
+        self._bulk_detail_fixture(None)
+        original = [(1, "first", 0), (2, "", 0), (3, None, 1)]
+        self.assertEqual(self._bulk_detail_rows(), original)
+        route = self._bulk_detail_route(2, 0)
+        options = {"size": "1440x900", "theme": "light", "fps": 15, "timeout": 180}
+        base = self.replay(route, until=7.3, **options)
+        self.expect_rendered(base, key="detail-panel-editing-rows", text="Editing 2 rows")
+        self.expect_rendered(base, key="detail-owned-field-2-text", text="first")
+        offer = "detail-owned-field-2-edit"
+        self.expect_rendered(base, key=offer)
+        search = self._prefix_key(base, "detail-panel-search-input-")
+
+        # Header Select All has no positively selected representative.
+        all_rows = self.replay(
+            [*route, tap(7.6, "table-data-select-all")], until=8.3, **options,
+        )
+        self.assertTrue(visible(all_rows, text="3/3 selected", within="table-grid-selection-bar"))
+        self.expect_rendered(all_rows, key="detail-panel-editing-rows", text="Editing 3 rows")
+        self.expect_rendered(all_rows, key="detail-owned-field-2-text", text="first")
+        self.assertFalse(visible(all_rows, key=offer))
+        self.assertFalse(visible(all_rows, key="pending-changes-bar"))
+        self.assertEqual(self._bulk_detail_rows(), original)
+
+        clear = [
+            *route, tap(7.6, offer), chord(8.1, "a", cmd=True),
+            key(8.4, "Backspace"), tap(8.9, search),
+        ]
+        staged = self.replay(clear, until=9.6, **options)
+        self.expect_rendered(staged, key="pending-cells-count", text="1 cells changed")
+        self.expect_rendered(staged, key="detail-owned-field-2-staged-null", text="NULL")
+        self.assertEqual(self._bulk_detail_rows(), original)
+        committed = self.replay([*clear, tap(10.0, "pending-commit")], until=11.5, **options)
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        final = [(1, None, 1), (2, "", 0), (3, None, 1)]
+        self.assertEqual(self._bulk_detail_rows(), final)
+
+        settings = self.root / "settings.json"
+        protected_settings = json.loads(settings.read_text(encoding="utf-8"))
+        protected_settings["safeMode"] = True
+        settings.write_text(json.dumps(protected_settings), encoding="utf-8")
+        protected = self.replay(route, until=7.3, **options)
+        self.expect_rendered(protected, key="detail-panel-editing-rows", text="Editing 2 rows")
+        self.assertFalse(visible(protected, key=offer))
+        self.assertFalse(visible(protected, key="pending-changes-bar"))
+        self.assertEqual(self._bulk_detail_rows(), final)
+
     def test_native_table_inline_escape_does_not_clear_existing_pending_cell(self):
         """Escape cancels the focused TEXT field only, preserving sibling Grid drafts."""
         fixture(self.store, self.db)

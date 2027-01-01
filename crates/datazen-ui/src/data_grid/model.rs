@@ -2,6 +2,7 @@ mod ai_preview;
 mod binary_edits;
 mod cell_text;
 mod column_geometry;
+mod detail_selection;
 mod display;
 pub(super) mod find;
 mod result_columns;
@@ -371,13 +372,18 @@ impl DataGrid {
             // The selected TEXT draft is visible as a draft, never as a
             // confirmed transport value (no Quick Look or raw copy authority).
             let confirmed_text = matches!(kind, Some(NativeCellCopyKind::Text))
-                || matches!(kind, Some(NativeCellCopyKind::Null)) && value.is_some_and(String::is_empty);
-            if self.detail_row_owner().is_some_and(|(current, _)| current == row)
+                || matches!(kind, Some(NativeCellCopyKind::Null))
+                    && value.is_some_and(String::is_empty);
+            if self
+                .table_detail_row()
+                .is_some_and(|owner| owner.row == row)
                 && self.is_editable()
                 && self.read_only.is_none()
                 && value.is_some()
                 && confirmed_text
-                && self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+                && self
+                    .column_type(col)
+                    .is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
             {
                 return match draft {
                     Some(draft) if bounded_detail_text(draft) => OwnedValue::StagedText(draft),
@@ -690,12 +696,16 @@ impl DataGrid {
         .filter(|row| *row < self.rows)
     }
 
+    fn bump_detail_selection_revision(&mut self) {
+        self.detail_row_revision = self
+            .detail_row_revision
+            .checked_add(1)
+            .expect("finite cell selection changes");
+    }
+
     fn mark_detail_owner_change(&mut self, before: Option<u32>) {
         if before != self.detail_owner_row() {
-            self.detail_row_revision = self
-                .detail_row_revision
-                .checked_add(1)
-                .expect("finite cell selection changes");
+            self.bump_detail_selection_revision();
         }
     }
 
@@ -878,60 +888,6 @@ impl DataGrid {
         if self.source_complete && !self.binary_edits.contains_key(&cell) {
             self.edits.insert(cell, value);
         }
-    }
-
-    /// Outer None is no writable evidence; inner None is a delivered SQL NULL.
-    pub(super) fn owned_inline_text_source(
-        &self,
-        row: u32,
-        revision: u64,
-        raw: u32,
-    ) -> Option<Option<&str>> {
-        let name = self.column_name(raw)?;
-        if self.detail_row_owner() != Some((row, revision))
-            || !self.is_editable()
-            || self.read_only.is_some()
-            || self.editing
-            || self.displayed_index(raw).is_none()
-            || self.pk.is_empty()
-            || name.is_empty()
-            || self.is_primary_key(name)
-            || self.has_staged_row_deletion(row)
-            || self.edits.contains_key(&(row, raw))
-            || self.binary_edits.contains_key(&(row, raw))
-            || !self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
-        {
-            return None;
-        }
-        use crate::components::data_table::detail_panel::OwnedValue;
-        match self.detail_value(row, raw) {
-            OwnedValue::Text(text) if bounded_detail_text(text) => Some(Some(text)),
-            OwnedValue::Null => Some(None),
-            _ => None,
-        }
-    }
-
-    /// React's inline TEXT commit preserves unchanged empty strings and NULLs;
-    /// clearing a previously non-empty value stages SQL NULL. No adapter call.
-    pub(super) fn stage_owned_inline_text(
-        &mut self,
-        row: u32,
-        revision: u64,
-        raw: u32,
-        name: &str,
-        expected: Option<&str>,
-        replacement: String,
-    ) -> bool {
-        if self.column_name(raw) != Some(name)
-            || self.owned_inline_text_source(row, revision, raw) != Some(expected)
-            || !bounded_detail_text(&replacement)
-        {
-            return false;
-        }
-        if replacement != expected.unwrap_or_default() {
-            self.stage_local_value((row, raw), (!replacement.is_empty()).then_some(replacement));
-        }
-        true
     }
 
     pub(super) fn commit_temporal_edit(&mut self, text: &str) {

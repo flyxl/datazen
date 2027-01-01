@@ -1,5 +1,6 @@
-//! The actual Table Detail TEXT editor owns one loaded row/column and stages
-//! into the table's existing pending changes. No host write from the drawer.
+//! The actual Table Detail TEXT editor owns a loaded representative and
+//! exact selection epoch. Local staging uses the table's existing pending
+//! changes, including validated bulk copies. No host write from the drawer.
 use super::{current_field, FieldOwner, HeaderLease};
 use crate::{
     components::data_table::detail_panel::owned_inline_text_input,
@@ -65,6 +66,9 @@ pub(super) fn begin(state: &mut AppState, lease: HeaderLease, field: FieldOwner,
     if !allowed(state)
         || state.table_detail.inline.active.is_some()
         || current_field(state, field) != Some(lease)
+        || !state
+            .grid
+            .detail_inline_keys_valid(field.row, field.row_revision)
     {
         return;
     }

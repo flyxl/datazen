@@ -3,7 +3,7 @@ use super::{DataGrid, Selection};
 use datazen_ui_api::SelectionOpts;
 
 impl DataGrid {
-    fn finish_row_selection(&mut self, previous_owner: Option<u32>) {
+    fn finish_row_selection(&mut self, previous_owner: Option<u32>, was_bulk: bool) {
         self.row_selection.rows.retain(|&row| row < self.rows);
         self.row_selection.anchor = self.row_selection.anchor.filter(|&row| row < self.rows);
         self.selection = if self.row_selection.rows.is_empty() {
@@ -11,10 +11,20 @@ impl DataGrid {
         } else {
             Selection::Rows
         };
-        self.mark_detail_owner_change(previous_owner);
+        // A bulk input owns the complete selected membership, not just the
+        // representative row. Even a retained representative must retire an
+        // older draft when the row-selection operation changes its membership.
+        if was_bulk || self.row_selection.rows.len() > 1 {
+            self.bump_detail_selection_revision();
+        } else {
+            self.mark_detail_owner_change(previous_owner);
+        }
     }
 
     pub(super) fn clear_row_selection_state(&mut self) {
+        if self.row_selection.rows.len() > 1 {
+            self.bump_detail_selection_revision();
+        }
         self.row_selection.rows.clear();
         self.row_selection.anchor = None;
     }
@@ -29,9 +39,10 @@ impl DataGrid {
         }
         self.drag_selection = None;
         let before = self.detail_owner_row();
+        let was_bulk = self.row_selection.rows.len() > 1;
         self.row_selection
             .select(row, SelectionOpts { multi, range });
-        self.finish_row_selection(before);
+        self.finish_row_selection(before, was_bulk);
     }
 
     pub fn select_row(&mut self, row: u32) {
@@ -87,7 +98,8 @@ impl DataGrid {
             return;
         }
         let before = self.detail_owner_row();
+        let was_bulk = self.row_selection.rows.len() > 1;
         self.row_selection.toggle_all(self.rows);
-        self.finish_row_selection(before);
+        self.finish_row_selection(before, was_bulk);
     }
 }

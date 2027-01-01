@@ -535,7 +535,10 @@ fn selected_fields(
     row_revision: u64,
 ) -> Option<Vec<OwnedField<'_>>> {
     let grid = &state.grid;
-    let inline_allowed = inline::allowed(state);
+    let inline_allowed = grid.is_editable()
+        && inline::allowed(state)
+        && grid.detail_inline_keys_valid(row, row_revision);
+    let single_row = grid.detail_row_owner() == Some((row, row_revision));
     if !(0..grid.cols).any(|raw| grid.has_loaded_cell(row, raw)) {
         return None;
     }
@@ -554,9 +557,11 @@ fn selected_fields(
                 name: grid.column_name(raw)?,
                 declared_type: grid.column_type(raw),
                 value: grid.detail_value(row, raw),
-                quick_look: candidate(state, lease, owner).is_some(),
+                quick_look: single_row && candidate(state, lease, owner).is_some(),
                 editable_text: inline_allowed
-                    && grid.owned_inline_text_source(row, row_revision, raw).is_some(),
+                    && grid
+                        .owned_inline_text_source(row, row_revision, raw)
+                        .is_some(),
             })
         })
         .collect()
@@ -599,10 +604,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     if !owns(state, lease, serial) {
         return None;
     }
-    let owner = state.grid.detail_row_owner();
+    // Display a real selected representative for multi-row Table Details.
+    // The existing single-row owner remains the only export/Quick Look route.
+    let owner = state.grid.table_detail_row();
     let visibility = state.table_detail.visibility;
-    let fields = owner.and_then(|(row, revision)| selected_fields(state, lease, row, revision));
-    let export = owner.and_then(|(row, _)| {
+    let fields = owner.and_then(|owner| selected_fields(state, lease, owner.row, owner.revision));
+    let export = state.grid.detail_row_owner().and_then(|(row, _)| {
         super::native_export::trigger(
             state,
             dark,
@@ -615,7 +622,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     let presentation_presenter = super::native_column_presentation_snapshot::timestamp_presenter();
     let time_display_current = owner.is_some() && state.time_display_paint_is_current();
     let display_label = |raw: u32, text: &str| {
-        let (row, _) = owner?;
+        let row = owner?.row;
         super::native_column_presentation::table_cell_label(
             state,
             &state.grid,
@@ -630,6 +637,8 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         .open(true)
         .header_action(export)
         .owned_read_only(fields.as_deref(), serial)
+        .row_index(owner.map(|owner| owner.row as usize))
+        .selected_rows(owner.map_or(0, |owner| owner.count))
         .owned_display_label(&display_label)
         .host(move |state| search_target(state, lease, serial))
         .on_owned_search(
@@ -653,7 +662,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
                 }
             });
     }
-    if let (Some((row, row_revision)), Some(fields)) = (owner, fields.as_ref()) {
+    if let (Some(owner), Some(fields)) = (owner, fields.as_ref()) {
+        let row = owner.row;
+        let row_revision = owner.revision;
         panel = panel.on_owned_inline(inline::mount(state, dark), move |state, raw, tx| {
             inline::begin(
                 state,
