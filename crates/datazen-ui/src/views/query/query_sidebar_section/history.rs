@@ -1,207 +1,144 @@
-//! The history sidebar of `QuerySidebarSection`: scope switch, case-insensitive
-//! SQL search, grouped entries with status/meta rows, current/all fallback and
-//! the clear-history control. Grouping and filtering are pure ports of
-//! `historyGroups.ts`; commands go through the shared host port.
+//! Typed history grouping and painted controls of the mounted query library.
 
+use super::{HistoryScope, HISTORY_SEARCH_KEY, SCOPE_ALL_KEY, SCOPE_CURRENT_KEY};
 use crate::ui::prelude::*;
-use std::rc::Rc;
-
-use crate::icons::ICON_TRASH;
-use crate::support::formatters::format_last_connected;
-
-use super::{
-    bottom_border, icon_button, HistoryEntryVm, HistoryScope, QuerySidebarAction,
-    QuerySidebarActionFn, SearchEditFn, SidebarSectionVm, FALLBACK_KEY, GROUP_LABEL_KEY,
-    HISTORY_ITEM_KEY, HISTORY_PANEL_KEY, HISTORY_SEARCH_KEY, SCOPE_ALL_KEY, SCOPE_CURRENT_KEY,
+use datazen_ui_api::{
+    ToolbarQueryHistoryEffectiveScope, ToolbarQueryHistoryEntry, ToolbarQueryHistorySearchPage,
 };
 
-/// React `HISTORY_UNKNOWN_DB_KEY`.
-pub const UNKNOWN_DB_KEY: &str = "__unknown_db__";
+const UNKNOWN_DB_KEY: &str = "__unknown_db__";
 
-/// React `QueryHistoryGroup`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HistoryGroup {
-    pub key: String,
-    pub label: String,
-    pub entries: Vec<HistoryEntryVm>,
+/// References to the actual delivered rows and their original page indices.
+/// No SQL, database, timestamp or ID is copied into a second view model.
+pub(crate) struct HistorySection<'a> {
+    key: &'a str,
+    pub label: Option<&'a str>,
+    pub items: Vec<(usize, &'a ToolbarQueryHistoryEntry)>,
 }
 
-/// React `groupQueryHistory`, ordered by each group's newest entry.
-pub fn group_history(entries: &[HistoryEntryVm], unknown_label: &str) -> Vec<HistoryGroup> {
-    let mut groups: Vec<HistoryGroup> = Vec::new();
-    for entry in entries {
-        let db = entry
+fn group_history<'a>(
+    entries: &'a [ToolbarQueryHistoryEntry],
+    unknown_label: &'a str,
+) -> Vec<HistorySection<'a>> {
+    let mut groups: Vec<HistorySection<'a>> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let key = entry
+            .record
             .database
             .as_deref()
             .map(str::trim)
-            .filter(|db| !db.is_empty());
-        let key = db.unwrap_or(UNKNOWN_DB_KEY).to_owned();
+            .filter(|db| !db.is_empty())
+            .unwrap_or(UNKNOWN_DB_KEY);
         match groups.iter_mut().find(|group| group.key == key) {
-            Some(group) => group.entries.push(entry.clone()),
-            None => groups.push(HistoryGroup {
-                label: if key == UNKNOWN_DB_KEY {
-                    unknown_label.to_owned()
-                } else {
-                    key.clone()
-                },
+            Some(group) => group.items.push((index, entry)),
+            None => groups.push(HistorySection {
                 key,
-                entries: vec![entry.clone()],
+                label: Some(if key == UNKNOWN_DB_KEY {
+                    unknown_label
+                } else {
+                    key
+                }),
+                items: vec![(index, entry)],
             }),
         }
     }
-    groups.sort_by(|a, b| {
-        let a_time = a
-            .entries
-            .first()
-            .and_then(|entry| crate::support::formatters::parse_zoned_instant(&entry.executed_at));
-        let b_time = b
-            .entries
-            .first()
-            .and_then(|entry| crate::support::formatters::parse_zoned_instant(&entry.executed_at));
-        b_time.cmp(&a_time)
-    });
+    // Preserve the first entry's timestamp and stable group order on ties.
+    let newest = |group: &HistorySection<'_>| {
+        group.items.first().and_then(|(_, entry)| {
+            crate::support::formatters::parse_zoned_instant(&entry.record.executed_at)
+        })
+    };
+    groups.sort_by(|a, b| newest(b).cmp(&newest(a)));
     groups
 }
 
-/// React `findGroupForDatabase`.
-pub fn find_group<'a>(
-    groups: &'a [HistoryGroup],
-    database: Option<&str>,
-) -> Option<&'a HistoryGroup> {
-    let db = database?.trim();
-    if db.is_empty() {
+fn find_group(groups: &[HistorySection<'_>], database: Option<&str>) -> Option<usize> {
+    let key = database?.trim();
+    if key.is_empty() {
         return None;
     }
-    groups.iter().find(|group| group.key == db)
+    groups.iter().position(|group| group.key == key)
 }
 
-/// Build the history aside into `layer`.
-pub fn build<S: 'static>(
-    vm: &SidebarSectionVm,
-    on_action: &Option<QuerySidebarActionFn<S>>,
-    search_edit: Option<SearchEditFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-) {
-    let k = kit(dark);
-    let groups = group_history(&vm.history, t("query.historyUnknownDb"));
-    let sections = vm.sections(&groups);
-    let filtered_count: usize = sections.iter().map(|section| section.items.len()).sum();
-
-    let clear = icon_button::<S>(
-        "query-history-clear",
-        t("query.clearHistory"),
-        &ICON_TRASH,
-        on_action.clone().map(|callback| {
-            Rc::new(move |s: &mut S| callback(s, QuerySidebarAction::ClearHistory))
-                as Rc<dyn Fn(&mut S)>
-        }),
-        dark,
-    );
-    let mut header = layout::flexible_aligned_row("query-history-header", 8.0)
-        .justify_between()
-        .px(12.0)
-        .py(8.0)
-        .child(typography::caption(k, t("query.historyTitle")).key("query-history-title"));
-    if !vm.history.is_empty() {
-        header = header.child(clear);
-        if let Some(callback) = on_action.clone() {
-            header = header.on_secondary_press(move |s, press, _tx| {
-                callback(s, QuerySidebarAction::HistoryHeaderContextMenu(press));
-            });
+/// The legacy adapter returns a bounded, unfiltered snapshot; scope/search
+/// remain the same local rules as before, but consume one borrowed grouping.
+pub(crate) fn legacy_sections<'a>(
+    entries: &'a [ToolbarQueryHistoryEntry],
+    database: Option<&str>,
+    scope: HistoryScope,
+    search: &str,
+    unknown_label: &'a str,
+) -> (Vec<HistorySection<'a>>, bool) {
+    let mut groups = group_history(entries, unknown_label);
+    let fallback = if scope == HistoryScope::Current {
+        if let Some(index) = find_group(&groups, database) {
+            groups.swap(0, index);
+            groups.truncate(1);
+            groups[0].label = None;
+            false
+        } else {
+            true
         }
-    }
-    let mut aside = col()
-        .key(HISTORY_PANEL_KEY)
-        .w(256.0)
-        .shrink()
-        .min_h(0.0)
-        .fill(k.c.layer_02)
-        .child(header)
-        .child(bottom_border(dark));
-
-    if !vm.history.is_empty() {
-        aside = aside.child(search_row(vm, on_action, search_edit, dark));
-        aside = aside.child(scope_row(vm, on_action, dark));
-        aside.push_if(vm.scope_fallback(&groups), || {
-            layout::full_row(FALLBACK_KEY)
-                .px(12.0)
-                .py(6.0)
-                .child(typography::caption(k, t("query.historyScopeFallbackHint")))
-        });
-    }
-
-    if vm.history.is_empty() {
-        aside = aside.child(center_text("query-no-history", t("query.noHistory"), dark));
-    } else if filtered_count == 0 {
-        aside = aside.child(center_text(
-            "query-no-history-match",
-            t("query.noHistoryMatch"),
-            dark,
-        ));
     } else {
-        if vm.history_scope == HistoryScope::Current {
-            if let Some(group) = find_group(&groups, vm.selected_database.as_deref()) {
-                aside = aside.child(
-                    layout::full_row("history-current-db")
-                        .gap(4.0)
-                        .px(12.0)
-                        .py(6.0)
-                        .child(typography::caption(k, t("query.database")))
-                        .child(typography::caption(k, ":"))
-                        .child(typography::compact(k, group.label.clone())),
-                );
-            }
-        }
-        for (section_at, section) in sections.iter().enumerate() {
-            if let Some(label) = section.label.as_deref() {
-                let label_text = format!("{label} ({})", section.items.len());
-                aside = aside.child(
-                    layout::full_row(format!("history-group-{section_at}"))
-                        .px(12.0)
-                        .py(4.0)
-                        .child(
-                            typography::caption(k, label_text)
-                                .key(format!("history-group-text-{section_at}")),
-                        )
-                        .child(row().key(GROUP_LABEL_KEY).size(0.0, 0.0).a11y_hidden()),
-                );
-            }
-            for (item_at, entry) in section.items.iter().enumerate() {
-                aside = aside.child(history_item(entry, section_at, item_at, on_action, dark));
-            }
+        false
+    };
+    let needle = search.trim().to_lowercase();
+    if !needle.is_empty() {
+        for group in &mut groups {
+            group
+                .items
+                .retain(|(_, entry)| entry.record.sql.to_lowercase().contains(&needle));
         }
     }
-    layer.push(aside);
+    (groups, fallback)
 }
 
-fn center_text(key: &str, message: &str, dark: bool) -> El {
-    let k = kit(dark);
-    layout::full_row(key)
-        .px(12.0)
-        .py(16.0)
-        .child(typography::secondary(k, message.to_owned()).key(format!("{key}-text")))
+/// The typed worker already applied the full-range scope/search. Preserve
+/// its exact group ordering and database membership; do not locally refilter.
+pub(crate) fn searched_sections<'a>(
+    page: &'a ToolbarQueryHistorySearchPage,
+    unknown_label: &'a str,
+) -> Vec<HistorySection<'a>> {
+    match &page.effective_scope {
+        ToolbarQueryHistoryEffectiveScope::Current(database) => vec![HistorySection {
+            key: database,
+            label: None,
+            items: page.entries.iter().enumerate().collect(),
+        }],
+        ToolbarQueryHistoryEffectiveScope::All
+        | ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent => page
+            .groups
+            .iter()
+            .map(|group| {
+                let label = group.database.as_deref().unwrap_or(unknown_label);
+                HistorySection {
+                    key: group.database.as_deref().unwrap_or(UNKNOWN_DB_KEY),
+                    label: Some(label),
+                    items: page
+                        .entries
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, entry)| entry.record.database == group.database)
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
 }
 
 pub(crate) fn search_row<S: 'static>(
-    vm: &SidebarSectionVm,
-    on_action: &Option<QuerySidebarActionFn<S>>,
-    search_edit: Option<SearchEditFn<S>>,
+    search: &rune::TextEdit,
+    search_edit: impl for<'b> Fn(&'b mut S) -> &'b mut rune::TextEdit + 'static,
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut field = TextField::standard(HISTORY_SEARCH_KEY, &vm.history_search)
+    let field = TextField::standard(HISTORY_SEARCH_KEY, search)
         .height(30.0)
         .grow()
         .pad_x(8.0)
         .text_style(k.ty.text_small)
-        .placeholder(t("query.searchHistory"));
-    if let Some(edit) = search_edit {
-        field = field.on_edit(move |s: &mut S| edit(s));
-    } else {
-        field = field.disabled(true);
-    }
-    let _ = on_action; // search text is owned by the host's TextEdit accessor
+        .placeholder(t("query.searchHistory"))
+        .on_edit(move |s: &mut S| search_edit(s));
     layout::flexible_row("query-history-search-row")
         .gap(8.0)
         .px(8.0)
@@ -211,12 +148,12 @@ pub(crate) fn search_row<S: 'static>(
 }
 
 pub(crate) fn scope_row<S: 'static>(
-    vm: &SidebarSectionVm,
-    on_action: &Option<QuerySidebarActionFn<S>>,
+    scope: HistoryScope,
+    on_scope: impl Fn(&mut S, HistoryScope) + Clone + 'static,
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let current = vm.history_scope == HistoryScope::Current;
+    let current = scope == HistoryScope::Current;
     let make = |key: &str, label: &str, active: bool, scope: HistoryScope| {
         let mut button = crate::ui::button::action(key.to_owned(), label.to_owned())
             .h(20.0)
@@ -239,12 +176,8 @@ pub(crate) fn scope_row<S: 'static>(
         } else {
             button.border(1.0, k.c.border_base).hover(k.c.hover)
         };
-        if let Some(callback) = on_action.clone() {
-            button = button.on_press(move |s: &mut S| {
-                callback(s, QuerySidebarAction::SetHistoryScope(scope));
-            });
-        }
-        button
+        let callback = on_scope.clone();
+        button.on_press(move |s: &mut S| callback(s, scope))
     };
     layout::flexible_row("query-history-scope-row")
         .flex_wrap()
@@ -266,47 +199,7 @@ pub(crate) fn scope_row<S: 'static>(
         ))
 }
 
-fn history_item<S: 'static>(
-    entry: &HistoryEntryVm,
-    section_at: usize,
-    item_at: usize,
-    on_action: &Option<QuerySidebarActionFn<S>>,
-    dark: bool,
-) -> El {
-    let key = format!("{HISTORY_ITEM_KEY}-{section_at}-{item_at}");
-    let mut item = history_entry_content(
-        &entry.sql,
-        entry.success,
-        &history_metadata(entry),
-        section_at,
-        item_at,
-        dark,
-    )
-    .key(key.clone())
-    .role("button")
-    .focusable(true);
-    if let Some(callback) = on_action.clone() {
-        let press_callback = callback.clone();
-        let sql = entry.sql.clone();
-        item = item.on_press(move |s: &mut S| {
-            callback(s, QuerySidebarAction::SelectHistory(sql.clone()));
-        });
-        let sql = entry.sql.clone();
-        item = item.on_secondary_press(move |s, press, _tx| {
-            press_callback(
-                s,
-                QuerySidebarAction::HistoryContextMenu {
-                    sql: sql.clone(),
-                    press,
-                },
-            );
-        });
-    }
-    item
-}
-
-/// React's QuerySidebarSection row body, shared by the isolated Native history
-/// panel and the reusable sidebar implementation.
+/// Actual mounted History row body; the caller owns row identity and actions.
 pub(crate) fn history_entry_content(
     sql: &str,
     success: bool,
@@ -359,21 +252,5 @@ pub(crate) fn history_entry_content(
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
 }
 
-fn history_metadata(entry: &HistoryEntryVm) -> Vec<String> {
-    let mut parts = vec![format!("{}ms", entry.execution_time_ms)];
-    if let Some(rows) = entry.rows_affected {
-        parts.push(t("query.historyRows").replace("{count}", &rows.to_string()));
-    }
-    let time = &entry.executed_at;
-    if time.len() <= 40
-        && time
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b':' | b'.' | b'T' | b'Z'))
-        && crate::support::formatters::parse_zoned_instant(time)
-            .and_then(chrono::DateTime::from_timestamp_millis)
-            .is_some()
-    {
-        parts.push(format_last_connected(Some(time)));
-    }
-    parts
-}
+#[cfg(test)]
+mod tests;

@@ -880,10 +880,9 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
             &spec.sql,
             at,
             &key,
-            Some(std::rc::Rc::new(activate)),
+            std::rc::Rc::new(activate),
             delete,
-            Some(std::rc::Rc::new(context)),
-            include_delete,
+            std::rc::Rc::new(context),
             dark,
         );
         panel = panel.child(row_view);
