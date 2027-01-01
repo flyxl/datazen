@@ -39,15 +39,15 @@ pub(crate) use wizard_sync_objects::sync_tables_for_profile;
 mod wizard_sql_file;
 mod worker_error;
 
-fn available_profiles(state: &AppState) -> Vec<datazen_ui_api::ConnectionProfile> {
+fn available_profiles(
+    state: &AppState,
+) -> impl Iterator<Item = &datazen_ui_api::ConnectionProfile> {
     let engines = state.desktop.native_migration_engines();
     let servers = state.migration_servers_enabled();
     state
         .visible_profiles()
         .iter()
-        .filter(|profile| engines.supports(&profile.engine, servers))
-        .cloned()
-        .collect()
+        .filter(move |profile| engines.supports(&profile.engine, servers))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]

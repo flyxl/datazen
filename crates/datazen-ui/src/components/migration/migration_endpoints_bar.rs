@@ -138,7 +138,17 @@ impl<S: 'static> MigrationEndpointsBar<S> {
         rune_kit::root(root, layer)
     }
 
-    pub fn build_inner(self, dark: bool) -> (El, Vec<El>) {
+    pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
+        if self.vm.include_empty_connection_option {
+            let prepend_empty = |options: &mut Vec<EndpointOption>| {
+                options.reserve_exact(1);
+                options.insert(0, EndpointOption::new("", t("common.selectConnection")));
+            };
+            prepend_empty(&mut self.vm.source.options);
+            if !self.source_only {
+                prepend_empty(&mut self.vm.target.options);
+            }
+        }
         let k: &'static Kit = crate::ui::kit::kit(dark);
         let prefix = self.vm.test_id_prefix.clone();
         let mut layer = Vec::new();
@@ -205,20 +215,6 @@ fn build_action_note(note: &ActionNote, dark: bool) -> El {
         .font(TextStyle::new(10.0, 500.0).tracking(0.25).lh(12.0))
         .color(color)
         .wrap()
-}
-
-/// React's `emptyConn` prepended to each connection option list.
-fn effective_options(
-    vm: &EndpointsBarVm,
-    options: &[EndpointOption],
-    empty_label: &str,
-) -> Vec<EndpointOption> {
-    let mut out = Vec::with_capacity(options.len() + 1);
-    if vm.include_empty_connection_option {
-        out.push(EndpointOption::new(String::new(), empty_label.to_owned()));
-    }
-    out.extend_from_slice(options);
-    out
 }
 
 /// Build one controlled `ui/select.rs` field for `slot`.
@@ -384,11 +380,10 @@ fn build_endpoint<S: 'static>(
         .mb(4.0),
     );
 
-    let conn_options = effective_options(vm, &ep.options, t("common.selectConnection"));
     column = column.child(build_select(
         k,
         format!("{test_id}-connection-field"),
-        &conn_options,
+        &ep.options,
         &ep.connection_id,
         placeholder_key,
         label_key,

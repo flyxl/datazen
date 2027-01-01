@@ -18,7 +18,7 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
     let transfer = &state.native_transfer;
     let prefix = transfer.tool.wizard().prefix;
     let is_transfer = transfer.tool == NativeTool::Transfer;
-    let profiles = super::available_profiles(state);
+    let profiles: Vec<_> = super::available_profiles(state).collect();
     let file = is_transfer && transfer.sql_file.active;
     let is_sync = transfer.tool == NativeTool::SyncPreview;
     let labels = wizard_profiles::distinct_labels(
@@ -39,6 +39,7 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
         let choice = transfer.side(side).active.as_ref()?;
         profiles
             .iter()
+            .copied()
             .find(|profile| profile.id == choice.connection_id)
     };
     let source = profile(TransferSide::Source).filter(|_| is_sync);
@@ -58,12 +59,16 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
         let translate: &TranslateFn<'_> = &|key, _args| t(key).to_owned();
         resolve_action_note(Some(&pairing), false, translate)
     });
-    let target_options: Vec<_> = profiles
-        .iter()
-        .zip(&options)
-        .map(|(profile, option)| option.clone().disabled(!supported_target(&profile.engine)))
-        .collect();
-    let endpoint = |side| {
+    let target_options = if file {
+        Vec::new()
+    } else {
+        profiles
+            .iter()
+            .zip(&options)
+            .map(|(profile, option)| option.clone().disabled(!supported_target(&profile.engine)))
+            .collect()
+    };
+    let endpoint = |side, options: Vec<EndpointOption>| {
         let endpoint = transfer.side(side);
         let connection_id = endpoint
             .active
@@ -78,18 +83,14 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
         });
         let schema = catalog.and_then(|catalog| catalog.sql_scope.as_ref()?.schema.as_deref());
         EndpointVm {
-            options: if side == TransferSide::Target {
-                target_options.clone()
-            } else {
-                options.clone()
-            },
             session_error: endpoint.error.clone().or_else(|| {
                 (side == TransferSide::Target
-                    && target_options
+                    && options
                         .iter()
                         .any(|option| option.value == connection_id && option.disabled))
                 .then(|| t("common.unsupportedPair").to_owned())
             }),
+            options,
             connection_id,
             database: database.unwrap_or_default().to_owned(),
             databases: catalog
@@ -110,8 +111,12 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
     };
     let (bar, overlays) = MigrationEndpointsBar::new(EndpointsBarVm {
         test_id_prefix: prefix.to_owned(),
-        source: endpoint(TransferSide::Source),
-        target: endpoint(TransferSide::Target),
+        source: endpoint(TransferSide::Source, options),
+        target: if file {
+            EndpointVm::default()
+        } else {
+            endpoint(TransferSide::Target, target_options)
+        },
         open: transfer.endpoint_picker,
         include_empty_connection_option: is_transfer,
         hide_database_until_connected: is_transfer,

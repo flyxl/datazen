@@ -298,6 +298,17 @@ fn mounted_wizard_prefixes_and_empty_option_rules_match_react() {
         assert_eq!(has_key(&rt, "option2"), empty);
         click(&mut rt, if empty { "option2" } else { "option1" });
         assert_eq!(rt.state.source_changes, ["src-2"]);
+        if empty {
+            click(
+                &mut rt,
+                &format!("{prefix}-source-connection-field-trigger"),
+            );
+            assert!(has_key(&rt, "option2"));
+            click(&mut rt, "option0");
+            assert_eq!(rt.state.source_changes, ["src-2", ""]);
+            assert!(rt.state.vm.source.connection_id.is_empty());
+            assert!(!has_key(&rt, &format!("{prefix}-source-database")));
+        }
     }
 }
 

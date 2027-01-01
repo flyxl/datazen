@@ -86,8 +86,7 @@ fn migration_sources_and_picker_follow_the_adapter() {
     );
     let choices = |state: &AppState| {
         super::super::available_profiles(state)
-            .into_iter()
-            .map(|profile| profile.id)
+            .map(|profile| profile.id.clone())
             .collect::<Vec<_>>()
     };
     assert!(!state.supports_migration_source("test-server"));
@@ -98,6 +97,15 @@ fn migration_sources_and_picker_follow_the_adapter() {
     assert!(!state.supports_migration_source("unknown"));
     assert!(!state.supports_migration_source("missing"));
     assert_eq!(choices(&state), ["test-server", "sqlite"]);
+    for profile in super::super::available_profiles(&state) {
+        assert!(
+            state
+                .visible_profiles()
+                .iter()
+                .any(|saved| std::ptr::eq(saved, profile)),
+            "the picker borrows each exact authorized profile"
+        );
+    }
     state.native_transfer.tool = NativeTool::SchemaDiff;
     assert_eq!(choices(&state), ["sqlite"]);
     state.native_transfer.tool = NativeTool::SyncPreview;
