@@ -8,8 +8,8 @@
 //!    exact snake_case names (17 booleans + alterStrategy/dialectId/indexMethods);
 //! 2. the full UiConfig mirror's nested option structs default to React's
 //!    "absent" values, and `to_legacy` on that default stays empty;
-//! 3. a source guard: no duplicate `pub(crate) struct/enum` definitions across
-//!    the structure_editor module and no bare panic/unwrap in the new types file.
+//! 3. a source guard: exactly one shared driver capability contract, no duplicate
+//!    types in the structure_editor module and no bare panic/unwrap in types.rs.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -55,6 +55,7 @@ fn all_twenty_capability_fields_are_constructible_by_their_exact_names() {
             "explicitly-true field for {flag:?} must be readable"
         );
     }
+    let caps: datazen_sql::schema::StructureCapabilities = caps;
     assert_eq!(caps.alter_strategy, AlterStrategy::SqliteRebuild);
     assert_eq!(caps.dialect_id, "postgresql");
     assert_eq!(caps.index_methods, vec!["btree".to_owned(), "gin".to_owned()]);
@@ -119,12 +120,28 @@ fn no_duplicate_contract_definitions_and_no_bare_panics_in_the_new_types_file() 
     }
 
     assert!(
-        defined.contains_key("StructureCapabilities")
+        !defined.contains_key("StructureCapabilities")
             && defined.contains_key("StructureCapabilityFlag")
             && defined.contains_key("ExtensionStructureEditorUiConfig")
             && defined.contains_key("StructureEditorFields")
             && defined.contains_key("StructureEditorColumnTypeOption"),
-        "the T156 contract types must be defined exactly once: {defined:?}"
+        "the UI must import the shared capabilities and define only local contracts: {defined:?}"
+    );
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let declarations = |relative: &str, name: &str| -> usize {
+        std::fs::read_to_string(crate_root.join(relative))
+            .expect("shared contract source is readable")
+            .lines()
+            .filter(|line| line.trim_start().starts_with(name))
+            .count()
+    };
+    assert_eq!(
+        declarations("../datazen-sql/src/schema.rs", "pub struct StructureCapabilities"),
+        1, "the shared driver capability contract must be defined exactly once"
+    );
+    assert_eq!(
+        declarations("../datazen-driver-api/src/types.rs", "pub struct StructureCapabilities"),
+        0, "the driver API also imports the shared contract"
     );
 
     let (_, types_src) = sources
