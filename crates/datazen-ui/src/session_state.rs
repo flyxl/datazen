@@ -217,6 +217,9 @@ impl AppState {
                     self.forget_parked_redis(&id);
                 }
                 self.desktop_connections = Some(connections);
+                if self.active == Section::Workflows {
+                    self.update_workflow_connections_from_inventory(false);
+                }
                 self.navigator_saved_delete.inventory_reloaded();
                 self.desktop_error = None;
                 self.failed_connection_open = None;

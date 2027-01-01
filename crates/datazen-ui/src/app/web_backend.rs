@@ -39,7 +39,6 @@ struct WebAdapter {
     open_tool_tab: Function,
     initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
     mailbox: Rc<Mailbox>,
-    connections: Vec<ConnectionProfile>,
     listing_pending: bool,
 }
 
@@ -217,7 +216,8 @@ impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
 
 impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(self.connections.clone())
+        // This port has asynchronous I/O; AppState owns the delivered list.
+        Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
     }
 
     fn begin_connection_list(&mut self) -> bool {
@@ -595,13 +595,11 @@ impl DesktopAdapter for WebAdapter {
 
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
         let deliveries = self.mailbox.deliveries.take();
-        for delivery in &deliveries {
-            if let AdapterDelivery::ConnectionsListed(result) = delivery {
-                self.listing_pending = false;
-                if let Ok(connections) = result {
-                    self.connections.clone_from(connections);
-                }
-            }
+        if deliveries
+            .iter()
+            .any(|delivery| matches!(delivery, AdapterDelivery::ConnectionsListed(_)))
+        {
+            self.listing_pending = false;
         }
         deliveries
     }
@@ -764,7 +762,6 @@ pub fn start_web(
         open_tool_tab,
         initial_tool,
         mailbox: mailbox.clone(),
-        connections: Vec::new(),
         listing_pending: false,
     });
     let app = super::app_with_web_tool(adapter, initial_tool);

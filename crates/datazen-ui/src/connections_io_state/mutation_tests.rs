@@ -11,6 +11,8 @@ struct Calls {
     load: Vec<u64>,
     rename: Vec<u64>,
     refresh: usize,
+    sync: Option<Result<Vec<ConnectionProfile>, String>>,
+    sync_reads: usize,
 }
 
 #[derive(Clone, Default)]
@@ -20,11 +22,17 @@ datazen_ui_api::default_desktop_ports!(PendingPort);
 
 impl datazen_ui_api::ports::ConnectionPort for PendingPort {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        panic!("Async list must not be replaced with a synchronous fallback")
+        let mut calls = self.0.borrow_mut();
+        calls.sync_reads += 1;
+        calls.sync.take().expect("Async list must not be replaced with a synchronous fallback")
     }
 
     fn begin_connection_list(&mut self) -> bool {
-        self.0.borrow_mut().refresh += 1;
+        let mut calls = self.0.borrow_mut();
+        if calls.sync.is_some() {
+            return false;
+        }
+        calls.refresh += 1;
         true
     }
 
@@ -111,6 +119,73 @@ fn fill_form(state: &mut AppState, name: &str) {
     state.connection_address = TextEdit::new("fixture");
     state.connection_port = TextEdit::new("5432");
     state.connection_password = TextEdit::new("synthetic-secret");
+}
+
+#[test]
+fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure() {
+    use crate::types::Section;
+    let (mut state, port) = state();
+    state.select(Section::Workflows);
+    assert_eq!(port.0.borrow().refresh, 1);
+    assert_eq!(state.workflow_form_connections[0].name, "Before");
+
+    let profile = |name: &str| ConnectionProfile {
+        id: "profile".into(),
+        name: name.into(),
+        engine: "postgresql".into(),
+        host: Some("fixture".into()),
+    };
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile("Updated")])));
+    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Updated");
+    assert_eq!(state.workflow_form_connections[0].name, "Updated");
+    assert_eq!(state.workflow_form_connections[0].id, "profile");
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Err("Unavailable".into())));
+    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Updated");
+    assert_eq!(state.workflow_form_connections[0].name, "Updated");
+
+    // A delivery outside the form refreshes the authoritative inventory, not
+    // a retired workflow form. Re-entering derives from that latest snapshot.
+    state.active = Section::Connections;
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile("Later")])));
+    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Later");
+    assert_eq!(state.workflow_form_connections[0].name, "Updated");
+    state.select(Section::Workflows);
+    assert_eq!(port.0.borrow().refresh, 2);
+    assert_eq!(state.workflow_form_connections[0].name, "Later");
+
+    // An actual empty inventory is not an unwired demo seed.
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(Vec::new())));
+    assert!(state.desktop_connections.as_ref().unwrap().is_empty());
+    assert!(state.workflow_form_connections.is_empty());
+    assert!(state.workspace.connections().is_empty());
+}
+
+#[test]
+fn workflow_sync_port_uses_fresh_native_options_and_only_explicit_demo_can_fallback() {
+    let (mut state, port) = state();
+    let live = ConnectionProfile {
+        id: "native".into(),
+        name: "Live".into(),
+        engine: "adapter-defined".into(),
+        host: None,
+    };
+    port.0.borrow_mut().sync = Some(Ok(vec![live]));
+    state.reload_workflow_connections();
+    assert_eq!(state.workflow_form_connections[0].name, "Live");
+    assert_eq!(state.workflow_form_connections[0].database_type, "adapter-defined");
+    port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
+    state.reload_workflow_connections();
+    assert_eq!(state.workflow_form_connections[0].name, "Live");
+    assert_eq!(port.0.borrow().refresh, 0);
+    assert_eq!(port.0.borrow().sync_reads, 2);
+
+    let mut demo = AppState::default();
+    let expected: Vec<_> = demo.workspace.connections().iter().map(|p| p.id.clone()).collect();
+    assert!(!expected.is_empty());
+    demo.desktop = Box::new(port.clone());
+    port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
+    demo.reload_workflow_connections();
+    assert_eq!(demo.workflow_form_connections.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), expected);
 }
 
 #[test]

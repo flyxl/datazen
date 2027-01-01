@@ -25,6 +25,20 @@ use rune::{TextEdit, Tx};
 
 mod editor;
 
+fn workflow_connection_options(
+    profiles: impl IntoIterator<Item = datazen_ui_api::ConnectionProfile>,
+) -> Vec<WorkflowConnectionOption> {
+    profiles
+        .into_iter()
+        .map(|profile| WorkflowConnectionOption {
+            id: profile.id,
+            name: profile.name,
+            database_type: profile.engine,
+            database: None,
+        })
+        .collect()
+}
+
 impl AppState {
     /// Retire transient mount leases; editor documents stay with their tabs.
     fn activate_workflow_panel(&mut self, next: Option<String>) {
@@ -95,30 +109,38 @@ impl AppState {
         self.workflow_list_loading = false;
     }
 
-    /// React's `reloadConnections` (the page's `savedConnections`): the
-    /// adapter's connection list mapped onto the form's options (the lite
-    /// profile carries no database, so the multi-db rule reads it as absent —
-    /// the projection the keys table documents). The unwired adapter's fixed
-    /// error keeps the previous list (React's unhandled rejection).
+    /// Reload from the real connection port. Asynchronous hosts share the
+    /// last successful inventory already owned by AppState; the workflow
+    /// keeps only its derived form options, never a separate profile cache.
     pub fn reload_workflow_connections(&mut self) {
-        let profiles = self
-            .desktop
-            .list_connections()
-            .unwrap_or_else(|_| {
-                // Never publish demo scopes for a native host that failed to enumerate profiles.
-                if matches!(self.desktop.native_workflow_list(), Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED) {
-                    self.workspace.connections().to_vec()
-                } else { Vec::new() }
-            });
-        self.workflow_form_connections = profiles
-            .into_iter()
-            .map(|profile| WorkflowConnectionOption {
-                id: profile.id,
-                name: profile.name,
-                database_type: profile.engine,
-                database: None,
-            })
-            .collect();
+        if self.desktop.begin_connection_list() {
+            self.update_workflow_connections_from_inventory(true);
+            return;
+        }
+        let options = match self.desktop.list_connections() {
+            Ok(profiles) => workflow_connection_options(profiles),
+            Err(error)
+                if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED
+                    && self.demo_fallback_allowed() =>
+            {
+                workflow_connection_options(self.workspace.connections().iter().cloned())
+            }
+            Err(_) => return, // preserve the last successful form options
+        };
+        self.replace_workflow_connection_options(options);
+    }
+
+    pub(crate) fn update_workflow_connections_from_inventory(&mut self, refresh_commands: bool) {
+        if let Some(profiles) = self.desktop_connections.as_deref() {
+            let options = workflow_connection_options(profiles.iter().cloned());
+            if refresh_commands || options != self.workflow_form_connections {
+                self.replace_workflow_connection_options(options);
+            }
+        }
+    }
+
+    fn replace_workflow_connection_options(&mut self, options: Vec<WorkflowConnectionOption>) {
+        self.workflow_form_connections = options;
         self.workflow_form_commands.clear();
         self.workflow_form_commands_loading.clear();
         let mut definitions_by_driver = std::collections::BTreeMap::new();
