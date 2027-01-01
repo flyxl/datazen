@@ -6,8 +6,8 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
         native_database_transfer::{Outcome, PlanRequest, Reply, Request, TableMapping},
         native_schema_deploy::{SchemaEndpoint, SchemaEndpoints},
         native_transfer::{
-            NativeSqlFileMode, NativeSqlFileWriteMode, TransferChoice, TransferEndpoint,
-            TransferSide,
+            NativeSqlFileMode, NativeSqlFileWriteMode, TransferCatalog, TransferChoice,
+            TransferEndpoint, TransferSide,
         },
         ports::TransferPort,
     };
@@ -26,16 +26,38 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
         panic!("the detached migration worker did not respond");
     }
 
-    fn endpoint(port: &mut dyn DesktopAdapter, id: &str, side: TransferSide) -> TransferEndpoint {
+    fn choice(id: &str) -> TransferChoice {
+        TransferChoice {
+            requested_scope: None,
+            connection_id: id.into(),
+            table: None,
+        }
+    }
+
+    fn check_catalog(catalog: &TransferCatalog, id: &str) {
+        assert_eq!(catalog.choice.connection_id, id);
+        assert!(catalog.choice.table.is_none());
+        assert!(
+            catalog.sql_scope.is_none(),
+            "the local file uses its verified identity"
+        );
+        assert!(!catalog.identity.is_empty());
+        assert!(catalog.tables.iter().any(|table| table == "users"));
+        assert!(catalog.tables.iter().any(|table| table == "orders"));
+    }
+
+    fn transfer_endpoint(
+        port: &mut dyn DesktopAdapter,
+        id: &str,
+        side: TransferSide,
+    ) -> TransferEndpoint {
+        // Even local SQLite selects a database through the Transfer wizard's
+        // generic catalog lane. The selected tables belong to the later plan.
         assert!(port.begin_job(AdapterJob::ReadNativeTransfer {
             epoch: 1,
             side,
-            choice: TransferChoice {
-                requested_scope: None,
-                connection_id: id.into(),
-                table: Some("users".into()),
-            },
-            allow_sql: false,
+            choice: choice(id),
+            allow_sql: true,
         }));
         let AdapterDelivery::NativeTransferRead { result, .. } = reply(
             port,
@@ -44,12 +66,38 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
             unreachable!();
         };
         let catalog = result.expect("read the real endpoint catalog");
-        assert_eq!(catalog.choice.connection_id, id);
-        assert_eq!(catalog.choice.table.as_deref(), Some("users"));
+        check_catalog(&catalog, id);
         TransferEndpoint {
-            explicit_scope: false,
+            explicit_scope: catalog.choice.requested_scope.is_some(),
             connection_id: catalog.choice.connection_id,
-            table: catalog.choice.table.unwrap(),
+            table: catalog.choice.table.unwrap_or_default(),
+            identity: catalog.identity,
+            sql_scope: catalog.sql_scope,
+        }
+    }
+
+    fn schema_endpoint(
+        port: &mut dyn DesktopAdapter,
+        id: &str,
+        side: TransferSide,
+    ) -> SchemaEndpoint {
+        assert!(port.begin_job(AdapterJob::ReadFileSchemaCatalog {
+            epoch: 1,
+            side,
+            choice: choice(id),
+            expected_file: None,
+        }));
+        let AdapterDelivery::FileSchemaCatalogRead { result, .. } = reply(
+            port,
+            |reply| matches!(reply, AdapterDelivery::FileSchemaCatalogRead { epoch: 1, side: actual, .. } if *actual == side),
+        ) else {
+            unreachable!();
+        };
+        let catalog = result.expect("Schema Diff independently verifies the real file");
+        check_catalog(&catalog, id);
+        SchemaEndpoint {
+            explicit_scope: catalog.choice.requested_scope.is_some(),
+            connection_id: catalog.choice.connection_id,
             identity: catalog.identity,
             sql_scope: catalog.sql_scope,
         }
@@ -100,21 +148,23 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
     );
     let mut transfer = adapter.open_native_transfer_window_port().unwrap();
     let mut schema = adapter.open_native_schema_window_port().unwrap();
-    let source = endpoint(transfer.as_mut(), "source", TransferSide::Source);
-    let target = endpoint(transfer.as_mut(), "target", TransferSide::Target);
-    let schema_endpoint = |end: &TransferEndpoint| SchemaEndpoint {
-        explicit_scope: end.explicit_scope,
-        connection_id: end.connection_id.clone(),
-        identity: end.identity.clone(),
-        sql_scope: end.sql_scope.clone(),
+    assert!(transfer.supports_native_database_transfer());
+    let source = transfer_endpoint(transfer.as_mut(), "source", TransferSide::Source);
+    let target = transfer_endpoint(transfer.as_mut(), "target", TransferSide::Target);
+    let endpoints = SchemaEndpoints {
+        source: schema_endpoint(schema.as_mut(), "source", TransferSide::Source),
+        target: schema_endpoint(schema.as_mut(), "target", TransferSide::Target),
     };
+    assert_eq!(endpoints.source.identity, source.identity);
+    assert_eq!(endpoints.target.identity, target.identity);
+    assert_ne!(
+        source.identity, target.identity,
+        "source and target are distinct real files"
+    );
     assert!(
         schema.begin_job(AdapterJob::CompareNativeUnifiedSchemaTable {
             epoch: 2,
-            endpoints: SchemaEndpoints {
-                source: schema_endpoint(&source),
-                target: schema_endpoint(&target),
-            },
+            endpoints,
             source_table: "orders".into(),
             target_table: "orders".into(),
             target_exists: true,
