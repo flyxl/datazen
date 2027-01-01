@@ -278,6 +278,14 @@ class ColumnPresentationJourneys:
         self.assertNotEqual(formatted, RAW_TIMESTAMP)
         self.assertEqual(settings_path.read_bytes(), config)
 
+        # Exact size/theme of the original Grid/Detail real mismatch receipt.
+        narrow = self.replay(route, until=5.8, **{**options, "size": "960x640"},
+                             snap=self.artifacts / "detail-value-inherited-960.png" if self.artifacts else None)
+        self.expect_rendered(narrow, text=formatted, within="cell-0-2")
+        self.expect_rendered(narrow, key="detail-owned-field-2-text", text=formatted)
+        self.assertEqual(settings_path.read_bytes(), config)
+        self.assertEqual(rows(), original)
+
         def save_mode(mode):
             return [
                 *route, tap(5.9, offer),
