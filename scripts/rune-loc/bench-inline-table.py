@@ -1,9 +1,9 @@
-"""Compare round 273/274's SQLite row transport, excluding SQL and the UI.
+"""Compare the legacy JSON artifact and typed row transfer, without a UI.
 
-Run after building datazen-native with the same Rust toolchain, from the repo:
-    python3 scripts/rune-loc/bench-inline-table.py --output /tmp/table-transport
-Only disposable in-memory data is used. The two CSVs separate timings from the
-allocator measurement; requested bytes are aggregate, not peak RSS.
+First build the selected driver or datazen-native with the same Rust toolchain.
+SQLite uses an in-memory database. PostgreSQL requires TEST_PG_* for a marked
+loopback datazen_e2e fixture and also measures SQL plus row transfer. The two
+CSV files separate timings from allocation counts/aggregate requested bytes.
 """
 import argparse
 import json
@@ -13,22 +13,48 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", required=True, type=Path)
+parser.add_argument("--driver", choices=("sqlite", "postgres"), default="sqlite")
 parser.add_argument("--target-dir", type=Path, default=Path(os.getenv("CARGO_TARGET_DIR", "target")))
 args = parser.parse_args()
 r = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
 os.chdir(r)
 work = args.output.resolve()
 work.mkdir(parents=True, exist_ok=True)
-base="3dd7d2ad69ad404da3dbfba1028a2d8735f18155"
-old = subprocess.check_output(["git","show",f"{base}:crates/datazen/src/table_browsing/api.rs"],text=True)
-drv = subprocess.check_output(["git","show",f"{base}:crates/drivers/sqlite/src/sqlite.rs"],text=True)
-restore = old[old.index("fn restore_verified_sql_nulls"):old.index("/// Validate the grid's table context")]
-mask = drv[drv.index("            let mut data = serde_json::to_value(&result)"):drv.index("            return Ok(CommandResult::new(data));")]
-sqlnew = Path("crates/drivers/sqlite/src/sqlite.rs").read_text()
-normalize = sqlnew[sqlnew.index("        // Non-finite REALs"):sqlnew.index("        Ok(result)",sqlnew.index("        // Non-finite REALs"))]
-# Pull both fragments from the shipping implementation rather than rewrite
-# the serializer, NULL restoration, or typed row transfer in a benchmark.
-new_core = (r / "crates/datazen/src/table_browsing/api.rs").read_text()
+base = {
+    "sqlite": "3dd7d2ad69ad404da3dbfba1028a2d8735f18155",
+    "postgres": "89cb2d6a1185f8fe081523add9cb1525a86f6d4b",
+}[args.driver]
+core = "crates/datazen/src/table_browsing/api.rs"
+
+
+def baseline(path):
+    return subprocess.check_output(["git", "show", f"{base}:{path}"], text=True)
+
+
+# Reuse the actual decoder and row projection; don't model the old result as
+# an approximate JSON parse. Only SQLite's old native path requested a bitmap.
+old = baseline(core)
+if args.driver == "sqlite":
+    decode_start = "fn restore_verified_sql_nulls"
+    drv = baseline("crates/drivers/sqlite/src/sqlite.rs")
+    encode = drv[
+        drv.index("            let mut data = serde_json::to_value(&result)"):
+        drv.index("            return Ok(CommandResult::new(data));")
+    ].replace(
+        'serde_json::to_value(&result)\n                .map_err(|_| DriverError::QueryFailed("failed to serialize query result".into()))?',
+        "serde_json::to_value(&result).unwrap()",
+    )
+    decode = "statement_row_sets_with_null_provenance(chunk, true)"
+    sqlite = Path("crates/drivers/sqlite/src/sqlite.rs").read_text()
+    start = sqlite.index("        // Non-finite REALs")
+    normalize = sqlite[start:sqlite.index("        Ok(result)", start)]
+else:
+    decode_start = "fn decode_table_cell"
+    encode = "let data = serde_json::to_value(result).unwrap();"
+    decode = "statement_row_sets(chunk)"
+    normalize = ""
+decoder = old[old.index(decode_start):old.index("/// Validate the grid's table context")]
+new_core = (r / core).read_text()
 start = new_core.index(".map(|result| {", new_core.index("async fn query_table_rows("))
 project = new_core[start + len(".map("):new_core.index(")\n            .map_err", start)]
 
@@ -36,17 +62,20 @@ project = new_core[start + len(".map("):new_core.index(")\n            .map_err"
 def main():
     source = ('use std::{collections::BTreeMap, hint::black_box};\n'
        '#[cfg(not(count_allocations))] use std::time::Instant;\n'
-       'use datazen_driver_api::{DatabaseDriver, MultiQueryResult, SqlTarget, Value, VERIFIED_SQL_NULLS};\n'
+       'use datazen_driver_api::{DatabaseDriver, MultiQueryResult, SqlTarget, Value};\n'
+       '#[cfg(not(pg))] use datazen_driver_api::VERIFIED_SQL_NULLS;\n'
        'use serde_json::{json, Value as Json};\n'
        'type TableRows = BTreeMap<u64, Vec<Vec<Option<Value>>>>;\n'
+       '#[cfg(pg)] type StatementRows = TableRows;\n'
        'enum TableReadError { Validation(String) }\n'
-       + restore + r"""
+       + decoder + r"""
 fn legacy(result: MultiQueryResult) -> TableRows {
-""" + mask.replace('serde_json::to_value(&result)\n                .map_err(|_| DriverError::QueryFailed("failed to serialize query result".into()))?', 'serde_json::to_value(&result).unwrap()') + r"""
-    statement_row_sets_with_null_provenance(vec![json!({"kind":"commandResult","data":data})], true)
-        .unwrap_or_else(|TableReadError::Validation(message)| panic!("{message}"))
+""" + encode + r"""
+    let chunk = vec![json!({"kind":"commandResult","data":data})];
+    """ + decode + r""".unwrap_or_else(|TableReadError::Validation(message)| panic!("{message}"))
 }
-fn typed(mut result: MultiQueryResult) -> TableRows {
+fn typed(result: MultiQueryResult) -> TableRows {
+    #[cfg(not(pg))] let mut result = result;
 """ + normalize + r"""
     let project = """ + project.replace("|result|", "|result: MultiQueryResult|") + r""";
     project(result)
@@ -104,27 +133,90 @@ fn measure(samples: &MultiQueryResult, f: fn(MultiQueryResult)->TableRows) -> (f
 }
 fn main() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+        #[cfg(not(pg))]
         let driver = datazen_driver_sqlite::SqliteDriver::new();
+        #[cfg(not(pg))]
         let config = serde_json::from_value(json!({
             "id":"bench", "name":"bench","databaseType":"sqlite","database":":memory:","maxPoolSize":1
         })).unwrap();
+        #[cfg(pg)]
+        let driver = datazen_driver_postgres::PostgresDriver::new();
+        #[cfg(pg)]
+        let config = {
+            let required = |key| std::env::var(key).unwrap_or_else(|_| panic!("Missing {key}"));
+            assert_eq!(required("TEST_PG_HOST"), "127.0.0.1");
+            assert_eq!(required("TEST_PG_DATABASE"), "datazen_e2e");
+            serde_json::from_value(json!({
+                "id":"bench","name":"bench","databaseType":"postgresql",
+                "host":required("TEST_PG_HOST"),"port":required("TEST_PG_PORT").parse::<u16>().unwrap(),
+                "database":required("TEST_PG_DATABASE"),"username":required("TEST_PG_USER"),
+                "password":required("TEST_PG_PASSWORD"),"maxPoolSize":1,"sslMode":"disable","readOnly":true
+            })).unwrap()
+        };
         let handle = driver.connect(&config).await.unwrap();
         let query = driver.inline_table_query().unwrap();
-        println!("fixture,rows,columns,method,p50_ms,p95_ms,new_allocs,requested_bytes");
-        for (fixture, rows, select) in [
+        #[cfg(pg)] {
+            let witness = driver.query(&handle, "SELECT marker FROM public.rune_e2e_fixture").await.unwrap();
+            assert_eq!(witness.rows, [vec![Some(Value::String("datazen-rune-disposable".into()))]]);
+        }
+        println!("stage,fixture,rows,columns,method,p50_ms,p95_ms,new_allocs,requested_bytes");
+        #[cfg(not(pg))]
+        let cases = [
             ("mixed", 100, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
             ("mixed", 1000, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
             ("mixed", 10000, "SELECT x, 9223372036854775807, '用户' || x, x * 0.25, NULL, '', '[0,255]', 0 FROM n"),
             ("blob", 128, "SELECT x, zeroblob(4096), NULL FROM n"),
-        ] {
+        ];
+        #[cfg(pg)]
+        let cases = [
+            ("mixed",100,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
+            ("mixed",1000,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
+            ("mixed",10000,"g, 9223372036854775807::bigint, g * 0.25::float8, '用户' || g::text, g%2=0, ''::text, '12345678901234567890.1200'::numeric, 0"),
+            ("blob",128,"g, decode(repeat('00ff',2048),'hex'), 'ready'::text"),
+        ];
+        for (fixture, rows, select) in cases {
+            #[cfg(not(pg))]
             let sql = format!("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x < {rows}) {select}");
-            let samples = query.query_table_at(&handle, &sql, SqlTarget::default()).await.unwrap();
+            #[cfg(pg)]
+            let sql = format!("SELECT {select} FROM generate_series(1,{rows}) AS g;");
+            #[cfg(not(pg))]
+            let target = SqlTarget::default();
+            #[cfg(pg)]
+            let target = SqlTarget::new(Some("datazen_e2e"), Some("public"));
+            let samples = query.query_table_at(&handle, &sql, target).await.unwrap();
+            let columns = samples.results[0].columns.len();
             assert_eq!(samples.results[0].rows.len(), rows);
             assert_eq!(legacy(samples.clone()), typed(samples.clone()));
             for (method, f) in [("legacy", legacy as fn(_) -> _), ("typed", typed as fn(_) -> _)] {
-                let (p50,p95,new_allocs,requested_bytes)=measure(&samples, f);
-                println!("{fixture},{rows},{},{method},{p50:.6},{p95:.6},{new_allocs},{requested_bytes}",
-                    samples.results[0].columns.len());
+                let (p50,p95,allocs,bytes) = measure(&samples, f);
+                println!("conversion,{fixture},{rows},{columns},{method},{p50:.6},{p95:.6},{allocs},{bytes}");
+            }
+            #[cfg(all(pg, not(count_allocations)))]
+            if rows == 1000 || fixture == "blob" {
+                let input = json!({"sql":sql,"database":"datazen_e2e","schema":"public"});
+                let mut timing: [Vec<f64>;2] = Default::default();
+                for turn in 0..23 {
+                    for order in [turn%2, (turn+1)%2] {
+                        let input = input.clone();
+                        let started = Instant::now();
+                        let observed = match order {
+                            0 => {
+                                let result = driver.execute_command(&handle, "query", input).await.unwrap();
+                                statement_row_sets(vec![json!({"kind":"commandResult","data":result.data})])
+                                    .unwrap_or_else(|TableReadError::Validation(message)| panic!("{message}"))
+                            },
+                            _ => typed(query.query_table_at(&handle, &sql, target).await.unwrap()),
+                        };
+                        let ms = started.elapsed().as_secs_f64() * 1000.0;
+                        assert_eq!(observed[&0], samples.results[0].rows);
+                        if turn > 1 { timing[order].push(ms); }
+                    }
+                }
+                for (method, ms) in ["legacy","typed"].iter().zip(&mut timing) {
+                    ms.sort_by(f64::total_cmp);
+                    println!("sql-and-conversion,{fixture},{rows},{columns},{method},{:.6},{:.6},0,0",
+                             ms[10], ms[19]);
+                }
             }
         }
         driver.disconnect(handle).await.unwrap();
@@ -147,14 +239,14 @@ fn main() {
         artifact = out / f"lib{name}-{fp.parents[1].name.split('-')[-1]}.rlib"
         if artifact.is_file():
             all_by_name.setdefault(name, []).append((fp, artifact))
+    driver = f"datazen_driver_{args.driver}"
     try:
-        sqlite_fp, sqlite = max(all_by_name["datazen_driver_sqlite"],
-                                key=lambda item: item[1].stat().st_mtime)
+        driver_fp, driver_rlib = max(all_by_name[driver], key=lambda item: item[1].stat().st_mtime)
     except (KeyError, ValueError):
-        raise SystemExit("Build datazen-native first; SQLite driver rlib is absent.")
+        raise SystemExit(f"Build the selected driver first; {driver} rlib is absent.")
     dependencies = {name: value.to_bytes(8, "little").hex()
-                    for _, name, _, value in json.loads(sqlite_fp.read_text())["deps"]}
-    externs = ["--extern", f"datazen_driver_sqlite={sqlite}"]
+                    for _, name, _, value in json.loads(driver_fp.read_text())["deps"]}
+    externs = ["--extern", f"{driver}={driver_rlib}"]
     for name in ("datazen_driver_api", "serde_json", "tokio"):
         match = next((path for fp, path in all_by_name.get(name, [])
                       if fp.with_suffix("").read_text() == dependencies.get(name)), None)
@@ -164,11 +256,14 @@ fn main() {
     deps = ["-L", f"dependency={debug / 'deps'}"]
     for path in build.glob("*/*/out"):
         deps.extend(["-L", f"dependency={path}"])
-    for path in [*build.glob("libsqlite3-sys/*/out"), *build.glob("libsqlite3-sys-*/out")]:
-        deps.extend(["-L", f"native={path}"])
+    for package in ("libsqlite3-sys", "ring", "aws-lc-sys", "zstd-sys"):
+        for path in [*build.glob(f"{package}/*/out"), *build.glob(f"{package}-*/out")]:
+            deps.extend(["-L", f"native={path}"])
+    work.joinpath("benchmark-baseline.txt").write_text(f"{args.driver} {base}\n")
     for config in ["time", "heap"]:
         exe=work/config
         subprocess.run(["rustc","--edition","2021","-O",*externs,*deps,
+            *(["--cfg","pg"] if args.driver=="postgres" else []),
             *(["--cfg","count_allocations"] if config=="heap" else []),
             str(work/"main.rs"),"-o",str(exe)],check=True)
         output=subprocess.check_output([exe],text=True)
