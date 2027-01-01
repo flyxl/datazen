@@ -61,6 +61,7 @@ import {
 } from './httpRoutes';
 import { createEventStreamIterable, type EventSourceFactory } from './eventStreamSource';
 import { buildWebUnsupportedMethods } from './webUnsupportedMethods';
+import type { LanguageLogin, LanguagePreferencePort } from '../../rune-language-preference';
 
 /** `backendId` 标签：装配在 facade 上，永不作为业务参数（桌面同款约定）。 */
 export const WEB_BACKEND_ID = 'web';
@@ -119,6 +120,8 @@ function readCsrfCookie(): string | null {
 export interface WebBackendTransport extends BackendTransport {
   /** Already-encoded table request and raw response; Rust reads each number losslessly. */
   readTableDataJson(body: string, preview?: boolean): Promise<string>;
+  /** Bind a preference port to this mounted page's authenticated login. */
+  bindLanguagePreference(identity: LanguageLogin): LanguagePreferencePort;
 }
 
 export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
@@ -141,12 +144,13 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
     url: string,
     body: string | undefined,
     methodLabel: string,
+    pinnedCsrf?: string,
   ): Promise<Response> {
     const headers = new Headers();
     if (httpMethod !== 'GET') {
       // §5.2：cookie 认证的非安全方法一律带头（GET/HEAD 免；SSE 握手的
       // GET 由 EventSource 发出、天然不带头，用 Origin 证明替代，§8.1）。
-      const token = csrfToken();
+      const token = pinnedCsrf ?? csrfToken();
       if (token !== null && token.length > 0) headers.set(CSRF_HEADER_NAME, token);
     }
     if (body !== undefined) {
@@ -217,6 +221,46 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
   return {
     requiresProfileSubmissionToken: true,
     unsupportedMethods: buildWebUnsupportedMethods(),
+
+    bindLanguagePreference(identity) {
+      const { organizationId, principalId } = identity;
+      const pinned = csrfToken();
+      // A new login can replace cookies in another tab, even for the same
+      // principal. Do not silently pick up its session-bound CSRF token.
+      const requireCurrentLogin = () => {
+        if (!pinned || pinned !== csrfToken() || !organizationId || !principalId) {
+          throw new ApiError('PermissionDenied', 'The signed-in identity changed. Reload before changing settings.');
+        }
+        return pinned;
+      };
+      const request = async (method: 'GET' | 'PATCH', body?: string): Promise<string> => {
+        const token = requireCurrentLogin();
+        const response = await send(method, `${baseUrl}/settings/language`, body, 'languagePreference', token);
+        requireCurrentLogin();
+        if (!response.ok) throw await rejectionOf(response, 'languagePreference');
+        const reply = await successBodyOf(response, 'languagePreference');
+        requireCurrentLogin();
+        if (
+          typeof reply !== 'object' || reply === null ||
+          !('organizationId' in reply) || reply.organizationId !== organizationId ||
+          !('principalId' in reply) || reply.principalId !== principalId ||
+          !('language' in reply) || typeof reply.language !== 'string'
+        ) {
+          throw new ApiError('ContextConflict', 'The server did not confirm the observed language preference.');
+        }
+        return reply.language;
+      };
+      return {
+        read: () => request('GET'),
+        write: async (expected, language) => {
+          const confirmed = await request('PATCH', JSON.stringify({ organizationId, principalId, expected, language }));
+          if (confirmed !== language) {
+            throw new ApiError('ContextConflict', 'The server did not confirm the selected language.');
+          }
+          return confirmed;
+        },
+      };
+    },
 
     async readTableDataJson(body, preview = false) {
       const route = preview ? TABLE_DATA_PREVIEW_ROUTE : TABLE_DATA_READ_ROUTE;

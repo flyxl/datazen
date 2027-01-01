@@ -2,6 +2,7 @@ import './rune-boot.css';
 import { ApiError, createBackendClient } from '@datazen/backend-client';
 import { createWebBackendTransport, WEB_BACKEND_ID } from './platform/web/backendTransport';
 import { createRuneDispatch, type RuneDispatch } from './rune-backend';
+import { withRuneLanguagePreference } from './rune-language-preference';
 import { openRuneWebToolTab, parseRuneWebToolOperation } from './rune-tool-tabs';
 
 type RuneWasmModule = {
@@ -57,7 +58,8 @@ export async function startRuneUi(): Promise<void> {
     }
     const transport = createWebBackendTransport();
     const client = createBackendClient(WEB_BACKEND_ID, transport);
-    const { clientInstanceId } = await client.getPlatformIdentity();
+    const identity = await client.getPlatformIdentity();
+    const language = transport.bindLanguagePreference(identity);
     const entrypoint = new URL('rune-ui/app.js', document.baseURI);
     const module = (await import(/* @vite-ignore */ entrypoint.href)) as RuneWasmModule;
     await module.default();
@@ -67,7 +69,10 @@ export async function startRuneUi(): Promise<void> {
     };
     await launchRune(() =>
       module.start_web(
-        createRuneDispatch(client, clientInstanceId, transport.readTableDataJson),
+        withRuneLanguagePreference(
+          createRuneDispatch(client, identity.clientInstanceId, transport.readTableDataJson),
+          language,
+        ),
         openToolTab,
         initialTool,
       ),
