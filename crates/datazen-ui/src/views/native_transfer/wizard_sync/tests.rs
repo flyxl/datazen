@@ -120,3 +120,99 @@ fn copied_result_preserves_known_zero_missing_count_and_exact_native_integer() {
         );
     }
 }
+
+#[test]
+fn mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_pair() {
+    use crate::state_def::AppState;
+    use rune::{col, Cx, Env, Ime, Runtime};
+
+    let summary = |source, target, inserts, updates, deletes| TableSummary {
+        table: pair(source, target),
+        columns: vec!["id".into()],
+        inserts,
+        updates,
+        deletes,
+        unchanged: 800,
+    };
+    let mut state = AppState::default();
+    state.native_transfer.formal_sync.comparison = Some(Comparison {
+        plan: "fixture".into(),
+        tables: vec![
+            summary("Legacy Σ", "MODERN", 700, 0, 0),
+            summary("Updates", "Updates", 0, 3, 0),
+            summary("Deletes", "Deletes", 0, 0, 2),
+            summary("Unchanged", "Unchanged", 0, 0, 0),
+        ],
+        incompatible: vec![pair("Drift", "Drift target")],
+        default_rows: vec![],
+        apply_unavailable: None,
+    });
+    let mut rt = Runtime::new(
+        state,
+        |state: &AppState, _: &mut Cx<AppState>| {
+            col()
+                .w_full()
+                .h_full()
+                .child(super::compare::compare(state, false, 900.0))
+        },
+        (1440.0, 900.0),
+        Env::new(false, 1.0),
+    );
+    rt.frame(0.0);
+    rt.settle_all();
+
+    let visible_tables = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter(|element| !element.exiting)
+            .filter_map(|element| {
+                element
+                    .key?
+                    .strip_prefix("data-sync-compare-table-")
+                    .filter(|name| *name != "list")
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<_>>()
+    };
+    let tap = |rt: &mut Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+    };
+
+    for (filter, expected) in [
+        (
+            "all",
+            &["Legacy Σ", "Updates", "Deletes", "Unchanged", "Drift"][..],
+        ),
+        ("insert", &["Legacy Σ"][..]),
+        ("update", &["Updates"][..]),
+        ("delete", &["Deletes"][..]),
+        ("unchanged", &["Unchanged"][..]),
+        ("incompatible", &["Drift"][..]),
+    ] {
+        tap(&mut rt, &format!("data-sync-table-filter-{filter}"));
+        assert_eq!(visible_tables(&rt), expected, "{filter}");
+    }
+    tap(&mut rt, "data-sync-table-filter-all");
+    tap(&mut rt, "data-sync-table-search");
+    rt.ime(Ime::Commit("  Σ → modern  ".into()));
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert_eq!(
+        rt.state.native_transfer.formal_sync.table_search.text,
+        "  Σ → modern  "
+    );
+    assert_eq!(visible_tables(&rt), ["Legacy Σ"]);
+    assert!(rt
+        .elements()
+        .iter()
+        .any(|node| { node.text.as_deref() == Some("Legacy Σ → MODERN") }));
+    tap(&mut rt, "data-sync-table-filter-update");
+    assert!(
+        visible_tables(&rt).is_empty(),
+        "search and status filter compose"
+    );
+}

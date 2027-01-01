@@ -9,7 +9,7 @@ use crate::{
     views::data_sync::{
         compare_summary::CompareSummary,
         mapping_view::{display_table_name, table_matches_filter, CompareSummaryStats},
-        DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
+        DataSyncMappingStatus, TableDiffFilter,
     },
 };
 
@@ -56,6 +56,7 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
     .on_explain_diff(super::explanation::open)
     .explain_loading(state.native_transfer.sync_explanation.pending())
     .build(dark);
+    let query = form.table_search.text.trim().to_lowercase();
     let list = col()
         .key("data-sync-compare-table-list")
         .min_w(0.0)
@@ -76,42 +77,30 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
             comparison
                 .tables
                 .iter()
-                .map(|table| DataSyncTableResult {
-                    source_table: table.table.source_table.clone(),
-                    target_table: table.table.target_table.clone(),
-                    insert_count: Some(table.inserts),
-                    update_count: Some(table.updates),
-                    delete_count: Some(table.deletes),
-                    unchanged_count: Some(table.unchanged),
-                    ..Default::default()
-                })
+                .map(|table| (&table.table, Some(table), DataSyncMappingStatus::Matched))
                 .chain(
                     comparison
                         .incompatible
                         .iter()
-                        .map(|pair| DataSyncTableResult {
-                            source_table: pair.source_table.clone(),
-                            target_table: pair.target_table.clone(),
-                            status: DataSyncMappingStatus::Incompatible,
-                            ..Default::default()
-                        }),
+                        .map(|pair| (pair, None, DataSyncMappingStatus::Incompatible)),
                 )
-                .filter(|table| {
-                    table_matches_filter(table, form.table_filter, form.table_search.text.trim())
+                .filter(|(pair, summary, status)| {
+                    table_matches_filter(pair, *status, *summary, form.table_filter, &query)
                 })
-                .map(|table| {
-                    let id = table.source_table.clone();
-                    let variant = if form.table.as_ref() == Some(&id) {
+                .map(|(pair, _, status)| {
+                    let id = &pair.source_table;
+                    let variant = if form.table.as_ref() == Some(id) {
                         ButtonVariant::Neutral
                     } else {
                         ButtonVariant::GhostMuted
                     };
-                    let mut caption = display_table_name(&table);
-                    if table.status == DataSyncMappingStatus::Incompatible {
+                    let mut caption = display_table_name(id, &pair.target_table);
+                    if status == DataSyncMappingStatus::Incompatible {
+                        let caption = caption.to_mut();
                         caption.push_str(" · ");
                         caption.push_str(t("sync.mappingIncompatible"));
                     }
-                    button::regular(&caption, variant)
+                    button::regular(caption.into_owned(), variant)
                         .disabled(form.busy())
                         .on_press({
                             let id = id.clone();

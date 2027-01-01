@@ -307,7 +307,7 @@ impl<S: 'static> MappingPanel<S> {
         line = line.child(self.include_checkbox(k, &base, table_row, is_disabled, can_toggle));
         line = line.child(
             k.base_text(
-                display_table_name(table_row),
+                display_table_name(&table_row.source_table, &table_row.target_table).into_owned(),
                 k.ty.text_xsmall.family(Family::Mono).lh(16.0),
             )
             .key(format!("{base}-name"))

@@ -2,6 +2,9 @@
 //! Counts come from the authoritative comparison; mapping-only rows carry
 //! no counts and render as zero until a comparison exists.
 
+use datazen_ui_api::native_data_sync::{TablePair, TableSummary};
+use std::borrow::Cow;
+
 use crate::views::data_sync::data_sync_compare_step::{
     DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
 };
@@ -31,11 +34,6 @@ pub fn table_has_row_diffs(row: &DataSyncTableResult) -> bool {
     counts.inserts + counts.updates + counts.deletes > 0
 }
 
-/// `tableIsUnchanged`: a matched table without row diffs.
-pub fn table_is_unchanged(row: &DataSyncTableResult) -> bool {
-    row.status == DataSyncMappingStatus::Matched && !table_has_row_diffs(row)
-}
-
 /// `mappingLabelKey`: the zh-CN key of one mapping status's label.
 pub fn mapping_label_key(status: DataSyncMappingStatus) -> &'static str {
     match status {
@@ -49,17 +47,14 @@ pub fn mapping_label_key(status: DataSyncMappingStatus) -> &'static str {
 
 /// `displayTableName`: `source → target` when both exist and differ;
 /// whichever exists otherwise.
-pub fn display_table_name(row: &DataSyncTableResult) -> String {
-    if !row.source_table.is_empty()
-        && !row.target_table.is_empty()
-        && row.source_table != row.target_table
-    {
-        return format!("{} \u{2192} {}", row.source_table, row.target_table);
+pub fn display_table_name<'a>(source: &'a str, target: &'a str) -> Cow<'a, str> {
+    if !source.is_empty() && !target.is_empty() && source != target {
+        Cow::Owned(format!("{source} → {target}"))
+    } else if !source.is_empty() {
+        Cow::Borrowed(source)
+    } else {
+        Cow::Borrowed(target)
     }
-    if !row.source_table.is_empty() {
-        return row.source_table.clone();
-    }
-    row.target_table.clone()
 }
 
 /// `summarizeMappings`: the four status buckets of the mapping step.
@@ -88,32 +83,32 @@ pub fn summarize_mappings(rows: &[DataSyncTableResult]) -> MappingSummary {
 
 pub use super::data_sync_compare_step::CompareSummaryStats;
 
-/// `tableMatchesFilter`: the query matches the display name
-/// case-insensitively, then the status/diff-count filter applies.
+/// The caller folds the typed search text once for the entire table list.
+/// A blank search needs no display name, and the counts remain in the
+/// authoritative summary rather than a copied presentation record.
 pub fn table_matches_filter(
-    row: &DataSyncTableResult,
+    pair: &TablePair,
+    status: DataSyncMappingStatus,
+    summary: Option<&TableSummary>,
     filter: TableDiffFilter,
-    query: &str,
+    normalized_query: &str,
 ) -> bool {
-    let name = display_table_name(row).to_lowercase();
-    if !query.is_empty() && !name.contains(&query.to_lowercase()) {
+    if !normalized_query.is_empty()
+        && !display_table_name(&pair.source_table, &pair.target_table)
+            .to_lowercase()
+            .contains(normalized_query)
+    {
         return false;
     }
-    if filter == TableDiffFilter::All {
-        return true;
-    }
-    if filter == TableDiffFilter::Incompatible {
-        return row.status == DataSyncMappingStatus::Incompatible;
-    }
-    if row.status != DataSyncMappingStatus::Matched {
-        return false;
-    }
-    match filter {
-        TableDiffFilter::Insert => row_diff_counts(row).inserts > 0,
-        TableDiffFilter::Update => row_diff_counts(row).updates > 0,
-        TableDiffFilter::Delete => row_diff_counts(row).deletes > 0,
-        TableDiffFilter::Unchanged => table_is_unchanged(row),
-        // The two early returns above already handled All and Incompatible.
-        TableDiffFilter::All | TableDiffFilter::Incompatible => true,
+    use DataSyncMappingStatus::Matched;
+    use TableDiffFilter::*;
+    match (status, filter) {
+        (_, All) | (DataSyncMappingStatus::Incompatible, Incompatible) => true,
+        (Matched, Insert) => summary.is_some_and(|table| table.inserts > 0),
+        (Matched, Update) => summary.is_some_and(|table| table.updates > 0),
+        (Matched, Delete) => summary.is_some_and(|table| table.deletes > 0),
+        (Matched, Unchanged) => summary
+            .is_none_or(|table| table.inserts == 0 && table.updates == 0 && table.deletes == 0),
+        _ => false,
     }
 }
