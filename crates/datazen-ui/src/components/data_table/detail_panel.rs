@@ -76,6 +76,8 @@
 mod owned_column_presentation;
 #[cfg(test)]
 mod presentation_tests;
+#[cfg(test)]
+mod owned_renderer_tests;
 
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;

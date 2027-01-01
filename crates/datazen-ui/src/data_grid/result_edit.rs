@@ -194,5 +194,21 @@ mod tests {
         for kind in [Unknown, Bytes] {
             assert_eq!(parse_value("1", None, kind), None);
         }
+        // Preserve actual typed parser contracts, not the old detached
+        // Detail VM's coercion of invalid numeric/boolean values to NULL.
+        assert_eq!(
+            parse_value("9223372036854775807", Some("BIGINT"), Number),
+            Some(Value::from(i64::MAX))
+        );
+        assert_eq!(parse_value("2e3", Some("INT"), Number), None);
+        assert_eq!(
+            parse_value("2e3", Some("DOUBLE"), Number),
+            Some(Value::from(2000.0))
+        );
+        assert_eq!(parse_value("True", None, Bool), None);
+        assert_eq!(
+            parse_value(r#"{"b":2,"a":[1,true]}"#, None, Json),
+            Some(serde_json::json!({"a":[1,true],"b":2}))
+        );
     }
 }
