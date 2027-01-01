@@ -31,11 +31,13 @@ class DropDatabaseJourney:
         }])
 
     @staticmethod
-    def _entry(database):
-        return [
-            tap(.5, "conn-open-e2e-tcp-sql"),
-            {"t": 4.2, "type": "secondary-click", "key": f"tree-db-{database}"},
-        ]
+    def _entry(database, *, narrow=False):
+        actions = [tap(.5, "conn-open-e2e-tcp-sql")]
+        if narrow:
+            # Read-only and cancel checks intentionally use a short viewport.
+            # Scroll the real expanded tree to the database before opening its menu.
+            actions.append({"t": 3.3, "type": "wheel", "key": "navigator-connections", "dy": -260})
+        return [*actions, {"t": 4.2, "type": "secondary-click", "key": f"tree-db-{database}"}]
 
     def _drop_action(self, tree):
         action = next((node for node in tree["elements"]
@@ -91,12 +93,12 @@ class DropDatabaseJourney:
 
         # Read-only target: the destructive item stays hidden in the real menu.
         self._write_drop_profile(pg, cancelled, read_only=True)
-        read_only = self.replay(self._entry(cancelled), until=5.0, size="700x560", theme=THEME)
+        read_only = self.replay(self._entry(cancelled, narrow=True), until=5.0, size="700x560", theme=THEME)
         self.assertFalse(visible(read_only, text="Drop Database"))
 
         # Escape must close the shared confirmation without invoking the driver.
         self._write_drop_profile(pg, cancelled)
-        menu_steps = self._entry(cancelled)
+        menu_steps = self._entry(cancelled, narrow=True)
         menu_snap = (
             self.artifacts / f"drop-database-menu-{THEME}-700x560.png"
             if self.artifacts else None
@@ -125,9 +127,11 @@ class DropDatabaseJourney:
             and re.search(r"/navigator-sqlite-database-item\d+", node.get("path", ""))
         )
         close_key = re.search(r"/(navigator-sqlite-database-item\d+)/", close_action["path"]).group(1)
+        # The menu itself has a second scroll viewport at this size.
+        menu_tail = {"t": 4.85, "type": "wheel", "key": "navigator-sqlite-database-scroll-area", "dy": -150}
         closed_database = self.replay(
             [
-                *menu_steps,
+                *menu_steps, menu_tail,
                 tap(5.15, close_key),
                 tap(7.0, "home-quick-new-query"),
                 tap(8.0, "sql-editor-scroll"),
@@ -157,7 +161,7 @@ class DropDatabaseJourney:
             if re.search(r"/navigator-sqlite-database-item\d+", node.get("path", ""))
         ), "the database context menu must stay inside the narrow viewport")
 
-        open_dialog = [*menu_steps, tap(5.15, action_key)]
+        open_dialog = [*menu_steps, menu_tail, tap(5.15, action_key)]
         dialog_snap = (
             self.artifacts / f"drop-database-confirm-{THEME}-700x560.png"
             if self.artifacts else None
