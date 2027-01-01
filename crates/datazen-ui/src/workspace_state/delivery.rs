@@ -264,7 +264,7 @@ impl AppState {
                 }
                 if let Some((waiting, owner, slot)) = &mut self.bound_table {
                     if *waiting == generation && *owner == target && slot.is_none() {
-                        *slot = Some(result.clone());
+                        *slot = Some(());
                         self.deliver_table_page(generation, result);
                     }
                 }

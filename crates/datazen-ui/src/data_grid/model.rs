@@ -587,33 +587,44 @@ impl DataGrid {
     }
 
     pub fn load_page(&mut self, page: &datazen_ui_api::TablePage) {
-        self.load_page_with_count(
-            page,
-            NativeTableRowCount::Exact(u64::from(page.total_rows)),
-            false,
-        );
+        self.load_page_owned(page.clone());
+    }
+
+    pub(crate) fn load_page_owned(&mut self, page: datazen_ui_api::TablePage) {
+        let row_count = NativeTableRowCount::Exact(u64::from(page.total_rows));
+        self.load_page_with_count_owned(page, row_count, false);
     }
 
     pub fn load_native_table_page(&mut self, read: &NativeTablePage) {
-        self.load_page_with_count(&read.page, read.row_count, read.bounded_offset);
-        self.applied_plan = read
-            .applied_plan
-            .clone()
-            .map(|plan| (read.page.filter.clone(), plan));
-        if read.cell_copy_kinds.len() == read.page.rows.len()
-            && read
-                .cell_copy_kinds
+        self.load_native_table_page_owned(read.clone());
+    }
+
+    pub(crate) fn load_native_table_page_owned(&mut self, read: NativeTablePage) {
+        let NativeTablePage {
+            page,
+            applied_plan,
+            cell_copy_kinds,
+            column_types,
+            row_count,
+            bounded_offset,
+        } = read;
+        let valid_copy_kinds = cell_copy_kinds.len() == page.rows.len()
+            && cell_copy_kinds
                 .iter()
-                .zip(&read.page.rows)
-                .all(|(kinds, row)| {
-                    kinds.len() == row.len() && row.len() == read.page.columns.len()
-                })
-        {
-            self.cell_copy_kinds.clone_from(&read.cell_copy_kinds);
-        }
-        if read.column_types.len() == self.columns.len() {
+                .zip(&page.rows)
+                .all(|(kinds, row)| kinds.len() == row.len() && row.len() == page.columns.len());
+        let copy_kinds = if valid_copy_kinds {
+            cell_copy_kinds
+        } else {
+            Vec::new()
+        };
+        let column_types = (column_types.len() == page.columns.len()).then_some(column_types);
+        let filter = self.load_page_with_count_owned(page, row_count, bounded_offset);
+        self.applied_plan = applied_plan.map(|plan| (filter, plan));
+        self.cell_copy_kinds = copy_kinds;
+        if let Some(column_types) = column_types {
             use crate::support::cell_types::{resolve_cell_type, CellType};
-            self.column_types.clone_from(&read.column_types);
+            self.column_types = column_types;
             self.numeric_columns = self
                 .column_types
                 .iter()
@@ -622,18 +633,32 @@ impl DataGrid {
         }
     }
 
-    fn load_page_with_count(
+    fn load_page_with_count_owned(
         &mut self,
-        page: &datazen_ui_api::TablePage,
+        page: datazen_ui_api::TablePage,
         row_count: NativeTableRowCount,
         bounded_offset: bool,
-    ) {
+    ) -> Option<datazen_ui_api::ColumnFilter> {
         if self.editing {
             self.editing = false;
             self.editor.focused = false;
         }
         self.close_focus = None;
-        self.source = Some(page.rows.clone());
+        let datazen_ui_api::TablePage {
+            table,
+            columns,
+            rows,
+            page,
+            page_size,
+            total_rows: _,
+            sort,
+            filter,
+            primary_key,
+            read_only,
+        } = page;
+        self.rows = rows.len() as u32;
+        self.cols = columns.len() as u32;
+        self.source = Some(rows);
         self.result_rows = None;
         self.result_nulls.clear();
         self.cell_copy_kinds.clear();
@@ -646,27 +671,25 @@ impl DataGrid {
         self.filter_sql_owner = None;
         self.filter_sql_menu = None;
         self.filter_sql_result = None;
-        self.columns = page.columns.clone();
+        self.columns = columns;
         self.displayed = None;
         self.display_revision = self.display_revision.wrapping_add(1);
         self.column_types.clear();
         self.query_column_types.clear();
         self.numeric_columns.clear();
-        self.rows = page.rows.len() as u32;
-        self.cols = page.columns.len() as u32;
-        self.page = page.page;
-        self.page_size = page.page_size;
+        self.page = page;
+        self.page_size = page_size;
         self.row_count = row_count;
         self.bounded_offset = bounded_offset;
-        self.pk = page.primary_key.clone();
-        self.sort = page.sort.as_ref().and_then(|sort| {
-            page.columns
+        self.pk = primary_key;
+        self.sort = sort.as_ref().and_then(|sort| {
+            self.columns
                 .iter()
                 .position(|name| name == &sort.column)
                 .map(|index| (index as u32, sort.descending))
         });
-        self.read_only = page.read_only.clone();
-        self.table = Some(page.table.clone());
+        self.read_only = read_only;
+        self.table = Some(table);
         self.col_widths = vec![COL_W as u32; self.cols as usize];
         self.edits.clear();
         self.binary_edits.clear();
@@ -678,6 +701,7 @@ impl DataGrid {
         self.scroll_x.set(0.0);
         self.table_scroll_y.set(0.0);
         self.clear_find();
+        filter
     }
 
     // The Detail owner depends on the logical row, not the selected column.

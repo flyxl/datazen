@@ -1,15 +1,15 @@
 use super::DataGrid;
 
 impl DataGrid {
-    pub(crate) fn load_table_page_with_column_sizing(
+    pub(crate) fn load_table_page_with_column_sizing_owned(
         &mut self,
-        read: &datazen_ui_api::NativeTablePage,
+        read: datazen_ui_api::NativeTablePage,
     ) {
         let previous = (self.table_label() == read.page.table
             && self.columns == read.page.columns
             && self.column_types == read.column_types)
             .then(|| self.column_widths());
-        self.load_native_table_page(read);
+        self.load_native_table_page_owned(read);
         let widths = previous.unwrap_or_else(|| self.measured_widths(Self::column_type));
         self.set_column_widths(widths);
     }
@@ -61,25 +61,25 @@ mod tests {
             applied_plan: None,
             cell_copy_kinds: Vec::new(),
         };
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [150]);
         read.page.page = 1;
         read.page.rows[0][0] = "x".repeat(80);
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [150]);
         grid.set_col_w(0, 205);
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [205]);
         read.page.columns[0] = "description".into();
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [400]);
         read.page.rows[0][0] = "short".into();
         read.column_types[0] = "JSON".into();
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [260]);
         grid.set_col_w(0, 175);
         read.page.table = "archive".into();
-        grid.load_table_page_with_column_sizing(&read);
+        grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [260]);
     }
 }

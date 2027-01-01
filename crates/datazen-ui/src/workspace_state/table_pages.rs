@@ -244,8 +244,9 @@ impl AppState {
         match read {
             Ok(page) => {
                 self.table_page = page.page;
-                self.grid.load_page(&page);
-                self.grid.set_editable(page.read_only.is_none());
+                let editable = page.read_only.is_none();
+                self.grid.load_page_owned(page);
+                self.grid.set_editable(editable);
                 self.apply_table_column_widths();
                 crate::data_grid::field_filter::restore_after_read(self);
                 self.active = Section::Workspace;
@@ -328,21 +329,23 @@ impl AppState {
                     }
                 }
                 self.table_page = read.page.page;
-                self.grid.load_table_page_with_column_sizing(&read);
+                let editable = read.page.read_only.is_none();
+                self.invalidate_time_display_seed();
+                if capture_time_display_seed {
+                    self.capture_accepted_time_display_raw(generation, &read);
+                }
+                self.grid.load_table_page_with_column_sizing_owned(read);
                 crate::data_grid::filter_sql::bind_delivery(self);
-                self.grid.set_editable(read.page.read_only.is_none());
-                if read.page.read_only.is_none() {
+                self.grid.set_editable(editable);
+                if editable {
+                    let table = self.grid.table_label().to_owned();
                     self.request_native_table_transaction(
-                        &read.page.table,
+                        &table,
                         datazen_ui_api::native_table_transaction::Operation::Refresh,
                     );
                 }
                 self.apply_table_column_widths();
                 crate::data_grid::field_filter::restore_after_read(self);
-                self.invalidate_time_display_seed();
-                if capture_time_display_seed {
-                    self.capture_accepted_time_display_raw(generation, &read);
-                }
             }
             Err(error) => {
                 if let Some(probe) = self.table_next_probe.take() {

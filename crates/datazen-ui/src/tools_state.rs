@@ -407,7 +407,7 @@ impl AppState {
         match self.workspace.sync_preview(&source, &table) {
             Ok(page) => {
                 let mut grid = DataGrid::new();
-                grid.load_page(&page);
+                grid.load_page_owned(page);
                 grid.set_editable(false);
                 self.sync_preview_grid = Some(grid);
                 self.sync_error = None;

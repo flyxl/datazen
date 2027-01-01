@@ -3,7 +3,7 @@
 use crate::data_grid::DataGrid;
 use crate::state_def::AppState;
 use datazen_ui_api::WorkspaceApi;
-use datazen_ui_api::{ColumnFilter, NativeTablePage, TabKind};
+use datazen_ui_api::{ColumnFilter, TabKind};
 use datazen_ui_api::{FilterCondition, FilterConnector, NativeStructureTarget};
 use rune::TextEdit;
 use std::collections::HashMap;
@@ -26,11 +26,7 @@ struct Draft {
     conditions: Vec<FilterCondition>,
     column: u32,
     editor: TextEdit,
-    bound: Option<(
-        u32,
-        NativeStructureTarget,
-        Option<Result<NativeTablePage, String>>,
-    )>,
+    bound: Option<(u32, NativeStructureTarget, Option<()>)>,
     error: Option<String>,
     committing: Option<u32>,
 }
