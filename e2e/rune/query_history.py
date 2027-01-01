@@ -107,6 +107,69 @@ class QueryHistoryJourney:
             for suffix in ("-journal", "-wal", "-shm"):
                 self.assertFalse(database.with_name(database.name + suffix).exists())
 
+    def test_connected_home_recent_preview_is_bounded_to_its_real_history_owner(self):
+        """The actual connected Home previews only three local records; View All remains scoped."""
+        fixture(self.store, self.db)
+        other = self.root / "recent-other.sqlite"
+        other_store = self.root / "recent-other-connections.json"
+        fixture(other_store, other)
+        saved = json.loads(self.store.read_text())
+        saved["connections"][0]["readOnly"] = True
+        saved["connections"].append({
+            **json.loads(other_store.read_text())["connections"][0],
+            "id": "recent-other", "name": "Other recent fixture", "readOnly": True,
+        })
+        self.store.write_text(json.dumps(saved), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        history = self.root / "query-history.json"
+        seed = {"database": "main", "schema": None, "success": True,
+                "executionTimeMs": 5, "rowsAffected": 1, "errorMessage": None}
+        rows = []
+        for owner, count, prefix in (("e2e-sqlite", 5, "recent-a"), ("recent-other", 2, "recent-b")):
+            for i in range(count):
+                rows.append({**seed, "id": f"{prefix}-{i}", "connectionId": owner,
+                             "sql": f"SELECT '{prefix}-{i}';",
+                             "executedAt": f"2026-11-29T08:0{i}:00Z"})
+        history.write_text(json.dumps(rows), encoding="utf-8")
+        protected = (history, self.store, self.db, other, settings)
+        before = tuple(p.read_bytes() for p in protected)
+
+        for owner, prefix, count, expected in (
+            ("e2e-sqlite", "recent-a", 5, (4, 3, 2)),
+            ("recent-other", "recent-b", 2, (1, 0)),
+        ):
+            entry = [tap(.6, f"conn-open-{owner}")]
+            preview = self.replay(entry, until=5.8, size="1440x900", theme="light", timeout=120)
+            self.expect_rendered(preview, key="connection-workspace-home")
+            self.expect_rendered(preview, key="home-recent-preview-rows")
+            self.expect_rendered(preview, key="connections-recent-view-all")
+            for position, index in enumerate(expected):
+                self.expect_rendered(preview, key=f"home-recent-preview-sql-{position}",
+                                     text=f"SELECT '{prefix}-{index}';")
+                self.assertFalse(visible(preview, key=f"home-query-copy-{prefix}-{index}"))
+                self.assertFalse(visible(preview, key=f"home-query-rerun-{prefix}-{index}"))
+            self.assertFalse(visible(preview, key=f"home-recent-preview-row-{len(expected)}"))
+            foreign = "recent-b" if prefix == "recent-a" else "recent-a"
+            for i in range(5 if foreign == "recent-a" else 2):
+                self.assertFalse(visible(preview, text=f"SELECT '{foreign}-{i}';"))
+            self.assertFalse(visible(preview, key="sql-editor-scroll"))
+
+            opened = self.replay([*entry, tap(6.2, "connections-recent-view-all")],
+                                 until=8.1, size="1440x900", theme="light", timeout=120)
+            self.expect_rendered(opened, key="global-query-history")
+            for i in range(count):
+                self.expect_rendered(opened, key=f"history-entry-card-{prefix}-{i}-sql",
+                                     text=f"SELECT '{prefix}-{i}';")
+            for i in range(5 if foreign == "recent-a" else 2):
+                self.assertFalse(visible(opened, key=f"history-entry-card-{foreign}-{i}"))
+            self.assertFalse(visible(opened, key="result-workspace"))
+
+        self.assertEqual(tuple(p.read_bytes() for p in protected), before)
+        for database in (self.db, other):
+            for suffix in ("-journal", "-wal", "-shm"):
+                self.assertFalse(database.with_name(database.name + suffix).exists())
+
     def test_global_history_clear_requires_confirmation_and_cancel_is_read_only(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
