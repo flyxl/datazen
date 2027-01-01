@@ -184,7 +184,6 @@ mod wapp_bridge;
 // list exactly; the new vocabulary also rides the crate root through the
 // `pub use types::{…}` block below, the family convention (see the module's
 // docs for the full ownership map and the surface law).
-mod ai_draft_bridge;
 pub mod native_dashboard_delete;
 mod query_error_chat_prompt;
 mod query_execution_risk;
@@ -583,15 +582,8 @@ pub use wapp_bridge::{
     WAPP_COMMAND_DENYLIST,
 };
 // (all names already rooted above)
-pub use ai_draft_bridge::{
-    AiChatDraftRequest, AiChatDraftSource, ContentViewCallbacks, OpenRelationSubTab,
-    AI_CHAT_DRAFT_FOCUS, AI_DRAFT_BRIDGE_GAP, AI_DRAFT_BRIDGE_SURFACE,
-};
 pub use query_error_chat_prompt::{
-    build_native_query_error_chat_prompt, build_query_error_chat_prompt,
-    send_query_error_chat_draft, QueryErrorChatContext, QueryErrorDraftInput,
-    MAX_PROMPT_ERROR_LENGTH, MAX_PROMPT_SQL_LENGTH, QUERY_ERROR_CHAT_PROMPT_GAP,
-    QUERY_ERROR_CHAT_PROMPT_SURFACE,
+    build_native_query_error_chat_prompt, MAX_PROMPT_ERROR_LENGTH, MAX_PROMPT_SQL_LENGTH,
 };
 pub use query_execution_risk::{
     assess_classified_execution_risk, assess_execution_risk, host_guard_would_block,

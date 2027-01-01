@@ -1,44 +1,10 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    ai_query_actions::redact_sensitive_text, AiChatDraftRequest, AiChatDraftSource,
-    ContentViewCallbacks,
-};
+use crate::ai_query_actions::redact_sensitive_text;
 
 pub const MAX_PROMPT_SQL_LENGTH: usize = 4_000;
 pub const MAX_PROMPT_ERROR_LENGTH: usize = 4_000;
-
-pub const QUERY_ERROR_CHAT_PROMPT_SURFACE: [&str; 3] = [
-    "buildQueryErrorChatPrompt",
-    "sendQueryErrorChatDraft",
-    "QUERY_ERROR_CHAT_PROMPT_GAP",
-];
-
-pub const QUERY_ERROR_CHAT_PROMPT_GAP: [&str; 3] = [
-    "buildQueryDiagnosisContext redaction and sanitisation",
-    "crypto.randomUUID request ids",
-    "React callback dispatch through ContentView",
-];
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct QueryErrorChatContext {
-    pub database_type: String,
-    pub database: String,
-    pub schema: Option<String>,
-    pub safe_sql: String,
-    pub safe_error_message: String,
-    pub context_fingerprint: String,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct QueryErrorDraftInput {
-    pub panel_id: String,
-    pub connection_id: String,
-    pub db_session_id: String,
-    pub database: Option<String>,
-    pub schema: Option<String>,
-}
 
 fn js_slice(text: &str, limit: usize) -> String {
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -46,16 +12,6 @@ fn js_slice(text: &str, limit: usize) -> String {
         return text.to_owned();
     }
     String::from_utf16_lossy(&units[..limit])
-}
-
-pub fn build_query_error_chat_prompt(context: &QueryErrorChatContext) -> String {
-    build_prompt_parts(
-        &context.database_type,
-        &context.database,
-        context.schema.as_deref(),
-        &context.safe_sql,
-        &context.safe_error_message,
-    )
 }
 
 fn build_prompt_parts(
@@ -89,10 +45,8 @@ fn build_prompt_parts(
     lines.join("\n")
 }
 
-/// Build the local Native draft from a failed query without inventing a
-/// database session identifier. React's connected query action uses
-/// [`send_query_error_chat_draft`] and its session-bound context; Native's
-/// query runner has no `dbSessionId` and only needs unsent prompt text.
+/// Build an unsent, redacted Native chat draft from the failed result's
+/// approved owner context; the UI checks that owner before calling this.
 pub fn build_native_query_error_chat_prompt(
     sql: &str,
     error_message: &str,
@@ -109,30 +63,4 @@ pub fn build_native_query_error_chat_prompt(
         &safe_sql,
         &safe_error_message,
     )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn send_query_error_chat_draft(
-    input: &QueryErrorDraftInput,
-    context: Option<&QueryErrorChatContext>,
-    request_id: String,
-    callbacks: Option<&ContentViewCallbacks<'_>>,
-) -> Option<AiChatDraftRequest> {
-    let context = context?;
-    let content = build_query_error_chat_prompt(context);
-    let request = AiChatDraftRequest::new(
-        request_id,
-        AiChatDraftSource::QueryError,
-        input.panel_id.clone(),
-        input.connection_id.clone(),
-        input.db_session_id.clone(),
-        input.database.clone(),
-        input.schema.clone(),
-        context.context_fingerprint.clone(),
-        content,
-    );
-    if let Some(callbacks) = callbacks {
-        (callbacks.open_ai_chat_draft)(&request);
-    }
-    Some(request)
 }

@@ -319,3 +319,35 @@ fn crate_root_reexports_the_table_sql_action_surface() {
         5
     );
 }
+
+fn legacy_table_context_fixture() -> TableContextInput {
+    TableContextInput {
+        connection_id: "conn-1".to_owned(),
+        db_session_id: "sess-1".to_owned(),
+        database_type: "postgresql".to_owned(),
+        database: "app".to_owned(),
+        schema: None,
+        table_name: Some("users".to_owned()),
+        table_schema: Some("sales".to_owned()),
+        view_name: None,
+        view_schema: None,
+        object_type: None,
+        name: None,
+    }
+}
+
+#[test]
+fn table_context_input_keeps_identity_and_legacy_schema_legs() {
+    let input = legacy_table_context_fixture();
+    assert_eq!(input.connection_id, "conn-1");
+    assert_eq!(input.db_session_id, "sess-1");
+    assert_eq!(input.database_type, "postgresql");
+    assert_eq!(input.database, "app");
+    assert_eq!(input.schema, None);
+    assert_eq!(input.table_name.as_deref(), Some("users"));
+    assert_eq!(input.table_schema.as_deref(), Some("sales"));
+    assert_eq!(input.view_name, None);
+    assert_eq!(input.view_schema, None);
+    assert_eq!(input.object_type, None);
+    assert_eq!(input.name, None);
+}
