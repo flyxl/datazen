@@ -296,5 +296,40 @@ pub struct NativeColumnPresentationOverrideUpdate {
     pub override_value: Option<serde_json::Value>,
 }
 
+/// Immutable capability text for a Native driver settings contribution.
+/// It describes availability, not the current or default preference value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsOption {
+    pub value: &'static str,
+    pub label_key: &'static str,
+}
+
+/// A string setting represented by an allowlisted choice rather than free text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsChoice {
+    pub setting_key: &'static str,
+    pub default_value: &'static str,
+    pub options: &'static [NativeDriverSettingsOption],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsCapability {
+    pub label_key: &'static str,
+    pub status_key: &'static str,
+    /// Present when this contribution exposes a typed boolean preference.
+    pub boolean_setting_key: Option<&'static str>,
+    /// A string preference with a finite list of accepted values. When both
+    /// typed fields are `None`, the row is informational and read-only.
+    pub choice: Option<NativeDriverSettingsChoice>,
+}
+
+/// One declared settings section for a driver admitted by this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeDriverSettingsContribution {
+    pub driver_id: &'static str,
+    pub label: &'static str,
+    pub entries: &'static [NativeDriverSettingsCapability],
+}
+
 #[cfg(test)]
 mod tests;

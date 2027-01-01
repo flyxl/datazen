@@ -482,7 +482,9 @@ pub use server_status_trends::{
 };
 pub use settings_api::{
     BuiltinLanguage, EditorFontFamily, NativeColumnPresentationOverrideUpdate,
-    NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate, NativeValuePresentationUpdate,
+    NativeDriverSettingsCapability, NativeDriverSettingsChoice, NativeDriverSettingsContribution,
+    NativeDriverSettingsOption, NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate,
+    NativeValuePresentationUpdate,
     Setting, SettingsApi, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE, MAX_EDITOR_FONT_SIZE,
     MIN_EDITOR_FONT_SIZE,
 };
@@ -1487,58 +1489,12 @@ impl NativeErExportFormat {
     }
 }
 
-/// The desktop host's seam into the shared UI. The desktop process wires it
-/// one use case at a time — H3 fills in `list_connections`, H4
-/// `read_table_page`, H5 `commit_cells` — and until a method is wired it
-/// answers with the fixed error, which the UI displays while the memory port
-/// answers instead.
-///
-/// N1 adds the job twin of those use cases: work that can take real time (a
-/// live driver IO) goes through [`DesktopAdapter::begin_job`] and comes back
-/// through [`DesktopAdapter::poll_jobs`], so the UI's frame loop never
-/// blocks. The synchronous methods stay the in-memory world's path; adapters
-/// that answer every request quickly simply leave `begin_job` declined.
-/// Immutable capability text for a Native driver settings contribution.
-/// It describes availability, not the current or default preference value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeDriverSettingsOption {
-    pub value: &'static str,
-    pub label_key: &'static str,
-}
-
-/// A string setting represented by an allowlisted choice rather than free text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeDriverSettingsChoice {
-    pub setting_key: &'static str,
-    pub default_value: &'static str,
-    pub options: &'static [NativeDriverSettingsOption],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeDriverSettingsCapability {
-    pub label_key: &'static str,
-    pub status_key: &'static str,
-    /// Present when this contribution exposes a typed boolean preference.
-    pub boolean_setting_key: Option<&'static str>,
-    /// A string preference with a finite list of accepted values. When both
-    /// typed fields are `None`, the row is informational and read-only.
-    pub choice: Option<NativeDriverSettingsChoice>,
-}
-
 /// Committed foreign-key prediction preference for one native settings owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeFkPrediction {
     pub enabled: bool,
     /// Opaque per-owner token replaced after each successful change.
     pub revision: u128,
-}
-
-/// One declared settings section for a driver admitted by this build.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeDriverSettingsContribution {
-    pub driver_id: &'static str,
-    pub label: &'static str,
-    pub entries: &'static [NativeDriverSettingsCapability],
 }
 
 /// Private native Settings-entry witness payload; deliberately no profile
@@ -1566,6 +1522,17 @@ macro_rules! desktop_fallback {
 }
 
 pub mod ports;
+/// The desktop host's seam into the shared UI. The desktop process wires it
+/// one use case at a time — H3 fills in `list_connections`, H4
+/// `read_table_page`, H5 `commit_cells` — and until a method is wired it
+/// answers with the fixed error, which the UI displays while the memory port
+/// answers instead.
+///
+/// N1 adds the job twin of those use cases: work that can take real time (a
+/// live driver IO) goes through [`DesktopAdapter::begin_job`] and comes back
+/// through [`DesktopAdapter::poll_jobs`], so the UI's frame loop never
+/// blocks. The synchronous methods stay the in-memory world's path; adapters
+/// that answer every request quickly simply leave `begin_job` declined.
 pub use ports::DesktopAdapter;
 
 mod adapter_messages;

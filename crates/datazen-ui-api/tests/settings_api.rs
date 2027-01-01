@@ -2,7 +2,8 @@
 // the settings module. The root paths are the public contract.
 use datazen_ui_api::{
     BuiltinLanguage, EditorFontFamily, MemoryWorkspace, NativeColumnPresentationOverrideUpdate,
-    NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate,
+    NativeDriverSettingsCapability, NativeDriverSettingsChoice, NativeDriverSettingsContribution,
+    NativeDriverSettingsOption, NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate,
     NativeValuePresentationUpdate, Setting, SettingsApi, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE,
     MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE,
 };
@@ -70,4 +71,37 @@ fn presentation_updates_keep_opaque_values_and_unedited_paths_distinct() {
         update.timestamp_renderer.unwrap().options,
         serde_json::json!({"unknownContributionOption": [null, 0, ""]})
     );
+}
+
+#[test]
+fn driver_settings_metadata_keeps_shared_root_contract() {
+    const OPTIONS: &[NativeDriverSettingsOption] = &[
+        NativeDriverSettingsOption {
+            value: "auto",
+            label_key: "fixture.auto",
+        },
+        NativeDriverSettingsOption {
+            value: "fixed",
+            label_key: "fixture.fixed",
+        },
+    ];
+    const ENTRIES: &[NativeDriverSettingsCapability] = &[NativeDriverSettingsCapability {
+        label_key: "fixture.routing",
+        status_key: "fixture.info",
+        boolean_setting_key: None,
+        choice: Some(NativeDriverSettingsChoice {
+            setting_key: "routing",
+            default_value: "auto",
+            options: OPTIONS,
+        }),
+    }];
+    let contribution = NativeDriverSettingsContribution {
+        driver_id: "synthetic",
+        label: "Synthetic",
+        entries: ENTRIES,
+    };
+    let choice = contribution.entries[0].choice.unwrap();
+    assert_eq!(choice.default_value, "auto");
+    assert_eq!(choice.options, OPTIONS);
+    assert_eq!(contribution.entries[0].boolean_setting_key, None);
 }
