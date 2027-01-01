@@ -165,6 +165,110 @@ class MigrationWindowJourneys:
                 [(1, "fixture-ada"), (2, "fixture-lin")],
             )
 
+    def test_detached_transfer_recordset_applies_only_exact_range(self):
+        """Real source draft and column edits must keep the scoped table's rows exact."""
+        target = self.root / "recordset-target.sqlite"
+        start = 9007199254740993
+        with closing(sqlite3.connect(self.db)) as source, source:
+            source.executescript("""
+                CREATE TABLE a_records(id BIGINT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);
+                CREATE TABLE z_control(id BIGINT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);
+            """)
+            source.executemany("INSERT INTO a_records VALUES (?, ?)", [
+                (start - 1, "outside lower"), (start, "first exact"),
+                (start + 1, "second exact"), (start + 2, "outside limit"),
+            ])
+            source.executemany("INSERT INTO z_control VALUES (?, ?)", [
+                (3, "control first"), (4, "control second"),
+            ])
+        with closing(sqlite3.connect(target)) as destination, destination:
+            destination.executescript("""
+                CREATE TABLE a_records(id BIGINT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);
+                CREATE TABLE z_control(id BIGINT PRIMARY KEY NOT NULL, payload TEXT NOT NULL);
+                INSERT INTO a_records VALUES (1, 'existing scoped target');
+                INSERT INTO z_control VALUES (2, 'existing control target');
+            """)
+        source_before = self.db.read_bytes()
+        profiles = [{"id": identifier, "name": name, "databaseType": "sqlite",
+                     "database": str(path), "readOnly": read_only, "connectionTimeout": 8}
+                    for identifier, name, path, read_only in (
+                        ("recordset-source", "Source fixture", self.db, True),
+                        ("recordset-target", "Target fixture", target, False),
+                    )]
+        self.store.write_text(json.dumps({"connections": profiles}), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}}), encoding="utf-8",
+        )
+
+        def stored():
+            with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+                return [db.execute(f"SELECT id, payload FROM {name} ORDER BY id").fetchall()
+                        for name in ("a_records", "z_control")]
+
+        initial = [[(1, "existing scoped target")], [(2, "existing control target")]]
+        self.assertEqual(stored(), initial)
+        before_execute = {}
+
+        def observe_review():
+            before_execute["rows"] = stored()
+            before_execute["source_unchanged"] = self.db.read_bytes() == source_before
+
+        actions = [
+            *open_tool_steps(.5, .9, "data-transfer"),
+            tap(1.8, "data-transfer-source-connection-field-trigger"), tap(2.1, "option1"),
+            tap(4.0, "data-transfer-target-connection-field-trigger"), tap(4.3, "option2"),
+            tap(7.0, "data-transfer-next"), tap(8.3, "data-transfer-next"),
+            tap(10.5, "data-transfer-next"),
+            tap(13.2, "data-transfer-recordset-enable"),
+            {"t": 14.0, "type": "wheel", "key": "migration-wizard-scroll", "dy": -500},
+            tap(15.0, "data-transfer-recordset-start"),
+            {"t": 15.3, "type": "paste", "text": str(start)},
+            {"t": 16.0, "type": "key", "name": "Enter"},
+            tap(16.8, "data-transfer-recordset-limit"),
+            {"t": 17.1, "type": "paste", "text": "2"},
+            {"t": 17.7, "type": "key", "name": "Enter"},
+            {"t": 18.5, "type": "wheel", "key": "migration-wizard-scroll", "dy": 500},
+            tap(19.5, "data-transfer-auto-match"),
+            tap(20.5, "data-transfer-mapping-table-item-z_control"),
+            tap(24.0, "data-transfer-mapping-table-item-a_records"),
+            {"t": 27.0, "type": "wheel", "key": "migration-wizard-scroll", "dy": -500},
+            tap(28.5, "data-transfer-next"),
+            {"t": 34.0, "type": "mark", "name": "recordset-review", "key": "data-transfer-execute"},
+            tap(35.0, "data-transfer-execute"),
+        ]
+        finished = self.replay(
+            actions, until=41.0, timeout=240, size="1440x900", fps=15,
+            desktop=desktop_backdrop(self.root), window="data-transfer-singleton",
+            checkpoints=(12.2, 18.1, 23.4, 28.1, 33.2, 40.2), theme=THEME,
+            marker_callbacks={"recordset-review": observe_review},
+        )
+        mapping, edited, control, restored, reviewed, result = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(6)
+        ]
+        self.expect_rendered(mapping, key="data-transfer-source-scope-a_records")
+        self.expect_rendered(edited, key="data-transfer-recordset-editor")
+        self.expect_rendered(edited, text=str(start), within="data-transfer-recordset-start")
+        self.expect_rendered(edited, text="2", within="data-transfer-recordset-limit")
+        self.expect_rendered(control, key="data-transfer-source-scope-z_control")
+        self.expect_rendered(control, key="data-transfer-recordset-empty")
+        self.assertFalse(visible(control, key="data-transfer-recordset-editor"))
+        self.expect_rendered(restored, key="data-transfer-source-scope-a_records")
+        self.expect_rendered(restored, text=str(start), within="data-transfer-recordset-start")
+        self.expect_rendered(restored, text="2", within="data-transfer-recordset-limit")
+        self.expect_rendered(reviewed, key="data-transfer-preview")
+        self.expect_rendered(reviewed, text="a_records → a_records (insert)")
+        self.expect_rendered(reviewed, text="z_control → z_control (insert)")
+        self.expect_rendered(reviewed, text='Source recordset: ORDER BY "id" ASC LIMIT 2')
+        self.expect_rendered(reviewed, text="Estimated rows: —")
+        self.assertEqual(before_execute, {"rows": initial, "source_unchanged": True})
+        self.expect_rendered(result, key="data-transfer-result")
+        self.expect_rendered(finished, key="data-transfer-result")
+        self.assertEqual(stored(), [
+            [(1, "existing scoped target"), (start, "first exact"), (start + 1, "second exact")],
+            [(2, "existing control target"), (3, "control first"), (4, "control second")],
+        ])
+        self.assertEqual(self.db.read_bytes(), source_before)
+
     def test_detached_schema_diff_refocuses_the_same_child_and_reopens_after_close(self):
         self.check_detached_tool("schema-diff", "native-schema-diff-window", "option0", [900, 640])
 
