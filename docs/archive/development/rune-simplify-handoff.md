@@ -1,4 +1,16 @@
-# Rune 精简交接 · 第 285 轮
+# Rune 精简交接 · 第 286 轮
+
+第286轮产品与单测拆分 `9bef14903aaf972d94983571ae0ca725696708ee`（47笔）已推送核实，Native统一构建3m58s，SHA-256 `b304fff5110c71faae7b2bb30e75efbb5cd323f3b136bb9342adf945d9862e7e`；Web210/210、typecheck、WASM53.15s、DDD/平台、Server依赖门禁通过，Server实际--lib仍排队（不同于门禁通过）。
+
+- 产品切片：`78586fd` Loaded Grid JSON使用真实typed来源（+82，保持未证实来源legacy/Bound旧协议）；`cfe62d0` Recordset共享字段定义且保留Core与UI原Serde形状（真实净-11）；`be56293/7892e23` Slim Mapping/Enum（-28/-19）；`cc058a5` Web按tab/库绑定真实lease与按需目录（+29 Rust、TS+132物理，真PG5/5+SQLite1/1，默认A/B Stop strict POST 8/10且0×429，session close确认）；`e40d03b` Workflow不可变报告共享（+20，去一次深拷贝、归属同版定向6/6）；`44a7822/fc28308` ER纯Reducer/Node renderer职责拆分（+30）；`8d65007/b203d7d` KV/Wapp契约归位（+11）。新增功能、合法可靠性和维护成本不作为精简收益。
+- Core独立统一测试构建 `13ac383...` SHA `33101f85070cac49dfb4ad02ece5bdc8483e1fe066c08a2d055ef41b24030dd7`：export/browsing94/94，migration758/758，另显式运行fresh PG及Oracle MySQL两个ignored1/1各，实际854/854；Core 297中途外置原路径全部实际发现。迟交物理测试布局候选不能借用旧编译结果。Recordset旧compact/full direct wire、精确值和拒绝保持。Host同版ELF正式PG scope三库/decoy隔离显式1/1，读回目标仅两行变化、源与decoy不变；不代替正式子窗UI。
+- 实际同版Native root4/4、Dev真Oracle MySQL+SQLite Grid6/6（Loaded与Entire JSON格式独立SQL精确同值，区分真实JSON数组与BLOB/marker collision、null/空值、精确整数Decimal，501真实行与当前页25，源不写）、Store Workflow3/3、三件套真实SQLite3/4（映射/切表/复合键范围均通过）、API Wapp synthetic2/2与Settings语言/SQLite2/2；Redis driver Settings无真实Redis服务且英/中标题断言失败（一方法两subtests），已对照React确认标题应为 Extensions/扩展，原测试不改，下批Rune产品译文修复后完整复验。
+- 正式detached Transfer与PG Sync各1项在GPU初始化退出101 `WGSL source not found in precompiled builtin_spv archive`，未报通过。源码证明用户环境的compositor WGSL key存在于pinned Rune effects archive，却未启相应注册feature。后续独立验收可试 `rune/wgsl-compiler`（已锁Cargo依赖树验证vendored依赖，无下载新增registry包），不改生产默认功能，不以embedded回退冒充正式子窗。ER实际同版预测3/3、SQLite空Home+真实折叠数据库菜单2/2、fresh PG独立非public schema menu及同名public decoy隔离1/1、200表完整交互1/1；另新测试入口联合3/3是对已有旅程重放，不重复计总覆盖。与285同fixture最终1438有效键（200表1000列238FK）集合、rect与opacity max delta均0.0；headless debug帧CPU p50 819.679ms/p95 1717.534ms，单次环境对照不可宣称release GPU性能；后续phase计时归因。历史旧SQLite定位失败不抹除。
+- 正式同版UI API --lib 1018/1018；UI --lib 964通过/1失败/0忽略（rail Wapps route实际Settings，单独exact复跑仍红）；Host --lib 590通过/1失败/8 ignored（legacy dashboard widget-chart未挂载，在旧b3a26fb已记录的对应Host产物原同名测试实际重现101，隔离旧fixture，无旧版重编；仍不算通过）。Store外置54原测试名单全部实际发现、54/54，测试迁移声明不等于所有产品绿。Server合流test-only仍待真实--lib，用户已授权继续功能验证。
+- 同仓规复算三crate 324,403（UI219,808/API29,126/Host75,469）；独立实际变更路径外围+84→2,608，调整327,011，比285+114（typed+82、canonical-11、Slim-28、Enum-19、Web+29、Workflow+20、Graph+30、API+11）；严格缺90,873。非Rust生产TS累计683物理行（+132）。单元测试搬移与语法压缩不算业务消重。
+- 下批持续：单元测试余下小块与巨大测试文件主题整理、真实独立窗口验证、Web创建/更新原子事务、Workflow pending/StepRows借用、ER测量再优化、迁移mode枚举真实去重。
+
+## 第 285 轮
 
 第285轮产品 `cf7ed809e9195b95dc29312399489ae91c19eba6` 已正常推送至 `refactor/rune-simplify` 并核实远端。原生统一构建3m38s，SHA-256 `9f37f86daf5566f3d70c07cb9f9b9521def417e54ca8f1be9a44850c69988bdd`。实际同版 Web207/207、typecheck、WASM（58.19s）、DDD/平台与Server依赖闭包（300 crate，无禁入）均通过。
 
