@@ -34,7 +34,22 @@ struct Pending {
     draft: FormatDraftSnapshot,
     query_generation: u32,
     deadline: f64,
-    awaiting_toolbar_focus: bool,
+    awaiting_focus: Option<FormatFocusHandoff>,
+}
+
+#[derive(Clone, Copy)]
+enum FormatFocusHandoff {
+    Toolbar,
+    QueryMenu,
+}
+
+impl FormatFocusHandoff {
+    fn still_on_opener(self, tx: &Tx) -> bool {
+        match self {
+            Self::Toolbar => tx.focused() == Some("sql-format"),
+            Self::QueryMenu => tx.focus_within("query-document-context-menu"),
+        }
+    }
 }
 
 impl AppState {
@@ -69,11 +84,22 @@ impl AppState {
     /// The real toolbar retains its old honest unsupported response with no
     /// local formatter, rather than claiming any engine in shared/demo builds.
     pub(crate) fn format_query(&mut self, tx: &mut Tx) {
+        self.format_query_from_control(tx, FormatFocusHandoff::Toolbar);
+    }
+
+    /// The mounted context menu already checked its captured owner and epoch.
+    /// Its click requests the same editor focus as the toolbar, but Rune may
+    /// still expose the menu's previous focus during the first worker poll.
+    pub(crate) fn format_query_from_context_menu(&mut self, tx: &mut Tx) {
+        self.format_query_from_control(tx, FormatFocusHandoff::QueryMenu);
+    }
+
+    fn format_query_from_control(&mut self, tx: &mut Tx, opener: FormatFocusHandoff) {
         let Some(context) = self.desktop.native_sql_format_context() else {
             self.query_action_notice("Format is not available in this host");
             return;
         };
-        let _ = self.begin_query_format(context, tx, true);
+        let _ = self.begin_query_format(context, tx, Some(opener));
     }
 
     fn matching_format_shortcut(&self, ev: &KeyEvent, tx: &Tx) -> Option<NativeSqlFormatContext> {
@@ -89,7 +115,7 @@ impl AppState {
         let Some(context) = self.matching_format_shortcut(ev, tx) else {
             return false;
         };
-        tx.key_repeat() || self.begin_query_format(context, tx, false)
+        tx.key_repeat() || self.begin_query_format(context, tx, None)
     }
 
     /// An explicit Format binding owns the chord in this editor even if
@@ -99,7 +125,7 @@ impl AppState {
             return false;
         };
         if !tx.key_repeat() {
-            self.begin_query_format(context, tx, false);
+            self.begin_query_format(context, tx, None);
         }
         true
     }
@@ -108,7 +134,7 @@ impl AppState {
         &mut self,
         context: NativeSqlFormatContext,
         tx: &mut Tx,
-        toolbar: bool,
+        focus_handoff: Option<FormatFocusHandoff>,
     ) -> bool {
         let Some(target) = self.native_format_target(&context) else {
             return false;
@@ -119,7 +145,7 @@ impl AppState {
         else {
             return false;
         };
-        if toolbar {
+        if focus_handoff.is_some() {
             // React's imperative Format action returns focus to its editor.
             // Do this at invocation, never from a later worker completion.
             self.results.focused = false;
@@ -160,7 +186,7 @@ impl AppState {
             draft,
             query_generation: self.query_generation,
             deadline: tx.clock() + UI_DEADLINE_SECONDS,
-            awaiting_toolbar_focus: toolbar,
+            awaiting_focus: focus_handoff,
         });
         tx.wake_after(POLL_EVERY);
         true
@@ -196,10 +222,14 @@ impl AppState {
 
     pub(crate) fn poll_native_query_format(&mut self, now: f64, tx: &mut Tx) -> bool {
         if let Some(pending) = self.native_query_format.pending.as_mut() {
-            // Poll may run on the toolbar press before Rune commits the requested
-            // field focus. Leave the reply queued until the next ownership check.
-            if std::mem::take(&mut pending.awaiting_toolbar_focus)
-                && tx.focused() == Some("sql-format")
+            // A control press may be polled before its requested editor focus
+            // commits. Defer only once and only while the exact original control
+            // still holds focus. The next poll runs every normal owner/draft/
+            // focus check before applying anything, including a queued reply.
+            if pending
+                .awaiting_focus
+                .take()
+                .is_some_and(|opener| opener.still_on_opener(tx))
             {
                 tx.wake_after(POLL_EVERY);
                 return false;

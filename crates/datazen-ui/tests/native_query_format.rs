@@ -437,14 +437,10 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
     }
 }
 
-#[test]
-fn real_secondary_menu_format_dispatches_only_the_selected_owned_sql() {
-    let before = "select 1;\nselect 2;";
-    let (mut rt, wire, _) = mounted(before, json!({}), "Mod-Shift-f");
-    tap(&mut rt, "sql-editor-scroll");
-    let selected = "select 2;";
-    let from = before.find(selected).unwrap();
-    rt.update(|state, _| state.sql.set_main_selection(from, before.len()));
+fn start_context_format(rt: &mut Runtime<AppState>, original: &str, selected: &str) {
+    let from = original.find(selected).unwrap();
+    tap(rt, "sql-editor-scroll");
+    rt.update(|state, _| state.sql.set_main_selection(from, original.len()));
     rt.frame(0.0);
     let (x, y) = rt.find("sql-editor-scroll").unwrap();
     rt.secondary_down(x, y);
@@ -453,13 +449,68 @@ fn real_secondary_menu_format_dispatches_only_the_selected_owned_sql() {
     rt.frame(0.0);
     assert!(rt.find("query-document-context-item7").is_some());
     assert_eq!(rt.state.sql.selected_text(), selected);
-    tap(&mut rt, "query-document-context-item7");
-    rt.settle_all();
-    rt.frame(0.0);
+    tap(rt, "query-document-context-item7");
+    rt.frame(0.05);
+}
+
+#[test]
+fn real_secondary_menu_format_dispatches_only_the_selected_owned_sql() {
+    let before = "select 1;\nselect 2;";
+    let selected = "select 2;";
+    let (mut rt, wire, _) = mounted(before, json!({}), "Mod-Shift-f");
+    start_context_format(&mut rt, before, selected);
+    let generation = {
+        let wire = wire.borrow();
+        assert_eq!(wire.requests.len(), 1);
+        assert!(wire.cancelled.is_empty(), "the focus handoff must not cancel its own job");
+        assert_eq!(wire.requests[0].sql, selected);
+        assert_eq!(wire.requests[0].target.database, "main");
+        wire.requests[0].generation
+    };
     assert_eq!(rt.state.sql.doc(), before, "worker has not returned");
-    let wire = wire.borrow();
-    assert_eq!(wire.requests.len(), 1);
-    assert_eq!(wire.requests[0].sql, selected);
-    assert_eq!(wire.requests[0].target.database, "main");
+    reply(&wire, generation, Ok("SELECT\n  2;".into()));
+    rt.frame(0.05);
+    assert_eq!(rt.state.sql.doc(), "select 1;\nSELECT\n  2;");
+    assert_eq!(rt.state.sql.selected_text(), "SELECT\n  2;");
+    assert!(query_editor_has_focus(&rt));
     assert!(rt.state.results.tabs.is_empty());
+    key(&mut rt, Key::Command('z'), primary());
+    assert_eq!(rt.state.sql.doc(), before);
+}
+
+#[test]
+fn context_format_focus_handoff_does_not_accept_a_changed_selection_or_draft_owner() {
+    let original = "select 1;\nselect 2;";
+    for owner_change in [false, true] {
+        let (mut rt, wire, a) = mounted(original, json!({}), "Mod-Shift-f");
+        start_context_format(&mut rt, original, "select 2;");
+        let generation = {
+            let wire = wire.borrow();
+            assert_eq!(wire.requests.len(), 1);
+            assert!(wire.cancelled.is_empty());
+            wire.requests[0].generation
+        };
+        if owner_change {
+            rt.update(|state, _| {
+                state.open_query_tab("Other query").unwrap();
+                state.sql = sql_editor::SqlEditor::from_doc("select 'other';");
+            });
+        } else {
+            rt.update(|state, _| state.sql.set_main_selection(0, 8));
+        }
+        rt.frame(0.05);
+        reply(&wire, generation, Ok("SELECT\n  2;".into()));
+        rt.frame(0.05);
+        assert!(wire.borrow().cancelled.contains(&generation));
+        assert_eq!(
+            rt.state.sql.doc(),
+            if owner_change { "select 'other';" } else { original }
+        );
+        if owner_change {
+            rt.update(|state, _| state.select_tab(a));
+            rt.frame(0.05);
+            assert_eq!(rt.state.sql.doc(), original, "late menu reply also leaves parked owner untouched");
+        }
+        assert!(rt.state.results.tabs.is_empty());
+    }
 }

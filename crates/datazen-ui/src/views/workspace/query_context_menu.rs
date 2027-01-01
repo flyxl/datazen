@@ -102,7 +102,7 @@ fn activate(
         Command::Sql(SqlAction::Run | SqlAction::RunSelection) => {
             state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor)
         }
-        Command::Sql(SqlAction::Format) => state.format_query(tx),
+        Command::Sql(SqlAction::Format) => state.format_query_from_context_menu(tx),
         Command::Sql(SqlAction::Comment) => {
             state.sql.toggle_query_line_comments();
         }
