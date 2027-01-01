@@ -23,6 +23,7 @@ use datazen_driver_api::{
     ConnectionHandle, DatabaseDriver, LegacySqlDialect, SqlDialect, SqlTarget,
 };
 use super::keyset::build_keyset_select_sql_with_typed_seek;
+use super::filter::SyncSyncSourceFilterPayload;
 
 pub struct DriverKeysetSource {
     driver: Arc<dyn DatabaseDriver>,
@@ -37,7 +38,7 @@ pub struct DriverKeysetSource {
     key_adapter: Arc<dyn SyncSourceAdapter>,
     key_contracts: Vec<SyncKeyContract>,
     key_order_expressions: Vec<String>,
-    sync_filter: Option<SyncSourceFilter>,
+    sync_filter: Option<Result<SyncSyncSourceFilterPayload, DataSyncError>>,
     column_types: HashMap<String, String>,
     recordset_remaining: Option<u64>,
 }
@@ -96,7 +97,9 @@ impl DriverKeysetSource {
             key_adapter,
             key_contracts,
             key_order_expressions,
-            sync_filter,
+            // Retain the typed payload once for all pages, not its JSON input.
+            // Defer parse errors to the first non-exhausted page request.
+            sync_filter: sync_filter.map(|filter| filter.payload()),
             column_types,
             recordset_remaining: recordset_limit,
         })
@@ -188,7 +191,7 @@ impl RowPageSource for DriverKeysetSource {
         let quote = self.quote;
         let seek_key = after_key.map(|key| self.seek_values(key)).transpose()?;
         let (filter_sql, filter_params) = match self.sync_filter.as_ref() {
-            Some(filter) => filter
+            Some(Ok(filter)) => filter
                 .build_where_typed_with_key_order(
                     quote,
                     keyset_seek_parameter_count(self.pk_columns.len(), after_key.is_some()) + 1,
@@ -216,6 +219,7 @@ impl RowPageSource for DriverKeysetSource {
                     },
                 )
                 .map_err(|error| DataSyncError::validation(error.to_string()))?,
+            Some(Err(error)) => return Err(DataSyncError::validation(error.to_string())),
             None => (None, Vec::new()),
         };
         // Pagination syntax belongs to the driver (for example SQL Server
@@ -307,3 +311,6 @@ impl RowPageSource for DriverKeysetSource {
 #[cfg(test)]
 #[path = "keyset_source/typed_seek_tests.rs"]
 mod typed_seek_tests;
+
+#[cfg(test)]
+mod tests;

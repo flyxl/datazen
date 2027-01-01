@@ -26,7 +26,7 @@ pub struct SyncSourceFilter(pub serde_json::Value);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SyncSyncSourceFilterPayload {
+pub(super) struct SyncSyncSourceFilterPayload {
     #[serde(default)]
     filters: Vec<Condition>,
     #[serde(default)]
@@ -50,7 +50,7 @@ impl SyncSourceFilter {
         .map_err(|error| DataSyncError::validation(format!("invalid sync filter: {error}")))
     }
 
-    fn payload(&self) -> Result<SyncSyncSourceFilterPayload, DataSyncError> {
+    pub(super) fn payload(&self) -> Result<SyncSyncSourceFilterPayload, DataSyncError> {
         SyncSyncSourceFilterPayload::deserialize(&self.0)
             .map_err(|error| DataSyncError::validation(format!("invalid sync filter: {error}")))
     }
@@ -194,6 +194,41 @@ impl SyncSourceFilter {
         key_order: Option<(&[String], &[String])>,
         normalize_key_value: N,
         column_type: F,
+        placeholder: P,
+    ) -> Result<(Option<String>, Vec<Value>), DataSyncError>
+    where
+        P: FnMut(usize, Option<&str>) -> Result<String, DataSyncError>,
+        F: Fn(&str) -> Option<String>,
+        N: Fn(&str, &Value) -> Result<Value, DataSyncError>,
+    {
+        self.payload()?.build_where_typed_with_key_order(
+            quote,
+            start_index,
+            default_order,
+            key_order,
+            normalize_key_value,
+            column_type,
+            placeholder,
+        )
+    }
+
+    /// Human-readable preview with anonymous placeholders. Values remain
+    /// private to the server and are never interpolated into preview SQL.
+    pub fn preview_where(&self, quote: char) -> Result<Option<String>, DataSyncError> {
+        self.build_where(quote, 1, |_, _| Ok("?".into()))
+            .map(|(sql, _)| sql)
+    }
+}
+
+impl SyncSyncSourceFilterPayload {
+    pub(super) fn build_where_typed_with_key_order<P, F, N>(
+        &self,
+        quote: char,
+        start_index: usize,
+        default_order: Option<&str>,
+        key_order: Option<(&[String], &[String])>,
+        normalize_key_value: N,
+        column_type: F,
         mut placeholder: P,
     ) -> Result<(Option<String>, Vec<Value>), DataSyncError>
     where
@@ -201,12 +236,11 @@ impl SyncSourceFilter {
         F: Fn(&str) -> Option<String>,
         N: Fn(&str, &Value) -> Result<Value, DataSyncError>,
     {
-        let payload = self.payload()?;
-        if payload.filters.is_empty() && payload.recordset.is_none() {
+        if self.filters.is_empty() && self.recordset.is_none() {
             return Ok((None, Vec::new()));
         }
         let (mut parts, mut params, next) = SYNC.build_parts(
-            &payload.filters,
+            &self.filters,
             quote,
             start_index,
             &column_type,
@@ -214,7 +248,7 @@ impl SyncSourceFilter {
             DataSyncError::validation,
         )?;
 
-        if let Some(recordset) = payload.recordset.as_ref() {
+        if let Some(recordset) = self.recordset.as_ref() {
             let (recordset_parts, recordset_params) = build_predicate(
                 recordset,
                 quote,
@@ -233,9 +267,9 @@ impl SyncSourceFilter {
             return Ok((None, params));
         }
 
-        if payload.recordset.is_some() && !payload.filters.is_empty() {
-            let filter_count = payload.filters.len();
-            let filter_joiner = joiner(payload.logic);
+        if self.recordset.is_some() && !self.filters.is_empty() {
+            let filter_count = self.filters.len();
+            let filter_joiner = joiner(self.logic);
             let filter_sql = parts[..filter_count].join(filter_joiner);
             let recordset_sql = parts[filter_count..].join(" AND ");
             return Ok((
@@ -243,15 +277,8 @@ impl SyncSourceFilter {
                 params,
             ));
         }
-        let joiner = joiner(payload.logic);
+        let joiner = joiner(self.logic);
         Ok((Some(format!("WHERE {}", parts.join(joiner))), params))
-    }
-
-    /// Human-readable preview with anonymous placeholders. Values remain
-    /// private to the server and are never interpolated into preview SQL.
-    pub fn preview_where(&self, quote: char) -> Result<Option<String>, DataSyncError> {
-        self.build_where(quote, 1, |_, _| Ok("?".into()))
-            .map(|(sql, _)| sql)
     }
 }
 
