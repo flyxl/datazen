@@ -5,22 +5,12 @@
 //! referenced column against the source schema and emits SQL plus bound
 //! values for the driver's parameterized query API.
 
+use crate::migration::common::source_filter::{joiner, Condition, TRANSFER};
 use crate::migration::data_transfer::error::TransferError;
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use datazen_driver_api::filters::{FilterCondition, FilterOperator};
-use datazen_driver_api::sql_identifiers::quote_ident_sql;
+use datazen_driver_api::filters::FilterCondition;
+pub use datazen_driver_api::filters::FilterConnector as FilterLogic;
 use datazen_driver_api::{TableSchema, Value};
 use serde::{Deserialize, Serialize};
-
-const MAX_CONDITIONS: usize = 32;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum FilterLogic {
-    #[default]
-    And,
-    Or,
-}
 
 /// JSON-backed to preserve the existing TransferJob equality contract while
 /// keeping the public IPC shape `{ filters, logic }` easy for the UI to edit.
@@ -28,37 +18,21 @@ pub enum FilterLogic {
 #[serde(transparent)]
 pub struct SourceFilter(pub serde_json::Value);
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SourceFilterPayload {
     #[serde(default)]
-    filters: Vec<SourceFilterCondition>,
+    filters: Vec<Condition>,
     #[serde(default)]
     logic: FilterLogic,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SourceFilterCondition {
-    column: String,
-    operator: FilterOperator,
-    #[serde(default)]
-    value: serde_json::Value,
-}
-
 impl SourceFilter {
     pub fn new(filters: Vec<FilterCondition>, logic: FilterLogic) -> Result<Self, TransferError> {
-        let filters = filters
-            .into_iter()
-            .map(|condition| {
-                Ok(SourceFilterCondition {
-                    column: condition.column,
-                    operator: condition.operator,
-                    value: value_to_json(&condition.value)?,
-                })
-            })
-            .collect::<Result<Vec<_>, TransferError>>()?;
-        serde_json::to_value(SourceFilterPayloadOwned { filters, logic })
+        let filters = TRANSFER
+            .encode(filters)
+            .map_err(TransferError::validation)?;
+        serde_json::to_value(SourceFilterPayload { filters, logic })
             .map(Self)
             .map_err(|error| TransferError::validation(format!("invalid source filter: {error}")))
     }
@@ -69,34 +43,9 @@ impl SourceFilter {
     }
 
     pub fn validate(&self, schema: &TableSchema) -> Result<(), TransferError> {
-        let payload = self.payload()?;
-        if payload.filters.is_empty() {
-            return Ok(());
-        }
-        if payload.filters.len() > MAX_CONDITIONS {
-            return Err(TransferError::validation(format!(
-                "source filter supports at most {MAX_CONDITIONS} conditions"
-            )));
-        }
-        for condition in &payload.filters {
-            if condition.column.trim().is_empty() {
-                return Err(TransferError::validation(
-                    "source filter column is required",
-                ));
-            }
-            if !schema
-                .columns
-                .iter()
-                .any(|column| column.name == condition.column)
-            {
-                return Err(TransferError::validation(format!(
-                    "source filter column '{}' is not present in the source table",
-                    condition.column
-                )));
-            }
-            validate_condition(condition)?;
-        }
-        Ok(())
+        TRANSFER
+            .validate(&self.payload()?.filters, schema)
+            .map_err(TransferError::validation)
     }
 
     pub fn is_empty(&self) -> Result<bool, TransferError> {
@@ -135,69 +84,15 @@ impl SourceFilter {
         if payload.filters.is_empty() {
             return Ok((None, Vec::new()));
         }
-        let mut params = Vec::new();
-        let mut parts = Vec::with_capacity(payload.filters.len());
-        let mut next = start_index;
-        for condition in &payload.filters {
-            validate_condition(condition)?;
-            let column = quote_ident_sql(&condition.column, quote);
-            let data_type = column_type(&condition.column);
-            let part = match condition.operator {
-                FilterOperator::Eq
-                | FilterOperator::Ne
-                | FilterOperator::Gt
-                | FilterOperator::Lt
-                | FilterOperator::Gte
-                | FilterOperator::Lte
-                | FilterOperator::Like => {
-                    let op = match condition.operator {
-                        FilterOperator::Eq => "=",
-                        FilterOperator::Ne => "!=",
-                        FilterOperator::Gt => ">",
-                        FilterOperator::Lt => "<",
-                        FilterOperator::Gte => ">=",
-                        FilterOperator::Lte => "<=",
-                        FilterOperator::Like => "LIKE",
-                        _ => unreachable!(),
-                    };
-                    let value = scalar_value(&condition.value)?;
-                    let marker = placeholder(next, data_type.as_deref())?;
-                    next += 1;
-                    params.push(value);
-                    format!("({column} {op} {marker})")
-                }
-                FilterOperator::In => {
-                    let values = in_values(&condition.value)?;
-                    let markers = values
-                        .into_iter()
-                        .map(|value| {
-                            let marker = placeholder(next, data_type.as_deref())?;
-                            next += 1;
-                            params.push(value);
-                            Ok(marker)
-                        })
-                        .collect::<Result<Vec<_>, TransferError>>()?;
-                    format!("({column} IN ({}))", markers.join(", "))
-                }
-                FilterOperator::IsNull => format!("({column} IS NULL)"),
-                FilterOperator::IsNotNull => format!("({column} IS NOT NULL)"),
-                // The shared extensions render patterns, ranges and set
-                // membership, which this parameterized builder does not model.
-                // Reject them loudly: silently treating them as a plain
-                // comparison would return the wrong rows.
-                operator => {
-                    return Err(TransferError::validation(format!(
-                        "source filter does not support the '{}' operator",
-                        operator.as_str()
-                    )));
-                }
-            };
-            parts.push(part);
-        }
-        let joiner = match payload.logic {
-            FilterLogic::And => " AND ",
-            FilterLogic::Or => " OR ",
-        };
+        let (parts, params, _) = TRANSFER.build_parts(
+            &payload.filters,
+            quote,
+            start_index,
+            &column_type,
+            &mut placeholder,
+            TransferError::validation,
+        )?;
+        let joiner = joiner(payload.logic);
         Ok((Some(format!("WHERE {}", parts.join(joiner))), params))
     }
 
@@ -209,119 +104,16 @@ impl SourceFilter {
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SourceFilterPayloadOwned {
-    filters: Vec<SourceFilterCondition>,
-    logic: FilterLogic,
-}
-
-fn validate_condition(condition: &SourceFilterCondition) -> Result<(), TransferError> {
-    match condition.operator {
-        FilterOperator::IsNull | FilterOperator::IsNotNull => Ok(()),
-        FilterOperator::In => {
-            if in_values(&condition.value)?.is_empty() {
-                Err(TransferError::validation(
-                    "source filter IN requires at least one value",
-                ))
-            } else {
-                Ok(())
-            }
-        }
-        _ => {
-            if condition.value.is_null()
-                || matches!(&condition.value, serde_json::Value::String(value) if value.is_empty())
-            {
-                return Err(TransferError::validation(
-                    "source filter condition requires a value",
-                ));
-            }
-            Ok(())
-        }
-    }
-}
-
-fn scalar_value(value: &serde_json::Value) -> Result<Value, TransferError> {
-    if value.is_array() {
-        return Err(TransferError::validation(
-            "source filter comparison requires one scalar value",
-        ));
-    }
-    json_to_value(value)
-}
-
-fn in_values(value: &serde_json::Value) -> Result<Vec<Value>, TransferError> {
-    match value {
-        serde_json::Value::Array(values) => values
-            .iter()
-            .map(json_to_value)
-            .collect::<Result<Vec<_>, _>>(),
-        serde_json::Value::String(value) => Ok(value
-            .split(',')
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| Value::String(value.to_string()))
-            .collect()),
-        _ => Err(TransferError::validation(
-            "source filter IN requires an array or comma-separated string",
-        )),
-    }
-}
-
-fn value_to_json(value: &Value) -> Result<serde_json::Value, TransferError> {
-    Ok(match value {
-        Value::Null => serde_json::Value::Null,
-        Value::Bool(value) => serde_json::Value::Bool(*value),
-        Value::Integer(value) => serde_json::Value::Number((*value).into()),
-        Value::Float(value) => serde_json::Number::from_f64(*value)
-            .map(serde_json::Value::Number)
-            .ok_or_else(|| TransferError::validation("source filter float is not finite"))?,
-        Value::String(value) | Value::Timestamp(value) => serde_json::Value::String(value.clone()),
-        Value::Bytes(value) => serde_json::json!({
-            "$datazenType": "bytes",
-            "encoding": "base64",
-            "value": BASE64.encode(value),
-        }),
-        Value::Json(value) => value.clone(),
-    })
-}
-
 pub fn json_to_value(value: &serde_json::Value) -> Result<Value, TransferError> {
-    Ok(match value {
-        serde_json::Value::Null => Value::Null,
-        serde_json::Value::Bool(value) => Value::Bool(*value),
-        serde_json::Value::Number(value) => value
-            .as_i64()
-            .map(Value::Integer)
-            .or_else(|| value.as_f64().map(Value::Float))
-            .ok_or_else(|| TransferError::validation("source filter number is out of range"))?,
-        serde_json::Value::String(value) => Value::String(value.clone()),
-        serde_json::Value::Object(value)
-            if value.get("$datazenType") == Some(&serde_json::Value::String("bytes".into()))
-                && value.get("encoding") == Some(&serde_json::Value::String("base64".into())) =>
-        {
-            let encoded = value
-                .get("value")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| {
-                    TransferError::validation("source filter bytes value is required")
-                })?;
-            Value::Bytes(BASE64.decode(encoded).map_err(|_| {
-                TransferError::validation("source filter bytes value is invalid base64")
-            })?)
-        }
-        _ => {
-            return Err(TransferError::validation(
-                "source filter IN values must be scalar",
-            ))
-        }
-    })
+    TRANSFER
+        .json_to_value(value)
+        .map_err(TransferError::validation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_driver_api::ColumnSchema;
+    use datazen_driver_api::{filters::FilterOperator, ColumnSchema};
 
     fn schema() -> TableSchema {
         TableSchema {

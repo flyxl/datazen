@@ -5,27 +5,18 @@
 //! referenced column against the source schema and emits SQL plus bound
 //! values for the driver's parameterized query API.
 
-use super::filter_values::{in_values, scalar_value, value_to_json};
 use super::recordset::{
     build_predicate, comparison_columns as recordset_comparison_columns, recordset_limit,
     validate_recordset, validate_tuple_range_order,
 };
 pub use super::recordset::{SyncRecordset, SyncRecordsetBound};
-use crate::migration::data_sync::sql::quote_ident_sql;
+use crate::migration::common::source_filter::{joiner, Condition, SYNC};
 use crate::migration::data_sync::DataSyncError;
 use datazen_driver_api::filters::{FilterCondition, FilterOperator};
 use datazen_driver_api::{TableSchema, Value};
 use serde::{Deserialize, Serialize};
 
-const MAX_CONDITIONS: usize = 32;
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum SyncFilterLogic {
-    #[default]
-    And,
-    Or,
-}
+pub use datazen_driver_api::filters::FilterConnector as SyncFilterLogic;
 
 /// JSON-backed to preserve the existing TransferJob equality contract while
 /// keeping the public IPC shape `{ filters, logic }` easy for the UI to edit.
@@ -37,20 +28,11 @@ pub struct SyncSourceFilter(pub serde_json::Value);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SyncSyncSourceFilterPayload {
     #[serde(default)]
-    filters: Vec<SyncSyncSourceFilterCondition>,
+    filters: Vec<Condition>,
     #[serde(default)]
     logic: SyncFilterLogic,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recordset: Option<SyncRecordset>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SyncSyncSourceFilterCondition {
-    column: String,
-    operator: FilterOperator,
-    #[serde(default)]
-    value: serde_json::Value,
 }
 
 impl SyncSourceFilter {
@@ -58,16 +40,7 @@ impl SyncSourceFilter {
         filters: Vec<FilterCondition>,
         logic: SyncFilterLogic,
     ) -> Result<Self, DataSyncError> {
-        let filters = filters
-            .into_iter()
-            .map(|condition| {
-                Ok(SyncSyncSourceFilterCondition {
-                    column: condition.column,
-                    operator: condition.operator,
-                    value: value_to_json(&condition.value)?,
-                })
-            })
-            .collect::<Result<Vec<_>, DataSyncError>>()?;
+        let filters = SYNC.encode(filters).map_err(DataSyncError::validation)?;
         serde_json::to_value(SyncSyncSourceFilterPayload {
             filters,
             logic,
@@ -84,27 +57,8 @@ impl SyncSourceFilter {
 
     pub fn validate(&self, schema: &TableSchema) -> Result<(), DataSyncError> {
         let payload = self.payload()?;
-        if payload.filters.len() > MAX_CONDITIONS {
-            return Err(DataSyncError::validation(format!(
-                "sync filter supports at most {MAX_CONDITIONS} conditions"
-            )));
-        }
-        for condition in &payload.filters {
-            if condition.column.trim().is_empty() {
-                return Err(DataSyncError::validation("sync filter column is required"));
-            }
-            if !schema
-                .columns
-                .iter()
-                .any(|column| column.name == condition.column)
-            {
-                return Err(DataSyncError::validation(format!(
-                    "sync filter column '{}' is not present in the source table",
-                    condition.column
-                )));
-            }
-            validate_condition(condition)?;
-        }
+        SYNC.validate(&payload.filters, schema)
+            .map_err(DataSyncError::validation)?;
         if let Some(recordset) = payload.recordset.as_ref() {
             validate_recordset(recordset, schema)?;
         }
@@ -251,65 +205,14 @@ impl SyncSourceFilter {
         if payload.filters.is_empty() && payload.recordset.is_none() {
             return Ok((None, Vec::new()));
         }
-        let mut params = Vec::new();
-        let mut parts = Vec::with_capacity(payload.filters.len() + 2);
-        let mut next = start_index;
-        for condition in &payload.filters {
-            validate_condition(condition)?;
-            let column = quote_ident_sql(&condition.column, quote);
-            let data_type = column_type(&condition.column);
-            let part = match condition.operator {
-                FilterOperator::Eq
-                | FilterOperator::Ne
-                | FilterOperator::Gt
-                | FilterOperator::Lt
-                | FilterOperator::Gte
-                | FilterOperator::Lte
-                | FilterOperator::Like => {
-                    let op = match condition.operator {
-                        FilterOperator::Eq => "=",
-                        FilterOperator::Ne => "!=",
-                        FilterOperator::Gt => ">",
-                        FilterOperator::Lt => "<",
-                        FilterOperator::Gte => ">=",
-                        FilterOperator::Lte => "<=",
-                        FilterOperator::Like => "LIKE",
-                        _ => unreachable!(),
-                    };
-                    let value = scalar_value(&condition.value)?;
-                    let marker = placeholder(next, data_type.as_deref())?;
-                    next += 1;
-                    params.push(value);
-                    format!("({column} {op} {marker})")
-                }
-                FilterOperator::In => {
-                    let values = in_values(&condition.value)?;
-                    let markers = values
-                        .into_iter()
-                        .map(|value| {
-                            let marker = placeholder(next, data_type.as_deref())?;
-                            next += 1;
-                            params.push(value);
-                            Ok(marker)
-                        })
-                        .collect::<Result<Vec<_>, DataSyncError>>()?;
-                    format!("({column} IN ({}))", markers.join(", "))
-                }
-                FilterOperator::IsNull => format!("({column} IS NULL)"),
-                FilterOperator::IsNotNull => format!("({column} IS NOT NULL)"),
-                // The shared extensions render patterns, ranges and set
-                // membership, which this parameterized builder does not model.
-                // Reject them loudly: silently treating them as a plain
-                // comparison would return the wrong rows.
-                operator => {
-                    return Err(DataSyncError::validation(format!(
-                        "sync source filter does not support the '{}' operator",
-                        operator.as_str()
-                    )));
-                }
-            };
-            parts.push(part);
-        }
+        let (mut parts, mut params, next) = SYNC.build_parts(
+            &payload.filters,
+            quote,
+            start_index,
+            &column_type,
+            &mut placeholder,
+            DataSyncError::validation,
+        )?;
 
         if let Some(recordset) = payload.recordset.as_ref() {
             let (recordset_parts, recordset_params) = build_predicate(
@@ -332,10 +235,7 @@ impl SyncSourceFilter {
 
         if payload.recordset.is_some() && !payload.filters.is_empty() {
             let filter_count = payload.filters.len();
-            let filter_joiner = match payload.logic {
-                SyncFilterLogic::And => " AND ",
-                SyncFilterLogic::Or => " OR ",
-            };
+            let filter_joiner = joiner(payload.logic);
             let filter_sql = parts[..filter_count].join(filter_joiner);
             let recordset_sql = parts[filter_count..].join(" AND ");
             return Ok((
@@ -343,10 +243,7 @@ impl SyncSourceFilter {
                 params,
             ));
         }
-        let joiner = match payload.logic {
-            SyncFilterLogic::And => " AND ",
-            SyncFilterLogic::Or => " OR ",
-        };
+        let joiner = joiner(payload.logic);
         Ok((Some(format!("WHERE {}", parts.join(joiner))), params))
     }
 
@@ -355,31 +252,6 @@ impl SyncSourceFilter {
     pub fn preview_where(&self, quote: char) -> Result<Option<String>, DataSyncError> {
         self.build_where(quote, 1, |_, _| Ok("?".into()))
             .map(|(sql, _)| sql)
-    }
-}
-
-fn validate_condition(condition: &SyncSyncSourceFilterCondition) -> Result<(), DataSyncError> {
-    match condition.operator {
-        FilterOperator::IsNull | FilterOperator::IsNotNull => Ok(()),
-        FilterOperator::In => {
-            if in_values(&condition.value)?.is_empty() {
-                Err(DataSyncError::validation(
-                    "sync filter IN requires at least one value",
-                ))
-            } else {
-                Ok(())
-            }
-        }
-        _ => {
-            if condition.value.is_null()
-                || matches!(&condition.value, serde_json::Value::String(value) if value.is_empty())
-            {
-                return Err(DataSyncError::validation(
-                    "sync filter condition requires a value",
-                ));
-            }
-            Ok(())
-        }
     }
 }
 

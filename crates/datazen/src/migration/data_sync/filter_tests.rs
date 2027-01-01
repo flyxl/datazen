@@ -531,19 +531,21 @@ fn legacy_scalar_filter_json_remains_unchanged_when_round_tripped() {
 
 #[test]
 fn test_tester_filter_value_conversion_covers_scalar_and_invalid_json_shapes() {
-    use super::super::filter_values::{in_values, json_to_value, scalar_value, value_to_json};
+    use crate::migration::common::source_filter::SYNC;
 
     assert!(matches!(
-        scalar_value(&serde_json::json!(true)).unwrap(),
+        SYNC.scalar_value(&serde_json::json!(true)).unwrap(),
         Value::Bool(true)
     ));
-    assert!(scalar_value(&serde_json::json!([1, 2])).is_err());
+    assert!(SYNC.scalar_value(&serde_json::json!([1, 2])).is_err());
     assert!(matches!(
-        in_values(&serde_json::json!(" a, ,b ")).unwrap().as_slice(),
+        SYNC.in_values(&serde_json::json!(" a, ,b ")).unwrap().as_slice(),
         [Value::String(a), Value::String(b)] if a == "a" && b == "b"
     ));
-    assert!(in_values(&serde_json::json!(true)).is_err());
-    assert!(in_values(&serde_json::json!([{"nested": true}])).is_err());
+    assert!(SYNC.in_values(&serde_json::json!(true)).is_err());
+    assert!(SYNC
+        .in_values(&serde_json::json!([{"nested": true}]))
+        .is_err());
 
     for value in [
         Value::Null,
@@ -555,16 +557,20 @@ fn test_tester_filter_value_conversion_covers_scalar_and_invalid_json_shapes() {
         Value::Bytes(vec![0, 255]),
         Value::Json(serde_json::json!({"key": "value"})),
     ] {
-        value_to_json(&value).expect("supported filter value should serialize");
+        SYNC.value_to_json(&value)
+            .expect("supported filter value should serialize");
     }
-    assert!(value_to_json(&Value::Float(f64::NAN)).is_err());
-    assert!(json_to_value(&serde_json::json!({"not": "a scalar"})).is_err());
-    assert!(json_to_value(&serde_json::json!({
-        "$datazenType": "bytes",
-        "encoding": "base64",
-        "value": "not base64!"
-    }))
-    .is_err());
+    assert!(SYNC.value_to_json(&Value::Float(f64::NAN)).is_err());
+    assert!(SYNC
+        .json_to_value(&serde_json::json!({"not": "a scalar"}))
+        .is_err());
+    assert!(SYNC
+        .json_to_value(&serde_json::json!({
+            "$datazenType": "bytes",
+            "encoding": "base64",
+            "value": "not base64!"
+        }))
+        .is_err());
 }
 
 #[test]

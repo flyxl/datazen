@@ -16,7 +16,6 @@ pub mod error;
 pub mod execute;
 pub mod filter;
 pub mod filter_validation;
-mod filter_values;
 pub mod gate;
 pub mod job;
 pub mod keyset;
