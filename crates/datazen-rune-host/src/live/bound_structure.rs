@@ -44,13 +44,12 @@ pub(super) async fn read(
     current: &Arc<Mutex<LiveSession>>,
     bound: &Target,
 ) -> Result<TableStructure, String> {
-    let (target, kind, driver, handle) = {
+    let (target, is_view, driver, handle) = {
         let guard = current.lock().map_err(|_| STALE)?;
         let relation = resolve_relation(bound, &guard).ok_or(STALE)?;
-        let kind = if relation.is_view { "view" } else { "table" };
         (
             resolve(bound, &guard).ok_or(STALE)?,
-            kind,
+            relation.is_view,
             guard.driver.clone().ok_or(STALE)?,
             guard.handle.clone().ok_or(STALE)?,
         )
@@ -71,11 +70,17 @@ pub(super) async fn read(
                 Ok(schema)
             }
         });
-    let ddl = structure_view::relation_ddl(driver.as_ref(), &handle, &bound.table, &target, kind);
+    // Ordinary bound tables show Data and Structure only. The explicit
+    // Navigator DDL actions have their own exact read, independent of this job.
+    let ddl = if is_view {
+        structure_view::relation_ddl(driver.as_ref(), &handle, &bound.table, &target, "view").await
+    } else {
+        String::new()
+    };
     let result = match schema {
-        Ok(schema) => structure_view::project(schema, ddl.await, false).0,
-        Err(error) if kind == "view" => TableStructure {
-            ddl: ddl.await,
+        Ok(schema) => structure_view::project(schema, ddl, false).0,
+        Err(error) if is_view => TableStructure {
+            ddl,
             column_error: Some(error),
             ..Default::default()
         },
@@ -135,3 +140,6 @@ pub(super) async fn read_query_columns(
     }
     Ok(columns.into_iter().map(|column| column.name).collect())
 }
+
+#[cfg(test)]
+mod tests;
