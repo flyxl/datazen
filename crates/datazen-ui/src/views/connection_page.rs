@@ -178,7 +178,6 @@ fn connection_content(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
 
 fn plain_content_view(vm: &crate::views::content_view::ContentViewVm) -> bool {
     !vm.show_drawers()
-        && !vm.split_secondary
         && vm.object_vm.is_none()
         && vm.document_vm.is_none()
 }

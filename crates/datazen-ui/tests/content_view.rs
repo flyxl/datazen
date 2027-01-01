@@ -1,5 +1,5 @@
 //! T199: ContentView composition ports — real probes against the rendered
-//! element tree for the toolbar/status gates, drawers, split panes and the
+//! element tree for the toolbar/status gates, live drawers and the
 //! minimum-window geometry in both themes.
 
 use rune::{col, tok, Cx, El, Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
@@ -51,7 +51,8 @@ fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(build(state, tok::theme(dark), dark, &vm, &mut Vec::new()))
 }
 
-fn query_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+fn query_view(state: &AppState, cx: &mut Cx<AppState>) -> El {
+    let dark = cx.system_dark();
     let vm = ContentViewVm::from_host(state);
     let mut layer = Vec::new();
     col()
@@ -59,7 +60,7 @@ fn query_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         .w_full()
         .h_full()
         .on_key_preview(datazen_ui::views::content_view::query_detail_key_preview)
-        .child(build(state, tok::theme(true), true, &vm, &mut layer))
+        .child(build(state, tok::theme(dark), dark, &vm, &mut layer))
         // The native navigator splitter is a sibling of ContentView under
         // `datazen-root`; keep this target outside the child to test routing.
         .child(
@@ -71,10 +72,22 @@ fn query_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
 }
 
 fn query_runtime() -> Runtime<AppState> {
+    query_runtime_at((960.0, 640.0), true)
+}
+
+fn query_runtime_at(size: (f32, f32), dark: bool) -> Runtime<AppState> {
     let mut state = AppState::default();
     state.active = datazen_ui::types::Section::Workspace;
     assert!(state.open_query_tab("Query").is_some());
-    let mut rt = Runtime::new(state, query_view, (960.0, 640.0), env());
+    let mut rt = Runtime::new(
+        state,
+        query_view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -129,6 +142,19 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
+}
+
+fn live<S>(rt: &Runtime<S>, key: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.1);
 }
 
 fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
@@ -193,45 +219,35 @@ fn a_kv_panel_skips_the_toolbar_band_but_keeps_the_status_bar() {
 }
 
 #[test]
-fn drawer_states_mount_only_the_requested_panels() {
-    let mut probe = Probe::default();
-    probe.vm.has_active_panel = true;
-    probe.vm.detail_open = true;
-    let rt = runtime(probe, (960.0, 640.0));
-    assert!(has_key(&rt, "content-view-detail"));
-    assert!(has_key(&rt, "content-view-detail-close"));
-    assert!(!has_key(&rt, "content-view-ai"));
+fn live_drawer_actions_close_only_their_own_pane() {
+    let mut rt = query_runtime();
+    assert!(!live(&rt, "content-view-detail"));
+    assert!(!live(&rt, "ai-chat-aside"));
+    click(&mut rt, "content-toolbar-detail-toggle");
+    assert!(live(&rt, "content-view-detail"));
+    assert!(live(&rt, "content-view-detail-close"));
     assert_eq!(
         element(&rt, "content-view-detail").label.as_deref(),
         Some(t("detail.title"))
     );
-
-    let mut probe = Probe::default();
-    probe.vm.has_active_panel = true;
-    probe.vm.ai_chat_open = true;
-    let rt = runtime(probe, (960.0, 640.0));
-    assert!(has_key(&rt, "content-view-ai"));
-    assert!(has_key(&rt, "content-view-ai-close"));
-    assert!(!has_key(&rt, "content-view-detail"));
-
-    let mut probe = Probe::default();
-    probe.vm.has_active_panel = true;
-    probe.vm.detail_open = true;
-    probe.vm.ai_chat_open = true;
-    let rt = runtime(probe, (1440.0, 816.0));
-    assert!(has_key(&rt, "content-view-detail"));
-    assert!(has_key(&rt, "content-view-ai"));
-
-    // detailOpen without an applicable panel mounts no drawer.
-    let mut probe = Probe::default();
-    probe.vm.detail_open = true;
-    probe.vm.detail_panel_applicable = false;
-    let rt = runtime(probe, (960.0, 640.0));
-    assert!(
-        !has_key(&rt, "content-view-detail"),
-        "detail drawer must respect detailPanelApplicable"
-    );
-    assert!(has_key(&rt, "content-view-drawers-absent"));
+    assert!(!live(&rt, "ai-chat-aside"));
+    click(&mut rt, "conn-toolbar-ai");
+    assert!(live(&rt, "content-view-detail"));
+    assert!(live(&rt, "ai-chat-aside"));
+    assert!(live(&rt, "splitter:ai-sidebar-width"));
+    click(&mut rt, "content-view-detail-close");
+    assert!(!live(&rt, "content-view-detail"));
+    assert!(live(&rt, "ai-chat-aside"));
+    click(&mut rt, "content-toolbar-detail-toggle");
+    click(&mut rt, "conn-toolbar-ai");
+    assert!(live(&rt, "content-view-detail"));
+    assert!(!live(&rt, "ai-chat-aside"));
+    assert!(!rt.state.ai_chat_open);
+    // A closed query's Detail lease cannot appear in a disconnected section.
+    rt.state.active = datazen_ui::types::Section::Connections;
+    rt.frame(0.1);
+    assert!(!live(&rt, "content-view-detail"));
+    assert!(!live(&rt, "ai-chat-aside"));
 }
 
 #[test]
@@ -263,19 +279,13 @@ fn toolbar_button_keeps_its_own_space_activation() {
 }
 
 #[test]
-fn split_pane_mounts_a_divider_and_a_secondary_pane() {
-    let mut probe = Probe::default();
-    probe.vm.has_active_panel = true;
-    probe.vm.split_secondary = true;
-    let rt = runtime(probe, (960.0, 640.0));
-    assert!(has_key(&rt, "content-view-split"));
-    assert!(has_key(&rt, "content-view-pane-secondary"));
-
-    let mut probe = Probe::default();
-    probe.vm.has_active_panel = true;
-    let rt = runtime(probe, (960.0, 640.0));
-    assert!(!has_key(&rt, "content-view-split"));
-    assert!(!has_key(&rt, "content-view-pane-secondary"));
+fn a_new_unsplit_query_does_not_invent_a_secondary_editor_pane() {
+    let rt = query_runtime();
+    assert!(live(&rt, "content-view-panes"));
+    assert!(!live(&rt, "content-view-pane-secondary"));
+    assert!(!live(&rt, "content-view-split"));
+    // React's second query editor is a separate outstanding feature; a
+    // divider without any editor state or content was never that feature.
 }
 
 #[test]
@@ -295,32 +305,52 @@ fn panel_gates_are_independently_representable() {
 }
 
 #[test]
-fn geometry_holds_at_both_sizes_in_both_themes_with_every_block_mounted() {
+fn live_query_drawers_and_long_values_fit_both_sizes_and_palettes() {
+    let long = "x".repeat(300);
     for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [true, false] {
-            let mut probe = Probe::default();
-            probe.dark = dark;
-            probe.vm.has_active_panel = true;
-            probe.vm.detail_open = true;
-            probe.vm.ai_chat_open = true;
-            probe.vm.split_secondary = true;
-            let rt = runtime(probe, (w, h));
-            assert_in_window(&rt, w, h, &format!("content view {w}x{h} dark={dark}"));
+            let mut rt = query_runtime_at((w, h), dark);
+            let generation = rt.state.next_query_generation();
+            rt.state.deliver_query_result(
+                generation,
+                datazen_ui_api::TablePage::read_only_query_result(
+                    vec![long.clone()],
+                    vec![vec![long.clone()]],
+                ),
+            );
+            rt.state
+                .results
+                .grid
+                .as_mut()
+                .expect("mounted result")
+                .select(0, 0);
+            rt.frame(0.1);
+            click(&mut rt, "content-toolbar-detail-toggle");
+            click(&mut rt, "conn-toolbar-ai");
             for key in [
                 "content-view",
                 "content-view-main",
                 "content-view-panes",
-                "content-view-split",
-                "content-view-pane-secondary",
                 "content-view-drawers",
                 "content-view-detail",
-                "content-view-ai",
+                "detail-owned-field-0",
+                "ai-chat-aside",
+                "splitter:ai-sidebar-width",
                 "content-toolbar",
                 "content-status-bar",
             ] {
-                assert!(has_key(&rt, key), "{key} at {w}x{h} dark={dark}");
+                assert!(live(&rt, key), "{key} at {w}x{h} dark={dark}");
             }
-
+            for e in rt.elements().iter().filter(|e| !e.exiting) {
+                let [x, y, ew, eh] = e.visible;
+                assert!(
+                    x >= -0.5 && y >= -0.5 && x + ew <= w + 0.5 && y + eh <= h + 0.5,
+                    "{w}x{h} dark={dark}: {} visible={:?} rect={:?} crosses window",
+                    e.key.as_deref().unwrap_or(&e.path),
+                    e.visible,
+                    e.rect
+                );
+            }
             let mut probe = Probe::default();
             probe.dark = dark;
             probe.vm.has_active_panel = true;
@@ -330,11 +360,3 @@ fn geometry_holds_at_both_sizes_in_both_themes_with_every_block_mounted() {
         }
     }
 }
-
-// Reverse verification (mutation -> observed failure text -> restored):
-// 1. Making `ContentViewVm::show_toolbar` ignore `is_kv_panel` made
-//    `a_kv_panel_skips_the_toolbar_band_but_keeps_the_status_bar` fail with:
-//    `content-toolbar-absent` missing (`KV hides the 48px band`).
-// 2. Dropping the `detail_panel_applicable` gate from both `show_drawers` and
-//    the detail-drawer mount made `drawer_states_mount_only_the_requested_panels`
-//    fail with: `detail drawer must respect detailPanelApplicable`.

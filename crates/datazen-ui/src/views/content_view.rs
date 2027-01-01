@@ -1,34 +1,14 @@
 //! Port of `packages/frontend/src/windows/connection/ContentView.tsx` (view
 //! composition only), consumed by `views::connection_page::connection_content`.
 //!
-//! React's 782-line component is mostly hooks: schema loading, panel/table
-//! stores, AI draft bridging, KV slots and a dozen dialog open flags. Those
-//! have no Rune equivalents yet; this module ports the *rendered structure*
-//! honestly and leaves the missing host capabilities documented rather than
-//! faking them:
+//! The live workspace owns the toolbar, tab strip, content panes and status
+//! bar. Table Detail, Query Detail and AI Chat attach through their actual
+//! owners, and the KV workbench provides its own details/tools. All overlays
+//! share the connection window's single layer.
 //!
-//! - toolbar: React skips the 48pt band for a KV panel — [`ContentViewVm`]
-//!   pins that gate; the host keeps its existing always-mounted key.
-//! - tab strip: reused from `views::tab_strip` (Workspace only).
-//! - main row: the existing `views::page_body` (query editor / result grid /
-//!   table view / home) plus a right-hand drawer host.
-//! - split panes: React's `focusedPaneId` keeps a secondary pane per tab. Rune
-//!   has no pane store, so the secondary pane is VM-gated and empty.
-//! - status bar reused; connection dialogs mount through the single owned
-//!   window layer in `connection_page`/ `modal_layer`, not a second content
-//!   snapshot with no action owner.
-//!
-//! Keys: `content-view`, `content-view-main`, `content-view-panes`,
-//! `content-view-split`, `content-view-pane-secondary`, `content-view-drawers`,
-//! `content-view-detail`, `content-view-detail-close`, `content-view-ai`,
-//! `content-view-ai-close`. Existing pinned keys
-//! (`content-toolbar`, `tab-strip`/`tab-strip-absent`, `content-status-bar`,
-//! `page_body`'s keys) are composed unchanged.
-//!
-//! Every reusable item carries `#[allow(dead_code)]` with the same removal
-//! stage: the panel-store / drawer / dialog view track that wires real content.
-
-use std::rc::Rc;
+//! The workbench retains its existing real Query/AI/Table/Redis keys and
+//! splitter behavior. React's independently focused second query editor is
+//! still separate work; don't render an empty secondary pane as a substitute.
 
 use crate::ui::layout::Flexible;
 use rune::tok::{self};
@@ -69,12 +49,8 @@ pub struct ContentViewVm {
     pub is_kv_panel: bool,
     /// React's `detailOpen` drawer.
     pub detail_open: bool,
-    /// React's `aiChatOpen` drawer.
-    pub ai_chat_open: bool,
     /// React's `detailPanelApplicable` gate for the detail affordance.
     pub detail_panel_applicable: bool,
-    /// The active panel has a second pane (React `focusedPaneId` split).
-    pub split_secondary: bool,
     /// React `activePanel && !isKvPanel` — the toolbar gate.
     pub react_toolbar_gate: bool,
     /// React `activePanel` — the status-bar gate.
@@ -95,7 +71,7 @@ impl ContentViewVm {
     }
 
     pub fn show_drawers(&self) -> bool {
-        (self.detail_open && self.detail_panel_applicable) || self.ai_chat_open
+        self.detail_open && self.detail_panel_applicable
     }
 
     /// An active database panel owns its status; a saved tab on another
@@ -111,9 +87,7 @@ impl ContentViewVm {
             is_kv_panel: false,
             detail_open: crate::data_grid::query_detail::applicable(state)
                 && state.query_detail_open,
-            ai_chat_open: false,
             detail_panel_applicable: has_active_panel,
-            split_secondary: false,
             // A retained DB tab is not an active panel on the Connections landing.
             react_toolbar_gate: false,
             react_status_gate: true,
@@ -184,24 +158,11 @@ pub fn build(
         && state.active == crate::types::Section::Workspace
         && state.native_kv.is_none()
         && state.ai_chat_open;
-    let mut panes = crate::ui::layout::full_column("content-view-panes")
+    let panes = crate::ui::layout::full_column("content-view-panes")
         .flex_pane()
         // The single overlay layer is shared by the body and both asides.
         .child(override_body.unwrap_or_else(|| super::page_body(state, theme, dark, layer)));
 
-    if vm.split_secondary {
-        panes = panes
-            .child(
-                crate::ui::layout::full_row("content-view-split")
-                    .h(1.0)
-                    .fill(theme.text_secondary),
-            )
-            .child(
-                crate::ui::layout::full_row("content-view-pane-secondary")
-                    .flex_pane()
-                    .label("Secondary pane"),
-            );
-    }
     // Build the AI aside at its previous point in the overlay sequence;
     // only its layout position changes, after Detail.
     let live_ai_aside = show_live_ai.then(|| super::ai_chat_aside(state, theme, dark, layer));
@@ -224,52 +185,11 @@ pub fn build(
         main = main.child(detail);
     }
 
-    if vm.detail_open && vm.detail_panel_applicable && !vm.ai_chat_open {
+    if vm.show_drawers()
+        && crate::data_grid::query_detail::applicable(state)
+        && state.query_detail_open
+    {
         main = main.child(crate::data_grid::query_detail::mount(state, dark, layer));
-    } else if vm.show_drawers() {
-        // Legacy standalone composition interface: the live AI route is
-        // separately owned, and from_host never supplies its old AI flag.
-        // T245: the drawer host is the real `ContentViewDrawers` port. The VM
-        // carries the two flags; every other input defaults (the host that owns
-        // the panel store will fill it). The pinned drawer keys are preserved by
-        // the port itself.
-        let drawer_vm = super::content_view_drawers::DrawerState {
-            detail_open: vm.detail_open,
-            ai_chat_open: vm.ai_chat_open,
-            detail_panel_applicable: vm.detail_panel_applicable,
-            // The pre-port host has no db-session id, but its existing tests
-            // pin that `ai_chat_open` alone mounts the AI drawer. Supply the
-            // flag as the gate so the old composition behavior is preserved.
-            has_db_session: vm.ai_chat_open,
-            panel_id: String::new(),
-            panel_kind: if crate::data_grid::query_detail::applicable(state) {
-                super::content_view_drawers::PanelKind::Query
-            } else {
-                super::content_view_drawers::PanelKind::Other
-            },
-            focused_pane: None,
-            panes: std::collections::HashMap::new(),
-            editor_selection: String::new(),
-            verdict: None,
-            resolving_origin: false,
-            key_props_slot: false,
-            // The pre-port host has no resizable sidebar; use the minimum so
-            // the AI drawer fits the fixed 280pt drawer column at 960px.
-            sidebar_width: 240.0,
-            table_columns: Vec::new(),
-            table_rows: Vec::new(),
-            table_detail_row_index: None,
-            kv_selected_key: None,
-        };
-        let mut layer = Vec::new();
-        super::content_view_drawers::build::<AppState>(
-            &drawer_vm,
-            None::<Rc<dyn Fn(&mut AppState, super::content_view_drawers::DrawerAction) + 'static>>,
-            dark,
-            &mut layer,
-        );
-        // The port mounts the `content-view-drawers` root and its drawers.
-        main = main.children(layer);
     } else {
         main = main.child(row().key("content-view-drawers-absent").size(0.0, 0.0));
     }

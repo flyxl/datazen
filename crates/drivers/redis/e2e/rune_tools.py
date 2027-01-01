@@ -596,9 +596,25 @@ def inspection(lab):
     consumers = [*stream, *enter(5.1, "native-kv-stream-group", "workers"),
                  tap(6.6, "native-kv-stream-consumers")]
     assert "reader" in output(lab.replay("stream-consumers", consumers, 8.0))
+    selected = [*OPEN_DB, tap(3.3, buttons["plain-key"])]
+    before = (lab.cli(port, "GET", "plain-key"), lab.cli(port, "DBSIZE"),
+              lab.cli(port, "OBJECT", "ENCODING", "plain-key"), lab.cli(port, "TTL", "plain-key"))
+    def mounted(tree, key):
+        return any(n.get("key") == key and not n.get("exiting") for n in tree["elements"])
+    detail = lab.replay("actual-selected-key", selected, 4.8, fps=15)
+    assert element(detail, "native-kv-value")["text"] == before[0]
+    assert not mounted(detail, "conn-kv-key-props-sidebar") and not mounted(detail, "detail-panel")
+    props_actions = [*selected, *redis_tools(5.7), tap(6.6, "native-kv-key-properties")]
+    props_tree = lab.replay("key-props", props_actions, 8.2, fps=15)
+    props = output(props_tree)
+    assert "encoding" in props and before[2] in props, props
+    assert not mounted(props_tree, "conn-kv-key-props-sidebar") and not mounted(props_tree, "detail-panel")
+    closed = lab.replay("close-properties", [*props_actions, *redis_tools(9.4)], 10.7, fps=15)
+    assert element(closed, "native-kv-value")["text"] == before[0]
+    assert not mounted(closed, "native-kv-tool-output") and not mounted(closed, "conn-kv-key-props-sidebar")
+    assert before == (lab.cli(port, "GET", "plain-key"), lab.cli(port, "DBSIZE"),
+                      lab.cli(port, "OBJECT", "ENCODING", "plain-key"), lab.cli(port, "TTL", "plain-key"))
     plain = [*OPEN_DB, tap(3, buttons["plain-key"]), *redis_tools(4.0)]
-    props = output(lab.replay("key-props", [*plain, tap(5, "native-kv-key-properties")], 6.5))
-    assert "encoding" in props, props
     bundle = lab.root / "batch.zip"
     batch = [*plain, tap(5, "native-kv-mark-export"), *redis_tools(6),
              tap(7, buttons["stream-key"]), *redis_tools(8),

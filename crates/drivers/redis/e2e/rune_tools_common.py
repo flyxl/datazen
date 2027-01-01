@@ -96,7 +96,7 @@ class Lab:
             json.dumps({"connections": [profile]}), encoding="utf-8"
         )
 
-    def replay(self, name, actions, at, *, size="1440x900", snap=None):
+    def replay(self, name, actions, at, *, size="1440x900", snap=None, fps=None):
         self.counter += 1
         script = self.root / f"script-{self.counter}.json"
         tree = self.root / f"tree-{self.counter}.json"
@@ -105,6 +105,8 @@ class Lab:
                    "--size", size, "--scale", "1", "--at", str(at)]
         if snap is not None:
             command.extend(("--snap", str(snap)))
+        if fps is not None:
+            command.extend(("--fps", str(fps)))
         if getattr(self.args, "theme", None):
             command.extend(("--theme", self.args.theme))
         result = subprocess.run(
