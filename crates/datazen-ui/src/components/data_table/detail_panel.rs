@@ -424,6 +424,7 @@ pub(crate) enum OwnedValue<'a> {
     Text(&'a str),
     /// Viewer presentation only; never a Quick Look/clipboard candidate.
     StagedText(&'a str),
+    StagedNull,
     Scalar(&'a str),
     BinarySize(usize),
     Null,
@@ -446,6 +447,20 @@ pub(crate) struct OwnedField<'a> {
     pub declared_type: Option<&'a str>,
     pub value: OwnedValue<'a>,
     pub quick_look: bool,
+    pub editable_text: bool,
+}
+
+/// Shared long-TEXT input shape; the live owner supplies all editing events.
+pub(crate) fn owned_inline_text_input(edit: &TextEdit, key: String, label: &str, dark: bool) -> El {
+    let k = kit(dark);
+    text_input(edit, k.ty.mono)
+        .key(key)
+        .label(label)
+        .fit_width()
+        .min_h(EDITOR_MIN_H)
+        .px(INPUT_PAD_X)
+        .py(INPUT_PAD_Y)
+        .field_frame(&k, edit.focused)
 }
 
 /// The drawer, one per grid. Callers wire the per-frame data (row, columns,
@@ -464,6 +479,8 @@ pub struct DetailPanel<'a, S> {
     search_changed: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     search_clear: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     owned_quick_look: Option<Rc<dyn Fn(&mut S, u32, &mut Tx)>>,
+    owned_edit: Option<Rc<dyn Fn(&mut S, u32, &mut Tx)>>,
+    owned_inline: Option<(u32, El)>,
     row_index: Option<usize>,
     editable: bool,
     selected_rows: usize,
@@ -495,6 +512,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             search_changed: None,
             search_clear: None,
             owned_quick_look: None,
+            owned_edit: None,
+            owned_inline: None,
             row_index: None,
             editable: false,
             selected_rows: 0,
@@ -539,6 +558,16 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     /// Keep the Table search keys and their lease checks unchanged.
     pub(crate) fn query_search_scope(mut self, scope: String) -> Self {
         self.query_search_scope = Some(scope);
+        self
+    }
+
+    pub(crate) fn on_owned_inline(
+        mut self,
+        editor: Option<(u32, El)>,
+        open: impl Fn(&mut S, u32, &mut Tx) + 'static,
+    ) -> Self {
+        self.owned_inline = editor;
+        self.owned_edit = Some(Rc::new(open));
         self
     }
 
@@ -643,11 +672,12 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             aside.shrink()
         };
 
+        let inline = self.owned_inline.take();
         let body = if let Some(fields) = self.owned_fields {
             if let Some(fields) = fields {
                 crate::ui::layout::vertical_pane("detail-panel-body")
                     .child(self.search_row(&k))
-                    .child(self.owned_field_list(&k, fields, dark))
+                    .child(self.owned_field_list(&k, fields, dark, inline))
             } else {
                 col()
                     .key("detail-panel-empty-row")
@@ -825,7 +855,13 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         search
     }
 
-    fn owned_field_list(&self, k: &Kit, fields: &[OwnedField<'_>], dark: bool) -> El {
+    fn owned_field_list(
+        &self,
+        k: &Kit,
+        fields: &[OwnedField<'_>],
+        dark: bool,
+        mut inline: Option<(u32, El)>,
+    ) -> El {
         let needle = self.state.query_text().trim().to_lowercase();
         let mut list =
             crate::ui::layout::vertical_pane("detail-panel-fields").scroll(ScrollSpec::default());
@@ -917,6 +953,12 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     k.ty.mono,
                     "binary-size",
                 ),
+                OwnedValue::StagedNull => (
+                    "NULL".to_owned(),
+                    k.c.text_muted,
+                    k.ty.mono.italic(),
+                    "staged-null",
+                ),
                 OwnedValue::Null => (
                     "NULL".to_owned(),
                     k.c.text_muted,
@@ -930,19 +972,52 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     "unavailable",
                 ),
             };
+            let display = styled_text(body, font, ink)
+                .key(format!("{id}-{kind}"))
+                .max_h(PRE_MAX_H)
+                .wrap()
+                .wrap_anywhere();
+            let value = match inline.take() {
+                Some((raw, editor)) if raw == field.raw => editor,
+                other => {
+                    inline = other;
+                    if let Some(open) = self.owned_edit.as_ref().filter(|_| field.editable_text) {
+                        let raw = field.raw;
+                        let key = format!("{id}-edit");
+                        let focused_key = key.clone();
+                        let press = Rc::clone(open);
+                        let keyboard = Rc::clone(open);
+                        crate::ui::button::action(key, format!("{} {}", t("common.edit"), field.name))
+                            // A delivered empty string still needs a real hit target.
+                            .min_h(16.0)
+                            .focus_ring(2.0, 1.0, k.c.border_focus)
+                            .child(display.flex_width())
+                            .on_press(move |state: &mut S, tx| press(state, raw, tx))
+                            .on_key(move |state: &mut S, ev, tx| {
+                                if ev.mods != rune::Mods::default()
+                                    || !tx.by_keys()
+                                    || tx.focused() != Some(focused_key.as_str())
+                                    || !(ev.key == Key::Enter || matches!(&ev.key, Key::Text(text) if text == " "))
+                                {
+                                    return false;
+                                }
+                                if !tx.key_repeat() {
+                                    keyboard(state, raw, tx);
+                                }
+                                true
+                            })
+                    } else {
+                        display
+                    }
+                }
+            };
             let mut field_row = col()
                 .key(id.clone())
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.alpha(k.c.border_base, 0.5))
                 .px(FIELD_PAD_X)
                 .py(FIELD_PAD_Y)
                 .child(labels.child(meta))
-                .child(
-                    styled_text(body, font, ink)
-                        .key(format!("{id}-{kind}"))
-                        .max_h(PRE_MAX_H)
-                        .wrap()
-                        .wrap_anywhere(),
-                );
+                .child(value);
             if let Some(open) = self.owned_quick_look.as_ref().filter(|_| field.quick_look) {
                 let open = Rc::clone(open);
                 let raw = field.raw;

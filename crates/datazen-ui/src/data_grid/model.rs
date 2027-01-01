@@ -43,6 +43,10 @@ struct DragSelection {
     scroll: (f32, f32),
 }
 
+pub(super) fn bounded_detail_text(value: &str) -> bool {
+    value.len() <= 16 * 1024 && !value.contains('\0')
+}
+
 pub struct DataGrid {
     pub(super) close_focus: Option<super::close_tab::Lease>,
     pub(crate) view_read_only_tip_until: Option<f64>,
@@ -363,28 +367,24 @@ impl DataGrid {
             .get(row as usize)
             .and_then(|cells| cells.get(col as usize));
         if let Some(draft) = self.edits.get(&(row, col)) {
-            let Some(draft) = draft else {
-                return OwnedValue::Unavailable;
-            };
-            // An editable table's selected native TEXT may display the local
-            // draft, but it must not masquerade as loaded/copyable content.
-            return if self
-                .detail_row_owner()
-                .is_some_and(|(current, _)| current == row)
+            // The selected TEXT draft is visible as a draft, never as a
+            // confirmed transport value (no Quick Look or raw copy authority).
+            let confirmed_text = matches!(kind, Some(NativeCellCopyKind::Text))
+                || matches!(kind, Some(NativeCellCopyKind::Null)) && value.is_some_and(String::is_empty);
+            if self.detail_row_owner().is_some_and(|(current, _)| current == row)
                 && self.is_editable()
                 && self.read_only.is_none()
                 && value.is_some()
-                && matches!(kind, Some(NativeCellCopyKind::Text))
-                && self
-                    .column_type(col)
-                    .is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
-                && draft.len() <= 16 * 1024
-                && !draft.contains('\0')
+                && confirmed_text
+                && self.column_type(col).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
             {
-                OwnedValue::StagedText(draft)
-            } else {
-                OwnedValue::Unavailable
-            };
+                return match draft {
+                    Some(draft) if bounded_detail_text(draft) => OwnedValue::StagedText(draft),
+                    None => OwnedValue::StagedNull,
+                    _ => OwnedValue::Unavailable,
+                };
+            }
+            return OwnedValue::Unavailable;
         }
         match (kind, value) {
             (Some(NativeCellCopyKind::Text), Some(value)) => OwnedValue::Text(value),
@@ -870,9 +870,67 @@ impl DataGrid {
     }
 
     fn stage_local_text(&mut self, cell: (u32, u32), value: String) {
+        self.stage_local_value(cell, Some(value));
+    }
+
+    fn stage_local_value(&mut self, cell: (u32, u32), value: Option<String>) {
         if self.source_complete && !self.binary_edits.contains_key(&cell) {
-            self.edits.insert(cell, Some(value));
+            self.edits.insert(cell, value);
         }
+    }
+
+    /// Outer None is no writable evidence; inner None is a delivered SQL NULL.
+    pub(super) fn owned_inline_text_source(
+        &self,
+        row: u32,
+        revision: u64,
+        raw: u32,
+    ) -> Option<Option<&str>> {
+        let name = self.column_name(raw)?;
+        if self.detail_row_owner() != Some((row, revision))
+            || !self.is_editable()
+            || self.read_only.is_some()
+            || self.editing
+            || self.displayed_index(raw).is_none()
+            || self.pk.is_empty()
+            || name.is_empty()
+            || self.is_primary_key(name)
+            || self.has_staged_row_deletion(row)
+            || self.edits.contains_key(&(row, raw))
+            || self.binary_edits.contains_key(&(row, raw))
+            || !self.column_type(raw).is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
+        {
+            return None;
+        }
+        use crate::components::data_table::detail_panel::OwnedValue;
+        match self.detail_value(row, raw) {
+            OwnedValue::Text(text) if bounded_detail_text(text) => Some(Some(text)),
+            OwnedValue::Null => Some(None),
+            _ => None,
+        }
+    }
+
+    /// React's inline TEXT commit preserves unchanged empty strings and NULLs;
+    /// clearing a previously non-empty value stages SQL NULL. No adapter call.
+    pub(super) fn stage_owned_inline_text(
+        &mut self,
+        row: u32,
+        revision: u64,
+        raw: u32,
+        name: &str,
+        expected: Option<&str>,
+        replacement: String,
+    ) -> bool {
+        if self.column_name(raw) != Some(name)
+            || self.owned_inline_text_source(row, revision, raw) != Some(expected)
+            || !bounded_detail_text(&replacement)
+        {
+            return false;
+        }
+        if replacement != expected.unwrap_or_default() {
+            self.stage_local_value((row, raw), (!replacement.is_empty()).then_some(replacement));
+        }
+        true
     }
 
     pub(super) fn commit_temporal_edit(&mut self, text: &str) {

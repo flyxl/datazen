@@ -98,6 +98,7 @@ pub(super) fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<Strin
                 .unwrap_or_else(|_| serde_json::Value::String(value.to_owned()))
         }
         crate::components::data_table::detail_panel::OwnedValue::Null
+        | crate::components::data_table::detail_panel::OwnedValue::StagedNull
         | crate::components::data_table::detail_panel::OwnedValue::BinarySize(_)
         | crate::components::data_table::detail_panel::OwnedValue::Unavailable => return None,
     };
@@ -279,7 +280,8 @@ fn sample_value(state: &AppState, row: u32, raw: u32) -> Option<serde_json::Valu
         crate::components::data_table::detail_panel::OwnedValue::Null => {
             Some(serde_json::Value::Null)
         }
-        crate::components::data_table::detail_panel::OwnedValue::BinarySize(_)
+        crate::components::data_table::detail_panel::OwnedValue::StagedNull
+        | crate::components::data_table::detail_panel::OwnedValue::BinarySize(_)
         | crate::components::data_table::detail_panel::OwnedValue::Unavailable => None,
     }
 }

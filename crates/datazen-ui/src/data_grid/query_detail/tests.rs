@@ -60,7 +60,7 @@ fn filtered_result_uses_original_row_and_duplicate_alias_ordinals() {
     assert!(matches!(fields[2].value, OwnedValue::Null));
     assert!(matches!(fields[3].value, OwnedValue::Scalar("")));
     assert!(matches!(fields[4].value, OwnedValue::Unavailable));
-    assert!(fields.iter().all(|field| !field.quick_look));
+    assert!(fields.iter().all(|field| !field.quick_look && !field.editable_text));
 }
 
 #[test]

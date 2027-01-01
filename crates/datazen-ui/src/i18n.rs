@@ -165,6 +165,10 @@ fn local_labels(key: &str) -> Option<Labels> {
         ),
         "detail.binarySaveFile" => ("另存为文件…", "Save as file…"),
         "detail.binarySaveUnavailable" => ("无法开始保存文件。", "Could not start saving the file."),
+        "detail.inlineTextInvalid" => (
+            "文本不能包含 NUL 字符，且不能超过 16 KiB。",
+            "Text cannot contain NUL or exceed 16 KiB.",
+        ),
         "detail.nativeValueUnavailable" => ("此值暂不可查看。", "Value unavailable in this viewer."),
         "import.nativeTableFileError" => ("无法打开所选文件。", "Could not open the selected file."),
         "import.nativeTablePreviewError" => ("无法启动导入预览。", "Could not start the import preview."),

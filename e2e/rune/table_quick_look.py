@@ -244,6 +244,108 @@ class TableQuickLookJourneys:
         expected[0] = (1, "fixture-ada", 10, saved_json, long_text)
         self.assertEqual(self._rows(), expected)
 
+    def test_native_table_detail_inline_text_null_empty_and_real_commit(self):
+        """Real Table display affordance, Escape, textarea Enter, blur and Pending Changes."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers ADD COLUMN note TEXT")
+            db.execute("UPDATE customers SET note='prior' WHERE id=1")
+            db.execute("UPDATE customers SET note='' WHERE id=2")
+            db.execute("INSERT INTO customers (id, customer_name, note) VALUES (3, 'fixture-null', NULL)")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"},
+            "safeMode": False,
+        }), encoding="utf-8")
+
+        def rows():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT id, note, note IS NULL FROM customers ORDER BY id").fetchall()
+
+        original = [(1, "prior", 0), (2, "", 0), (3, None, 1)]
+        self.assertEqual(rows(), original)
+        route = self._detail_route()
+        options = {"size": "1440x900", "theme": "light", "fps": 15, "timeout": 180}
+        base = self.replay(route, until=5.6, **options)
+        offer = "detail-owned-field-2-edit"
+        self.expect_rendered(base, key=offer)
+        self.expect_rendered(base, key="detail-owned-field-2-text", text="prior")
+        self.assertFalse(visible(base, key="detail-owned-field-0-edit"))
+        search = self._prefix_key(base, "detail-panel-search-input-")
+        opened = [*route, tap(5.8, offer)]
+        escape = self.replay(
+            [*opened, chord(6.4, "a", cmd=True), type_steps(6.7, "discard"),
+             key(7.2, "Escape")],
+            until=7.8, checkpoints=(7.0,), **options,
+        )
+        typing = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+        editor = self._prefix_key(typing, "detail-panel-inline-2-")
+        self.assertEqual(self._one(typing, editor).get("text"), "discard")
+        self.assertFalse(visible(escape, key=editor))
+        self.assertFalse(visible(escape, key="pending-changes-bar"))
+        self.expect_rendered(escape, key=offer)
+        self.assertEqual(rows(), original)
+
+        cleared = [
+            *opened, chord(6.4, "a", cmd=True), key(6.7, "Backspace"), tap(7.2, search),
+        ]
+        staged = self.replay(cleared, until=7.9, **options)
+        self.expect_rendered(staged, key="detail-owned-field-2-staged-null", text="NULL")
+        self.expect_rendered(staged, key="pending-cells-count", text="1 cells changed")
+        self.assertEqual(rows(), original)
+        committed = self.replay([*cleared, tap(8.2, "pending-commit")], until=9.8, **options)
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        after_clear = [(1, None, 1), (2, "", 0), (3, None, 1)]
+        self.assertEqual(rows(), after_clear)
+
+        # The empty string is a real writable value even though its display
+        # has no glyphs; unchanged empty and unchanged NULL must not stage.
+        for row in (1, 2):
+            unchanged = self.replay(
+                [*route, tap(5.7, f"cell-{row}-0"), tap(6.1, offer), tap(6.8, search)],
+                until=7.4, checkpoints=(6.5,), **options,
+            )
+            editing = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+            edit_key = self._prefix_key(editing, "detail-panel-inline-2-")
+            self.assertEqual(self._one(editing, edit_key).get("text"), "")
+            self.assertFalse(visible(unchanged, key="pending-changes-bar"))
+            self.assertEqual(rows(), after_clear)
+
+        filled = [
+            *opened, type_steps(6.4, "first"), key(6.8, "Enter"),
+            type_steps(7.1, "second"), tap(7.7, search),
+        ]
+        multiline = self.replay(filled, until=8.5, checkpoints=(7.5,), **options)
+        editing = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+        edit_key = self._prefix_key(editing, "detail-panel-inline-2-")
+        self.assertEqual(self._one(editing, edit_key).get("text"), "first\nsecond")
+        self.expect_rendered(multiline, key="detail-owned-field-2-staged-text", text="first\nsecond")
+        self.assertEqual(rows(), after_clear)
+        filled_commit = self.replay([*filled, tap(8.9, "pending-commit")], until=10.5, **options)
+        self.assertFalse(visible(filled_commit, key="pending-changes-bar"))
+        self.assertEqual(rows(), [(1, "first\nsecond", 0), (2, "", 0), (3, None, 1)])
+
+        # This new inline route independently fails closed in Safe Mode.
+        settings_path = self.root / "settings.json"
+        protected_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        protected_settings["safeMode"] = True
+        settings_path.write_text(json.dumps(protected_settings), encoding="utf-8")
+        protected = self.replay(route, until=5.8, **options)
+        self.expect_rendered(protected, key="detail-owned-field-2-text", text="first\nsecond")
+        self.assertFalse(visible(protected, key=offer))
+        self.assertFalse(visible(protected, key="pending-changes-bar"))
+        self.assertEqual(rows(), [(1, "first\nsecond", 0), (2, "", 0), (3, None, 1)])
+        protected_settings["safeMode"] = False
+        settings_path.write_text(json.dumps(protected_settings), encoding="utf-8")
+
+        locked = json.loads(self.store.read_text(encoding="utf-8"))
+        locked["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(locked), encoding="utf-8")
+        readonly = self.replay(route, until=5.8, **options)
+        self.expect_rendered(readonly, key="detail-owned-field-2-text", text="first\nsecond")
+        self.assertFalse(visible(readonly, key=offer))
+        self.assertFalse(visible(readonly, key="pending-changes-bar"))
+        self.assertEqual(rows(), [(1, "first\nsecond", 0), (2, "", 0), (3, None, 1)])
+
     def test_native_detail_field_search_filters_clears_and_restores_quick_look(self):
         self._quick_look_fixture()
         original = self._rows()

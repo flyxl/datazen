@@ -1,4 +1,6 @@
-//! Detail for the current ordinary SQLite Table Data read only.
+//! Detail for the current ordinary Table Data, using its live selection.
+mod inline;
+
 use rune::{El, Tx};
 use std::{cell::RefCell, rc::Rc};
 
@@ -20,6 +22,7 @@ pub(crate) struct TableDetail {
     serial: u64,
     visibility: u64,
     panel: DetailPanelState,
+    inline: inline::Slot,
     detached_input: DetailPanelState,
     detached_look_edit: rune::TextEdit,
     look: quick_look::Slot,
@@ -56,6 +59,7 @@ impl TableDetail {
     pub(crate) fn dismiss(&mut self) {
         self.serial = self.serial.saturating_add(1);
         self.lease = None;
+        self.inline.cancel();
         self.retire_look();
         self.candidates.get_mut().clear();
         self.panel = DetailPanelState::default();
@@ -202,6 +206,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             tx.blur();
         }
     }
+    retired |= inline::poll(state, tx);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         retired |= poll_binary(state, tx);
@@ -530,6 +535,7 @@ fn selected_fields(
     row_revision: u64,
 ) -> Option<Vec<OwnedField<'_>>> {
     let grid = &state.grid;
+    let inline_allowed = inline::allowed(state);
     if !(0..grid.cols).any(|raw| grid.has_loaded_cell(row, raw)) {
         return None;
     }
@@ -549,6 +555,8 @@ fn selected_fields(
                 declared_type: grid.column_type(raw),
                 value: grid.detail_value(row, raw),
                 quick_look: candidate(state, lease, owner).is_some(),
+                editable_text: inline_allowed
+                    && grid.owned_inline_text_source(row, row_revision, raw).is_some(),
             })
         })
         .collect()
@@ -632,6 +640,21 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             });
     }
     if let (Some((row, row_revision)), Some(fields)) = (owner, fields.as_ref()) {
+        panel = panel.on_owned_inline(inline::mount(state, dark), move |state, raw, tx| {
+            inline::begin(
+                state,
+                lease,
+                FieldOwner {
+                    drawer_epoch: serial,
+                    row,
+                    row_revision,
+                    visibility_epoch: visibility,
+                    raw,
+                    source: Source::Detail,
+                },
+                tx,
+            );
+        });
         let offered: Vec<_> = fields
             .iter()
             .filter_map(|field| {

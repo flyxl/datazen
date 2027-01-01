@@ -115,6 +115,7 @@ fn fields(state: &AppState, current: Owner) -> Option<Vec<OwnedField<'_>>> {
                 declared_type: grid.query_column_type(raw),
                 value: grid.query_detail_value(original, raw),
                 quick_look: false,
+                editable_text: false,
             })
         })
         .collect()
