@@ -1,4 +1,13 @@
-# Rune 精简交接 · 第 290 轮
+# Rune 精简交接 · 第 291 轮
+
+第291轮产品 `cde12b34410b82904df903fdf177797528051498`（36笔）先fetch（36/0）正常push并核对远端。实际默认Native check 1m34s、WGSL验收构建5m47s、WASM36.91s通过，验收二进制SHA-256 `7b4681c8f8df1d29b1f61ed317b7f9a56f6f7bb90d4e93607f2f833e326e0646`。Web218/218、typecheck/DDD/平台/测试命名门禁在118b4cf通过（余两笔仅缺Host默认端口修正和Python E2E契约）；正式产品并不需要WGSL测试feature。编译不等于整体功能、覆盖率或视觉通过。
+
+- 严格规范三crate321,290（UI218,057/API27,961/Host75,272）+归属外围3,115（本轮+29）=324,405，较已推326,228净减1,823，基线472,278累计降31.3%，缺88,267。非Rust Web累计812物理行（本轮+89）单列。生产迁移旧接口/镜像、旧Dialog壳、DB/Schema包装、重复导出列picker实际退役；typed progress+borrow保精确数值及真实legacy，真实Web create/rename/Capability及Chart接线成本不假算减量。
+- 远端已有连接表单P0改动全保留；独立窄修清空Host时不错误拼默认端口，IPv6保原协议；新的E2E走独立Host/port字段及真实侧栏，原无效/失败/真实读回断言保留。Web新SDK/Server在独立同业务源码真实PG4/4，授权catalog200/降权403/旧ticket403且0未授权记录/合法201，实际创建和重开B、2次执行/SSE、CAS/独立回读与credential无明文；适用本地Server单测4/4，其他全lib因外部IdP环境限制未通过运行，不声称全库过。
+- 真实同版验收正在进行：中心三Rust库实际测试正在链接，Native真实工作流/导出/Grid/PG和SQLite迁移E2E正在分组运行。Compact旧290缺chart-type-bar真实红已保；291已出现真实Bar，但1440×900绘区仅64pt，数据点hit宽0，点击失败，明确仍红，独立修复后真实复跑。不是产品UI已全验。
+- 第290轮剩余迁移六integration完成44/44（43默认、同ELF另外显式ignored的性能probe 1/1），真实--list、独立配置与每ELF hash头尾相同；默认runner严格ignored exit1不误称失败或跳过，显式probe后真实总数44。200项局部mapping移动替代clone请求内存额外54,300→0B/median25,829→20ns，不代表整帧/RSS。
+
+## 第 290 轮
 
 第290轮产品 `73697c9a5a7a3600a85a30fbbec14a04270befd0`（24笔）已先fetch并正常推送核验。默认Native check 1m39s、仅验收WGSL build 3m25s、WASM 36.26s、Web212/212、typecheck、DDD/platform/server依赖门禁通过；Native验收 binary SHA-256 `5d7fb44d9a376d783fe73857bae29cb5957626193cb351fb3efd11729cf19e51`。真实产品改动不再夹入此冻结版本。
 
