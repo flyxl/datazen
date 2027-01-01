@@ -384,6 +384,59 @@ fn run_rows_roundtrip_with_retention_and_latest_protection() {
     assert!(other_runs.run_row(&other_org, "run-4").is_err());
 }
 
+#[test]
+fn run_index_does_not_load_retained_payloads() {
+    let store = store();
+    let org = scope(ORG);
+    let runs = ServerDashboardRuns::scoped(store.clone(), ORG);
+    let mut retained = run_record("retained", "w1", "2027-01-01T00:00:01Z");
+    retained.rows_json = "[[9223372036854775807]]".into();
+    retained.alert_fired = Some(false);
+    runs.write_run_row(&org, retained, 0, 0).unwrap();
+
+    let mut unavailable = run_record("unavailable", "w1", "2027-01-01T00:00:02Z");
+    unavailable.status = "timeout".into();
+    unavailable.alert_fired = Some(true);
+    runs.write_run_row(&org, unavailable, 0, 0).unwrap();
+    // SQLite's TEXT affinity accepts a BLOB. It represents an unreadable
+    // retained report, not inaccessible index metadata.
+    store
+        .lock_for_adapter()
+        .unwrap()
+        .execute(
+            "UPDATE widget_runs SET rows_json=X'FF'
+         WHERE organization_id=?1 AND id='unavailable'",
+            [ORG],
+        )
+        .unwrap();
+
+    let index = list_run_index(&org, &runs, "dash-1", "w1", 2).unwrap();
+    assert_eq!(
+        index.iter().map(|run| run.id.as_str()).collect::<Vec<_>>(),
+        vec!["unavailable", "retained"]
+    );
+    assert_eq!(index[0].status, WidgetRunStatus::Timeout);
+    assert_eq!(index[0].alert_fired, Some(true));
+    assert_eq!(index[1].alert_fired, Some(false));
+    assert_eq!(
+        list_run_index(&org, &runs, "dash-1", "w1", 1)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(list_run_index(&org, &runs, "another-board", "w1", 1)
+        .unwrap()
+        .is_empty());
+    assert!(list_run_index(&scope(OTHER_ORG), &runs, "dash-1", "w1", 1)
+        .unwrap()
+        .is_empty());
+
+    // Only the selected detailed report loads payloads; failures stay explicit.
+    assert!(get_run(&org, &runs, "dash-1", "w1", "unavailable").is_err());
+    let retained = get_run(&org, &runs, "dash-1", "w1", "retained").unwrap();
+    assert_eq!(retained.rows[0][0].as_i64(), Some(i64::MAX));
+}
+
 // ── ServerMonitorGrants ─────────────────────────────────────────────────────
 
 #[test]

@@ -42,15 +42,16 @@ pub trait DashboardRunRepository: Send + Sync {
         retention_days: u32,
     ) -> Result<(), DashboardRunsError>;
 
-    /// The stored run rows of this exact dashboard/widget, newest first.
+    /// The stored run summaries of this exact dashboard/widget, newest first.
+    /// Result payloads are read only through the individual run lookup.
     /// Filter by both before applying the limit.
-    fn list_run_rows(
+    fn list_run_index(
         &self,
         scope: &OrganizationScope,
         dashboard_id: &str,
         widget_id: &str,
         limit: u32,
-    ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError>;
+    ) -> Result<Vec<RunIndexEntry>, DashboardRunsError>;
 
     /// One stored run row.
     fn run_row(
@@ -150,23 +151,7 @@ pub fn list_run_index(
     widget_id: &str,
     limit: usize,
 ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
-    store
-        .list_run_rows(scope, dashboard_id, widget_id, limit as u32)?
-        .into_iter()
-        .map(|record| {
-            if record.dashboard_id != dashboard_id || record.widget_id != widget_id {
-                return Err(DashboardRunsError::Db(
-                    "dashboard run index scope mismatch".into(),
-                ));
-            }
-            Ok(RunIndexEntry {
-                id: record.id,
-                started_at: record.started_at,
-                status: parse_status(&record.status).unwrap_or(WidgetRunStatus::Error),
-                alert_fired: record.alert_fired,
-            })
-        })
-        .collect()
+    store.list_run_index(scope, dashboard_id, widget_id, limit as u32)
 }
 
 /// One run of a widget.
@@ -226,13 +211,13 @@ mod tests {
                 .push((scope.organization_id().clone(), run));
             Ok(())
         }
-        fn list_run_rows(
+        fn list_run_index(
             &self,
             scope: &OrganizationScope,
             dashboard_id: &str,
             widget_id: &str,
             limit: u32,
-        ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError> {
+        ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
             Ok(self
                 .rows
                 .lock()
@@ -244,7 +229,12 @@ mod tests {
                         && row.widget_id == widget_id
                 })
                 .take(limit as usize)
-                .map(|(_, row)| row.clone())
+                .map(|(_, row)| RunIndexEntry {
+                    id: row.id.clone(),
+                    started_at: row.started_at.clone(),
+                    status: parse_status(&row.status).unwrap_or(WidgetRunStatus::Error),
+                    alert_fired: row.alert_fired,
+                })
                 .collect())
         }
         fn run_row(

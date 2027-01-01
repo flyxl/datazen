@@ -477,14 +477,14 @@ impl crate::dashboard::runs::DashboardRunRepository for EmptyDashboardRuns {
         unimplemented!("storage_ports_tests 不应读写运行历史")
     }
 
-    fn list_run_rows(
+    fn list_run_index(
         &self,
         _scope: &crate::shared::scope::OrganizationScope,
         _dashboard_id: &str,
         _widget_id: &str,
         _limit: u32,
     ) -> Result<
-        Vec<crate::dashboard::records::WidgetRunRecord>,
+        Vec<crate::dashboard::types::RunIndexEntry>,
         crate::dashboard::runs::DashboardRunsError,
     > {
         unimplemented!("storage_ports_tests 不应读写运行历史")

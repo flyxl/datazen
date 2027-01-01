@@ -31,8 +31,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use datazen::dashboard::records::{DashboardRecord, WidgetRecord, WidgetRunRecord};
 use datazen::dashboard::repository::DashboardRepository;
 use datazen::dashboard::repository::DashboardRepositoryError;
-use datazen::dashboard::runs::{DashboardRunRepository, DashboardRunsError};
-use datazen::dashboard::types::DashboardWorkflowRef;
+use datazen::dashboard::runs::{parse_status, DashboardRunRepository, DashboardRunsError};
+use datazen::dashboard::types::{DashboardWorkflowRef, RunIndexEntry, WidgetRunStatus};
 use datazen::monitor::domain::MonitorGrant;
 use datazen::shared::scope::OrganizationScope;
 
@@ -592,43 +592,53 @@ impl DashboardRunRepository for ServerDashboardRuns {
             })
     }
 
-    fn list_run_rows(
+    fn list_run_index(
         &self,
         scope: &OrganizationScope,
         dashboard_id: &str,
         widget_id: &str,
         limit: u32,
-    ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError> {
-        let rows = self.with_conn(|conn| {
+    ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
+        self.with_conn(|conn| {
             let mut statement = conn
                 .prepare(
-                    "SELECT id, dashboard_id, widget_id, workflow_id, started_at,
-                                finished_at, status, error, row_count, columns_json,
-                                rows_json, variables_json, alert_fired, alert_value
+                    "SELECT dashboard_id, widget_id, id, started_at, status, alert_fired
                          FROM widget_runs
                          WHERE organization_id = ?1 AND dashboard_id = ?2 AND widget_id = ?3
                          ORDER BY started_at DESC
                          LIMIT ?4",
                 )
                 .map_err(runs_backend)?;
-            let iter = statement
-                .query_map(
-                    params![
-                        scope.organization_id().as_str(),
-                        dashboard_id,
-                        widget_id,
-                        limit as i64
-                    ],
-                    map_run_row,
-                )
+            let mut rows = statement
+                .query(params![
+                    scope.organization_id().as_str(),
+                    dashboard_id,
+                    widget_id,
+                    limit as i64
+                ])
                 .map_err(runs_backend)?;
-            let mut rows = Vec::new();
-            for row in iter {
-                rows.push(row.map_err(|error| runs_backend(error.to_string()))?);
+            let mut index = Vec::new();
+            while let Some(row) = rows.next().map_err(runs_backend)? {
+                if row.get::<_, String>(0).map_err(runs_backend)? != dashboard_id
+                    || row.get::<_, String>(1).map_err(runs_backend)? != widget_id
+                {
+                    return Err(DashboardRunsError::Db(
+                        "dashboard run index scope mismatch".into(),
+                    ));
+                }
+                index.push(RunIndexEntry {
+                    id: row.get(2).map_err(runs_backend)?,
+                    started_at: row.get(3).map_err(runs_backend)?,
+                    status: parse_status(&row.get::<_, String>(4).map_err(runs_backend)?)
+                        .unwrap_or(WidgetRunStatus::Error),
+                    alert_fired: row
+                        .get::<_, Option<i32>>(5)
+                        .map_err(runs_backend)?
+                        .map(|n| n != 0),
+                });
             }
-            Ok(rows)
-        })?;
-        Ok(rows)
+            Ok(index)
+        })
     }
 
     fn run_row(
