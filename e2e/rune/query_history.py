@@ -379,13 +379,27 @@ class QueryHistoryJourney:
         query = "SELECT 'a real first history entry' AS marker"
         run = self.replay([
             *query_steps(query), tap(10.2, "query-library-history-toggle"),
-        ], until=12.0, theme=THEME_MODE)
+            tap(12.4, "query-library-history-toggle"),
+        ], until=13.8, theme=THEME_MODE, checkpoints=(9.9, 12.0))
+        before_history, with_history = [json.loads((self.root / f"tree.{i}.json").read_bytes())
+                                        for i in range(2)]
+        if self.artifacts:
+            for i, label in enumerate(("result-before-history", "history-after-first-query")):
+                (self.artifacts / f"{self._testMethodName}-{label}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        # The standalone bottom History deliberately takes the result area.
+        # Require the same real query result both before opening it and after
+        # closing it; the history itself must show the successful statement.
+        for tree in (before_history, run):
+            self.expect_rendered(tree, text="a real first history entry", within="result-workspace")
+        self.assertFalse(visible(run, key="query-history-panel"))
         for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
-            self.expect_rendered(run, key=key_name)
-        self.expect_rendered(run, text="a real first history entry", within="result-workspace")
+            self.expect_rendered(with_history, key=key_name)
+        self.expect_rendered(with_history, text=query, within="query-history-entry-0")
+        self.expect_rendered(with_history, text="Success", within="query-history-entry-0")
         self.assertFalse(any(
             "foreign never shown" in (node.get("text") or "")
-            for node in run["elements"] if not node.get("exiting")
+            for node in with_history["elements"] if not node.get("exiting")
         ))
         stored = json.loads(history.read_text(encoding="utf-8"))
         self.assertIn(foreign, stored)
