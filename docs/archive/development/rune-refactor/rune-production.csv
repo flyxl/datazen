@@ -1,0 +1,1399 @@
+﻿范围,分组（按路径）,模块,工作树源码相对路径,生产行数,返回类型含 El 的函数行,其他函数行,结构体与枚举行,其余行
+Host,Host,live,crates/datazen-rune-host/src/live.rs,6392,0,5402,747,243
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards.rs,1621,0,1502,39,80
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_edit.rs,1093,0,1037,13,43
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/native_query.rs,1063,0,977,60,26
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_widget_history.rs,1057,0,943,74,40
+Host,Host,backend,crates/datazen-rune-host/src/backend.rs,1035,0,941,38,56
+Host,Host,live/legacy_dashboard_report,crates/datazen-rune-host/src/live/legacy_dashboard_report.rs,863,0,751,65,47
+Host,Host,live_sync_child,crates/datazen-rune-host/src/live_sync_child.rs,845,0,638,152,55
+Host,Host,native_kv_string_search,crates/datazen-rune-host/src/native_kv_string_search.rs,821,0,725,61,35
+Host,Host,snippets,crates/datazen-rune-host/src/snippets.rs,821,0,718,57,46
+Host,Host,history,crates/datazen-rune-host/src/history.rs,774,0,725,14,35
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync.rs,746,0,637,46,63
+Host,Host,live_transfer_sql_file,crates/datazen-rune-host/src/live_transfer_sql_file.rs,744,0,684,21,39
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/dashboard_editor.rs,736,0,732,0,4
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_observation.rs,726,0,638,71,17
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync/compare.rs,712,0,633,19,60
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync/apply.rs,687,0,592,27,68
+Host,Host,live_schema_objects,crates/datazen-rune-host/src/live_schema_objects.rs,681,0,623,13,45
+Host,Host,wapp_bridge_sessions,crates/datazen-rune-host/src/wapp_bridge_sessions.rs,677,0,582,48,47
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/dashboard.rs,669,0,666,0,3
+Host,Host,native_ai_chat_tools,crates/datazen-rune-host/src/native_ai_chat_tools.rs,667,0,609,29,29
+Host,Host,native_ai_chat,crates/datazen-rune-host/src/native_ai_chat.rs,659,0,580,30,49
+Host,Host,live_migration_profiles,crates/datazen-rune-host/src/live_migration_profiles/model.rs,651,0,635,5,11
+Host,Host,native_ai_workflow_tools,crates/datazen-rune-host/src/native_ai_workflow_tools.rs,643,0,610,5,28
+Host,Host,live/query_dashboard,crates/datazen-rune-host/src/live/query_dashboard.rs,638,0,589,19,30
+Host,Host,live_database_transfer,crates/datazen-rune-host/src/live_database_transfer/plan.rs,629,0,568,21,40
+Host,Host,wapp_pages,crates/datazen-rune-host/src/wapp_pages.rs,616,28,522,26,40
+Host,Host,live_database_transfer,crates/datazen-rune-host/src/live_database_transfer/execution.rs,614,0,576,5,33
+Host,Host,live/retained_table_time_display_port,crates/datazen-rune-host/src/live/retained_table_time_display_port.rs,609,0,549,34,26
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/preferences.rs,604,0,581,0,23
+Host,Host,native_kv,crates/datazen-rune-host/src/native_kv.rs,599,0,558,12,29
+Host,Host,native_ai_write,crates/datazen-rune-host/src/native_ai_write.rs,588,0,510,31,47
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/pending_query_report.rs,579,0,524,33,22
+Host,Host,live_tunnels,crates/datazen-rune-host/src/live_tunnels.rs,578,0,532,17,29
+Host,Host,live_sql_transfer,crates/datazen-rune-host/src/live_sql_transfer.rs,577,0,546,6,25
+Host,Host,wapp_bridge_runtime,crates/datazen-rune-host/src/wapp_bridge_runtime.rs,575,0,441,80,54
+Host,Host,startup_diagnostics_consent,crates/datazen-rune-host/src/startup_diagnostics_consent.rs,567,0,461,60,46
+Host,Host,live/navigator_objects,crates/datazen-rune-host/src/live/navigator_objects.rs,559,0,539,0,20
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/connection.rs,542,0,538,0,4
+Host,Host,live/report_monitor,crates/datazen-rune-host/src/live/report_monitor/execution.rs,524,0,486,8,30
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/native_chart_config.rs,515,0,489,7,19
+Host,Host,live_table_transaction,crates/datazen-rune-host/src/live_table_transaction.rs,501,0,467,13,21
+Host,Host,ai_memory,crates/datazen-rune-host/src/ai_memory.rs,500,0,470,10,20
+Host,Host,live_transfer,crates/datazen-rune-host/src/live_transfer.rs,497,0,448,14,35
+Host,Host,live_database_transfer,crates/datazen-rune-host/src/live_database_transfer/job_runtime.rs,495,0,455,0,40
+Host,Host,live_query_command,crates/datazen-rune-host/src/live_query_command.rs,474,0,448,15,11
+Host,Host,installed_language_packs,crates/datazen-rune-host/src/installed_language_packs.rs,469,0,451,5,13
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/query.rs,452,0,449,0,3
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/native_widget_edit.rs,421,0,393,14,14
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/ai.rs,410,0,407,0,3
+Host,Host,native_kv_tools,crates/datazen-rune-host/src/native_kv_tools.rs,408,0,376,12,20
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/dashboard_query.rs,402,0,398,0,4
+Host,Host,jobs,crates/datazen-rune-host/src/jobs.rs,401,0,368,16,17
+Host,Host,native_mcp,crates/datazen-rune-host/src/native_mcp/writes.rs,395,0,330,29,36
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_edit/step_edit.rs,387,0,382,0,5
+Host,Host,live_sync_child,crates/datazen-rune-host/src/live_sync_child/worker.rs,383,0,366,0,17
+Host,Host,live/create_table,crates/datazen-rune-host/src/live/create_table.rs,381,0,362,0,19
+Host,Host,ai_profiles,crates/datazen-rune-host/src/ai_profiles.rs,372,0,347,5,20
+Host,Host,live_backup_window_port,crates/datazen-rune-host/src/live_backup_window_port.rs,371,0,325,16,30
+Host,Host,native_ai_plugin_tools,crates/datazen-rune-host/src/native_ai_plugin_tools.rs,369,0,346,0,23
+Host,Host,settings,crates/datazen-rune-host/src/settings.rs,366,0,347,3,16
+Host,Host,live/retained_table_time_display,crates/datazen-rune-host/src/live/retained_table_time_display.rs,364,0,278,53,33
+Host,Host,wapp_listing,crates/datazen-rune-host/src/wapp_listing.rs,364,0,314,8,42
+Host,Host,onboarding_sample,crates/datazen-rune-host/src/onboarding_sample.rs,363,0,326,16,21
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/schema.rs,357,0,353,0,4
+Host,Host,live/job_admission,crates/datazen-rune-host/src/live/job_admission.rs,356,0,327,0,29
+Host,Host,live/report_monitor,crates/datazen-rune-host/src/live/report_monitor.rs,352,0,310,14,28
+Host,Host,live_restore,crates/datazen-rune-host/src/live_restore.rs,351,0,300,18,33
+Host,Host,live_schema_deploy,crates/datazen-rune-host/src/live_schema_deploy.rs,349,0,312,8,29
+Host,Host,live/navigator_batch_export,crates/datazen-rune-host/src/live/navigator_batch_export.rs,346,0,303,16,27
+Host,Host,store,crates/datazen-rune-host/src/store/kv_recent.rs,336,0,294,21,21
+Host,Host,history,crates/datazen-rune-host/src/history/query_history_disk.rs,335,0,297,11,27
+Host,Host,live_migration_profiles,crates/datazen-rune-host/src/live_migration_profiles.rs,334,0,308,5,21
+Host,Host,live/grid_export,crates/datazen-rune-host/src/live/grid_export.rs,333,0,289,18,26
+Host,Host,favorites,crates/datazen-rune-host/src/favorites/toolbar_snapshot.rs,331,0,259,38,34
+Host,Host,settings,crates/datazen-rune-host/src/settings/time_display.rs,330,0,255,40,35
+Host,Host,live_csv_import,crates/datazen-rune-host/src/live_csv_import.rs,328,0,303,5,20
+Host,Host,live_tunnels_ssh_agent,crates/datazen-rune-host/src/live_tunnels_ssh_agent.rs,328,0,321,0,7
+Host,Host,main,crates/datazen-rune-host/src/main.rs,324,0,318,0,6
+Host,Host,native_mcp,crates/datazen-rune-host/src/native_mcp.rs,323,0,265,24,34
+Host,Host,live/table_toolbar,crates/datazen-rune-host/src/live/table_toolbar.rs,318,0,291,2,25
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/legacy_report_candidate.rs,317,0,294,9,14
+Host,Host,profile_archive,crates/datazen-rune-host/src/profile_archive/format.rs,315,0,270,7,38
+Host,Host,store,crates/datazen-rune-host/src/store/credentials.rs,312,0,301,0,11
+Host,Host,live/query_script,crates/datazen-rune-host/src/live/query_script.rs,307,0,258,34,15
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/workflow.rs,305,0,302,0,3
+Host,Host,live_query_export,crates/datazen-rune-host/src/live_query_export.rs,302,0,283,7,12
+Host,Host,history_disk,crates/datazen-rune-host/src/history_disk.rs,299,0,270,14,15
+Host,Host,workflow_run_history,crates/datazen-rune-host/src/workflow_run_history/disk.rs,294,0,257,12,25
+Host,Host,favorites,crates/datazen-rune-host/src/favorites.rs,293,0,268,12,13
+Host,Host,store,crates/datazen-rune-host/src/store/connection_edit.rs,279,0,272,0,7
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/sql_workspace.rs,278,0,274,0,4
+Host,Host,settings,crates/datazen-rune-host/src/settings/time_display_linux.rs,276,0,236,21,19
+Host,Host,live/dashboard_sql_add,crates/datazen-rune-host/src/live/dashboard_sql_add.rs,274,0,255,13,6
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/stock_sql_add.rs,263,0,250,8,5
+Host,Host,settings,crates/datazen-rune-host/src/settings/time_display_authority.rs,263,0,205,41,17
+Host,Host,history,crates/datazen-rune-host/src/history/migration_run_support.rs,257,0,238,11,8
+Host,Host,live_tunnels_probe,crates/datazen-rune-host/src/live_tunnels_probe.rs,253,0,224,9,20
+Host,Host,native_kv_collections,crates/datazen-rune-host/src/native_kv_collections.rs,253,0,238,0,15
+Host,Host,workflow_run_history,crates/datazen-rune-host/src/workflow_run_history.rs,251,0,232,4,15
+Host,Host,native_kv_pubsub_groups,crates/datazen-rune-host/src/native_kv_pubsub_groups.rs,250,0,223,14,13
+Host,Host,history,crates/datazen-rune-host/src/history/query_history_disk/toolbar_clear_review.rs,249,0,210,22,17
+Host,Host,live_sql_format,crates/datazen-rune-host/src/live_sql_format.rs,245,0,210,19,16
+Host,Host,live_transfer,crates/datazen-rune-host/src/live_transfer/file_pair.rs,242,0,216,6,20
+Host,Host,live_database_transfer,crates/datazen-rune-host/src/live_database_transfer.rs,241,0,202,14,25
+Host,Host,store,crates/datazen-rune-host/src/store/saved_delete.rs,238,0,215,12,11
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/report_edit.rs,236,0,215,4,17
+Host,Host,live/native_mcp_admin,crates/datazen-rune-host/src/live/native_mcp_admin.rs,235,0,229,0,6
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync/prepare.rs,231,0,184,13,34
+Host,Host,startup_diagnostics_disk,crates/datazen-rune-host/src/startup_diagnostics_disk.rs,229,0,195,16,18
+Host,Host,live/toolbar_clear,crates/datazen-rune-host/src/live/toolbar_clear.rs,225,0,181,17,27
+Host,Host,live_csv_import,crates/datazen-rune-host/src/live_csv_import/formats.rs,225,0,189,12,24
+Host,Host,live/native_locale_refresh,crates/datazen-rune-host/src/live/native_locale_refresh.rs,219,0,165,23,31
+Host,Host,live/report_monitor,crates/datazen-rune-host/src/live/report_monitor/store.rs,218,0,202,7,9
+Host,Host,live_database_transfer,crates/datazen-rune-host/src/live_database_transfer/recovery.rs,216,0,205,0,11
+Host,Host,native_sql_format,crates/datazen-rune-host/src/native_sql_format/worker.rs,216,0,156,26,34
+Host,Host,store,crates/datazen-rune-host/src/store.rs,215,0,168,15,32
+Host,Host,live/native_relation,crates/datazen-rune-host/src/live/native_relation.rs,214,0,194,5,15
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/application.rs,210,0,207,0,3
+Host,Host,live_tunnels_route,crates/datazen-rune-host/src/live_tunnels_route.rs,209,0,191,14,4
+Host,Host,wapp_review,crates/datazen-rune-host/src/wapp_review.rs,206,0,186,10,10
+Host,Host,live/editor_transactions,crates/datazen-rune-host/src/live/editor_transactions.rs,204,0,180,13,11
+Host,Host,store,crates/datazen-rune-host/src/store/folders.rs,204,0,170,20,14
+Host,Host,live_result_write,crates/datazen-rune-host/src/live_result_write.rs,201,0,175,9,17
+Host,Host,native_ai_context_open,crates/datazen-rune-host/src/native_ai_context_open.rs,201,0,155,28,18
+Host,Host,live_sync_recovery,crates/datazen-rune-host/src/live_sync_recovery.rs,200,0,186,0,14
+Host,Host,live_regex,crates/datazen-rune-host/src/live_regex.rs,199,0,160,11,28
+Host,Host,saved_delete_controller,crates/datazen-rune-host/src/saved_delete_controller.rs,199,0,176,16,7
+Host,Host,store,crates/datazen-rune-host/src/store/disk.rs,199,0,184,6,9
+Host,Host,native_sql_format,crates/datazen-rune-host/src/native_sql_format/workflow_port.rs,198,0,166,12,20
+Host,Host,live/index_change,crates/datazen-rune-host/src/live/index_change.rs,197,0,190,0,7
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/localization.rs,197,0,194,0,3
+Host,Host,live/native_locale_refresh,crates/datazen-rune-host/src/live/native_locale_refresh/worker.rs,196,0,146,36,14
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/tunnel.rs,196,0,193,0,3
+Host,Host,live/er_catalog,crates/datazen-rune-host/src/live/er_catalog.rs,195,0,188,0,7
+Host,Host,profile_archive,crates/datazen-rune-host/src/profile_archive/restore.rs,194,0,179,0,15
+Host,Host,native_ai_chat_turn,crates/datazen-rune-host/src/native_ai_chat_turn.rs,192,0,172,0,20
+Host,Host,live/retained_kv,crates/datazen-rune-host/src/live/retained_kv.rs,191,0,174,4,13
+Host,Host,profile_archive,crates/datazen-rune-host/src/profile_archive.rs,190,0,163,11,16
+Host,Host,native_mcp_client,crates/datazen-rune-host/src/native_mcp_client.rs,186,0,163,8,15
+Host,Host,logging,crates/datazen-rune-host/src/logging.rs,184,0,172,5,7
+Host,Host,live/kv_recent,crates/datazen-rune-host/src/live/kv_recent.rs,182,0,141,29,12
+Host,Host,store,crates/datazen-rune-host/src/store/record.rs,180,0,163,7,10
+Host,Host,live_sync,crates/datazen-rune-host/src/live_sync.rs,176,0,153,4,19
+Host,Host,native_approval_bridge,crates/datazen-rune-host/src/native_approval_bridge.rs,176,0,133,20,23
+Host,Host,secrets,crates/datazen-rune-host/src/secrets.rs,175,0,165,5,5
+Host,Host,first_run,crates/datazen-rune-host/src/first_run/import_dbx.rs,172,0,146,7,19
+Host,Host,live/native_drop,crates/datazen-rune-host/src/live/native_drop.rs,171,0,143,11,17
+Host,Host,native_ai_context_files,crates/datazen-rune-host/src/native_ai_context_files.rs,170,0,164,0,6
+Host,Host,live/column_change,crates/datazen-rune-host/src/live/column_change.rs,169,0,159,4,6
+Host,Host,native_ai_context_approval,crates/datazen-rune-host/src/native_ai_context_approval.rs,169,0,136,7,26
+Host,Host,live/native_admin_create,crates/datazen-rune-host/src/live/native_admin_create.rs,167,0,147,0,20
+Host,Host,live/native_driver_settings,crates/datazen-rune-host/src/live/native_driver_settings.rs,165,0,156,5,4
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync/read_side.rs,165,0,145,8,12
+Host,Host,history,crates/datazen-rune-host/src/history/combined_retention_worker.rs,162,0,135,11,16
+Host,Host,live_transfer,crates/datazen-rune-host/src/live_transfer/support.rs,160,0,142,5,13
+Host,Host,store,crates/datazen-rune-host/src/store/tunnel_dependencies.rs,154,0,140,7,7
+Host,Host,jobs,crates/datazen-rune-host/src/jobs/server_backup.rs,152,0,108,18,26
+Host,Host,settings,crates/datazen-rune-host/src/settings/mcp_stdio_edit.rs,151,0,141,0,10
+Host,Host,live/query_catalog_refresh,crates/datazen-rune-host/src/live/query_catalog_refresh.rs,150,0,142,5,3
+Host,Host,saved_object_filter_controller,crates/datazen-rune-host/src/saved_object_filter_controller.rs,150,0,128,10,12
+Host,Host,first_run,crates/datazen-rune-host/src/first_run/fs.rs,148,0,115,11,22
+Host,Host,history,crates/datazen-rune-host/src/history/toolbar_search.rs,148,0,129,6,13
+Host,Host,live/connection_draft,crates/datazen-rune-host/src/live/connection_draft.rs,147,0,138,4,5
+Host,Host,store,crates/datazen-rune-host/src/store/tunnel_unbind.rs,146,0,123,9,14
+Host,Host,live/workflow_host,crates/datazen-rune-host/src/live/workflow_host.rs,142,0,124,4,14
+Host,Host,live_table_targets,crates/datazen-rune-host/src/live_table_targets.rs,139,0,115,18,6
+Host,Host,store,crates/datazen-rune-host/src/store/saved_delete/object_filter.rs,139,0,119,6,14
+Host,Host,live_reference_preview,crates/datazen-rune-host/src/live_reference_preview.rs,135,0,129,0,6
+Host,Host,live_data_sync_explain,crates/datazen-rune-host/src/live_data_sync_explain.rs,134,0,110,5,19
+Host,Host,native_sql_format,crates/datazen-rune-host/src/native_sql_format/workflow.rs,134,0,102,16,16
+Host,Host,live_transfer,crates/datazen-rune-host/src/live_transfer/insert.rs,132,0,103,11,18
+Host,Host,live_query_tool_metadata,crates/datazen-rune-host/src/live_query_tool_metadata.rs,131,0,123,0,8
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/legacy_report_title.rs,130,0,103,9,18
+Host,Host,live/value_presentation_settings,crates/datazen-rune-host/src/live/value_presentation_settings.rs,129,0,126,0,3
+Host,Host,live/bound_structure,crates/datazen-rune-host/src/live/bound_structure.rs,128,0,124,0,4
+Host,Host,ai_profiles,crates/datazen-rune-host/src/ai_profiles/model_actions.rs,122,0,74,45,3
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/backup.rs,120,0,116,0,4
+Host,Host,live_tunnels_websocket,crates/datazen-rune-host/src/live_tunnels_websocket.rs,120,0,116,0,4
+Host,Host,live/native_ai_workflow_tool_settings,crates/datazen-rune-host/src/live/native_ai_workflow_tool_settings.rs,116,0,109,0,7
+Host,Host,live_transfer_scope,crates/datazen-rune-host/src/live_transfer_scope.rs,115,0,106,0,9
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/connection_impact.rs,112,0,106,0,6
+Host,Host,live/folder_port,crates/datazen-rune-host/src/live/folder_port.rs,112,0,100,4,8
+Host,Host,live/sql_jobs,crates/datazen-rune-host/src/live/sql_jobs.rs,106,0,81,12,13
+Host,Host,lib,crates/datazen-rune-host/src/lib.rs,105,0,33,0,72
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/table.rs,105,0,102,0,3
+Host,Host,live_sql_transfer,crates/datazen-rune-host/src/live_sql_transfer/side.rs,103,0,92,6,5
+Host,Host,native_ai_chat_agent_provider,crates/datazen-rune-host/src/native_ai_chat_agent_provider.rs,103,0,100,0,3
+Host,Host,native_ai_chat_support,crates/datazen-rune-host/src/native_ai_chat_support.rs,100,0,93,0,7
+Host,Host,store,crates/datazen-rune-host/src/store/inline_tunnel_credentials.rs,98,0,89,0,9
+Host,Host,history,crates/datazen-rune-host/src/history/query_retention_worker.rs,97,0,77,10,10
+Host,Host,binary_file_save,crates/datazen-rune-host/src/binary_file_save.rs,96,0,80,0,16
+Host,Host,live/column_stats,crates/datazen-rune-host/src/live/column_stats.rs,95,0,85,0,10
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_transaction_lock.rs,94,0,70,10,14
+Host,Host,first_run,crates/datazen-rune-host/src/first_run/sample_publish.rs,94,0,80,5,9
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/writer_gate.rs,92,0,81,6,5
+Host,Host,ai_profiles,crates/datazen-rune-host/src/ai_profiles/official_catalog.rs,91,0,73,1,17
+Host,Host,first_run,crates/datazen-rune-host/src/first_run.rs,91,0,75,5,11
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/mcp.rs,91,0,88,0,3
+Host,Host,store,crates/datazen-rune-host/src/store/folders/navigator.rs,91,0,86,0,5
+Host,Host,first_run,crates/datazen-rune-host/src/first_run/seed_seal.rs,89,0,63,10,16
+Host,Host,native_mcp_consent,crates/datazen-rune-host/src/native_mcp_consent.rs,89,0,84,0,5
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_projection_recipe.rs,88,0,81,7,0
+Host,Host,live_tunnels_delete,crates/datazen-rune-host/src/live_tunnels_delete.rs,87,0,82,0,5
+Host,Host,native_ai_context_portal,crates/datazen-rune-host/src/native_ai_context_portal.rs,86,0,72,7,7
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/extension.rs,84,0,81,0,3
+Host,Host,wapp_action,crates/datazen-rune-host/src/wapp_action.rs,83,0,70,2,11
+Host,Host,live/navigator_values,crates/datazen-rune-host/src/live/navigator_values.rs,81,0,72,0,9
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/export.rs,81,0,78,0,3
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/native_delete.rs,80,0,72,0,8
+Host,Host,live/connection_share_import,crates/datazen-rune-host/src/live/connection_share_import.rs,78,0,66,4,8
+Host,Host,live_prompts,crates/datazen-rune-host/src/live_prompts.rs,77,0,69,0,8
+Host,Host,native_mcp_stdio,crates/datazen-rune-host/src/native_mcp_stdio.rs,76,0,71,0,5
+Host,Host,store,crates/datazen-rune-host/src/store/connection_rename.rs,74,0,63,6,5
+Host,Host,live/driver_catalog,crates/datazen-rune-host/src/live/driver_catalog.rs,73,0,56,11,6
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/key_value.rs,73,0,70,0,3
+Host,Host,live/shortcut_reset,crates/datazen-rune-host/src/live/shortcut_reset.rs,71,0,65,0,6
+Host,Host,live/connection_share_export,crates/datazen-rune-host/src/live/connection_share_export.rs,68,0,58,4,6
+Host,Host,native_ai_mcp_broker,crates/datazen-rune-host/src/native_ai_mcp_broker.rs,67,0,55,4,8
+Host,Host,binary_file_save,crates/datazen-rune-host/src/binary_file_save/macos.rs,66,0,54,5,7
+Host,Host,live/fk_prediction,crates/datazen-rune-host/src/live/fk_prediction.rs,65,0,56,0,9
+Host,Host,live/inline_tunnel,crates/datazen-rune-host/src/live/inline_tunnel.rs,61,0,59,0,2
+Host,Host,dashboards,crates/datazen-rune-host/src/dashboards/workflow_widget_lifetime.rs,60,0,52,2,6
+Host,Host,tray,crates/datazen-rune-host/src/tray.rs,60,0,59,0,1
+Host,Host,settings,crates/datazen-rune-host/src/settings/skill_inventory.rs,59,0,57,0,2
+Host,Host,dropped_sql,crates/datazen-rune-host/src/dropped_sql.rs,58,0,54,0,4
+Host,Host,live/saved_delete,crates/datazen-rune-host/src/live/saved_delete.rs,58,0,55,0,3
+Host,Host,native_ai_context_selected_dir,crates/datazen-rune-host/src/native_ai_context_selected_dir.rs,57,0,40,4,13
+Host,Host,startup_file_logging,crates/datazen-rune-host/src/startup_file_logging.rs,57,0,50,0,7
+Host,Host,live_data_sync,crates/datazen-rune-host/src/live_data_sync/scope.rs,53,0,37,10,6
+Host,Host,native_kv_overview_big_keys,crates/datazen-rune-host/src/native_kv_overview_big_keys.rs,48,0,38,0,10
+Host,Host,history,crates/datazen-rune-host/src/history/query_history_disk/writer.rs,47,0,37,1,9
+Host,Host,backend,crates/datazen-rune-host/src/backend/profile_review.rs,46,0,33,5,8
+Host,Host,live/native_close_database,crates/datazen-rune-host/src/live/native_close_database.rs,46,0,34,0,12
+Host,Host,ai_profiles,crates/datazen-rune-host/src/ai_profiles/model_actions/transport.rs,44,0,29,1,14
+Host,Host,backend,crates/datazen-rune-host/src/backend/fresh_profile.rs,44,0,40,0,4
+Host,Host,backend,crates/datazen-rune-host/src/backend/query_read_only_receipts.rs,44,0,34,2,8
+Host,Host,wapp_bridge_receipt,crates/datazen-rune-host/src/wapp_bridge_receipt.rs,44,0,33,4,7
+Host,Host,native_sql_format,crates/datazen-rune-host/src/native_sql_format/mod.rs,42,0,34,0,8
+Host,Host,live_chart_export,crates/datazen-rune-host/src/live_chart_export.rs,40,0,37,0,3
+Host,Host,native_kv_members,crates/datazen-rune-host/src/native_kv_members.rs,37,0,33,0,4
+Host,Host,first_run,crates/datazen-rune-host/src/first_run/sample.rs,36,0,27,0,9
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/transfer.rs,36,0,33,0,3
+Host,Host,live/preferences,crates/datazen-rune-host/src/live/preferences.rs,36,0,16,0,20
+Host,Host,native_kv_hash,crates/datazen-rune-host/src/native_kv_hash.rs,35,0,31,0,4
+Host,Host,live/binary_cell_file,crates/datazen-rune-host/src/live/binary_cell_file.rs,34,0,32,0,2
+Host,Host,store,crates/datazen-rune-host/src/store/driver_metadata.rs,31,0,25,0,6
+Host,Host,native_ai_context_directory,crates/datazen-rune-host/src/native_ai_context_directory.rs,29,0,19,0,10
+Host,Host,live/ports,crates/datazen-rune-host/src/live/ports/mod.rs,21,0,0,0,21
+Host,Host,native_kv_stream_groups,crates/datazen-rune-host/src/native_kv_stream_groups.rs,19,0,15,0,4
+UI API,UI API,lib,crates/datazen-ui-api/src/lib.rs,1880,0,227,949,704
+UI API,UI API,memory_workspace,crates/datazen-ui-api/src/memory_workspace/operations.rs,701,0,698,0,3
+UI API,UI API,native_kv,crates/datazen-ui-api/src/native_kv.rs,665,0,159,461,45
+UI API,UI API,adapter_messages,crates/datazen-ui-api/src/adapter_messages.rs,622,0,0,621,1
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/machine.rs,530,0,506,5,19
+UI API,UI API,ai_query_actions,crates/datazen-ui-api/src/ai_query_actions/sanitize.rs,522,0,442,0,80
+UI API,UI API,filter_expression,crates/datazen-ui-api/src/filter_expression/parse.rs,506,0,457,40,9
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/predict_relations/mod.rs,474,0,397,52,25
+UI API,UI API,sql_bind_params,crates/datazen-ui-api/src/sql_bind_params/mod.rs,430,0,417,8,5
+UI API,UI API,connection_types,crates/datazen-ui-api/src/connection_types.rs,404,0,15,311,78
+UI API,UI API,dashboard_types,crates/datazen-ui-api/src/dashboard_types.rs,381,0,93,210,78
+UI API,UI API,sql_completion_context,crates/datazen-ui-api/src/sql_completion_context/keywords.rs,378,0,344,0,34
+UI API,UI API,export_format,crates/datazen-ui-api/src/export_format/format.rs,354,0,323,0,31
+UI API,UI API,dangerous_sql,crates/datazen-ui-api/src/dangerous_sql/rules.rs,330,0,323,5,2
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/chat.rs,324,0,37,268,19
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/normalize.rs,319,0,199,11,109
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/memory.rs,298,0,23,192,83
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/csv.rs,296,0,279,12,5
+UI API,UI API,table_sql_actions,crates/datazen-ui-api/src/table_sql_actions/mod.rs,289,0,210,46,33
+UI API,UI API,native_transfer,crates/datazen-ui-api/src/native_transfer.rs,281,0,36,226,19
+UI API,UI API,types,crates/datazen-ui-api/src/types/query.rs,280,0,73,155,52
+UI API,UI API,memory_workspace,crates/datazen-ui-api/src/memory_workspace/mod.rs,270,0,218,38,14
+UI API,UI API,database_types,crates/datazen-ui-api/src/database_types.rs,268,0,174,39,55
+UI API,UI API,theme_editor_colors,crates/datazen-ui-api/src/theme_editor_colors/presets.rs,268,0,25,11,232
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/protocol.rs,258,0,142,69,47
+UI API,UI API,ai_query_actions,crates/datazen-ui-api/src/ai_query_actions/context.rs,254,0,245,0,9
+UI API,UI API,keymap,crates/datazen-ui-api/src/keymap.rs,250,0,165,11,74
+UI API,UI API,ai_query_actions,crates/datazen-ui-api/src/ai_query_actions/types.rs,245,0,69,156,20
+UI API,UI API,ai_query_actions,crates/datazen-ui-api/src/ai_query_actions/actions.rs,239,0,224,0,15
+UI API,UI API,grid_clipboard,crates/datazen-ui-api/src/grid_clipboard/mod.rs,234,0,213,18,3
+UI API,UI API,types,crates/datazen-ui-api/src/types/workflow.rs,232,0,0,190,42
+UI API,UI API,dangerous_sql,crates/datazen-ui-api/src/dangerous_sql/scanner.rs,231,0,230,0,1
+UI API,UI API,native_migration_profiles,crates/datazen-ui-api/src/native_migration_profiles.rs,208,0,50,146,12
+UI API,UI API,extract_sql,crates/datazen-ui-api/src/extract_sql/scan.rs,202,0,145,0,57
+UI API,UI API,backup_progress,crates/datazen-ui-api/src/backup_progress.rs,200,0,163,11,26
+UI API,UI API,cell_types,crates/datazen-ui-api/src/cell_types.rs,196,0,89,36,71
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/dashboard.rs,195,0,0,0,195
+UI API,UI API,query_execution_risk,crates/datazen-ui-api/src/query_execution_risk.rs,194,0,117,50,27
+UI API,UI API,sql_generator,crates/datazen-ui-api/src/sql_generator.rs,193,0,171,7,15
+UI API,UI API,ai_providers,crates/datazen-ui-api/src/ai_providers.rs,192,0,155,0,37
+UI API,UI API,connection_share_error,crates/datazen-ui-api/src/connection_share_error.rs,181,0,140,12,29
+UI API,UI API,native_query_regex,crates/datazen-ui-api/src/native_query_regex.rs,181,0,109,56,16
+UI API,UI API,sql_bind_params,crates/datazen-ui-api/src/sql_bind_params/types.rs,181,0,105,47,29
+UI API,UI API,types,crates/datazen-ui-api/src/types/client_settings.rs,178,0,23,70,85
+UI API,UI API,schema_changing_sql,crates/datazen-ui-api/src/schema_changing_sql.rs,174,0,164,10,0
+UI API,UI API,server_status_trends,crates/datazen-ui-api/src/server_status_trends/history.rs,172,0,147,0,25
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/providers.rs,169,0,22,114,33
+UI API,UI API,native_navigator_objects,crates/datazen-ui-api/src/native_navigator_objects.rs,164,0,5,153,6
+UI API,UI API,native_sql_format,crates/datazen-ui-api/src/native_sql_format.rs,164,0,105,47,12
+UI API,UI API,object_filter,crates/datazen-ui-api/src/object_filter.rs,163,0,126,15,22
+UI API,UI API,ai_memory_patterns,crates/datazen-ui-api/src/ai_memory_patterns.rs,162,0,96,35,31
+UI API,UI API,ai_store_types,crates/datazen-ui-api/src/ai_store_types.rs,158,0,0,113,45
+UI API,UI API,sql_completion_context,crates/datazen-ui-api/src/sql_completion_context/filter.rs,158,0,71,19,68
+UI API,UI API,types,crates/datazen-ui-api/src/types/wapp.rs,158,0,9,144,5
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/connection.rs,152,0,0,0,152
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/from_er_catalog.rs,150,0,147,0,3
+UI API,UI API,chart_types,crates/datazen-ui-api/src/chart_types.rs,147,0,35,50,62
+UI API,UI API,dangerous_sql,crates/datazen-ui-api/src/dangerous_sql/types.rs,147,0,0,67,80
+UI API,UI API,table_schema_for_sql,crates/datazen-ui-api/src/table_schema_for_sql/mod.rs,141,0,102,28,11
+UI API,UI API,settings_store,crates/datazen-ui-api/src/settings_store/normalize.rs,140,0,135,0,5
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/preferences.rs,139,0,0,0,139
+UI API,UI API,native_database_transfer,crates/datazen-ui-api/src/native_database_transfer.rs,134,0,0,131,3
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/types.rs,133,0,41,53,39
+UI API,UI API,connection_views,crates/datazen-ui-api/src/connection_views.rs,132,0,19,53,60
+UI API,UI API,sql_function_registry,crates/datazen-ui-api/src/sql_function_registry/mod.rs,130,0,92,26,12
+UI API,UI API,diff_detail,crates/datazen-ui-api/src/diff_detail/selection.rs,129,0,110,15,4
+UI API,UI API,native_saved_object_filter,crates/datazen-ui-api/src/native_saved_object_filter.rs,129,0,57,53,19
+UI API,UI API,native_dashboard_widget_edit,crates/datazen-ui-api/src/native_dashboard_widget_edit.rs,128,0,11,113,4
+UI API,UI API,native_data_sync,crates/datazen-ui-api/src/native_data_sync.rs,128,0,0,121,7
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/ai.rs,127,0,0,0,127
+UI API,UI API,sql_format,crates/datazen-ui-api/src/sql_format/mod.rs,126,0,85,24,17
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/schema.rs,124,0,0,0,124
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/validation.rs,124,0,99,21,4
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/query.rs,123,0,0,0,123
+UI API,UI API,native_csv_import,crates/datazen-ui-api/src/native_csv_import.rs,121,0,17,64,40
+UI API,UI API,query_error_chat_prompt,crates/datazen-ui-api/src/query_error_chat_prompt.rs,121,0,88,17,16
+UI API,UI API,native_schema_config,crates/datazen-ui-api/src/native_schema_config.rs,120,0,84,29,7
+UI API,UI API,filter_expression,crates/datazen-ui-api/src/filter_expression/eval.rs,117,0,111,0,6
+UI API,UI API,native_legacy_snippets,crates/datazen-ui-api/src/native_legacy_snippets.rs,116,0,61,51,4
+UI API,UI API,native_saved_tunnels,crates/datazen-ui-api/src/native_saved_tunnels.rs,116,0,0,115,1
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/dashboard_query.rs,114,0,0,0,114
+UI API,UI API,named_views,crates/datazen-ui-api/src/named_views/export.rs,112,0,110,0,2
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/skills.rs,110,0,60,33,17
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/dashboard_editor.rs,110,0,0,0,110
+UI API,UI API,native_query_regex,crates/datazen-ui-api/src/native_query_regex/projection.rs,109,0,96,9,4
+UI API,UI API,base64,crates/datazen-ui-api/src/base64.rs,107,0,95,5,7
+UI API,UI API,data_sync_bars,crates/datazen-ui-api/src/data_sync_bars/execute.rs,107,0,47,33,27
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/mod.rs,105,0,0,0,105
+UI API,UI API,server_status_trends,crates/datazen-ui-api/src/server_status_trends/types.rs,105,0,20,40,45
+UI API,UI API,types,crates/datazen-ui-api/src/types/mod.rs,105,0,0,0,105
+UI API,UI API,native_workflow_edit,crates/datazen-ui-api/src/native_workflow_edit.rs,103,0,30,65,8
+UI API,UI API,dashboard_types,crates/datazen-ui-api/src/dashboard_types/display.rs,100,0,55,7,38
+UI API,UI API,native_column_stats,crates/datazen-ui-api/src/native_column_stats.rs,99,0,58,11,30
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/related_tables.rs,99,0,80,12,7
+UI API,UI API,native_schema_deploy,crates/datazen-ui-api/src/native_schema_deploy.rs,98,0,0,97,1
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/state.rs,98,0,41,47,10
+UI API,UI API,native_table_time_display,crates/datazen-ui-api/src/native_table_time_display.rs,97,0,12,77,8
+UI API,UI API,theme_pack_apply,crates/datazen-ui-api/src/theme_pack_apply/css.rs,96,0,95,0,1
+UI API,UI API,diff_detail,crates/datazen-ui-api/src/diff_detail/paging.rs,95,0,94,0,1
+UI API,UI API,data_sync_bars,crates/datazen-ui-api/src/data_sync_bars/endpoints.rs,94,0,46,20,28
+UI API,UI API,metadata,crates/datazen-ui-api/src/metadata/batch.rs,94,0,73,16,5
+UI API,UI API,tabs,crates/datazen-ui-api/src/tabs.rs,94,0,72,18,4
+UI API,UI API,metadata,crates/datazen-ui-api/src/metadata/identity.rs,93,0,71,18,4
+UI API,UI API,theme_pack_apply,crates/datazen-ui-api/src/theme_pack_apply/apply.rs,92,0,55,26,11
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/write.rs,91,0,6,72,13
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/xlsx.rs,90,0,77,5,8
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/tunnel.rs,90,0,0,0,90
+UI API,UI API,settings_store,crates/datazen-ui-api/src/settings_store/flows.rs,90,0,80,5,5
+UI API,UI API,metadata,crates/datazen-ui-api/src/metadata/temporary_results.rs,89,0,57,31,1
+UI API,UI API,native_batch_export,crates/datazen-ui-api/src/native_batch_export.rs,88,0,37,43,8
+UI API,UI API,native_dashboard_layout,crates/datazen-ui-api/src/native_dashboard_layout.rs,86,0,63,21,2
+UI API,UI API,types,crates/datazen-ui-api/src/types/sync_diff.rs,85,0,0,63,22
+UI API,UI API,dangerous_sql,crates/datazen-ui-api/src/dangerous_sql/mod.rs,83,0,69,0,14
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/from_table_schema.rs,83,0,57,23,3
+UI API,UI API,filter_expression,crates/datazen-ui-api/src/filter_expression/types.rs,82,0,27,35,20
+UI API,UI API,named_views,crates/datazen-ui-api/src/named_views/types.rs,82,0,19,57,6
+UI API,UI API,types,crates/datazen-ui-api/src/types/mcp.rs,82,0,6,45,31
+UI API,UI API,sql_transaction_guard,crates/datazen-ui-api/src/sql_transaction_guard.rs,81,0,74,7,0
+UI API,UI API,filter_types,crates/datazen-ui-api/src/filter_types.rs,80,0,0,10,70
+UI API,UI API,types,crates/datazen-ui-api/src/types/table_settings.rs,80,0,36,0,44
+UI API,UI API,ai_draft_bridge,crates/datazen-ui-api/src/ai_draft_bridge.rs,78,0,25,19,34
+UI API,UI API,data_sync_run_state,crates/datazen-ui-api/src/data_sync_run_state.rs,77,0,21,28,28
+UI API,UI API,native_dashboard_workflow_widget,crates/datazen-ui-api/src/native_dashboard_workflow_widget.rs,76,0,4,70,2
+UI API,UI API,native_saved_delete,crates/datazen-ui-api/src/native_saved_delete.rs,76,0,20,49,7
+UI API,UI API,diff_detail,crates/datazen-ui-api/src/diff_detail/types.rs,73,0,32,24,17
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/workflow.rs,73,0,0,0,73
+UI API,UI API,named_views,crates/datazen-ui-api/src/named_views/names.rs,72,0,65,1,6
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/sql_workspace.rs,71,0,0,0,71
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/predict_relations/types.rs,71,0,20,47,4
+UI API,UI API,types,crates/datazen-ui-api/src/types/app_settings.rs,71,0,10,42,19
+UI API,UI API,native_prompts,crates/datazen-ui-api/src/native_prompts.rs,70,0,0,69,1
+UI API,UI API,theme_tokens,crates/datazen-ui-api/src/theme_tokens.rs,69,0,16,10,43
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/json.rs,68,0,65,0,3
+UI API,UI API,native_transfer_scope,crates/datazen-ui-api/src/native_transfer_scope.rs,68,0,6,57,5
+UI API,UI API,export_format,crates/datazen-ui-api/src/export_format/types.rs,67,0,17,42,8
+UI API,UI API,native_connection_folders,crates/datazen-ui-api/src/native_connection_folders.rs,67,0,0,50,17
+UI API,UI API,any_column_filter,crates/datazen-ui-api/src/any_column_filter.rs,66,0,50,11,5
+UI API,UI API,export_data,crates/datazen-ui-api/src/export_data.rs,65,0,18,0,47
+UI API,UI API,sql_function_registry,crates/datazen-ui-api/src/sql_function_registry/common.rs,65,0,60,0,5
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/mod.rs,64,0,0,0,64
+UI API,UI API,docs_urls,crates/datazen-ui-api/src/docs_urls.rs,63,0,45,0,18
+UI API,UI API,driver_capabilities,crates/datazen-ui-api/src/driver_capabilities.rs,61,0,47,5,9
+UI API,UI API,native_er_catalog,crates/datazen-ui-api/src/native_er_catalog.rs,61,0,0,59,2
+UI API,UI API,toolbar_query_history_clear,crates/datazen-ui-api/src/toolbar_query_history_clear.rs,61,0,17,35,9
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/backup.rs,60,0,0,0,60
+UI API,UI API,theme_pack_apply,crates/datazen-ui-api/src/theme_pack_apply/ids.rs,60,0,48,0,12
+UI API,UI API,language_pack_runtime,crates/datazen-ui-api/src/language_pack_runtime.rs,59,0,33,24,2
+UI API,UI API,native_ai_profiles,crates/datazen-ui-api/src/native_ai_profiles.rs,59,0,0,53,6
+UI API,UI API,native_query_retention,crates/datazen-ui-api/src/native_query_retention.rs,59,0,6,49,4
+UI API,UI API,native_query_tool_metadata,crates/datazen-ui-api/src/native_query_tool_metadata.rs,59,0,0,57,2
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/application.rs,59,0,0,0,59
+UI API,UI API,server_status_trends,crates/datazen-ui-api/src/server_status_trends/time_axis.rs,59,0,51,0,8
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/mcp.rs,58,0,0,0,58
+UI API,UI API,sql_completion_context,crates/datazen-ui-api/src/sql_completion_context/mod.rs,58,0,47,0,11
+UI API,UI API,native_dashboard_integer_table,crates/datazen-ui-api/src/native_dashboard_integer_table.rs,57,0,16,33,8
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/localization.rs,57,0,0,0,57
+UI API,UI API,types,crates/datazen-ui-api/src/types/driver_commands.rs,56,0,0,33,23
+UI API,UI API,named_views,crates/datazen-ui-api/src/named_views/view.rs,55,0,47,6,2
+UI API,UI API,server_status_trends,crates/datazen-ui-api/src/server_status_trends/format.rs,55,0,52,0,3
+UI API,UI API,demo_adapter,crates/datazen-ui-api/src/demo_adapter.rs,54,0,37,5,12
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/table.rs,54,0,0,0,54
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/transfer.rs,54,0,0,0,54
+UI API,UI API,keyset_types,crates/datazen-ui-api/src/keyset_types.rs,53,0,0,29,24
+UI API,UI API,extract_sql,crates/datazen-ui-api/src/extract_sql/mod.rs,52,0,50,0,2
+UI API,UI API,native_installed_language_packs,crates/datazen-ui-api/src/native_installed_language_packs.rs,51,0,0,51,0
+UI API,UI API,native_mcp_inventory,crates/datazen-ui-api/src/native_mcp_inventory.rs,48,0,0,48,0
+UI API,UI API,mcp_types,crates/datazen-ui-api/src/mcp_types.rs,47,0,9,33,5
+UI API,UI API,data_table_bits,crates/datazen-ui-api/src/data_table_bits/grid_clipboard_bridge.rs,45,0,15,17,13
+UI API,UI API,types,crates/datazen-ui-api/src/types/table_data.rs,45,0,0,41,4
+UI API,UI API,native_reference_preview,crates/datazen-ui-api/src/native_reference_preview.rs,44,0,8,34,2
+UI API,UI API,settings_store,crates/datazen-ui-api/src/settings_store/mod.rs,44,0,0,0,44
+UI API,UI API,dismiss_prefs,crates/datazen-ui-api/src/dismiss_prefs.rs,43,0,30,5,8
+UI API,UI API,any_column_filter,crates/datazen-ui-api/src/any_column_filter/scope.rs,42,0,25,12,5
+UI API,UI API,native_bound_structure,crates/datazen-ui-api/src/native_bound_structure.rs,42,0,26,14,2
+UI API,UI API,connection_draft,crates/datazen-ui-api/src/connection_draft.rs,41,0,30,9,2
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/encoding.rs,41,0,32,2,7
+UI API,UI API,native_create_table,crates/datazen-ui-api/src/native_create_table.rs,41,0,0,39,2
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/routes.rs,41,0,9,0,32
+UI API,UI API,native_approvals,crates/datazen-ui-api/src/native_approvals.rs,40,0,0,30,10
+UI API,UI API,native_dashboard_sql_add,crates/datazen-ui-api/src/native_dashboard_sql_add.rs,40,0,4,34,2
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/export.rs,40,0,0,0,40
+UI API,UI API,theme_pack_apply,crates/datazen-ui-api/src/theme_pack_apply/assets.rs,40,0,37,0,3
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/analysis.rs,38,0,0,28,10
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/sql.rs,38,0,35,0,3
+UI API,UI API,selection_actions,crates/datazen-ui-api/src/selection_actions/mod.rs,38,0,25,10,3
+UI API,UI API,types,crates/datazen-ui-api/src/types/theme.rs,38,0,25,0,13
+UI API,UI API,data_table_bits,crates/datazen-ui-api/src/data_table_bits/mod.rs,37,0,0,6,31
+UI API,UI API,import_data,crates/datazen-ui-api/src/import_data/mod.rs,37,0,20,0,17
+UI API,UI API,ai_types,crates/datazen-ui-api/src/ai_types/mod.rs,36,0,0,0,36
+UI API,UI API,epoch_time,crates/datazen-ui-api/src/epoch_time.rs,36,0,36,0,0
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/extension.rs,36,0,0,0,36
+UI API,UI API,context_items,crates/datazen-ui-api/src/context_items.rs,35,0,16,19,0
+UI API,UI API,types,crates/datazen-ui-api/src/types/driver_sdk.rs,34,0,0,23,11
+UI API,UI API,sql_completions,crates/datazen-ui-api/src/sql_completions.rs,32,0,21,6,5
+UI API,UI API,import_connection_file,crates/datazen-ui-api/src/import_connection_file.rs,30,0,23,0,7
+UI API,UI API,memory_workspace,crates/datazen-ui-api/src/memory_workspace/table_draft.rs,30,0,22,4,4
+UI API,UI API,row_count_strategy,crates/datazen-ui-api/src/row_count_strategy.rs,29,0,23,5,1
+UI API,UI API,job_state,crates/datazen-ui-api/src/job_state.rs,26,0,14,0,12
+UI API,UI API,native_combined_retention,crates/datazen-ui-api/src/native_combined_retention.rs,26,0,0,25,1
+UI API,UI API,ports,crates/datazen-ui-api/src/ports/key_value.rs,26,0,0,0,26
+UI API,UI API,wapp_bridge,crates/datazen-ui-api/src/wapp_bridge/host.rs,26,0,0,0,26
+UI API,UI API,ai_session_types,crates/datazen-ui-api/src/ai_session_types.rs,25,0,18,5,2
+UI API,UI API,export_format,crates/datazen-ui-api/src/export_format/filename.rs,25,0,24,0,1
+UI API,UI API,native_legacy_dashboard_report,crates/datazen-ui-api/src/native_legacy_dashboard_report.rs,25,0,0,25,0
+UI API,UI API,native_connection_import,crates/datazen-ui-api/src/native_connection_import.rs,24,0,0,23,1
+UI API,UI API,native_sql_close,crates/datazen-ui-api/src/native_sql_close.rs,24,0,0,24,0
+UI API,UI API,native_dashboard_delete,crates/datazen-ui-api/src/native_dashboard_delete.rs,23,0,0,22,1
+UI API,UI API,native_table_transaction,crates/datazen-ui-api/src/native_table_transaction.rs,23,0,0,23,0
+UI API,UI API,native_grid_export,crates/datazen-ui-api/src/native_grid_export.rs,22,0,0,20,2
+UI API,UI API,relation_prediction,crates/datazen-ui-api/src/relation_prediction/mod.rs,22,0,0,0,22
+UI API,UI API,native_ai_chat,crates/datazen-ui-api/src/native_ai_chat.rs,21,0,0,20,1
+UI API,UI API,native_sql_generation,crates/datazen-ui-api/src/native_sql_generation.rs,21,0,0,20,1
+UI API,UI API,native_wapp_management,crates/datazen-ui-api/src/native_wapp_management.rs,21,0,0,21,0
+UI API,UI API,data_table_bits,crates/datazen-ui-api/src/data_table_bits/fk_selector_text.rs,20,0,15,0,5
+UI API,UI API,native_dashboard_board_rename,crates/datazen-ui-api/src/native_dashboard_board_rename.rs,20,0,0,18,2
+UI API,UI API,native_drop_database,crates/datazen-ui-api/src/native_drop_database.rs,20,0,20,0,0
+UI API,UI API,relation_columns,crates/datazen-ui-api/src/relation_columns.rs,20,0,0,20,0
+UI API,UI API,native_app_archive,crates/datazen-ui-api/src/native_app_archive.rs,19,0,0,18,1
+UI API,UI API,types,crates/datazen-ui-api/src/types/value_presentation.rs,19,0,0,16,3
+UI API,UI API,ai_query_actions,crates/datazen-ui-api/src/ai_query_actions/mod.rs,18,0,0,0,18
+UI API,UI API,native_connection_export,crates/datazen-ui-api/src/native_connection_export.rs,18,0,0,17,1
+UI API,UI API,server_status_trends,crates/datazen-ui-api/src/server_status_trends/mod.rs,18,0,0,0,18
+UI API,UI API,named_views,crates/datazen-ui-api/src/named_views/mod.rs,17,0,0,0,17
+UI API,UI API,native_startup_diagnostics,crates/datazen-ui-api/src/native_startup_diagnostics.rs,17,0,0,17,0
+UI API,UI API,native_table_toolbar,crates/datazen-ui-api/src/native_table_toolbar.rs,17,0,0,15,2
+UI API,UI API,schema_diff_limitations_prefs,crates/datazen-ui-api/src/schema_diff_limitations_prefs.rs,17,0,14,0,3
+UI API,UI API,transfer_limitations_prefs,crates/datazen-ui-api/src/transfer_limitations_prefs.rs,17,0,14,0,3
+UI API,UI API,data_sync_bars,crates/datazen-ui-api/src/data_sync_bars/mod.rs,16,0,0,0,16
+UI API,UI API,native_mcp_server,crates/datazen-ui-api/src/native_mcp_server.rs,16,0,0,15,1
+UI API,UI API,theme_pack_apply,crates/datazen-ui-api/src/theme_pack_apply/mod.rs,16,0,0,0,16
+UI API,UI API,diff_detail,crates/datazen-ui-api/src/diff_detail/mod.rs,15,0,0,0,15
+UI API,UI API,metadata,crates/datazen-ui-api/src/metadata/mod.rs,15,0,0,0,15
+UI API,UI API,native_admin_create,crates/datazen-ui-api/src/native_admin_create.rs,15,0,0,13,2
+UI API,UI API,native_dashboard_board_create,crates/datazen-ui-api/src/native_dashboard_board_create.rs,15,0,0,13,2
+UI API,UI API,export_format,crates/datazen-ui-api/src/export_format/mod.rs,14,0,0,0,14
+UI API,UI API,types,crates/datazen-ui-api/src/types/favorites.rs,14,0,0,13,1
+UI API,UI API,native_data_sync_explain,crates/datazen-ui-api/src/native_data_sync_explain.rs,13,0,0,13,0
+UI API,UI API,native_query_diagnosis,crates/datazen-ui-api/src/native_query_diagnosis.rs,13,0,0,12,1
+UI API,UI API,data_table_bits,crates/datazen-ui-api/src/data_table_bits/row_height.rs,12,0,10,0,2
+UI API,UI API,filter_expression,crates/datazen-ui-api/src/filter_expression/mod.rs,12,0,0,0,12
+UI API,UI API,types,crates/datazen-ui-api/src/types/extension_points.rs,11,0,0,0,11
+UI API,UI API,native_logging,crates/datazen-ui-api/src/native_logging.rs,5,0,0,5,0
+UI API,UI API,theme_editor_colors,crates/datazen-ui-api/src/theme_editor_colors/mod.rs,2,0,0,0,2
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas.rs,1580,754,561,230,35
+UI 其他,其他 UI 逻辑与支持,workflow_page_state,crates/datazen-ui/src/workflow_page_state.rs,1183,0,1160,5,18
+UI 其他,其他 UI 逻辑与支持,native_transfer_state,crates/datazen-ui/src/native_transfer_state.rs,1083,0,962,105,16
+UI 其他,其他 UI 逻辑与支持,global_query_history_state,crates/datazen-ui/src/global_query_history_state.rs,1031,0,959,44,28
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/value_presentation_rules.rs,829,0,748,60,21
+UI 其他,其他 UI 逻辑与支持,schema_workflows_state,crates/datazen-ui/src/schema_workflows_state.rs,795,0,770,14,11
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app.rs,734,21,688,0,25
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/temporal_math.rs,734,0,592,125,17
+UI 其他,其他 UI 逻辑与支持,native_database_transfer_state,crates/datazen-ui/src/native_database_transfer_state.rs,683,0,629,7,47
+UI 其他,其他 UI 逻辑与支持,native_data_sync_state,crates/datazen-ui/src/native_data_sync_state.rs,663,0,603,42,18
+UI 其他,其他 UI 逻辑与支持,connections_io_state,crates/datazen-ui/src/connections_io_state.rs,653,0,609,32,12
+UI 其他,其他 UI 逻辑与支持,settings_state,crates/datazen-ui/src/settings_state.rs,625,0,599,8,18
+UI 其他,其他 UI 逻辑与支持,session_state,crates/datazen-ui/src/session_state.rs,619,0,610,0,9
+UI 其他,其他 UI 逻辑与支持,native_migration_profiles,crates/datazen-ui/src/native_migration_profiles.rs,581,0,546,16,19
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_onboarding.rs,543,161,306,6,70
+UI 其他,其他 UI 逻辑与支持,query_history_state,crates/datazen-ui/src/query_history_state.rs,541,0,475,43,23
+UI 其他,其他 UI 逻辑与支持,snippets_state,crates/datazen-ui/src/snippets_state.rs,537,0,489,38,10
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas/svg_scene.rs,528,0,497,14,17
+UI 其他,其他 UI 逻辑与支持,native_schema_config,crates/datazen-ui/src/native_schema_config.rs,528,0,474,36,18
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_backup_window.rs,520,77,414,5,24
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/chart_field_inference.rs,507,0,477,27,3
+UI 其他,其他 UI 逻辑与支持,i18n,crates/datazen-ui/src/i18n/settings.rs,506,0,506,0,0
+UI 其他,其他 UI 逻辑与支持,state_def,crates/datazen-ui/src/state_def.rs,488,0,0,0,488
+UI 其他,其他 UI 逻辑与支持,native_transfer_sql_file,crates/datazen-ui/src/native_transfer_sql_file.rs,473,0,410,15,48
+UI 其他,其他 UI 逻辑与支持,query_tool,crates/datazen-ui/src/query_tool.rs,472,22,341,60,49
+UI 其他,其他 UI 逻辑与支持,native_edit_preview,crates/datazen-ui/src/native_edit_preview.rs,421,0,379,26,16
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/presentation_plan.rs,410,0,311,64,35
+UI 其他,其他 UI 逻辑与支持,wapps_state,crates/datazen-ui/src/wapps_state.rs,409,0,396,0,13
+UI 其他,其他 UI 逻辑与支持,query_history_clear_state,crates/datazen-ui/src/query_history_clear_state.rs,406,0,353,34,19
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_onboarding/import.rs,398,31,330,8,29
+UI 其他,其他 UI 逻辑与支持,native_create_table,crates/datazen-ui/src/native_create_table.rs,386,55,297,13,21
+UI 其他,其他 UI 逻辑与支持,tools_state,crates/datazen-ui/src/tools_state.rs,386,0,376,0,10
+UI 其他,其他 UI 逻辑与支持,icons,crates/datazen-ui/src/icons.rs,372,0,96,0,276
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_onboarding/manual.rs,362,11,327,9,15
+UI 其他,其他 UI 逻辑与支持,query_nl2sql,crates/datazen-ui/src/query_nl2sql.rs,353,42,282,15,14
+UI 其他,其他 UI 逻辑与支持,native_query_transactions,crates/datazen-ui/src/native_query_transactions.rs,352,0,303,27,22
+UI 其他,其他 UI 逻辑与支持,native_query_close,crates/datazen-ui/src/native_query_close.rs,351,0,321,20,10
+UI 其他,其他 UI 逻辑与支持,i18n,crates/datazen-ui/src/i18n.rs,338,0,327,0,11
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/web_backend.rs,335,0,259,49,27
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/query_shortcuts.rs,329,0,318,0,11
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_sync_window.rs,328,13,269,29,17
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/timestamp_contribution.rs,317,0,282,11,24
+UI 其他,其他 UI 逻辑与支持,native_create_user,crates/datazen-ui/src/native_create_user.rs,301,0,276,0,25
+UI 其他,其他 UI 逻辑与支持,native_schema_deploy_state,crates/datazen-ui/src/native_schema_deploy_state.rs,301,0,263,22,16
+UI 其他,其他 UI 逻辑与支持,i18n,crates/datazen-ui/src/i18n/dashboard.rs,290,0,290,0,0
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/formatters.rs,281,0,279,0,2
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/timestamp_format.rs,281,0,241,34,6
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/timestamp_config.rs,277,0,227,36,14
+UI 其他,其他 UI 逻辑与支持,native_schema_tables,crates/datazen-ui/src/native_schema_tables.rs,274,0,245,8,21
+UI 其他,其他 UI 逻辑与支持,native_transfer_source,crates/datazen-ui/src/native_transfer_source.rs,272,0,243,9,20
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_workspace_sql_file.rs,269,0,238,15,16
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/column_presentation.rs,268,0,211,40,17
+UI 其他,其他 UI 逻辑与支持,ai_chat_state,crates/datazen-ui/src/ai_chat_state.rs,262,0,245,0,17
+UI 其他,其他 UI 逻辑与支持,app_approvals,crates/datazen-ui/src/app_approvals.rs,255,37,191,11,16
+UI 其他,其他 UI 逻辑与支持,search_state,crates/datazen-ui/src/search_state.rs,249,0,242,0,7
+UI 其他,其他 UI 逻辑与支持,native_query_format,crates/datazen-ui/src/native_query_format.rs,248,0,215,15,18
+UI 其他,其他 UI 逻辑与支持,native_schema_objects_state,crates/datazen-ui/src/native_schema_objects_state.rs,238,0,211,9,18
+UI 其他,其他 UI 逻辑与支持,native_app_archive,crates/datazen-ui/src/native_app_archive.rs,221,0,183,16,22
+UI 其他,其他 UI 逻辑与支持,native_admin_create,crates/datazen-ui/src/native_admin_create.rs,219,0,193,0,26
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/sql_dialects/dialect_profile.rs,218,0,76,51,91
+UI 其他,其他 UI 逻辑与支持,platform,crates/datazen-ui/src/platform/export_format.rs,215,0,173,27,15
+UI 其他,其他 UI 逻辑与支持,native_table_transactions,crates/datazen-ui/src/native_table_transactions.rs,209,99,93,9,8
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/schema_diff/selection.rs,204,0,151,38,15
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_column_stats.rs,195,0,165,22,8
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas/export_text_outline.rs,193,0,153,22,18
+UI 其他,其他 UI 逻辑与支持,i18n,crates/datazen-ui/src/i18n/hub.rs,191,0,191,0,0
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/sql_dialects/identifier_quoting.rs,188,0,74,0,114
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/query_favorite.rs,187,0,159,13,15
+UI 其他,其他 UI 逻辑与支持,splitter,crates/datazen-ui/src/splitter.rs,180,106,60,9,5
+UI 其他,其他 UI 逻辑与支持,shell_feedback,crates/datazen-ui/src/shell_feedback.rs,179,51,103,5,20
+UI 其他,其他 UI 逻辑与支持,query_database_switch,crates/datazen-ui/src/query_database_switch.rs,178,0,149,12,17
+UI 其他,其他 UI 逻辑与支持,state_def,crates/datazen-ui/src/state_def/result_edits.rs,176,0,119,46,11
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/column_overrides.rs,166,0,138,16,12
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/settings.rs,164,0,132,20,12
+UI 其他,其他 UI 逻辑与支持,native_row_deletion,crates/datazen-ui/src/native_row_deletion.rs,160,33,112,7,8
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/dropped_sql.rs,153,0,131,17,5
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_backup_window/restore.rs,153,0,151,0,2
+UI 其他,其他 UI 逻辑与支持,lib,crates/datazen-ui/src/lib.rs,151,0,37,0,114
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas/label_placement.rs,147,0,133,7,7
+UI 其他,其他 UI 逻辑与支持,app,crates/datazen-ui/src/app/native_onboarding/local_models.rs,146,0,125,13,8
+UI 其他,其他 UI 逻辑与支持,state_def,crates/datazen-ui/src/state_def/results.rs,144,0,45,83,16
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/chart_format.rs,144,0,140,0,4
+UI 其他,其他 UI 逻辑与支持,native_csv_state,crates/datazen-ui/src/native_csv_state.rs,143,0,122,14,7
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_value_presentation.rs,142,0,109,18,15
+UI 其他,其他 UI 逻辑与支持,native_transfer_mapping,crates/datazen-ui/src/native_transfer_mapping.rs,140,0,119,4,17
+UI 其他,其他 UI 逻辑与支持,database_types,crates/datazen-ui/src/database_types.rs,138,0,118,19,1
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/mod.rs,118,0,9,63,46
+UI 其他,其他 UI 逻辑与支持,native_theme_pack,crates/datazen-ui/src/native_theme_pack.rs,115,0,106,0,9
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/cell_types.rs,114,0,59,0,55
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/registry.rs,112,0,84,24,4
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/contracts.rs,110,0,21,73,16
+UI 其他,其他 UI 逻辑与支持,workspace_tabs_store,crates/datazen-ui/src/workspace_tabs_store.rs,103,0,85,14,4
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/confirm_dialog.rs,102,0,68,22,12
+UI 其他,其他 UI 逻辑与支持,native_ai_chat,crates/datazen-ui/src/native_ai_chat.rs,102,0,92,0,10
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/schema_diff/wire.rs,99,0,8,76,15
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas/minimap.rs,97,0,86,8,3
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/column_presentation_session.rs,96,0,68,20,8
+UI 其他,其他 UI 逻辑与支持,types,crates/datazen-ui/src/types.rs,93,0,26,35,32
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_column_resize.rs,91,0,65,5,21
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/chart_series_overlap.rs,88,0,76,0,12
+UI 其他,其他 UI 逻辑与支持,navigator_commands,crates/datazen-ui/src/navigator_commands.rs,86,0,44,23,19
+UI 其他,其他 UI 逻辑与支持,state_macros,crates/datazen-ui/src/state_macros.rs,82,0,0,0,82
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/ai/wire.rs,81,0,40,33,8
+UI 其他,其他 UI 逻辑与支持,native_close_database,crates/datazen-ui/src/native_close_database.rs,81,0,67,9,5
+UI 其他,其他 UI 逻辑与支持,native_database_transfer_ddl,crates/datazen-ui/src/native_database_transfer_ddl.rs,81,0,63,13,5
+UI 其他,其他 UI 逻辑与支持,graph_canvas,crates/datazen-ui/src/graph_canvas/dashed_edge.rs,78,0,68,6,4
+UI 其他,其他 UI 逻辑与支持,native_data_sync_explanation,crates/datazen-ui/src/native_data_sync_explanation.rs,77,0,64,6,7
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/chart_recommend.rs,75,0,72,0,3
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/ai/mcp.rs,64,0,54,8,2
+UI 其他,其他 UI 逻辑与支持,native_result_message,crates/datazen-ui/src/native_result_message.rs,59,0,45,6,8
+UI 其他,其他 UI 逻辑与支持,native_window_close,crates/datazen-ui/src/native_window_close.rs,58,0,47,0,11
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/sql_dialects/mod.rs,58,0,52,0,6
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/schema_diff/identity.rs,56,0,20,10,26
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_i18n.rs,55,0,45,4,6
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/schema_diff.rs,49,0,17,19,13
+UI 其他,其他 UI 逻辑与支持,session_state,crates/datazen-ui/src/session_state/profiles.rs,49,0,45,0,4
+UI 其他,其他 UI 逻辑与支持,constants,crates/datazen-ui/src/constants.rs,48,0,0,0,48
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_platform.rs,47,0,32,13,2
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/is_control_enabled.rs,47,0,0,0,47
+UI 其他,其他 UI 逻辑与支持,state_def,crates/datazen-ui/src/state_def/connection.rs,44,0,18,7,19
+UI 其他,其他 UI 逻辑与支持,worker_reply,crates/datazen-ui/src/worker_reply.rs,44,0,39,0,5
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/value_presentation_save.rs,43,0,35,4,4
+UI 其他,其他 UI 逻辑与支持,settings_catalog,crates/datazen-ui/src/settings_catalog.rs,41,0,7,6,28
+UI 其他,其他 UI 逻辑与支持,pane_keys,crates/datazen-ui/src/pane_keys.rs,37,0,35,0,2
+UI 其他,其他 UI 逻辑与支持,platform,crates/datazen-ui/src/platform/capabilities.rs,37,0,7,12,18
+UI 其他,其他 UI 逻辑与支持,relation_metadata,crates/datazen-ui/src/relation_metadata/schema.rs,37,0,0,36,1
+UI 其他,其他 UI 逻辑与支持,bootstrap,crates/datazen-ui/src/bootstrap.rs,35,0,30,0,5
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/draft_defaults.rs,35,0,33,0,2
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/use_ai_keyboard.rs,32,0,25,5,2
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/data_type_colors.rs,31,0,26,0,5
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/types.rs,30,0,6,21,3
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/catalog.rs,29,0,20,6,3
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/draft_ids.rs,23,0,18,0,5
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/to_edit_string.rs,23,0,21,0,2
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/color.rs,22,0,21,0,1
+UI 其他,其他 UI 逻辑与支持,native_transfer_state,crates/datazen-ui/src/native_transfer_state/engines.rs,19,0,16,0,3
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/build_structure_change_request.rs,18,0,16,0,2
+UI 其他,其他 UI 逻辑与支持,table_data_filter_utils,crates/datazen-ui/src/table_data_filter_utils.rs,16,0,14,0,2
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/mod.rs,14,0,0,0,14
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/artifact.rs,13,0,0,12,1
+UI 其他,其他 UI 逻辑与支持,structure_editor,crates/datazen-ui/src/structure_editor/control_hints.rs,12,0,9,0,3
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/mod.rs,12,0,0,0,12
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/ai/mod.rs,10,0,0,0,10
+UI 其他,其他 UI 逻辑与支持,support,crates/datazen-ui/src/support/value_presentation/register_bundled_contributions.rs,10,0,6,0,4
+UI 其他,其他 UI 逻辑与支持,table_data_connection_state,crates/datazen-ui/src/table_data_connection_state.rs,10,0,0,7,3
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/history.rs,8,0,0,7,1
+UI 其他,其他 UI 逻辑与支持,ai_write_proposal_state,crates/datazen-ui/src/ai_write_proposal_state.rs,7,0,4,0,3
+UI 其他,其他 UI 逻辑与支持,hooks,crates/datazen-ui/src/hooks/mod.rs,7,0,0,0,7
+UI 其他,其他 UI 逻辑与支持,commands,crates/datazen-ui/src/commands/mod.rs,4,0,0,0,4
+UI 其他,其他 UI 逻辑与支持,main,crates/datazen-ui/src/main.rs,3,0,3,0,0
+UI 其他,其他 UI 逻辑与支持,platform,crates/datazen-ui/src/platform/mod.rs,3,0,0,0,3
+UI 其他,其他 UI 逻辑与支持,relation_metadata,crates/datazen-ui/src/relation_metadata/mod.rs,2,0,0,0,2
+UI 其他,其他 UI 逻辑与支持,platform,crates/datazen-ui/src/platform/env.rs,1,0,0,0,1
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/table.rs,499,224,203,35,37
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/confirm_dialog.rs,471,155,224,44,48
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/json_viewer.rs,402,219,128,20,35
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/dialog.rs,351,46,246,27,32
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/scrollbars.rs,336,122,176,21,17
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/palette.rs,294,0,260,32,2
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/select.rs,292,76,168,12,36
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/theme.rs,257,0,195,5,57
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/menu.rs,249,49,128,26,46
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/toggle.rs,237,100,79,28,30
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/slider.rs,227,155,41,12,19
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/temporal_input.rs,219,39,137,21,22
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/copyable.rs,211,97,61,23,30
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/toolbar.rs,189,119,24,25,21
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/path_input.rs,188,86,58,15,29
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/field.rs,183,50,88,17,28
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/tabs.rs,182,119,31,14,18
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/toast.rs,162,38,91,13,20
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/mod.rs,141,0,11,0,130
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/kit.rs,136,0,124,0,12
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/tooltip.rs,120,46,37,17,20
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/banner.rs,119,65,22,20,12
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/result_message.rs,110,0,69,19,22
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/binary_viewer.rs,102,58,24,7,13
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/button.rs,92,27,20,0,45
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/spinner.rs,91,34,17,28,12
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/badge.rs,89,50,13,16,10
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/layout.rs,85,40,28,0,17
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/typography.rs,85,66,0,0,19
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/label.rs,44,21,8,6,9
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/choice.rs,24,0,0,0,24
+UI 其他,基础控件,ui,crates/datazen-ui/src/ui/nav.rs,19,18,0,0,1
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model.rs,1098,0,989,86,23
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/model.rs,978,0,853,59,66
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/detail.rs,889,130,711,29,19
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/filter_sql.rs,673,91,527,12,43
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view/cells.rs,627,620,6,0,1
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view.rs,609,304,242,26,37
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/delivery.rs,609,0,604,0,5
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs/execution_review.rs,607,0,521,51,35
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs.rs,570,0,476,70,24
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/table_pages.rs,536,0,524,0,12
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_execution.rs,516,0,507,0,9
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/freeze.rs,510,0,452,41,17
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view/filters.rs,509,472,22,5,10
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/quick_look.rs,502,24,391,65,22
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/table_toolbar/saved.rs,485,54,399,14,18
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_results.rs,467,0,452,0,15
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/time_display.rs,445,0,405,30,10
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/native_column_presentation.rs,398,0,365,12,21
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/literal_cursor.rs,395,0,370,16,9
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/native_export.rs,385,33,306,14,32
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/find_dock.rs,384,234,140,0,10
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/regex_find.rs,377,0,333,29,15
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/alias_columns.rs,365,0,329,25,11
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/bind_params.rs,365,195,151,10,9
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs/unsaved.rs,357,0,325,23,9
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/navigation.rs,347,0,328,14,5
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/code_editor.rs,332,187,136,0,9
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/view.rs,321,204,112,0,5
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/date_picker/compact.rs,313,214,86,0,13
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view/paging.rs,299,285,10,0,4
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/date_picker.rs,287,0,245,16,26
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view/feedback.rs,276,273,0,0,3
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/whole_word_data.rs,276,0,3,0,273
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs/execution_ask.rs,275,0,226,26,23
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/catalog_requests.rs,268,0,260,0,8
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/field_filter.rs,262,48,172,17,25
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/goto_line.rs,256,80,160,7,9
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/line_comment.rs,245,0,221,19,5
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view/sheet.rs,240,236,0,0,4
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/plain_find.rs,234,0,220,7,7
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state.rs,222,0,173,25,24
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/find.rs,216,0,189,19,8
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/regex_paint.rs,215,51,121,29,14
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_error_diagnosis.rs,215,0,186,16,13
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/from_completion.rs,191,0,185,0,6
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/quick_look_structured.rs,189,15,143,14,17
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/binary_load.rs,188,0,158,19,11
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/connection_change.rs,183,0,176,0,7
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/whole_word.rs,182,0,153,18,11
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/bracket_pairs.rs,178,0,162,11,5
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/view_grid_controls.rs,173,170,0,0,3
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/table_drafts.rs,164,0,121,32,11
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/table_toolbar/smart.rs,158,53,79,9,17
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/temporal_paint.rs,154,0,126,11,17
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/builtin_snippets.rs,153,0,144,5,4
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/result_edit.rs,152,46,100,0,6
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/filter_sql/foreign_key.rs,144,0,141,0,3
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs/execution_review/view.rs,144,0,126,0,18
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/compact_gutter.rs,144,43,82,9,10
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/highlight.rs,144,0,140,0,4
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/input.rs,139,0,137,0,2
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/select_next_occurrence.rs,139,0,127,5,7
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_error_retry.rs,132,0,116,9,7
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/quick_look_binary.rs,127,67,38,5,17
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/row_deletion.rs,123,0,118,0,5
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/delete_lines.rs,121,0,113,0,8
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/native_column_stats.rs,120,0,103,5,12
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/syntax_theme.rs,118,0,103,9,6
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/quick_filter.rs,116,51,52,4,9
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/find_paint.rs,115,0,98,5,12
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/code_editor_scroll.rs,111,14,90,0,7
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/format_draft.rs,111,0,90,10,11
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/input.rs,107,0,105,0,2
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/display.rs,102,0,99,0,3
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/table_toolbar.rs,102,25,55,11,11
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/row_selection.rs,78,0,74,0,4
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/native_column_presentation_save.rs,76,0,63,0,13
+UI 其他,工作区状态与编辑控件,query_editor_tabs,crates/datazen-ui/src/query_editor_tabs/execution_ask/plan.rs,76,0,69,6,1
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/temporal_edit.rs,71,27,35,0,9
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/binary_edits.rs,66,0,60,0,6
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/close_tab.rs,65,0,61,2,2
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/cell_text.rs,65,0,61,0,4
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/function_completion.rs,62,0,58,0,4
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/indent_more.rs,60,0,52,0,8
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/select_occurrences.rs,60,0,53,0,7
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_error_chat.rs,56,0,50,0,6
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/native_column_presentation_snapshot.rs,52,0,40,0,12
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/mod.rs,45,0,0,0,45
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/mod.rs,40,0,3,0,37
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/model/result_columns.rs,31,0,28,0,3
+UI 其他,工作区状态与编辑控件,sql_editor,crates/datazen-ui/src/sql_editor/manual_completion.rs,26,0,25,0,1
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_database_target.rs,25,0,23,0,2
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/filter_layout.rs,22,20,0,0,2
+UI 其他,工作区状态与编辑控件,data_grid,crates/datazen-ui/src/data_grid/binary_save.rs,19,0,18,0,1
+UI 其他,工作区状态与编辑控件,workspace_state,crates/datazen-ui/src/workspace_state/query_error_display.rs,18,0,17,0,1
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_header.rs,686,391,169,62,64
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_message_content.rs,652,184,405,39,24
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/context_picker.rs,560,227,238,59,36
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/chat_bubble.rs,520,314,116,41,49
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_panel_state.rs,448,0,386,28,34
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/nl2_sql_panel.rs,443,298,84,30,31
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_write_proposal_host_view.rs,411,364,25,4,18
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_panel.rs,408,116,214,49,29
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_code_block.rs,374,313,21,11,29
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_panel_shell.rs,353,307,13,7,26
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_input_area.rs,338,302,11,4,21
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/diagnosis_panel.rs,334,255,38,18,23
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_write_proposal_host.rs,326,0,241,64,21
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_message_list.rs,295,246,7,5,37
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/nl_filter_input.rs,295,175,56,37,27
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_input.rs,269,103,126,18,22
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_input_area_state.rs,245,0,177,38,30
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_message_list_state.rs,199,0,157,0,42
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_code_block_state.rs,199,0,130,27,42
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_egress_notice.rs,100,37,38,18,7
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/mod.rs,76,0,0,0,76
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_panel_state_seed.rs,73,0,68,0,5
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/chat_actions.rs,47,40,0,0,7
+UI 页面与组件,AI 组件,components/ai,crates/datazen-ui/src/components/ai/ai_chat_panel_types.rs,28,0,0,25,3
+UI 页面与组件,其他页面与组件,views/native_kv_string_search,crates/datazen-ui/src/views/native_kv_string_search.rs,720,0,631,59,30
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_window.rs,673,460,132,26,55
+UI 页面与组件,其他页面与组件,views/chrome,crates/datazen-ui/src/views/chrome.rs,655,612,30,0,13
+UI 页面与组件,其他页面与组件,views/dashboards_workflows,crates/datazen-ui/src/views/dashboards_workflows.rs,651,559,80,0,12
+UI 页面与组件,其他页面与组件,views/export_dialog,crates/datazen-ui/src/views/export_dialog.rs,612,213,308,66,25
+UI 页面与组件,其他页面与组件,views/indexes_view,crates/datazen-ui/src/views/indexes_view.rs,610,271,246,53,40
+UI 页面与组件,其他页面与组件,views/import_dialog,crates/datazen-ui/src/views/import_dialog.rs,606,41,292,171,102
+UI 页面与组件,其他页面与组件,views/native_table_import,crates/datazen-ui/src/views/native_table_import.rs,603,48,524,16,15
+UI 页面与组件,其他页面与组件,views/connection_workspace_home,crates/datazen-ui/src/views/connection_workspace_home.rs,602,481,104,8,9
+UI 页面与组件,其他页面与组件,views/native_kv,crates/datazen-ui/src/views/native_kv.rs,577,52,341,103,81
+UI 页面与组件,其他页面与组件,views/import_dialog,crates/datazen-ui/src/views/import_dialog/steps.rs,565,538,6,6,15
+UI 页面与组件,其他页面与组件,views/structure_column_table,crates/datazen-ui/src/views/structure_column_table.rs,526,358,62,83,23
+UI 页面与组件,其他页面与组件,views/structure,crates/datazen-ui/src/views/structure/connected_columns.rs,523,300,191,17,15
+UI 页面与组件,其他页面与组件,views/native_kv_typed_create,crates/datazen-ui/src/views/native_kv_typed_create.rs,520,53,403,30,34
+UI 页面与组件,其他页面与组件,views/document_connection_view_body,crates/datazen-ui/src/views/document_connection_view_body.rs,515,439,66,0,10
+UI 页面与组件,其他页面与组件,views/native_kv_tools,crates/datazen-ui/src/views/native_kv_tools/all.rs,488,479,0,0,9
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/view.rs,486,438,27,0,21
+UI 页面与组件,其他页面与组件,components/history,crates/datazen-ui/src/components/history/global_query_history_dialog.rs,482,291,113,23,55
+UI 页面与组件,其他页面与组件,views/modals,crates/datazen-ui/src/views/modals.rs,481,321,148,0,12
+UI 页面与组件,其他页面与组件,views/create_user_dialog,crates/datazen-ui/src/views/create_user_dialog.rs,475,151,258,46,20
+UI 页面与组件,其他页面与组件,components/mcp_approval_host,crates/datazen-ui/src/components/mcp_approval_host.rs,467,220,192,26,29
+UI 页面与组件,其他页面与组件,views/native_kv_collection_scan,crates/datazen-ui/src/views/native_kv_collection_scan.rs,464,183,231,35,15
+UI 页面与组件,其他页面与组件,views/object_browser,crates/datazen-ui/src/views/object_browser.rs,463,69,297,58,39
+UI 页面与组件,其他页面与组件,components/menu_bar,crates/datazen-ui/src/components/menu_bar.rs,445,127,232,54,32
+UI 页面与组件,其他页面与组件,views/native_kv_overview_page,crates/datazen-ui/src/views/native_kv_overview_page.rs,442,388,39,12,3
+UI 页面与组件,其他页面与组件,views/native_kv_hex,crates/datazen-ui/src/views/native_kv_hex.rs,440,211,137,41,51
+UI 页面与组件,其他页面与组件,views/table_structure_editor,crates/datazen-ui/src/views/table_structure_editor.rs,433,32,320,46,35
+UI 页面与组件,其他页面与组件,views/native_kv_actions,crates/datazen-ui/src/views/native_kv_actions.rs,429,0,426,0,3
+UI 页面与组件,其他页面与组件,views/hub,crates/datazen-ui/src/views/hub/library.rs,428,321,93,9,5
+UI 页面与组件,其他页面与组件,views/native_kv_tools,crates/datazen-ui/src/views/native_kv_tools.rs,423,87,250,66,20
+UI 页面与组件,其他页面与组件,views/server_status_view,crates/datazen-ui/src/views/server_status_view/overview.rs,419,132,257,15,15
+UI 页面与组件,其他页面与组件,views/native_kv_render,crates/datazen-ui/src/views/native_kv_render.rs,404,376,14,0,14
+UI 页面与组件,其他页面与组件,views/structure,crates/datazen-ui/src/views/structure.rs,404,326,60,0,18
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/connection_card_list.rs,394,295,51,28,20
+UI 页面与组件,其他页面与组件,views/connection_ssh_preset,crates/datazen-ui/src/views/connection_ssh_preset.rs,393,154,196,20,23
+UI 页面与组件,其他页面与组件,views/native_kv_overview_recent,crates/datazen-ui/src/views/native_kv_overview_recent.rs,393,136,210,23,24
+UI 页面与组件,其他页面与组件,views/structure_index_table,crates/datazen-ui/src/views/structure_index_table.rs,392,293,54,28,17
+UI 页面与组件,其他页面与组件,views/content_view_dialogs,crates/datazen-ui/src/views/content_view_dialogs.rs,382,0,308,56,18
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/wapp_management_page.rs,382,320,44,5,13
+UI 页面与组件,其他页面与组件,views/indexes_view,crates/datazen-ui/src/views/indexes_view/dialogs.rs,379,49,320,0,10
+UI 页面与组件,其他页面与组件,views/connections,crates/datazen-ui/src/views/connections.rs,378,334,34,0,10
+UI 页面与组件,其他页面与组件,views/shell_menu,crates/datazen-ui/src/views/shell_menu.rs,372,94,261,0,17
+UI 页面与组件,其他页面与组件,views/structure_view,crates/datazen-ui/src/views/structure_view.rs,371,215,100,39,17
+UI 页面与组件,其他页面与组件,views/content_status_bar,crates/datazen-ui/src/views/content_status_bar.rs,366,204,121,35,6
+UI 页面与组件,其他页面与组件,views/native_kv_zip_pattern,crates/datazen-ui/src/views/native_kv_zip_pattern.rs,366,123,203,24,16
+UI 页面与组件,其他页面与组件,views/native_kv_render_right,crates/datazen-ui/src/views/native_kv_render_right.rs,364,351,0,0,13
+UI 页面与组件,其他页面与组件,views/tools_ops,crates/datazen-ui/src/views/tools_ops.rs,360,354,0,0,6
+UI 页面与组件,其他页面与组件,views/process_list_view,crates/datazen-ui/src/views/process_list_view.rs,355,169,137,34,15
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/format_editor_document/statement_anchors.rs,352,0,326,10,16
+UI 页面与组件,其他页面与组件,views/native_kv_string_search,crates/datazen-ui/src/views/native_kv_string_search/presentation.rs,352,350,0,0,2
+UI 页面与组件,其他页面与组件,views/privilege_view,crates/datazen-ui/src/views/privilege_view/model.rs,349,0,270,44,35
+UI 页面与组件,其他页面与组件,components/schema,crates/datazen-ui/src/components/schema/schema_diff_panel.rs,344,183,104,47,10
+UI 页面与组件,其他页面与组件,views/content_view_drawers,crates/datazen-ui/src/views/content_view_drawers.rs,343,158,122,46,17
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/recent_queries_list.rs,331,218,61,25,27
+UI 页面与组件,其他页面与组件,components/history,crates/datazen-ui/src/components/history/history_entry_card.rs,330,252,29,23,26
+UI 页面与组件,其他页面与组件,views/content_toolbar,crates/datazen-ui/src/views/content_toolbar.rs,329,208,49,38,34
+UI 页面与组件,其他页面与组件,views/content_view_drawers_logic,crates/datazen-ui/src/views/content_view_drawers_logic.rs,307,0,223,55,29
+UI 页面与组件,其他页面与组件,views/server_status_view,crates/datazen-ui/src/views/server_status_view.rs,306,189,24,47,46
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/native_export.rs,301,96,159,28,18
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/metadata.rs,298,0,274,14,10
+UI 页面与组件,其他页面与组件,views/connection_page,crates/datazen-ui/src/views/connection_page.rs,296,206,81,0,9
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/diagram.rs,295,0,276,8,11
+UI 页面与组件,其他页面与组件,components/history,crates/datazen-ui/src/components/history/history_filter_bar.rs,293,126,47,25,95
+UI 页面与组件,其他页面与组件,views/native_kv_tools,crates/datazen-ui/src/views/native_kv_tools/pubsub.rs,286,276,0,0,10
+UI 页面与组件,其他页面与组件,components/admin,crates/datazen-ui/src/components/admin/admin_create_dialog.rs,283,0,225,43,15
+UI 页面与组件,其他页面与组件,views/hub,crates/datazen-ui/src/views/hub/mod.rs,282,239,0,25,18
+UI 页面与组件,其他页面与组件,views/table_pending_changes_bar,crates/datazen-ui/src/views/table_pending_changes_bar.rs,272,181,34,33,24
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/install_wapp_dialog.rs,268,149,88,25,6
+UI 页面与组件,其他页面与组件,views/native_indexes,crates/datazen-ui/src/views/native_indexes.rs,264,43,200,13,8
+UI 页面与组件,其他页面与组件,views/tools_sync,crates/datazen-ui/src/views/tools_sync.rs,255,249,0,0,6
+UI 页面与组件,其他页面与组件,views/hub,crates/datazen-ui/src/views/hub/activity.rs,252,0,237,9,6
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_grouping.rs,242,0,215,11,16
+UI 页面与组件,其他页面与组件,views/privilege_view,crates/datazen-ui/src/views/privilege_view/grants.rs,242,228,7,0,7
+UI 页面与组件,其他页面与组件,views/import_dialog,crates/datazen-ui/src/views/import_dialog/preview.rs,234,229,0,0,5
+UI 页面与组件,其他页面与组件,views/dashboards_workflows,crates/datazen-ui/src/views/dashboards_workflows/layout.rs,232,215,13,0,4
+UI 页面与组件,其他页面与组件,views/native_kv_reply,crates/datazen-ui/src/views/native_kv_reply.rs,232,0,227,0,5
+UI 页面与组件,其他页面与组件,views/main,crates/datazen-ui/src/views/main/running_execution_close_host.rs,229,136,73,9,11
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/wapp_card.rs,229,221,0,0,8
+UI 页面与组件,其他页面与组件,views/create_database_dialog,crates/datazen-ui/src/views/create_database_dialog.rs,228,0,181,31,16
+UI 页面与组件,其他页面与组件,views/transfer_forms,crates/datazen-ui/src/views/transfer_forms.rs,228,219,0,0,9
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/sql_editor_context_menu.rs,223,0,151,59,13
+UI 页面与组件,其他页面与组件,components/query,crates/datazen-ui/src/components/query/explain_plan_tree.rs,222,155,29,26,12
+UI 页面与组件,其他页面与组件,views/panel_tab_bar,crates/datazen-ui/src/views/panel_tab_bar.rs,221,132,43,30,16
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_window_state.rs,216,3,148,32,33
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/mounted_layered.rs,213,0,195,4,14
+UI 页面与组件,其他页面与组件,views/document_connection_view,crates/datazen-ui/src/views/document_connection_view.rs,209,0,124,75,10
+UI 页面与组件,其他页面与组件,views/connections_home,crates/datazen-ui/src/views/connections_home.rs,208,187,4,0,17
+UI 页面与组件,其他页面与组件,views/native_kv_slowlog,crates/datazen-ui/src/views/native_kv_slowlog.rs,208,117,72,9,10
+UI 页面与组件,其他页面与组件,views/execute_sql_file_dialog,crates/datazen-ui/src/views/execute_sql_file_dialog.rs,207,0,157,20,30
+UI 页面与组件,其他页面与组件,components/admin,crates/datazen-ui/src/components/admin/privilege_selector.rs,206,68,101,16,21
+UI 页面与组件,其他页面与组件,views/database_object_view,crates/datazen-ui/src/views/database_object_view.rs,204,0,148,46,10
+UI 页面与组件,其他页面与组件,components/sql_code_block,crates/datazen-ui/src/components/sql_code_block.rs,202,91,86,11,14
+UI 页面与组件,其他页面与组件,views/content_view,crates/datazen-ui/src/views/content_view.rs,202,129,52,14,7
+UI 页面与组件,其他页面与组件,views/native_kv_list_page,crates/datazen-ui/src/views/native_kv_list_page.rs,201,77,106,6,12
+UI 页面与组件,其他页面与组件,views/native_kv_string_php,crates/datazen-ui/src/views/native_kv_string_php.rs,201,0,182,9,10
+UI 页面与组件,其他页面与组件,views/native_kv_typed_create_overview,crates/datazen-ui/src/views/native_kv_typed_create_overview.rs,198,70,98,26,4
+UI 页面与组件,其他页面与组件,views/privilege_view,crates/datazen-ui/src/views/privilege_view/grant_dialog.rs,197,172,9,8,8
+UI 页面与组件,其他页面与组件,views/native_kv_loaded_marks,crates/datazen-ui/src/views/native_kv_loaded_marks.rs,193,121,56,7,9
+UI 页面与组件,其他页面与组件,components/admin,crates/datazen-ui/src/components/admin/admin_create_dialog_view.rs,192,127,43,4,18
+UI 页面与组件,其他页面与组件,views/native_kv_split,crates/datazen-ui/src/views/native_kv_split.rs,191,108,54,12,17
+UI 页面与组件,其他页面与组件,components/query,crates/datazen-ui/src/components/query/query_artifact_export.rs,189,86,58,19,26
+UI 页面与组件,其他页面与组件,views/native_kv_stream_groups,crates/datazen-ui/src/views/native_kv_stream_groups.rs,189,92,73,16,8
+UI 页面与组件,其他页面与组件,views/ddl_view,crates/datazen-ui/src/views/ddl_view.rs,184,0,153,19,12
+UI 页面与组件,其他页面与组件,components/query,crates/datazen-ui/src/components/query/query_execution_status.rs,182,100,23,41,18
+UI 页面与组件,其他页面与组件,views/native_kv_tools,crates/datazen-ui/src/views/native_kv_tools/console.rs,182,176,0,0,6
+UI 页面与组件,其他页面与组件,views/privilege_view,crates/datazen-ui/src/views/privilege_view.rs,181,166,0,0,15
+UI 页面与组件,其他页面与组件,views/shell_menu,crates/datazen-ui/src/views/shell_menu/macos.rs,179,0,175,0,4
+UI 页面与组件,其他页面与组件,components/query,crates/datazen-ui/src/components/query/query_error_panel.rs,176,134,13,7,22
+UI 页面与组件,其他页面与组件,views/server_status_view,crates/datazen-ui/src/views/server_status_view/format.rs,176,0,150,0,26
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/er_relation_legend.rs,174,122,34,6,12
+UI 页面与组件,其他页面与组件,views/hub,crates/datazen-ui/src/views/hub/files.rs,174,41,120,6,7
+UI 页面与组件,其他页面与组件,components/export,crates/datazen-ui/src/components/export/export_column_picker.rs,172,104,38,16,14
+UI 页面与组件,其他页面与组件,views/pending_plan_dialog,crates/datazen-ui/src/views/pending_plan_dialog.rs,169,0,156,4,9
+UI 页面与组件,其他页面与组件,components/sql_syntax_preview,crates/datazen-ui/src/components/sql_syntax_preview.rs,168,25,63,18,62
+UI 页面与组件,其他页面与组件,views/native_kv_keys,crates/datazen-ui/src/views/native_kv_keys.rs,167,0,162,0,5
+UI 页面与组件,其他页面与组件,views/native_kv_folders,crates/datazen-ui/src/views/native_kv_folders.rs,165,58,90,10,7
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/open_table.rs,164,9,136,6,13
+UI 页面与组件,其他页面与组件,components/theme_toggle,crates/datazen-ui/src/components/theme_toggle.rs,163,96,32,13,22
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/mounted_prediction.rs,163,48,97,5,13
+UI 页面与组件,其他页面与组件,views/structure_plan_preview,crates/datazen-ui/src/views/structure_plan_preview.rs,155,28,108,9,10
+UI 页面与组件,其他页面与组件,components/presentation_choices,crates/datazen-ui/src/components/presentation_choices.rs,154,0,71,0,83
+UI 页面与组件,其他页面与组件,views/chrome,crates/datazen-ui/src/views/chrome/tab_context.rs,154,18,110,8,18
+UI 页面与组件,其他页面与组件,views/native_kv_pubsub_live,crates/datazen-ui/src/views/native_kv_pubsub_live.rs,150,0,127,13,10
+UI 页面与组件,其他页面与组件,views/ddl_view,crates/datazen-ui/src/views/ddl_view/table.rs,149,132,0,0,17
+UI 页面与组件,其他页面与组件,views/native_kv_collection_preview,crates/datazen-ui/src/views/native_kv_collection_preview.rs,146,142,0,0,4
+UI 页面与组件,其他页面与组件,views/native_kv_console_transcript,crates/datazen-ui/src/views/native_kv_console_transcript.rs,140,40,80,5,15
+UI 页面与组件,其他页面与组件,views/native_kv_overview_big_keys,crates/datazen-ui/src/views/native_kv_overview_big_keys.rs,138,109,21,0,8
+UI 页面与组件,其他页面与组件,views/table_structure_editor,crates/datazen-ui/src/views/table_structure_editor/columns.rs,137,111,16,0,10
+UI 页面与组件,其他页面与组件,views/table_structure_editor,crates/datazen-ui/src/views/table_structure_editor/indexes.rs,130,112,11,0,7
+UI 页面与组件,其他页面与组件,views/native_kv_tree,crates/datazen-ui/src/views/native_kv_tree.rs,128,97,19,5,7
+UI 页面与组件,其他页面与组件,views/structure,crates/datazen-ui/src/views/structure/panel.rs,126,87,18,7,14
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_run.rs,123,0,119,0,4
+UI 页面与组件,其他页面与组件,views/native_kv_overview_quick,crates/datazen-ui/src/views/native_kv_overview_quick.rs,121,86,32,0,3
+UI 页面与组件,其他页面与组件,views/mod,crates/datazen-ui/src/views/mod.rs,117,0,0,0,117
+UI 页面与组件,其他页面与组件,views/import_dialog,crates/datazen-ui/src/views/import_dialog/mapping.rs,116,0,115,0,1
+UI 页面与组件,其他页面与组件,views/redis_connection_form,crates/datazen-ui/src/views/redis_connection_form.rs,116,108,0,0,8
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/mcp_promo_bar.rs,114,91,8,4,11
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/progress_log_state.rs,113,0,99,6,8
+UI 页面与组件,其他页面与组件,components/themed_icon,crates/datazen-ui/src/components/themed_icon.rs,112,45,32,15,20
+UI 页面与组件,其他页面与组件,views/connection_open_view,crates/datazen-ui/src/views/connection_open_view.rs,111,98,3,0,10
+UI 页面与组件,其他页面与组件,views/main,crates/datazen-ui/src/views/main/main_page.rs,110,95,7,0,8
+UI 页面与组件,其他页面与组件,views/native_kv_console,crates/datazen-ui/src/views/native_kv_console.rs,109,32,69,5,3
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/home_hero.rs,106,63,30,6,7
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/wapp_summary.rs,104,0,75,21,8
+UI 页面与组件,其他页面与组件,views/native_kv_string_msgpack,crates/datazen-ui/src/views/native_kv_string_msgpack.rs,101,0,84,4,13
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/format_editor_document.rs,100,0,88,8,4
+UI 页面与组件,其他页面与组件,components/db_type_badge,crates/datazen-ui/src/components/db_type_badge.rs,97,38,40,6,13
+UI 页面与组件,其他页面与组件,views/native_csv_import,crates/datazen-ui/src/views/native_csv_import.rs,96,91,0,0,5
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/shortcut_footer.rs,95,78,7,5,5
+UI 页面与组件,其他页面与组件,views/object_browser,crates/datazen-ui/src/views/object_browser/menus.rs,94,5,81,0,8
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/progress_log.rs,93,64,8,6,15
+UI 页面与组件,其他页面与组件,components/history,crates/datazen-ui/src/components/history/history_query.rs,90,0,85,0,5
+UI 页面与组件,其他页面与组件,views/connections_home,crates/datazen-ui/src/views/connections_home/cards.rs,89,79,0,0,10
+UI 页面与组件,其他页面与组件,views/saved_connection_advanced,crates/datazen-ui/src/views/saved_connection_advanced.rs,87,47,31,0,9
+UI 页面与组件,其他页面与组件,views/server_status_view,crates/datazen-ui/src/views/server_status_view/tables.rs,83,66,13,0,4
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/contracts.rs,81,0,23,46,12
+UI 页面与组件,其他页面与组件,views/query_favorites,crates/datazen-ui/src/views/query_favorites.rs,75,68,0,0,7
+UI 页面与组件,其他页面与组件,views/table_status_banners,crates/datazen-ui/src/views/table_status_banners.rs,75,60,0,10,5
+UI 页面与组件,其他页面与组件,views/connections_home,crates/datazen-ui/src/views/connections_home/landing.rs,74,63,0,0,11
+UI 页面与组件,其他页面与组件,views/native_kv_string_compress,crates/datazen-ui/src/views/native_kv_string_compress.rs,71,0,56,0,15
+UI 页面与组件,其他页面与组件,views/native_kv_picker,crates/datazen-ui/src/views/native_kv_picker.rs,68,0,57,6,5
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/snippets/builtin.rs,58,0,57,0,1
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/session_approval_dialog.rs,53,0,46,0,7
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/edge_labels.rs,47,0,45,0,2
+UI 页面与组件,其他页面与组件,components/status_bar,crates/datazen-ui/src/components/status_bar.rs,46,26,7,5,8
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_db_meta.rs,45,0,33,5,7
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/build_er_graph.rs,43,0,28,14,1
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/backup_progress.rs,42,0,32,4,6
+UI 页面与组件,其他页面与组件,components/export,crates/datazen-ui/src/components/export/export_success_panel.rs,41,25,6,4,6
+UI 页面与组件,其他页面与组件,views/backup,crates/datazen-ui/src/views/backup/mod.rs,41,0,0,0,41
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/completion/mod.rs,37,0,25,4,8
+UI 页面与组件,其他页面与组件,views/ai_chat,crates/datazen-ui/src/views/ai_chat.rs,36,30,0,0,6
+UI 页面与组件,其他页面与组件,views/create_schema_dialog,crates/datazen-ui/src/views/create_schema_dialog.rs,29,0,18,0,11
+UI 页面与组件,其他页面与组件,views/native_kv_overview_action,crates/datazen-ui/src/views/native_kv_overview_action.rs,28,24,0,0,4
+UI 页面与组件,其他页面与组件,views/connections_home,crates/datazen-ui/src/views/connections_home/recent.rs,27,23,0,0,4
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/node_metrics.rs,23,0,17,0,6
+UI 页面与组件,其他页面与组件,views/rune_web_tool_page,crates/datazen-ui/src/views/rune_web_tool_page.rs,23,21,0,0,2
+UI 页面与组件,其他页面与组件,components/mod,crates/datazen-ui/src/components/mod.rs,22,0,0,0,22
+UI 页面与组件,其他页面与组件,views/home,crates/datazen-ui/src/views/home/mod.rs,21,16,0,0,5
+UI 页面与组件,其他页面与组件,views/context_path,crates/datazen-ui/src/views/context_path.rs,15,0,15,0,0
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/mod.rs,15,0,0,0,15
+UI 页面与组件,其他页面与组件,components/admin,crates/datazen-ui/src/components/admin/mod.rs,14,0,0,0,14
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/permission_labels.rs,14,0,14,0,0
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/table_node.rs,13,0,9,0,4
+UI 页面与组件,其他页面与组件,components/history,crates/datazen-ui/src/components/history/mod.rs,11,0,0,0,11
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/mod.rs,11,0,0,0,11
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/grid_tracks.rs,10,0,8,0,2
+UI 页面与组件,其他页面与组件,views/wapps,crates/datazen-ui/src/views/wapps/mod.rs,10,0,0,0,10
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/snippets/types.rs,9,0,0,8,1
+UI 页面与组件,其他页面与组件,views/app_root,crates/datazen-ui/src/views/app_root.rs,9,6,0,0,3
+UI 页面与组件,其他页面与组件,components/export,crates/datazen-ui/src/components/export/mod.rs,8,0,0,0,8
+UI 页面与组件,其他页面与组件,components/schema,crates/datazen-ui/src/components/schema/mod.rs,6,0,0,0,6
+UI 页面与组件,其他页面与组件,components/sql_editor,crates/datazen-ui/src/components/sql_editor/snippets/mod.rs,6,0,0,0,6
+UI 页面与组件,其他页面与组件,components/query,crates/datazen-ui/src/components/query/mod.rs,5,0,0,0,5
+UI 页面与组件,其他页面与组件,views/main,crates/datazen-ui/src/views/main/mod.rs,4,0,0,0,4
+UI 页面与组件,其他页面与组件,views/er,crates/datazen-ui/src/views/er/relation_style.rs,3,0,0,0,3
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_batch_export.rs,703,22,634,25,22
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/port_host.rs,702,244,431,0,27
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_objects.rs,622,65,494,36,27
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/navigator_tree_row.rs,613,559,39,0,15
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_objects/document.rs,604,174,389,20,21
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure.rs,592,54,485,19,34
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/saved_delete.rs,592,0,542,34,16
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/database_value_search_dialog.rs,585,189,385,0,11
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/global_object_search.rs,571,87,379,62,43
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_monitor.rs,569,36,474,33,26
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/connection_menu.rs,565,84,428,38,15
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/folder_live.rs,547,25,475,29,18
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/saved_object_filter.rs,443,22,376,29,16
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/connection_export_live.rs,441,0,417,7,17
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_objects/privileges.rs,432,15,388,9,20
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_value_search.rs,384,0,354,14,16
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/order_live.rs,371,39,287,30,15
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/navigator_dialogs.rs,368,47,284,20,17
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_batch_export/single.rs,367,0,332,13,22
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/locator.rs,340,0,301,16,23
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/relation_actions.rs,310,0,280,14,16
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/confirmation.rs,284,0,274,0,10
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_objects/browser.rs,281,65,194,9,13
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/mod.rs,276,0,235,22,19
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/navigator_toolbar.rs,265,34,195,4,32
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/catalog.rs,262,0,240,8,14
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/utils.rs,252,0,229,13,10
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/types.rs,239,0,129,105,5
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/use_connection_drag.rs,237,0,179,50,8
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/database_value_search_dialog/value_search_model.rs,231,0,79,66,86
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/tree_menu.rs,209,0,188,8,13
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/database_context_menu.rs,190,0,176,5,9
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/native_object_search.rs,186,0,161,12,13
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/inputs.rs,107,0,16,73,18
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/tree_row_aria.rs,82,0,74,6,2
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation.rs,74,62,0,0,12
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/tree_status_dot.rs,70,29,27,8,6
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/schema_actions.rs,66,25,37,0,4
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/migration_menu.rs,59,0,41,0,18
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/file_tables.rs,59,0,56,0,3
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/navigator_tree_row/actions.rs,56,7,0,39,10
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/categories.rs,51,0,35,5,11
+UI 页面与组件,导航与对象操作,views/navigation,crates/datazen-ui/src/views/navigation/object_structure/schema_context_menu.rs,45,0,41,0,4
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/object_filter.rs,34,0,27,0,7
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/sql_namespace.rs,31,0,21,7,3
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/helpers.rs,28,0,27,0,1
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/mod.rs,20,0,0,0,20
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/tree_rules.rs,15,0,15,0,0
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/groups.rs,14,0,8,0,6
+UI 页面与组件,导航与对象操作,views/navigator,crates/datazen-ui/src/views/navigator/build_flat_rows/deps/mod.rs,6,0,0,0,6
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/detail_panel.rs,945,561,238,76,70
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace.rs,910,836,45,0,29
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/data_export_dialog.rs,602,296,202,61,43
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_toolbar.rs,477,462,3,0,12
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_presentation_dialog_view.rs,449,275,134,12,28
+UI 页面与组件,查询、数据表与筛选组件,components/filter_editor,crates/datazen-ui/src/components/filter_editor.rs,445,211,147,29,58
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_presentation_dialog_state.rs,431,0,342,56,33
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_favorite_ui.rs,415,0,341,48,26
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/named_view_menu/view.rs,414,350,47,6,11
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/result_find_bar.rs,405,309,19,19,58
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/wapp_page_shell.rs,388,128,172,58,30
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_sidebar_section/history.rs,351,177,158,6,10
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_history.rs,349,274,61,0,14
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/named_view_menu.rs,346,0,266,53,27
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/table_column_filter.rs,345,204,96,28,17
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_sidebar_section.rs,309,30,188,65,26
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/pages_route.rs,290,68,204,0,18
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/native_query_export.rs,281,50,216,0,15
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_operators.rs,260,0,168,42,50
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_library.rs,253,176,55,10,12
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/workspace_view.rs,251,118,82,15,36
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_stats_dialog.rs,240,93,98,39,10
+UI 页面与组件,查询、数据表与筛选组件,components/filter_editor,crates/datazen-ui/src/components/filter_editor/structured.rs,235,195,36,0,4
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_sql_preview_dialog.rs,232,0,173,22,37
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/native_result_find.rs,226,75,134,0,17
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_presentation_plan.rs,223,0,169,19,35
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_results.rs,213,201,0,0,12
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/table_filter_toolbar.rs,209,160,9,25,15
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_transaction_modals/favorite.rs,190,0,176,0,14
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/set_value_date_dialog.rs,186,0,149,23,14
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_presentation_dialog.rs,185,0,148,16,21
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/live_chart.rs,185,134,38,0,13
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/result_table_view.rs,183,172,0,0,11
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_context_menu.rs,170,0,151,5,14
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/workspace_default_cards.rs,166,139,8,6,13
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/workspace_navigator.rs,165,121,10,19,15
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/toolbar/snippet_menu_button.rs,164,125,9,17,13
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/execution_strategy_ask_modal.rs,160,47,83,19,11
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/live_write.rs,152,100,46,0,6
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_sidebar_section/favorites.rs,151,98,46,0,7
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/published_query_export.rs,146,44,95,0,7
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/native_explain.rs,142,78,46,5,13
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_result_layout.rs,135,77,44,0,14
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_transaction_modals.rs,131,30,55,22,24
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/execution_summary_card.rs,131,97,5,15,14
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_snippets_menu.rs,131,18,102,0,11
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/workspace_tab_bar.rs,130,100,9,7,14
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/result_workspace.rs,128,121,0,0,7
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_connector_toggle.rs,127,73,30,10,14
+UI 页面与组件,查询、数据表与筛选组件,components/filter_editor,crates/datazen-ui/src/components/filter_editor/text_pane.rs,122,104,0,13,5
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_between_input.rs,121,31,71,10,9
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/data_export_dialog_options.rs,118,0,93,12,13
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_condition_chip.rs,114,59,39,7,9
+UI 页面与组件,查询、数据表与筛选组件,components/filter_editor,crates/datazen-ui/src/components/filter_editor/buttons.rs,114,112,0,0,2
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_history_clear.rs,106,60,31,0,15
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/wapp_icon.rs,102,29,40,18,15
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/wapp_page_host.rs,86,0,0,50,36
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/toolbar/refresh_completion_button.rs,81,23,35,14,9
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/workspace_pages.rs,75,0,64,5,6
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_transaction_modals/aborted.rs,74,0,63,0,11
+UI 页面与组件,查询、数据表与筛选组件,views/workspace,crates/datazen-ui/src/views/workspace/query_error.rs,68,66,0,0,2
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/query_transaction_modals/unclosed.rs,53,0,45,0,8
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/result_table_view/cells.rs,48,0,45,0,3
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_labels.rs,47,0,42,0,5
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_types.rs,41,0,14,19,8
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/quick_look_dialog.rs,39,0,37,0,2
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/filter_values.rs,28,0,27,0,1
+UI 页面与组件,查询、数据表与筛选组件,components/filter,crates/datazen-ui/src/components/filter/mod.rs,28,0,0,0,28
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/detail_panel/owned_column_presentation.rs,27,25,0,0,2
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/column_presentation_validation.rs,25,0,19,0,6
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/table_header.rs,19,0,11,6,2
+UI 页面与组件,查询、数据表与筛选组件,components/data_table,crates/datazen-ui/src/components/data_table/mod.rs,14,0,0,0,14
+UI 页面与组件,查询、数据表与筛选组件,views/result_workspace,crates/datazen-ui/src/views/result_workspace/mod.rs,7,0,0,0,7
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/mod.rs,4,0,0,0,4
+UI 页面与组件,查询、数据表与筛选组件,views/query,crates/datazen-ui/src/views/query/toolbar/mod.rs,2,0,0,0,2
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_selected.rs,1389,701,586,57,45
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_widget_edit.rs,1205,444,669,45,47
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/axis_configurator.rs,626,411,125,12,78
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/execution_result_panel.rs,568,519,13,18,18
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_form/rows.rs,565,559,0,0,6
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/chart_view.rs,549,296,114,55,84
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/widget_editor_drawer/body.rs,543,472,32,0,39
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_workflow_widget/render.rs,535,380,135,5,15
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_integer_tile.rs,530,122,374,16,18
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_workflow_widget.rs,513,0,460,32,21
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/cartesian.rs,494,204,179,47,64
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page/sidebar.rs,485,466,0,0,19
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/scatter_chart_renderer.rs,462,168,217,32,45
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page/detail.rs,422,411,0,0,11
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_form.rs,410,189,125,54,42
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_report_settings.rs,399,0,364,11,24
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_widget_edit_drawer.rs,394,349,22,5,18
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_query_history.rs,385,197,158,14,16
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/export.rs,384,0,356,6,22
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/compact_history.rs,384,138,213,15,18
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/widget_editor_drawer/state.rs,366,0,301,10,55
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_selected/tile.rs,364,339,17,0,8
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/add_to_dashboard_dialog.rs,360,155,155,29,21
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/pie_chart_renderer.rs,358,159,133,28,38
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/chart_toolbar.rs,339,214,52,19,54
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/step_result_utils.rs,332,0,278,43,11
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_stock_create.rs,322,50,248,9,15
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page/panels.rs,320,292,14,0,14
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/history_section.rs,318,217,59,26,16
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/series.rs,316,0,272,27,17
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_form/draft.rs,313,0,222,65,26
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/transform.rs,300,0,290,0,10
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_projection_axes.rs,299,225,29,32,13
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_legacy_report.rs,293,190,85,5,13
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/widget_editor_drawer/mod.rs,288,143,68,19,58
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/run_history_drawer/body.rs,286,269,0,0,17
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_projection_series.rs,285,175,102,0,8
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/run_history_drawer/mod.rs,283,53,141,17,72
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_form/command.rs,283,254,24,0,5
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_attach.rs,277,32,203,20,22
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_basic_sql_draft.rs,277,0,259,9,9
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_delete.rs,276,78,168,12,18
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_rename.rs,259,122,108,11,18
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_widget_layout.rs,248,113,127,0,8
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/page_model.rs,236,0,128,97,11
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/line_chart_renderer.rs,233,52,146,9,26
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/result_csv.rs,231,24,173,22,12
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/result_chart.rs,221,160,45,0,16
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/plot.rs,213,33,121,19,40
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/query_format.rs,200,0,169,12,19
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/chart_canvas.rs,199,45,71,44,39
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page/editor.rs,199,190,0,0,9
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page/steps.rs,191,177,6,0,8
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/query_result_chart.rs,187,64,111,0,12
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/monitor_schedule_authorization.rs,180,75,69,16,20
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/bar_chart_renderer.rs,179,47,100,8,24
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_form/page.rs,178,157,16,0,5
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/yaml_mode.rs,175,0,173,0,2
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_page.rs,173,146,0,0,27
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/query_refresh.rs,161,65,67,9,20
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_overlay.rs,140,128,0,0,12
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/native_export.rs,132,9,102,7,14
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_selected/board_create.rs,131,16,102,5,8
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/widget_editor_drawer/refresh.rs,110,0,65,15,30
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/log_scale_tooltip.rs,101,15,67,8,11
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/area_chart_renderer.rs,93,12,55,0,26
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_selected/board.rs,87,0,81,0,6
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/chart_widget_tile/mod.rs,81,12,42,17,10
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/renderers/mod.rs,76,0,50,10,16
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_yaml_editor.rs,76,69,0,0,7
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/native_edit_step.rs,71,0,68,0,3
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/workflow_panel_guards.rs,63,0,54,6,3
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/chart_empty_state.rs,62,21,11,9,21
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/native_widget_edit/controls.rs,61,52,0,0,9
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/native_pipeline.rs,53,0,38,1,14
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/command_sql_input.rs,50,45,0,0,5
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/chart_widget_tile/header.rs,48,40,0,0,8
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/dashboard_panel/mod.rs,48,30,0,10,8
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/yaml_lint.rs,40,0,33,5,2
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/editor_action_bar.rs,35,31,0,0,4
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/report_database_field.rs,32,29,0,0,3
+UI 页面与组件,看板、工作流与图表,views/dashboard,crates/datazen-ui/src/views/dashboard/mod.rs,28,0,0,0,28
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/mod.rs,26,0,0,0,26
+UI 页面与组件,看板、工作流与图表,views/workflow,crates/datazen-ui/src/views/workflow/native_command_catalog.rs,23,0,22,0,1
+UI 页面与组件,看板、工作流与图表,components/chart,crates/datazen-ui/src/components/chart/mod.rs,11,0,0,0,11
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnels_live.rs,679,234,390,24,31
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_ai_profiles.rs,634,217,353,31,33
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/snippet_add_live.rs,621,350,256,0,15
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_share_dialog.rs,576,126,295,125,30
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/prompt_settings_section.rs,569,334,169,26,40
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_advanced_settings.rs,549,353,76,68,52
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/behavior_live/retention.rs,537,0,417,78,42
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/batch_export_dialog.rs,495,266,128,60,41
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_client_section.rs,487,418,22,11,36
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_form_body.rs,470,309,57,48,56
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_settings_section_state.rs,469,0,329,99,41
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/manual_connection_step.rs,459,271,99,24,65
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_settings_section/view.rs,458,417,17,8,16
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings.rs,445,364,29,0,52
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/model_profile_form_sections.rs,441,425,0,0,16
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/data_browsing_live/row_limits.rs,437,181,242,6,8
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_rule_editor.rs,430,0,306,60,64
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/use_model_profile_draft.rs,428,0,360,22,46
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content.rs,422,186,66,68,102
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai_settings_section.rs,418,239,105,33,41
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_settings_section.rs,417,0,340,30,47
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/behavior_live.rs,414,204,157,13,40
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/memory_section/list.rs,402,398,0,0,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content_state.rs,390,0,222,57,111
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/model_profile_form.rs,389,166,86,64,73
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/installed_language_packs_live.rs,378,268,88,8,14
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_rule_editor/view.rs,378,296,29,23,30
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/driver_settings_section.rs,365,282,43,22,18
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_ai_memory.rs,365,181,172,0,12
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/data_browsing_live.rs,360,345,0,0,15
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/file_connection_fields.rs,358,160,117,57,24
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/ai_context_settings.rs,349,98,171,24,56
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/memory_section_state.rs,346,0,250,48,48
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/memory_section/mod.rs,343,202,81,9,51
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/appearance_section.rs,341,221,64,28,28
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/install_language_pack_dialog.rs,334,27,237,48,22
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/skills_section.rs,331,165,118,16,32
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/import_step.rs,329,231,36,23,39
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/ssh_tunnel_fields.rs,324,255,26,21,22
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/preferences.rs,324,316,0,0,8
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_client_section_state.rs,323,0,240,55,28
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/use_connection_import.rs,321,0,225,81,15
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/prompts_live.rs,315,101,186,16,12
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnel_test_dialog.rs,300,0,263,7,30
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_import_fields.rs,292,182,60,34,16
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_time_display_live.rs,286,110,154,12,10
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/model_profile_list_item.rs,280,207,29,6,38
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnels_ssh.rs,278,0,255,11,12
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_server_live.rs,277,151,116,0,10
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/object_filter_dialog.rs,273,183,42,27,21
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/behavior_live/retention/controls.rs,269,192,55,0,22
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/table_data_settings_section.rs,269,136,62,24,47
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_client_live.rs,260,54,195,0,11
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/done_step.rs,250,182,32,8,28
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_settings_section/details.rs,238,194,40,0,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_ui.rs,238,136,76,7,19
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/welcome_step.rs,234,185,18,11,20
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/installed_language_packs_live/remove.rs,234,46,155,12,21
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/editor_syntax_live.rs,231,183,33,0,15
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/wizard_state.rs,224,0,151,64,9
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_wizard.rs,223,63,74,48,38
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/ai_context_layout.rs,222,219,0,0,3
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_skill_inventory.rs,219,77,126,7,9
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai_tool_bridge_section.rs,214,126,43,32,13
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/batch_export_parts.rs,213,172,0,24,17
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/installed_language_packs_live/install.rs,212,10,181,5,16
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_data_browsing_settings.rs,204,46,145,0,13
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/sample_step.rs,201,147,21,18,15
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/logging.rs,192,161,22,0,9
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/startup_diagnostics_live.rs,191,111,60,6,14
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/standard_connection_fields.rs,188,114,39,24,11
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/model_profile_form_controls.rs,186,151,18,5,12
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_settings_section.rs,186,85,44,11,46
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_share_dialog_host.rs,185,0,136,16,33
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/save_tunnel_dialog.rs,185,107,43,18,17
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_settings_section/http.rs,183,179,0,0,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnels_websocket.rs,183,0,165,9,9
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/logging_live.rs,182,62,114,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/contributions.rs,180,168,7,0,5
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/editor.rs,175,171,0,0,4
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/brand_sidebar.rs,174,141,12,4,17
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/wizard_footer.rs,174,116,26,11,21
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_ai_context_settings.rs,173,55,112,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/editor_keymap_live.rs,171,154,3,0,14
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_section_helpers.rs,166,0,120,26,20
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_settings_section/policy.rs,163,159,0,0,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_stdio_editor.rs,162,97,46,10,9
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/tunnel_field_contracts.rs,156,0,43,19,94
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnels_delete.rs,146,0,137,5,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/behavior_live/retention/picker.rs,141,112,23,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_ai_tool_bridge.rs,140,63,66,6,5
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/scrollbar.rs,136,63,56,6,11
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/setting_hint.rs,125,28,60,23,14
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/http_proxy_tunnel_fields.rs,114,70,19,10,15
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/ai_provider_step.rs,101,70,16,5,10
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/tunnels_probe.rs,96,0,81,5,10
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/tunnel_controls.rs,95,71,0,16,8
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/model_profile_dialog.rs,94,0,67,11,16
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/websocket_tunnel_fields.rs,90,52,15,8,15
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/ssh_definition.rs,87,0,71,9,7
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/use_detected_import_source.rs,87,0,47,11,29
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/connection_defaults.rs,85,0,34,27,24
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/value_presentation_controls.rs,81,33,26,10,12
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/mcp_client_inventory_live.rs,80,76,0,0,4
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/controls.rs,75,43,29,0,3
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_window.rs,71,24,21,7,19
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_appearance_live.rs,53,27,20,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/view_locale.rs,52,0,41,5,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/manual_update_section.rs,46,24,9,4,9
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/behavior_live/choices.rs,43,0,25,16,2
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/shared.rs,32,0,26,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/settings_content/content_pane.rs,31,27,0,0,4
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/mod.rs,28,0,0,0,28
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/step_tag.rs,26,22,3,0,1
+UI 页面与组件,设置、连接与引导,components/connection,crates/datazen-ui/src/components/connection/mod.rs,20,0,0,0,20
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_gate/state.rs,18,0,6,6,6
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_layout.rs,18,0,13,0,5
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/steps/mod.rs,15,0,0,0,15
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/native_update_section.rs,11,7,0,0,4
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_gate/gate.rs,10,0,4,0,6
+UI 页面与组件,设置、连接与引导,views/settings,crates/datazen-ui/src/views/settings/ai/mod.rs,7,0,0,0,7
+UI 页面与组件,设置、连接与引导,views/onboarding,crates/datazen-ui/src/views/onboarding/onboarding_gate/mod.rs,6,0,0,0,6
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_schema.rs,704,603,77,0,24
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer.rs,650,587,28,0,35
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/migration_endpoints_bar.rs,643,384,134,60,65
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/column_mapping_editor.rs,594,421,119,24,30
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/recordset_editor.rs,594,494,38,24,38
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard.rs,589,422,142,0,25
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_transfer_views.rs,554,501,34,0,19
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync.rs,522,394,106,0,22
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sql_file.rs,496,481,0,0,15
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/mapping_panel.rs,488,420,20,12,36
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync/compare.rs,474,441,20,0,13
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_database.rs,473,420,35,0,18
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/recordset_editor.rs,435,383,14,12,26
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/migration_job_verdict_panel.rs,432,283,31,47,71
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_unified_objects_picker.rs,422,283,97,17,25
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/migration_run_history_dialog.rs,409,292,50,36,31
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync_objects.rs,392,224,148,0,20
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/source_filter_editor.rs,391,274,59,26,32
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/column_mapping_row.rs,373,239,67,30,37
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_deploy_panel.rs,340,191,98,24,27
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_execution_panels.rs,300,133,105,20,42
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_saved_setup_dialogs.rs,277,11,206,28,32
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/history.rs,272,86,166,0,20
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_profiles.rs,270,201,52,0,17
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_plan_panel.rs,263,181,41,9,32
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_plan_panel/type_suggestions.rs,259,179,47,8,25
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/data_sync_job_status_panel.rs,257,123,79,33,22
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_chrome.rs,250,225,14,0,11
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/mapping_view.rs,248,0,228,14,6
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_transfer_views/output.rs,236,224,0,0,12
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_right_panel.rs,234,129,45,27,33
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_transfer_ddl.rs,204,191,0,0,13
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_database_result.rs,202,33,157,0,12
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/transfer_mapping_view.rs,199,0,159,21,19
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/jobs.rs,191,0,167,16,8
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_endpoints.rs,174,161,0,0,13
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_table_names.rs,173,0,131,15,27
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync/dialogs.rs,172,16,150,0,6
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_objects_step.rs,169,128,18,7,16
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_transfer_dialogs.rs,164,15,140,0,9
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/data_sync_result_step.rs,154,94,18,23,19
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_table_list_panel.rs,151,115,15,7,14
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/recordset.rs,149,0,98,29,22
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/compare_summary.rs,148,113,13,8,14
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_navigation.rs,142,0,122,11,9
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/recordset_editor/changes.rs,121,0,117,0,4
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/data_sync_compare_step.rs,120,0,14,103,3
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/data_sync_objects_step.rs,120,70,18,8,24
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/limitations.rs,120,0,105,0,15
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync_scope.rs,115,95,7,0,13
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/recordset_editor/changes.rs,98,0,74,18,6
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_transfer_source.rs,96,71,10,0,15
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_plan_panel/requirements.rs,88,61,21,0,6
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_schema_config.rs,77,70,0,0,7
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/sync_history_scope.rs,68,61,0,0,7
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_schema_objects.rs,60,51,0,0,9
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/wizard_sync/explanation.rs,58,0,49,0,9
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/worker_error.rs,57,0,51,0,6
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_plan_panel/rollback_status.rs,51,44,3,0,4
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/named_compare_tables.rs,46,43,0,0,3
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/endpoint_pair.rs,41,27,7,0,7
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/sqlite_transfer_tables.rs,37,34,0,0,3
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/utils.rs,35,0,33,0,2
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/use_schema_diff_clipboard_feedback.rs,34,0,16,11,7
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/mod.rs,32,0,0,0,32
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/progress.rs,31,0,19,0,12
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/mod.rs,21,0,0,0,21
+UI 页面与组件,迁移与同步,views/data_sync,crates/datazen-ui/src/views/data_sync/use_data_sync_feedback.rs,21,0,12,7,2
+UI 页面与组件,迁移与同步,views/native_transfer,crates/datazen-ui/src/views/native_transfer/schema_diff_endpoints.rs,12,9,0,0,3
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/schema_diff_limitation_keys.rs,12,0,0,0,12
+UI 页面与组件,迁移与同步,views/schema_diff,crates/datazen-ui/src/views/schema_diff/mod.rs,11,0,0,0,11
+UI 页面与组件,迁移与同步,views/data_transfer,crates/datazen-ui/src/views/data_transfer/transfer_limitation_keys.rs,7,0,0,0,7
+UI 页面与组件,迁移与同步,components/migration,crates/datazen-ui/src/components/migration/mod.rs,5,0,0,0,5

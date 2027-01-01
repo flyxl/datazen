@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DataZen · Rune 减量测算</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#1c2e42;font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{width:min(100% - 32px,1040px);margin:38px auto}header{display:flex;justify-content:space-between;align-items:center;font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.1em;color:#3b6074}h1{font-size:clamp(23px,4vw,34px);margin:14px 0 3px;letter-spacing:-.04em}p{margin:6px 0;color:#4f6375;font-size:14px}nav{display:flex;gap:8px;flex-wrap:wrap;margin:21px 0 12px}button,input{font:inherit;border:1px solid #c7d3dc;border-radius:7px;background:#fff;color:inherit}button{cursor:pointer;padding:6px 13px;font-weight:550;font-size:14px}button:hover{border-color:#006c69}button[aria-pressed=true]{background:#104c51;border-color:#104c51;color:#fff}input{width:79px;text-align:right;padding:4px 6px;font-variant-numeric:tabular-nums}input:invalid{border-color:#b55517}input:focus-visible,button:focus-visible{outline:3px solid #52cabb;outline-offset:2px}
+.summary{background:#132f42;color:white;border-radius:15px;padding:20px 24px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.metrics span{font-size:13px;color:#c4d7e1}.metrics b{display:block;font-size:clamp(20px,3vw,32px);font-weight:600;letter-spacing:-.04em}.summary p{color:#dae6ed;font-size:13px}.rail{height:10px;display:flex;margin:20px 0 12px;border-radius:5px;position:relative;background:#3c5464}.rail i{display:block;background:#85a9bb;border-radius:5px 0 0 5px}.rail em{display:block;background:#45d2b9}.rail:after{content:"";left:83.3333%;top:-4px;height:18px;width:2px;background:#fff;position:absolute}#gap{color:#ffcf97}#gap.ok{color:#54e3c6}.below{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin:24px 0 9px}h2{font-size:18px;margin:0}.below label{font-size:13px}.below input{width:96px;margin-left:6px}.scroll{overflow-x:auto;border-radius:12px;border:1px solid #dae1e7;background:white}table{border-collapse:collapse;min-width:620px;width:100%}tr{border-bottom:1px solid #e6ecf1}tr:last-child{border:0}td,th{padding:7px 16px;text-align:right;font-size:14px}td:first-child,th:first-child{text-align:left}th{font-size:13px;font-weight:600;color:#486377;padding-block:11px}td:nth-child(5){font-weight:650;color:#006660}.subtotal td{background:#edf3f7;color:#274d60;font-weight:600;font-size:13px;padding-block:6px}.help{margin-top:10px}.hint{border-left:3px solid #188b83;margin:20px 0;padding:1px 14px}.hint strong{font-size:15px}footer{font-size:12px;color:#526573;padding-bottom:10px}@media(max-width:670px){.metrics{grid-template-columns:repeat(2,1fr)}.summary{padding:17px}main{margin-top:20px}td,th{padding:6px 9px}}@media print{body{background:white}nav{display:none}main{width:100%;margin:0}td,th{padding:2px 10px}input{border:0}.summary{print-color-adjust:exact;-webkit-print-color-adjust:exact}.scroll{overflow:visible}}
+</style>
+<main>
+<header><span>DATAZEN &nbsp; / &nbsp; RUNE</span><span>822e36ef8</span></header>
+<h1>哪些改造能让代码量减半？</h1>
+<p>原基线 472,278 行，严格目标最多 236,138 行。当前三项合计 323,629 行，加上已归属的外围净增 2,432 行，仍需净减 89,923 行。</p>
+<nav aria-label="测算预设"><button data-s="0">当前实绩</button><button data-s="1">中等减量假设</button><button data-s="2">高减量 · 覆盖九成</button><button data-s="3">高减量 · 全覆盖</button></nav>
+<section class="summary" aria-live="polite">
+<div class="metrics"><div><span>本次三项净减</span><b id="cut"></b></div><div><span>调整后剩余</span><b id="total"></b></div><div><span>调整后累计降幅</span><b id="pct"></b></div><div><span id="label">严格目标缺口</span><b id="gap"></b></div></div>
+<div class="rail" aria-hidden="true"><i id="actual"></i><em id="forecast"></em></div>
+<p id="tip"></p><p>蓝灰表示已实现的降幅，绿色表示额外预计降幅，白线标记 50%。图示范围为 0–60%。</p>
+</section>
+<div class="below"><h2>按互斥范围测算</h2><label>本次外围净增行数<input type="number" min="-200000" max="200000" step="1" id="extra" value="0"></label></div>
+<div class="scroll"><table><thead><tr><th scope="col">代码范围</th><th scope="col">当前行数</th><th scope="col">覆盖率 %</th><th scope="col">覆盖部分净减率 %</th><th scope="col">净减行数</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="help">覆盖率按可改造的生产行数计算。覆盖部分净减率已扣除组内新代码。三项之外的内核、驱动等新增实现单独填一次，净删填负数。未验证的范围可设为 0%。小计按四个主分组分别四舍五入。</p>
+<section class="hint"><strong>把试点结果带回来</strong><p>例如导出涉及 2,365 行，只能把确认属于某组且可复用的部分计入覆盖率。若一批实际减少 400 行，就按该批改造前的规模计算净减率。不要把导出的净减率直接套给所有界面。</p></section>
+<footer>数据来自 1,398 个源文件。预设只用于检验假设，不代表承诺或实测收益。所有计算均在本页完成，刷新后恢复当前实绩。</footer>
+</main>
+<script>
+const parts=[["UI 页面与组件", [["设置、连接与引导", 30176], ["看板、工作流与图表", 23438], ["迁移与同步", 16827], ["查询、数据表与筛选组件", 15315], ["导航与对象操作", 14450], ["AI 组件", 7679], ["其他页面与组件", 44666]]], ["UI 其他", [["工作区状态与编辑控件", 24192], ["基础控件", 6206], ["其他 UI 逻辑与支持", 36182]]], ["UI API", [["UI API", 29078]]], ["Host", [["Host", 75420]]]];
+const by=id=>document.getElementById(id), f=n=>n.toLocaleString('en-US');
+const baseline=472278, limit=236138, now=323629, outside=2432;
+const levels=[[0,0,0,0],[30,20,15,6],[40,30,17,7],[40,30,17,7]];
+let mode=0;
+function ninput(title,id,min=0){return '<input aria-label="'+title+'" id="'+id+'" type="number" min="'+min+'" max="100" step="0.1">'}
+function render(){
+ let html='';
+ parts.forEach(([name,items],i)=>{
+  if(items.length>1)html+='<tr class="subtotal"><td>'+name+'</td><td>'+f(items.reduce((s,v)=>s+v[1],0))+'</td><td colspan="2">分组小计</td><td id="s'+i+'"></td></tr>';
+  items.forEach(([title,n],j)=>{
+  const key=i+'_'+j;
+  html+='<tr><td>'+title+'</td><td>'+f(n)+'</td><td>'+ninput(title+'覆盖率','c'+key)+'</td><td>'+ninput(title+'净减率','r'+key,-100)+'</td><td id="v'+key+'"></td></tr>'
+  })
+ });by('rows').innerHTML=html
+}
+function calculate(){
+ const inputs=Array.from(document.querySelectorAll('input'));
+ const bad=inputs.some(el=>!el.validity.valid || el.value==='');
+ document.querySelectorAll('nav button').forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.s)===mode)));
+ if(bad){by('tip').textContent='请补全输入并修正超出范围的数字。修正前显示上次有效结果。';return}
+ let cut=0;
+ parts.forEach(([name,items],i)=>{
+  let sum=0;
+  items.forEach(([title,n],j)=>{
+   const key=i+'_'+j;
+   const r=n*(+by('c'+key).value)*(+by('r'+key).value)/10000;
+   by('v'+key).textContent=f(Math.round(r));sum+=r
+  });
+  if(by('s'+i))by('s'+i).textContent=f(Math.round(sum));
+  cut+=Math.round(sum);
+ });
+ const direct=now-cut, adjusted=direct+outside+Number(by('extra').value),gap=Math.max(direct,adjusted)-limit;
+ const pct=100*(1-adjusted/baseline);
+ by('cut').textContent=f(cut);by('total').textContent=f(adjusted);by('pct').textContent=pct.toFixed(2)+'%';
+ by('gap').textContent=f(Math.abs(gap));by('gap').className=gap<=0?'ok':'';
+ by('label').textContent=gap>0?'严格目标缺口':'达标余量';
+ const done=100*(1-(now+outside)/baseline);
+ by('actual').style.width=Math.max(0,Math.min(pct,done))/0.6+'%';
+ by('forecast').style.width=Math.max(0,Math.min(60,pct)-done)/0.6+'%';
+ by('tip').textContent=(mode===0?'当前实绩。':'假设测算。')+'三项剩余 '+f(direct)+' 行。两种口径均须低于基线的一半。'+(adjusted<0?' 当前外围净减超过剩余规模，假设无效。':'');
+ if(adjusted<0){by('gap').textContent='—';by('label').textContent='假设无效';by('pct').textContent='—'}
+}
+function preset(p){
+ mode=p;by('extra').value=0;
+ parts.forEach(([name,items],i)=>items.forEach((v,j)=>{const key=i+'_'+j;by('c'+key).value=p===0?0:p===2?90:100;by('r'+key).value=levels[p][i]}));calculate()
+}
+render();preset(0);
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>preset(Number(b.dataset.s))));
+document.addEventListener('input',()=>{mode=-1;calculate()})
+</script></html>
