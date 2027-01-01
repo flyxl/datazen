@@ -12,7 +12,6 @@ from tcp_sql import DisposableSql
 DIALOG = "content-view-sql-file-dialog"
 CONFIRM = "workspace-sql-file-confirm"
 EXECUTE = "sql-file-execute"
-MARKER = "navigator-execute-sql-file"
 
 
 def workspace_sql_file(journey, config, theme):
@@ -36,9 +35,19 @@ def workspace_sql_file(journey, config, theme):
         {"t": 3.4, "type": "secondary-click", "key": origin},
     ]
     menu = journey.replay(prefix, until=4.2, size=size, theme=theme)
-    marker = next(node for node in menu["elements"] if node.get("key") == MARKER
-                  and not node.get("exiting"))
-    item = re.search(r"/(navigator-batch-export-menu-item\d+)/", marker["path"]).group(1)
+    # Both database and schema trees now mount the owned navigator menu.
+    # Select its actual visible action rather than the old batch-menu-only marker.
+    items = {
+        match.group(1)
+        for node in menu["elements"]
+        if not node.get("exiting") and node.get("text") == "Execute SQL File"
+        if (match := re.search(
+            r"/(navigator-(?:sqlite-database-|sqlite-schema-|batch-export-menu-)item\d+)(?:/|$)",
+            node["path"],
+        ))
+    }
+    journey.assertEqual(len(items), 1)
+    item = next(iter(items))
     opened = [*prefix, tap(4.6, item)]
     actions = [
         *opened,
