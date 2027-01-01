@@ -54,6 +54,16 @@ pub fn build_count_sql(
     raw_where: Option<&str>,
 ) -> Result<String, FilterRejection> {
     let _ = columns;
+    count_sql(table_name, filters.as_deref(), dialect, filter_logic, raw_where)
+}
+
+pub(in crate::table_browsing) fn count_sql(
+    table_name: &str,
+    filters: Option<&[super::FilterCondition]>,
+    dialect: &dyn SqlDialect,
+    filter_logic: Option<&str>,
+    raw_where: Option<&str>,
+) -> Result<String, FilterRejection> {
     let mut sql = format!("SELECT COUNT(*) FROM {}", dialect.quote_ident(table_name));
 
     let mut has_where = false;
@@ -101,10 +111,10 @@ pub fn build_select_sql(
     // exactly as `None` always did.
     let explicit = sorts.unwrap_or_default();
     let order = super::order_spec_of(&explicit, default_order);
-    let paged = build_paged_select_sql(
+    let paged = paged_select_sql(
         table_name,
         columns,
-        filters,
+        filters.as_deref(),
         &order,
         PagingMode::Offset,
         None,
@@ -146,13 +156,44 @@ pub fn build_paged_select_sql(
     filter_logic: Option<&str>,
     raw_where: Option<&str>,
 ) -> Result<PagedSelectSql, FilterRejection> {
+    paged_select_sql(
+        table_name,
+        columns,
+        filters.as_deref(),
+        order,
+        mode,
+        predicate_sql,
+        dialect,
+        limit,
+        offset,
+        filter_logic,
+        raw_where,
+    )
+}
+
+// Planning already borrows its validated filter receipt. The public owned API
+// remains available for existing Rust callers without copying that receipt.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::table_browsing) fn paged_select_sql(
+    table_name: &str,
+    columns: &[ColumnSchema],
+    filters: Option<&[super::FilterCondition]>,
+    order: &OrderSpec,
+    mode: PagingMode,
+    predicate_sql: Option<&str>,
+    dialect: &dyn SqlDialect,
+    limit: u64,
+    offset: u64,
+    filter_logic: Option<&str>,
+    raw_where: Option<&str>,
+) -> Result<PagedSelectSql, FilterRejection> {
     let by_seek = mode == PagingMode::Keyset;
     // A seek reads the rows after the boundary: there is nothing to skip.
     let pagination = dialect.pagination_syntax(limit, if by_seek { 0 } else { offset });
     let (mut sql, has_order_by) = select_body(
         table_name,
         columns,
-        filters.as_deref(),
+        filters,
         Some(order),
         predicate_sql,
         dialect,

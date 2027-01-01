@@ -163,10 +163,10 @@ impl QueryExecutor {
             page_size as u64,
         );
 
-        let data_sql = table_read_sql::build_paged_select_sql(
+        let data_sql = table_read_sql::paged_select_sql(
             &cached.table_name,
             &cached.columns,
-            filters.clone(),
+            filters.as_deref(),
             &plan.order,
             plan.mode,
             plan.predicate.as_deref(),

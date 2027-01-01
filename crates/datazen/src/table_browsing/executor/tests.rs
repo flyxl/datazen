@@ -86,6 +86,7 @@ impl SqlDialect for TestDialect {
     }
 }
 
+mod borrowed_filter_tests;
 mod browsing_tests;
 mod keyset_tests;
 

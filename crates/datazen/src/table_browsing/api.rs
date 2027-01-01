@@ -45,10 +45,9 @@ use crate::table_editing::TableEditingError;
 use super::browsing;
 use super::executor::filter_sql::{validate_filters, FilterRejection};
 use super::executor::raw_where::validate_raw_where;
-use super::executor::table_read_sql::{build_paged_select_sql, build_unbounded_select_sql};
+use super::executor::table_read_sql::{build_unbounded_select_sql, count_sql, paged_select_sql};
 use super::executor::{
-    keyset_refusal, paging_info, resolve_paging, FilterCondition, PagingPlan, QueryExecutor,
-    SortCondition,
+    keyset_refusal, paging_info, resolve_paging, FilterCondition, PagingPlan, SortCondition,
 };
 use super::paging::{keyset_decision, resolve_order_spec_multi, KeysetDecision, KeysetSeek};
 
@@ -474,10 +473,10 @@ fn assemble_statements(
     shape: ReadQueryShape<'_>,
 ) -> Result<AssembledStatements, TableReadError> {
     let plan = resolve_read_paging(driver, dialect, schema, &shape)?;
-    let select = build_paged_select_sql(
+    let select = paged_select_sql(
         &schema.table_name,
         &schema.columns,
-        shape.filters.map(<[FilterCondition]>::to_vec),
+        shape.filters,
         &plan.order,
         plan.mode,
         plan.predicate.as_deref(),
@@ -494,10 +493,9 @@ fn assemble_statements(
     // a read whose estimate came back unusable falls back to it — the fallback
     // and the plan must ask the same question, so the statement exists in
     // exactly one place.
-    let exact_count_statement = QueryExecutor::build_count_sql(
+    let exact_count_statement = count_sql(
         &schema.table_name,
-        &schema.columns,
-        &shape.filters.map(<[FilterCondition]>::to_vec),
+        shape.filters,
         dialect,
         shape.filter_logic,
         shape.raw_where,
