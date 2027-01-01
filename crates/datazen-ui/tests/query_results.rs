@@ -1181,8 +1181,11 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
 
     click(&mut runtime, "result-find-toggle");
     assert!(
-        runtime.state.results.find.input.focused,
-        "real focus moved on open"
+        runtime.elements().iter().any(|node| !node.exiting
+            && node.focused
+            && node.key.as_deref() == Some("input")
+            && node.path.split('/').any(|key| key == "result-find-needle")),
+        "opening Find focuses the mounted search input"
     );
     runtime.key(KeyEvent {
         key: Key::Text("needle".into()),
@@ -1211,7 +1214,10 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
     runtime.frame(0.0);
     assert!(runtime.find("result-find-bar").is_none());
     assert_eq!(runtime.state.results.grid.as_ref().unwrap().rows, 2);
-    assert!(!runtime.state.results.find.input.focused);
+    assert!(
+        query_editor_has_focus(&runtime),
+        "Escape returns focus to the mounted query editor"
+    );
 
     click(&mut runtime, "result-find-toggle");
     runtime.key(KeyEvent {
