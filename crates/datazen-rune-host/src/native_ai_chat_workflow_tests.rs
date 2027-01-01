@@ -3,8 +3,14 @@ use super::{request, until};
 use crate::ai_profiles::NativeAiProfileStore;
 use crate::store::test_support::sqlite_config;
 use crate::FileConnectionRepository;
+use datazen::ai::{
+    application::{tool_bridge::truncate_bridge_result, tools::ToolLoopGuard},
+    domain::{safety::redact_for_gate, types::AiSafetyGateConfig},
+};
 use datazen::connection::application::ConnectionService;
-use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
+use datazen::workflow::domain::model::{
+    WorkflowDefinition, WorkflowExecutionResult as CoreWorkflowExecutionResult, WorkflowStep,
+};
 use datazen_ui_api::ports::AiPort;
 use datazen_ui_api::{
     native_ai_chat::{NativeAiChatRequest, NativeAiChatUpdate, NativeAiMessage, NativeAiRole},
@@ -67,19 +73,20 @@ fn agent_runs_only_the_selected_workflow_on_the_attached_sqlite_target() {
     .expect("save unselected isolated workflow");
 
     let (endpoint, provider) = mock_workflow_provider();
+    let safety_gate = json!({
+        "redactCredentials": true, "dataEgressLevel": "unrestricted",
+        "maxSampleRows": 8, "dbToolPolicy": "read_only",
+        "mcpToolPolicy": "disabled", "requireSqlConfirm": true,
+        "maxContextBytes": 4096, "maxToolRounds": 3,
+        "maxToolTokens": 4096, "maxToolResultBytes": 4096,
+        "maxToolDurationSecs": 8, "apiRetries": 0
+    });
     adapter
         .edit_native_ai_profiles(NativeAiProfileEdit::Save {
             profile: serde_json::from_value(json!({
                 "id": "", "name": "Workflow fixture", "model": "fixture",
                 "providerType": "open_ai", "apiKey": "synthetic-provider-key",
-                "endpoint": endpoint, "safetyGate": {
-                    "redactCredentials": true, "dataEgressLevel": "unrestricted",
-                    "maxSampleRows": 8, "dbToolPolicy": "read_only",
-                    "mcpToolPolicy": "disabled", "requireSqlConfirm": true,
-                    "maxContextBytes": 4096, "maxToolRounds": 3,
-                    "maxToolTokens": 4096, "maxToolResultBytes": 4096,
-                    "maxToolDurationSecs": 8, "apiRetries": 0
-                }
+                "endpoint": endpoint, "safetyGate": safety_gate.clone()
             }))
             .expect("valid synthetic workflow AI profile"),
             existing_id: None,
@@ -144,16 +151,40 @@ fn agent_runs_only_the_selected_workflow_on_the_attached_sqlite_target() {
     let original = std::fs::read(&path).expect("persisted real workflow report");
     let reopened = crate::workflow_run_history::FileWorkflowRunHistory::open(&path);
     let record = reopened.get(&history[0].id).unwrap().unwrap();
+    assert_eq!(record.result.steps.len(), 1);
     let step = &record.result.steps[0];
+    let local_result = step.result.as_ref().unwrap();
+    assert!(record.result.success);
+    assert_eq!(step.step_id, "marker");
+    assert_eq!(step.status, datazen_ui_api::StepStatus::Success);
+    assert_eq!(local_result["columns"][0]["name"], "marker");
+    assert_eq!(
+        local_result["rows"],
+        json!([{"marker": "native-workflow-marker"}])
+    );
+    assert_eq!(
+        step.sql_executed.as_deref(),
+        Some("SELECT 'native-workflow-marker' AS marker")
+    );
+
+    // History keeps the original result. The provider sees the same Core
+    // report with the existing egress transformation, not raw nested rows.
+    let core: CoreWorkflowExecutionResult =
+        serde_json::from_value(serde_json::to_value(record.result.as_ref()).unwrap()).unwrap();
+    let gate: AiSafetyGateConfig = serde_json::from_value(safety_gate).unwrap();
+    let bridge = truncate_bridge_result(&serde_json::to_string(&core).unwrap());
+    let sanitized = redact_for_gate(&bridge, &gate);
+    let expected_wire = ToolLoopGuard::truncate_tool_result(&sanitized, gate.max_tool_result_bytes);
+    let expected_report: serde_json::Value = serde_json::from_str(&expected_wire).unwrap();
+    assert_eq!(tool_report, expected_report);
     assert_eq!(tool_report["success"], record.result.success);
     assert_eq!(tool_report["finalOutput"], record.result.final_output);
+    let provider_step = &tool_report["steps"][0];
+    assert_eq!(provider_step["result"]["columns"], json!(["[truncated]"]));
+    assert_eq!(provider_step["result"]["rows"], json!(["[truncated]"]));
+    assert_eq!(provider_step["status"], "success");
     assert_eq!(
-        tool_report["steps"][0]["result"],
-        *step.result.as_ref().unwrap()
-    );
-    assert_eq!(tool_report["steps"][0]["status"], "success");
-    assert_eq!(
-        tool_report["steps"][0]["sqlExecuted"].as_str(),
+        provider_step["sqlExecuted"].as_str(),
         step.sql_executed.as_deref()
     );
     assert_eq!(std::fs::read(path).unwrap(), original);
@@ -607,7 +638,7 @@ fn mock_workflow_provider() -> (String, thread::JoinHandle<serde_json::Value>) {
                     .filter_map(|message| message["content"].as_str())
                     .find(|content| content.contains("native-workflow-marker"))
                     .expect("the existing bridge wire contains the real SQLite result");
-                result = Some(serde_json::from_str(content).expect("small untruncated Core report"));
+                result = Some(serde_json::from_str(content).expect("small valid provider tool report"));
                 json!({"content": "Workflow completed."})
             };
             let finish = if index == 0 { "tool_calls" } else { "stop" };
