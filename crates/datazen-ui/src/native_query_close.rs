@@ -109,6 +109,25 @@ impl AppState {
     ) -> bool {
         self.ask_before_closing_running_query(id, CloseTarget::Tabs(vec![id]), return_focus.clone())
             || self.ask_before_discard(CloseTarget::Tabs(vec![id]), return_focus)
+            || self.ask_before_closing_create_table(id)
+    }
+
+    /// A create-table tab with draft content asks before its draft is lost —
+    /// the same guard the editor's own Cancel button applies. A pending
+    /// request owns the close (one decision at a time, like the unsaved
+    /// queries), so repeats defer instead of falling through to a force close.
+    fn ask_before_closing_create_table(&mut self, id: u32) -> bool {
+        if self.create_table.tab != Some(id) {
+            return false;
+        }
+        if self.create_table.confirm.is_open() {
+            return true;
+        }
+        if !crate::native_create_table::tab_draft_has_content(self, id) {
+            return false;
+        }
+        crate::native_create_table::open_discard_confirmation(&mut self.create_table.confirm);
+        true
     }
 
     pub(crate) fn ask_before_closing_tab_batch(&mut self, running: u32, targets: Vec<u32>) {

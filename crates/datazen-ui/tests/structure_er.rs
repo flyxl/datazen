@@ -501,7 +501,7 @@ fn a_connection_form_save_needs_an_address() {
 }
 
 #[test]
-fn connection_dialog_renders_grouped_sections_and_ssh_ui() {
+fn connection_dialog_renders_grouped_sections() {
     let mut runtime = runtime();
     runtime.frame(0.0);
     let (x, y) = runtime
@@ -523,21 +523,35 @@ fn connection_dialog_renders_grouped_sections_and_ssh_ui() {
         runtime.find("connection-section-connection").is_some(),
         "connection group rendered"
     );
-    assert!(
-        runtime.find("connection-section-ssh").is_some(),
-        "ssh tunnel group rendered"
-    );
     assert!(runtime.find("connection-name-input").is_some());
-    assert!(runtime.find("connection-engine-input").is_some());
+    // The engine lives in the type sidebar, never in the form body.
+    assert!(
+        runtime.find("connection-engine-option-postgresql").is_some(),
+        "the sidebar lists the default engines"
+    );
+    assert!(
+        runtime.find("connection-engine-input").is_none(),
+        "no free-text engine input to mistype"
+    );
     assert!(runtime.find("connection-address-input").is_some());
+    // React's standard form renders the port as its own required field for
+    // new connections, not only for edits.
+    assert!(
+        runtime.find("connection-port-input").is_some(),
+        "the new-connection form has a port field"
+    );
     assert!(runtime.find("connection-database-input").is_some());
     assert!(runtime.find("connection-username-input").is_some());
     assert!(runtime.find("connection-password-input").is_some());
+    // The demo host cannot tunnel: no tunnel section, no inline SSH fields.
     assert!(
-        runtime.find("connection-ssh-toggle").is_some(),
-        "ssh toggle present (UI-only)"
+        runtime.find("connection-section-ssh").is_none(),
+        "no tunnel section without host support"
     );
-    assert!(runtime.find("connection-ssh-host-input").is_some());
+    assert!(
+        runtime.find("connection-ssh-host-input").is_none(),
+        "no inert SSH fields"
+    );
 
     runtime.state.close_connection_dialog();
     runtime.frame(0.0);

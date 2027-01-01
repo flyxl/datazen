@@ -39,7 +39,8 @@ class CreateTableJourneys:
                             for node in preview["elements"]))
         self.expect_rendered(preview, key="struct-plan-sql-0")
         returned = self.replay([*editor, tap(8.7, "struct-plan-close"),
-                                tap(9.3, "struct-editor-cancel")], until=10.4, size="700x560")
+                                tap(9.3, "struct-editor-cancel"),
+                                tap(9.9, "confirm-dialog-ok")], until=11.0, size="700x560")
         self.assertFalse(visible(returned, key="native-create-table"))
 
         with closing(sqlite3.connect(self.db)) as db:
@@ -99,7 +100,8 @@ class CreateTableJourneys:
             ).fetchone(), (1,))
         returned = self.replay([
             *steps, tap(8.7, "struct-plan-close"), tap(9.3, "struct-editor-cancel"),
-        ], until=10.5, theme="light")
+            tap(9.9, "confirm-dialog-ok"),
+        ], until=11.2, theme="light")
         self.expect_rendered(returned, text="fixture-ada", within="cell-0-1")
         self.assertFalse(visible(returned, key="native-create-table"))
         self.assertEqual(self.db.read_bytes(), before)

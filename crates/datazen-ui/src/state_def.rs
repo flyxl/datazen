@@ -383,12 +383,9 @@ crate::state_macros::state_with_defaults! {
         pub connection_error: Option<String>,
         pub(crate) connection_probe_id: u64,
         pub(crate) connection_probe: ProbeState<datazen_ui_api::ConnectionProbeError>,
-        /// UI-only SSH tunnel fields for A2 dialog alignment (not persisted; save uses draft only).
+        /// The tunnel section's real editor (saved presets + inline drafts);
+        /// hosts without tunnel support render no section at all.
         pub(crate) connection_ssh_preset: crate::views::connection_ssh_preset::Editor,
-        pub connection_ssh_enabled: bool,
-        pub connection_ssh_host: TextEdit = TextEdit::new(String::new()),
-        pub connection_ssh_port: TextEdit = TextEdit::new(String::from("22")),
-        pub connection_ssh_username: TextEdit = TextEdit::new(String::new()),
         /// The snippet form's fields and its last rejected write.
         pub snippet_error: Option<String>,
         pub(crate) native_snippet_add: crate::snippets_state::NativeSnippetAdd = crate::snippets_state::NativeSnippetAdd::default(),

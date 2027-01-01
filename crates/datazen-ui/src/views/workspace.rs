@@ -90,6 +90,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     crate::data_grid::binary_load::mount(state, dark, layer);
     crate::data_grid::native_column_stats::mount(state, dark, layer);
     crate::data_grid::native_column_presentation::mount(state, dark, layer);
+    crate::native_create_table::mount_table_draft_confirmation(state, dark, layer);
     let table_selected = state.tabs.selected_table().is_some();
     let content = if let Some((database, schema)) = state.visible_er_schema() {
         super::er::open_table::mount(state, dark, layer);

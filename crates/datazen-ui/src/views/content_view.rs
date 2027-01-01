@@ -162,6 +162,7 @@ pub fn build(
     }
 
     root = root
+        .children(super::connection_open_view::failed_notice(state, dark))
         .children(state.sql_close_notice.as_ref().map(|notice| {
             crate::ui::typography::secondary_label(theme, notice.clone()).key("disconnect-notice")
         }))
@@ -185,8 +186,11 @@ pub fn build(
         // The single window overlay layer is owned by `connection_page` and
         // threaded here: `page_body` appends the workspace's select listboxes
         // to it, and the page mounts the layer exactly once at its root.
+        // A pending switch to another saved connection swaps the panes to the
+        // connecting spinner (the Connections home composes its own).
         .child(
-            super::navigator::native_monitor::view(state, dark)
+            super::connection_open_view::workspace_connecting_pane(state, dark)
+                .or_else(|| super::navigator::native_monitor::view(state, dark))
                 .or_else(|| super::navigator::native_objects::view(state, dark))
                 .unwrap_or_else(|| super::page_body(state, theme, dark, layer)),
         );
