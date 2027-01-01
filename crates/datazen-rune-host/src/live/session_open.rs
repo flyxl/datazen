@@ -5,6 +5,7 @@
 //! until the entire new session is ready to replace the old one.
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
     path::Path,
     sync::{Arc, Mutex},
@@ -107,15 +108,19 @@ pub(super) async fn open_connection_config(
     let kv_route = datazen_driver_api::driver_is_key_value(&config.database_type)
         .then(|| native_kv::configured_route(&config))
         .transpose()?;
-    let (effective, tunnel) =
-        crate::live_tunnels::route::open(data_dir, config.clone(), driver.as_ref()).await?;
-    let handle = driver.connect(&effective).await.map_err(|error| {
-        if tunnel.is_some() {
-            "The database connection through the tunnel failed.".into()
-        } else {
-            error.to_string()
-        }
-    })?;
+    let (handle, tunnel) = {
+        let (effective, tunnel) =
+            crate::live_tunnels::route::open(data_dir, Cow::Borrowed(&config), driver.as_ref())
+                .await?;
+        let handle = driver.connect(&effective).await.map_err(|error| {
+            if tunnel.is_some() {
+                "The database connection through the tunnel failed.".into()
+            } else {
+                error.to_string()
+            }
+        })?;
+        (handle, tunnel)
+    };
     if let Some(route) = kv_route {
         let databases = route.databases(driver.as_ref(), &handle).await;
         let mut kv_state = native_kv::KvSessionState::new(route.database, databases, route.cluster);

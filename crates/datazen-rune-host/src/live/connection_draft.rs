@@ -3,7 +3,7 @@
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen_driver_api::{ConnectionConfig, DriverError, SslMode};
 use datazen_ui_api::{ConnectionDraft, ConnectionProbeError};
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 pub(super) enum ProbeRoute {
     Standard,
@@ -23,10 +23,12 @@ pub(super) async fn probe_connection(
         .await
         .ok_or(Error::Unavailable)?;
     let (config, _tunnel) = match route {
-        ProbeRoute::Standard => crate::live_tunnels::route::open(data_dir, config, driver.as_ref())
-            .await
-            .map_err(|_| Error::TunnelUnavailable)?,
-        ProbeRoute::DirectKv => (config, None),
+        ProbeRoute::Standard => {
+            crate::live_tunnels::route::open(data_dir, Cow::Owned(config), driver.as_ref())
+                .await
+                .map_err(|_| Error::TunnelUnavailable)?
+        }
+        ProbeRoute::DirectKv => (Cow::Owned(config), None),
     };
     match tokio::time::timeout(
         std::time::Duration::from_secs(6),

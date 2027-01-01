@@ -1,6 +1,6 @@
 //! Own a shared forwarder for the lifetime of a Native SQL connection.
 use datazen_driver_api::{ConnectionConfig, DatabaseDriver, DriverCategory, TunnelKind};
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 pub(crate) enum Lease {
     #[cfg(unix)]
@@ -40,11 +40,13 @@ pub(super) fn requires_forwarding(config: &ConnectionConfig) -> bool {
         }
 }
 
-pub(crate) async fn open(
+/// Retain the original endpoint on direct routes. A forwarder owns the temporary
+/// loopback endpoint; only that case may need a copy of the profile.
+pub(crate) async fn open<'a>(
     data: &Path,
-    mut config: ConnectionConfig,
+    config: Cow<'a, ConnectionConfig>,
     driver: &dyn DatabaseDriver,
-) -> Result<(ConnectionConfig, Option<Lease>), &'static str> {
+) -> Result<(Cow<'a, ConnectionConfig>, Option<Lease>), &'static str> {
     if !requires_forwarding(&config) {
         return Ok((config, None));
     }
@@ -92,13 +94,15 @@ pub(crate) async fn open(
                 )
             }
         };
-        config.host = Some("127.0.0.1".into());
-        config.port = Some(lease.local_port());
-        config.tunnel_kind = Some(TunnelKind::None);
-        config.tunnel_id = None;
-        config.ssh_tunnel = None;
-        config.http_proxy_tunnel = None;
-        config.websocket_tunnel = None;
+        let mut config = config;
+        let endpoint = config.to_mut();
+        endpoint.host = Some("127.0.0.1".into());
+        endpoint.port = Some(lease.local_port());
+        endpoint.tunnel_kind = Some(TunnelKind::None);
+        endpoint.tunnel_id = None;
+        endpoint.ssh_tunnel = None;
+        endpoint.http_proxy_tunnel = None;
+        endpoint.websocket_tunnel = None;
         Ok((config, Some(lease)))
     }
 }

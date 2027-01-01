@@ -1,6 +1,59 @@
 use super::*;
 use datazen_ui_api::HttpProxyScheme;
 
+#[test]
+fn direct_tunnel_route_preserves_borrowed_and_owned_profiles() {
+    use datazen_driver_api::{ConnectionConfig, SslMode, TunnelKind};
+    use std::borrow::Cow;
+
+    let path = tempfile::tempdir().unwrap();
+    let registry = crate::live::host_registry();
+    let driver = futures_executor::block_on(registry.get(&"sqlite".into())).unwrap();
+    let mut config: ConnectionConfig = serde_json::from_value(serde_json::json!({
+        "id": "direct-fixture", "name": "Direct fixture", "databaseType": "sqlite",
+        "database": "disposable.sqlite", "password": "synthetic fixture",
+        "options": {"opaque": ["retained", 7]}
+    }))
+    .unwrap();
+    config.ssl_mode = SslMode::VerifyFull;
+    let (borrowed, lease) = futures_executor::block_on(route::open(
+        path.path(),
+        Cow::Borrowed(&config),
+        driver.as_ref(),
+    ))
+    .unwrap();
+    assert!(matches!(&borrowed, Cow::Borrowed(original) if std::ptr::eq(*original, &config)));
+    assert!(lease.is_none());
+    drop(borrowed);
+
+    let owned = config.clone();
+    let original_buffer = owned.id.as_ptr();
+    let (owned, lease) = futures_executor::block_on(route::open(
+        path.path(),
+        Cow::Owned(owned),
+        driver.as_ref(),
+    ))
+    .unwrap();
+    assert!(matches!(owned, Cow::Owned(ref inner) if inner.id.as_ptr() == original_buffer));
+    assert_eq!(
+        serde_json::to_value(owned.as_ref()).unwrap(),
+        serde_json::to_value(&config).unwrap(),
+    );
+    assert!(lease.is_none());
+
+    config.tunnel_kind = Some(TunnelKind::Ssh);
+    let rejected = futures_executor::block_on(route::open(
+        path.path(),
+        Cow::Borrowed(&config),
+        driver.as_ref(),
+    ));
+    assert!(matches!(
+        rejected,
+        Err("This operation cannot open the configured tunnel.")
+    ));
+    assert!(std::fs::read_dir(path.path()).unwrap().next().is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn reference_inspection_requires_current_selected_row_and_uncontended_stores() {

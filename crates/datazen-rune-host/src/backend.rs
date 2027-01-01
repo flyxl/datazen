@@ -46,6 +46,7 @@ use datazen::shared::id::{
 };
 use datazen_driver_api::resource::ResultSink as _;
 use datazen_driver_api::{resource as dr, session as ds, ConnectionConfig};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -595,9 +596,10 @@ impl SessionBackend for HostSessionBackend {
             .await
             .ok_or(rc::ProviderError::CapabilityUnsupported)?;
         let (config, tunnel) =
-            crate::live_tunnels::route::open(&self.data_dir, config, driver.as_ref())
+            crate::live_tunnels::route::open(&self.data_dir, Cow::Owned(config), driver.as_ref())
                 .await
                 .map_err(|error| rc::ProviderError::HostRejected(error.into()))?;
+        let config = config.into_owned();
         let database_type = config.database_type.clone();
         let provider = self.provider(&database_type).await?;
         let descriptor = provider
