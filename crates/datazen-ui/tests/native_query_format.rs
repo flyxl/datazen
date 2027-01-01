@@ -507,7 +507,9 @@ fn context_format_focus_handoff_does_not_accept_a_changed_selection_or_draft_own
             if owner_change { "select 'other';" } else { original }
         );
         if owner_change {
-            rt.update(|state, _| state.select_tab(a));
+            rt.update(|state, _| {
+                state.select_tab(a);
+            });
             rt.frame(0.05);
             assert_eq!(rt.state.sql.doc(), original, "late menu reply also leaves parked owner untouched");
         }
