@@ -303,7 +303,10 @@ pub use connection_views::{
     NodeContextMenuPayload, ObjectKind, TableContextInput, TableSqlActionKind,
 };
 pub use context_items::{split_context_items, ContextItem, ContextKind, SplitContextItems};
-pub use native_data_sync::{DataSyncExecutionOutcome, DataSyncOperation, DataSyncRowChange, PAGE_SIZE};
+pub use native_data_sync::{
+    format_cell, operation_allowed, DataSyncExecutionOutcome, DataSyncOperation, DataSyncRowChange,
+    SyncOptions, PAGE_SIZE,
+};
 pub use epoch_time::iso_from_epoch_ms;
 pub use mcp_types::{
     mcp_qualified_name, McpHttpResponse, WebMcpConnectedServer, WebMcpServerConfig, WebMcpToolInfo,

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::{
-    native_migration_profiles::SyncOptions, native_transfer::TransferEndpoint,
+    native_migration_profiles::SyncOptions as MigrationOptions, native_transfer::TransferEndpoint,
     native_transfer_scope::SourceSelection,
 };
 
@@ -31,6 +31,36 @@ pub struct DataSyncRowChange {
     pub target_row: Option<Vec<Option<Value>>>,
     pub changed_columns: Vec<String>,
     pub selected: bool,
+}
+
+// The real mapping selection and rendered review grid also consume these
+// original root helpers. Retain their exact semantics, without the unused
+// React diff-detail state/paging implementation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncOptions {
+    pub insert: bool,
+    pub update: bool,
+    pub delete: bool,
+}
+
+pub fn operation_allowed(operation: DataSyncOperation, options: &SyncOptions) -> bool {
+    match operation {
+        DataSyncOperation::Insert => options.insert,
+        DataSyncOperation::Update => options.update,
+        DataSyncOperation::Delete => options.delete,
+        DataSyncOperation::Unchanged => false,
+    }
+}
+
+pub fn format_cell(value: Option<&Value>) -> String {
+    match value {
+        None => "NULL".to_owned(),
+        Some(Value::Null) => "NULL".to_owned(),
+        Some(Value::Bool(flag)) => flag.to_string(),
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(value @ (Value::Array(_) | Value::Object(_))) => value.to_string(),
+    }
 }
 
 pub const PAGE_SIZE: usize = 500;
@@ -67,7 +97,7 @@ pub enum Request {
         tables: Vec<TablePair>,
         /// Structured scopes are keyed by source table in `tables`.
         scopes: BTreeMap<String, SourceSelection>,
-        options: SyncOptions,
+        options: MigrationOptions,
     },
     Page {
         plan: String,

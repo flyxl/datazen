@@ -62,3 +62,33 @@ fn real_apply_outcome_preserves_all_existing_root_spellings_and_receipts() {
         assert_eq!(receipt.outcome, outcome);
     }
 }
+
+#[test]
+fn real_review_cells_keep_every_original_representation() {
+    use serde_json::json;
+    use serde_json::Value;
+    assert_eq!(crate::format_cell(None), "NULL");
+    assert_eq!(crate::format_cell(Some(&Value::Null)), "NULL");
+    assert_eq!(crate::format_cell(Some(&json!(true))), "true");
+    assert_eq!(crate::format_cell(Some(&json!("a"))), "a");
+    assert_eq!(crate::format_cell(Some(&json!(123))), "123");
+    assert_eq!(crate::format_cell(Some(&json!([1, 2]))), "[1,2]");
+    assert_eq!(crate::format_cell(Some(&json!({"a":1}))), "{\"a\":1}");
+}
+
+#[test]
+fn real_mapping_selection_retains_operation_flags_and_unchanged_guard() {
+    let opts = crate::SyncOptions {
+        insert: true,
+        update: true,
+        delete: true,
+    };
+    assert!(crate::operation_allowed(Operation::Insert, &opts));
+    assert!(crate::operation_allowed(Operation::Update, &opts));
+    assert!(crate::operation_allowed(Operation::Delete, &opts));
+    assert!(!crate::operation_allowed(Operation::Unchanged, &opts));
+    let none = crate::SyncOptions::default();
+    assert!(!crate::operation_allowed(Operation::Insert, &none));
+    assert!(!crate::operation_allowed(Operation::Update, &none));
+    assert!(!crate::operation_allowed(Operation::Delete, &none));
+}
