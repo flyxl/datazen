@@ -638,3 +638,49 @@ fn unavailable_history_detail_never_reuses_the_last_report_or_its_controls() {
         ]
     );
 }
+
+#[test]
+fn an_authorized_empty_history_does_not_fetch_or_invent_a_detail() {
+    let recorder = Rc::new(RefCell::new(Recorder {
+        valid: true,
+        ..Recorder::default()
+    }));
+    let mut rt = mount(recorder.clone(), (960., 640.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert_drawn_text(
+        &rt,
+        "run-history-drawer-list-empty-text",
+        datazen_ui::i18n::t("dashboard.noHistory"),
+    );
+    assert_drawn_text(
+        &rt,
+        "run-history-select-run-text",
+        datazen_ui::i18n::t("dashboard.selectRun"),
+    );
+    assert!(rt.find("run-history-view-toggle").is_none());
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    assert_eq!(recorder.borrow().calls, [Action::History]);
+}
+
+#[test]
+fn reselecting_the_loaded_report_keeps_the_exact_detail_and_display_lease() {
+    let recorder = Rc::new(RefCell::new(Recorder {
+        scalar: true,
+        valid: true,
+        log: vec!["old".into(), "other".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(recorder.clone(), (1440., 900.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+    let leases_before = recorder.borrow().releases;
+    click(&mut rt, "run-history-drawer-entry-old");
+    click(&mut rt, "run-history-drawer-entry-old");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+    let current = recorder.borrow();
+    assert_eq!(
+        current.calls,
+        [Action::History, Action::Detail("old".into())]
+    );
+    assert_eq!(current.releases, leases_before);
+}
