@@ -231,6 +231,7 @@ impl DataGrid {
         Self {
             rows: ROW_COUNT,
             cols: COL_COUNT,
+            columns: (0..COL_COUNT).map(|column| format!("c{column}")).collect(),
             source_complete: true,
             selection: Selection::Cells,
             ..Self::new()

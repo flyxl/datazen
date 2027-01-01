@@ -157,17 +157,18 @@ fn header_cell(
     paint: CellPaint,
     header_h: f32,
 ) -> El {
-    let name = grid
-        .column_name(col_index)
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("c{col_index}"));
+    let w = paint.column_width(grid, display, col_index);
+    let Some(name) = grid.column_name(col_index).map(str::to_owned) else {
+        // Missing metadata keeps the slot's geometry but is not a real
+        // column: don't invent a name, sort, menu, resize or accessibility hit.
+        return paint.pin(el().w(w).h(header_h).a11y_hidden(), grid, display);
+    };
     // This is the sort echoed with the painted rows, never a pending request
     // or the configured implicit primary-key order.
     let direction = grid
         .sort()
         .filter(|&(col, _)| col == col_index)
         .map(|(_, descending)| descending);
-    let w = paint.column_width(grid, display, col_index);
     let (left_pad, right_pad) = if paint.catalog_view {
         (12.0, 6.0)
     } else if paint.query_result {
@@ -643,3 +644,6 @@ fn cell(
         box_el.child(label)
     }
 }
+
+#[cfg(test)]
+mod header_metadata_tests;
