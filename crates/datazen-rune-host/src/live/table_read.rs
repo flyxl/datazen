@@ -3,10 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use datazen::execution::application::orchestration::RuntimeConnectionUseCases;
-use datazen::execution::target::ExecutionTarget;
-use datazen::shared::id::{ConnectionId, Counter};
+use datazen::shared::id::Counter;
 use datazen::table_browsing::api::{
-    read_native_table_page_with_plan, NativeTableDefaultOrder, TableReadRequest, TargetBinding,
+    read_native_table_page_with_plan, NativeTableDefaultOrder, TableReadRequest,
     TargetCommandRunner,
 };
 use datazen::table_editing::change_set::RowChangeTableContext;
@@ -197,21 +196,6 @@ pub(super) async fn read_table(
         .as_ref()
         .map_or(&session_runner, |runner| runner);
     let context = crate::host_request_context().clone();
-    let binding = TargetBinding {
-        target: ExecutionTarget::new(
-            ConnectionId::new(connection),
-            datazen::connection::domain::NamespaceTarget::new(
-                Some(target.database.clone()),
-                None,
-                target.schema.clone(),
-                Vec::new(),
-            ),
-        ),
-        // The host opened the session itself and holds it; no second writer
-        // can race the revision, so one stable value serves every read.
-        revision: Counter::new(1),
-        manual_handle: manual.as_ref().map(|manual| manual.handle.clone()),
-    };
     let sorts = sort.clone().map(|sort| {
         vec![SortCondition {
             column: sort.column,
@@ -253,7 +237,7 @@ pub(super) async fn read_table(
     let request = TableReadRequest {
         manual_handle: manual.as_ref().map(|manual| manual.handle.clone()),
         context: RowChangeTableContext {
-            connection_id: binding.target.connection_id.to_string(),
+            connection_id: connection,
             db_session_id: "datazen-native".into(),
             driver_type,
             database: Some(target.database.clone()),
@@ -276,7 +260,7 @@ pub(super) async fn read_table(
     let read = read_native_table_page_with_plan(
         driver.as_ref(),
         &request,
-        binding.revision,
+        Counter::new(1),
         context,
         runner,
         default_order,
