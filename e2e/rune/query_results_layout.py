@@ -442,6 +442,68 @@ class QueryResultsLayoutJourney:
     def test_real_table_detail_and_ai_drawers_follow_shared_order(self):
         self._exercise_real_details_ai_order("table")
 
+    def test_real_ai_splitter_shrinks_with_detail_open(self):
+        """A narrow workspace can resize the actual AI aside without moving or losing Details."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            '{"ui":{"themeMode":"light","language":"en"}}', encoding="utf-8",
+        )
+        before = self.db.read_bytes()
+        final = self.replay([
+            *query_steps("SELECT id, customer_name FROM customers ORDER BY id;"),
+            tap(9.4, "result-cell-0-0"), tap(10.5, "content-toolbar-detail-toggle"),
+            tap(11.9, "conn-toolbar-ai"),
+            {"t":14.0, "type":"drag", "key":"splitter:ai-sidebar-width", "dx":100, "dur":.5},
+            tap(16.8, "sql-editor-scroll"),
+            tap(18.5, "conn-toolbar-ai"),
+            tap(20.2, "content-view-detail-close"),
+        ], until=21.5, size="960x640", theme="light", checkpoints=(13.1, 15.8, 17.6, 19.4))
+        both, shrunk, focused, ai_closed = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(4)
+        ]
+        geometry = []
+        for phase, tree, width, content_width in (
+            ("both", both, 320, 30), ("shrunk", shrunk, 240, 110),
+            ("editor_focused", focused, 240, 110),
+        ):
+            self.expect_rendered(tree, text="fixture-ada", within="content-view-detail")
+            main, detail, ai, body = [self._settled_rect(tree, key) for key in (
+                "workspace-content", "content-view-detail", "ai-chat-aside", "ai-chat-aside-body")]
+            editor = self._settled_rect(tree, "sql-editor-scroll")
+            geometry.append(dict(phase=phase, main=main, detail=detail, ai=ai, body=body,
+                                 editor=editor, focus=[dict(key=n.get("key"), path=n.get("path"))
+                                                       for n in tree["elements"]
+                                                       if n.get("focused") and not n.get("exiting")]))
+            self.assertAlmostEqual(main[2], content_width, delta=1)
+            self.assertAlmostEqual(detail[2], 288, delta=.5)
+            self.assertAlmostEqual(body[2], width, delta=.5)
+            self.assertLessEqual(main[0]+main[2], detail[0]+.5)
+            self.assertLessEqual(detail[0]+detail[2], ai[0]+.5)
+            self.assertLessEqual(ai[0]+ai[2], 960.5)
+        if self.artifacts:
+            (self.artifacts / "drawer-splitter-960-geometry.json").write_text(
+                json.dumps(geometry, indent=2)+"\n", encoding="utf-8",
+            )
+        # The Rune query canvas accepts the wrapper or its real editor's
+        # focused descendant, not an arbitrary text input elsewhere.
+        self.assertTrue(any(
+            (n.get("key") == "sql-editor-scroll" or
+             "/query-code-editor/" in n.get("path", "") or
+             n.get("key") == "query-code-editor")
+            and n.get("focused") and not n.get("exiting")
+            for n in focused["elements"]
+        ))
+        self.assertFalse(visible(ai_closed, key="ai-chat-aside"))
+        self.expect_rendered(ai_closed, text="fixture-ada", within="content-view-detail")
+        self.assertFalse(visible(final, key="content-view-detail"))
+        self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle"
+                            and n.get("focused") and not n.get("exiting")
+                            for n in final["elements"]))
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_query_result_export_json_preserves_result_types(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
