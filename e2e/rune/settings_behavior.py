@@ -39,18 +39,22 @@ class SettingsBehaviorJourney:
                 "Native reuses the shared Behavior field order",
             )
 
-            def states(node):
-                if node.get("key") in switches:
+            def states(node, switch):
+                if node.get("key") == switch:
                     return node.get("states", [])
                 for child in node.get("children", []):
-                    result = states(child)
+                    result = states(child, switch)
                     if result is not None:
                         return result
                 return None
 
             for switch in switches:
                 self.expect_rendered(tree, key=switch)
-                self.assertIn("checked" if checked else "unchecked", states(tree["accessibility"]) or [])
+                self.assertIn(
+                    "checked" if checked else "unchecked",
+                    states(tree["accessibility"], switch) or [],
+                    f"wrong accessibility state for {switch}",
+                )
             self.assertFalse(visible(tree, key="settings-behavior-error"))
 
         opened = self.replay(route, until=3.2)
