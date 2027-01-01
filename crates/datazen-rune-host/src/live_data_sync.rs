@@ -217,32 +217,8 @@ impl Session {
                 state.plan = Some(plan);
                 Ok(Response::Compared(comparison))
             }
-            Request::VerifyRecovery {
-                job_id,
-                state_version,
-                source,
-                target,
-            } => {
-                if cancelled.load(Ordering::Acquire) {
-                    return Err(CANCELLED.into());
-                }
-                let jobs = ports.jobs.ok_or(JOBS_UNAVAILABLE)?;
-                let details = recovery::verify(
-                    jobs,
-                    ports.connections,
-                    registry,
-                    datazen::shared::id::JobId::new(job_id),
-                    datazen::shared::id::JobStateVersion::new(state_version),
-                    &source,
-                    &target,
-                )
-                .await?;
-                // An old review is not authority after recovery verification.
-                // Never let a subsequent Apply re-use it.
-                self.discard();
-                apply::terminal_receipt(&details)
-                    .map(Response::RecoveryVerified)
-                    .ok_or_else(|| JOBS_UNAVAILABLE.to_owned())
+            request @ Request::VerifyRecovery { .. } => {
+                recovery::verify_request(self, registry, ports, &cancelled, request).await
             }
             Request::Discard => Ok(Response::Discarded),
             Request::Apply {

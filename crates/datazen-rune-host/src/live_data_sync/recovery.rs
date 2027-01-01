@@ -1,6 +1,9 @@
 //! Read-only verification of interrupted Data Sync jobs. A durable receipt
 //! describes the old endpoint scope, not the effects of its SQL.
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use datazen::{
     connection::application::ConnectionService,
@@ -23,7 +26,7 @@ use datazen::{
     },
 };
 use datazen_ui_api::{
-    native_data_sync::RecoveryEndpoint,
+    native_data_sync::{RecoveryEndpoint, Request, Response},
     native_transfer::{NativeSqlScope, TransferEndpoint},
 };
 use sha2::{Digest, Sha256};
@@ -68,6 +71,44 @@ fn scope_target(
         object_ids: vec![scope_id.clone(), format!("physical:{physical:x}")],
     };
     Ok((scope_id, recovery))
+}
+
+/// The production child-window request enters the same authority check as
+/// direct recovery verification; it cannot re-use an existing apply review.
+pub(super) async fn verify_request(
+    session: &super::Session,
+    registry: &DriverRegistry,
+    ports: &super::ExecutionPorts<'_>,
+    cancelled: &AtomicBool,
+    request: Request,
+) -> Result<Response, String> {
+    let Request::VerifyRecovery {
+        job_id,
+        state_version,
+        source,
+        target,
+    } = request
+    else {
+        return Err(UNAVAILABLE.into());
+    };
+    if cancelled.load(Ordering::Acquire) {
+        return Err(super::CANCELLED.into());
+    }
+    let jobs = ports.jobs.ok_or(super::JOBS_UNAVAILABLE)?;
+    let details = verify(
+        jobs,
+        ports.connections,
+        registry,
+        JobId::new(job_id),
+        JobStateVersion::new(state_version),
+        &source,
+        &target,
+    )
+    .await?;
+    session.discard();
+    super::apply::terminal_receipt(&details)
+        .map(Response::RecoveryVerified)
+        .ok_or_else(|| super::JOBS_UNAVAILABLE.to_owned())
 }
 
 pub(super) async fn verify(
