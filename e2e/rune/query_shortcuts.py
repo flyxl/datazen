@@ -30,8 +30,13 @@ SAVE_BUTTON = "test_editor_save_button_opens_favorite_and_escape_cancels"
 FORMAT = "test_existing_format_shortcut_still_formats_focused_draft"
 ERROR = "test_favorite_write_error_keeps_the_form_retryable"
 SCROLL = "test_favorite_long_sql_preview_scrolls_independently_and_cancel_does_not_write"
+STAR_SAVE = "test_explicit_favorite_star_confirms_captured_sql_without_running"
+STAR_ESCAPE = "test_explicit_favorite_star_opens_and_escape_cancels"
+STAR_SCROLL = "test_explicit_favorite_star_long_preview_scrolls_independently"
+STAR_ERROR = "test_explicit_favorite_star_write_error_retries"
 CASES = (NEW, CUSTOM_NEW, POSTGRES, SAVE, CUSTOM_SAVE_CLOSE, CUSTOM_EXECUTE_ALL,
-         KEYMAP_FIELDS, KEYMAP_LAYOUT, RESET, SAVE_BUTTON, FORMAT, ERROR, SCROLL)
+         KEYMAP_FIELDS, KEYMAP_LAYOUT, RESET, SAVE_BUTTON, FORMAT, ERROR, SCROLL,
+         STAR_SAVE, STAR_ESCAPE, STAR_SCROLL, STAR_ERROR)
 FAVORITE = "query-favorite-dialog"
 FAVORITE_TITLE = "query-favorite-title-input"
 
@@ -215,6 +220,12 @@ class QueryShortcutJourneys(native.NativeJourneys):
 
 
     def test_focused_save_query_opens_favorite_without_writing_until_confirmation(self):
+        self.favorite_confirm_journey(chord(5.9, "s"))
+
+    def test_explicit_favorite_star_confirms_captured_sql_without_running(self):
+        self.favorite_confirm_journey(tap(5.9, "editor-favorite-button"), distinct_file_save=True)
+
+    def favorite_confirm_journey(self, open_favorite, *, distinct_file_save=False):
         # Explicit Format conflict: a focused CodeMirror-style Save must win
         # once, leave the bytes (and selection) alone, and never run any SQL.
         settings = self.readonly_sqlite(customKeymap={"formatSql": "Mod-s"})
@@ -243,7 +254,18 @@ class QueryShortcutJourneys(native.NativeJourneys):
         selected = selection(before_dialog)
         self.assertTrue(selected)
         self.assertNotEqual("".join(text for _, text in selected).strip(), sql.strip())
-        modal = [*choose, chord(5.9, "s"), key(6.65, "Enter"), chord(7.0, "n"), chord(7.2, "s")]
+        if distinct_file_save:
+            # The current Native toolbar has separate actual SQL-file Save and
+            # explicit Favorites capture. Preserve the former as a real picker
+            # request rather than making Mod-S masquerade as the new opener.
+            file_save = self.replay([*choose, chord(5.9, "s")], until=6.5)
+            self.assertEqual(file_save.get("fileDialog", {}).get("kind"), "save")
+            self.assertEqual(file_save["fileDialog"]["fileName"], "query-1.sql")
+            self.assertFalse(visible(file_save, key=FAVORITE))
+            self.assertEqual(draft(file_save), sql)
+            self.assertFalse(list(favorites.glob("*.sql")))
+            self.assertFalse((self.root / "query-history.json").exists())
+        modal = [*choose, open_favorite, key(6.65, "Enter"), chord(7.0, "n"), chord(7.2, "s")]
         waiting = self.replay(modal, until=8)
         self.expect_rendered(waiting, key=FAVORITE)
         preview = node(waiting, "query-favorite-sql")
@@ -289,6 +311,12 @@ class QueryShortcutJourneys(native.NativeJourneys):
         self.assertEqual(list(favorites.glob("*.sql")), saved)
 
     def test_editor_save_button_opens_favorite_and_escape_cancels(self):
+        self.favorite_escape_journey("editor-save-button")
+
+    def test_explicit_favorite_star_opens_and_escape_cancels(self):
+        self.favorite_escape_journey("editor-favorite-button")
+
+    def favorite_escape_journey(self, opener):
         settings = self.readonly_sqlite()
         sql = "SELECT 'toolbar-save' AS marker;"
         before = (self.store.read_bytes(), self.db.read_bytes(), settings.read_bytes())
@@ -296,7 +324,7 @@ class QueryShortcutJourneys(native.NativeJourneys):
         history = self.root / "query-history.json"
         opened = [
             tap(.5, "conn-open-e2e-sqlite"), chord(3.5, "n"),
-            paste(4.4, sql), tap(5.1, "editor-save-button"),
+            paste(4.4, sql), tap(5.1, opener),
         ]
 
         dialog = self.replay(opened, until=6.2)
@@ -315,10 +343,16 @@ class QueryShortcutJourneys(native.NativeJourneys):
         self.assertEqual((self.store.read_bytes(), self.db.read_bytes(), settings.read_bytes()), before)
 
     def test_favorite_long_sql_preview_scrolls_independently_and_cancel_does_not_write(self):
+        self.favorite_scroll_journey(chord(5.4, "s"))
+
+    def test_explicit_favorite_star_long_preview_scrolls_independently(self):
+        self.favorite_scroll_journey(tap(5.4, "editor-favorite-button"))
+
+    def favorite_scroll_journey(self, open_favorite):
         settings = self.readonly_sqlite()
         inputs = (self.db.read_bytes(), settings.read_bytes())
         sql = "\n".join(f"SELECT {index} AS scroll_witness;" for index in range(60))
-        modal = [tap(.5, "conn-open-e2e-sqlite"), chord(3.5, "n"), paste(4.4, sql), chord(5.4, "s")]
+        modal = [tap(.5, "conn-open-e2e-sqlite"), chord(3.5, "n"), paste(4.4, sql), open_favorite]
         scroll = "query-favorite-sql-scroll"
         wheel = {"t": 6.8, "type": "wheel", "key": scroll, "dy": -3200}
         for size in ("1440x900", "960x640"):
@@ -546,6 +580,12 @@ class QueryShortcutJourneys(native.NativeJourneys):
         self.assertFalse(list((self.root / "favorites").glob("*.sql")))
 
     def test_favorite_write_error_keeps_the_form_retryable(self):
+        self.favorite_error_journey(chord(5.35, "s"))
+
+    def test_explicit_favorite_star_write_error_retries(self):
+        self.favorite_error_journey(tap(5.35, "editor-favorite-button"))
+
+    def favorite_error_journey(self, open_favorite):
         self.readonly_sqlite()
         favorites = self.root / "favorites"
         favorites.mkdir()
@@ -555,7 +595,7 @@ class QueryShortcutJourneys(native.NativeJourneys):
             self.skipTest("runner permissions bypass fixture's denied write")
         sql = "SELECT 'retry';"
         actions = [tap(.5, "conn-open-e2e-sqlite"), chord(3.5, "n"), paste(4.4, sql),
-                   chord(5.35, "s"), paste(6.2, "Retry favorite"), key(6.85, "Enter")]
+                   open_favorite, paste(6.2, "Retry favorite"), key(6.85, "Enter")]
         rejected = self.replay(actions, until=7.85)
         self.expect_rendered(rejected, key="query-favorite-save-error")
         self.expect_rendered(rejected, key="input", text="Retry favorite", within=FAVORITE_TITLE)
