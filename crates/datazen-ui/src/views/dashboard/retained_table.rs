@@ -3,7 +3,7 @@
 //! this module only presents the provided snapshot.
 use super::native_overlay::notice;
 use crate::ui::prelude::*;
-use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
+use datazen_ui_api::dashboard_types::{NativeWorkflowDashboardTable, WidgetRun};
 
 pub(super) fn query_view_table(data: &NativeWorkflowDashboardTable, expanded: bool, k: &Kit) -> El {
     // Same authorized table, and same grid builder as retained History.
@@ -104,6 +104,22 @@ fn json_glyph(value: &serde_json::Value) -> String {
         serde_json::Value::String(value) => value.clone(),
         value => value.to_string(),
     }
+}
+
+/// Present an already-admitted successful run. Web stores no declared type
+/// per column; do not fabricate one or make a Native table copy.
+pub(super) fn widget_run_table(run: &WidgetRun, k: &Kit) -> El {
+    captured_cells(
+        run.columns.iter().map(|name| (name.as_str(), "")),
+        &run.rows,
+        json_glyph,
+        (run.row_count as usize) > run.rows.len(),
+        k,
+        crate::ui::layout::flexible_column("dashboard-recorded-table").h(248.0),
+        "dashboard.emptyResult",
+        true,
+        None,
+    )
 }
 
 fn captured_cells<'a, Cell>(

@@ -67,18 +67,23 @@ const SERIES_SEPARATOR: &str = "·";
 
 /// React `transformData`: the full pipeline.
 pub fn transform_data(result: &StatementResult, config: &ChartConfig) -> TransformResult {
-    // React builds `records` (name-keyed row objects) once; the port keeps
-    // the row slices plus a name → index map, the same lookup without the
-    // per-row allocation.
-    let mut index: HashMap<&str, usize> = HashMap::with_capacity(result.columns.len());
-    for (i, col) in result.columns.iter().enumerate() {
-        index.insert(col.name.as_str(), i);
-    }
+    transform_rows(result.columns.iter().map(|col| col.name.as_str()), &result.rows, config)
+}
+
+/// Chart lookup needs column labels, not an owned statement or SQL types.
+pub(crate) fn transform_rows<'a>(
+    columns: impl ExactSizeIterator<Item = &'a str>,
+    rows: &[Vec<StatementCell>],
+    config: &ChartConfig,
+) -> TransformResult {
+    // React builds name-keyed objects; we use one name → index map instead.
+    let mut index = HashMap::with_capacity(columns.len());
+    index.extend(columns.enumerate().map(|(i, name)| (name, i)));
 
     let flat = if config.aggregation == AggregationType::None {
-        transform_direct(&result.rows, &index, config)
+        transform_direct(rows, &index, config)
     } else {
-        transform_aggregated(&result.rows, &index, config)
+        transform_aggregated(rows, &index, config)
     };
 
     if config.group_by.is_some() {

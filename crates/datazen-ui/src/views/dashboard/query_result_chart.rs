@@ -1,16 +1,20 @@
 use crate::ui::layout;
 use crate::ui::layout::Flexible;
-use datazen_ui_api::{dashboard_types::NativeWorkflowDashboardTable, NativeDashboardQueryChart};
+use datazen_ui_api::{
+    dashboard_types::{NativeWorkflowDashboardTable, WidgetRun},
+    NativeDashboardQueryChart,
+};
 use rune::El;
+use serde_json::Value;
 
 use crate::components::chart::{
     chart_canvas::{ChartCanvas, ChartConfig, ChartField, ChartValue},
     chart_empty_state::{ChartEmptyReason, ChartEmptyState},
     chart_view::{
-        render_config, ColumnInfo, StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS,
+        render_config, StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS,
     },
     renderers::NativeChartRenderers,
-    transform::transform_data,
+    transform::{transform_data, transform_rows},
 };
 use crate::AppState;
 
@@ -116,14 +120,37 @@ pub(super) fn prepare_history_chart(
     table: &NativeWorkflowDashboardTable,
     config: &ChartConfig,
 ) -> Option<TransformResult> {
-    let exact = |axis: &str| {
-        table
-            .columns
-            .iter()
-            .filter(|column| column.name == axis)
-            .count()
-            == 1
-    };
+    let columns = table.columns.iter().map(|column| column.name.as_str());
+    packed_report_plot(columns, &table.rows, config).ok()
+}
+
+/// Present an admitted successful recorded run with its saved configuration.
+/// Missing and ambiguous bindings are visible; never recommend replacement axes.
+pub(super) fn widget_run_chart(
+    run: &WidgetRun,
+    config: Option<&ChartConfig>,
+    dark: bool,
+) -> El {
+    let key = "dashboard-recorded-chart";
+    let height = Some(270.0);
+    match config {
+        Some(config) => match packed_report_plot(
+            run.columns.iter().map(String::as_str), &run.rows, config,
+        ) {
+            Ok(plot) if !plot.data.is_empty() => mount_plot(&plot, config, dark, height, key),
+            Ok(_) => empty_chart(key, height, ChartEmptyReason::NoData, dark),
+            Err(reason) => empty_chart(key, height, reason, dark),
+        },
+        None => empty_chart(key, height, ChartEmptyReason::NoConfig, dark),
+    }
+}
+
+fn packed_report_plot<'a>(
+    columns: impl ExactSizeIterator<Item = &'a str> + Clone,
+    rows: &[Vec<Value>],
+    config: &ChartConfig,
+) -> Result<TransformResult, ChartEmptyReason> {
+    let exact = |axis: &str| columns.clone().filter(|column| *column == axis).count() == 1;
     if config.y_axes.is_empty()
         || config.y_axes.len() > 256
         || !config
@@ -134,48 +161,60 @@ pub(super) fn prepare_history_chart(
         || config.x_axis.as_deref().is_some_and(|axis| !exact(axis))
         || config.group_by.as_deref().is_some_and(|axis| !exact(axis))
     {
-        return None;
+        return Err(ChartEmptyReason::NoConfig);
     }
-    if table.rows.is_empty() {
-        return Some(TransformResult::default());
+    if rows.is_empty() {
+        return Ok(TransformResult::default());
     }
-    let plot = prepare_plot(table, config);
-    has_finite_series(&plot).then_some(plot)
+    let plot = transform_report_rows(columns, rows, config);
+    has_finite_series(&plot).then_some(plot).ok_or(ChartEmptyReason::NoNumericField)
 }
 
 fn prepare_plot(table: &NativeWorkflowDashboardTable, config: &ChartConfig) -> TransformResult {
-    transform_data(&statement_result(table), config)
+    transform_report_rows(
+        table.columns.iter().map(|column| column.name.as_str()),
+        &table.rows,
+        config,
+    )
 }
 
-fn statement_result(table: &NativeWorkflowDashboardTable) -> StatementResult {
-    StatementResult {
-        columns: table
-            .columns
-            .iter()
-            .map(|field| ColumnInfo {
-                name: field.name.clone(),
-                data_type: field.data_type.clone(),
-            })
-            .collect(),
-        rows: table
-            .rows
-            .iter()
-            .take(MAX_CHART_ROWS)
-            .map(|row| {
-                use serde_json::Value;
-                row.iter()
-                    .map(|cell| match cell {
-                        Value::Null => StatementCell::Null,
-                        Value::String(text) => StatementCell::Text(text.clone()),
-                        Value::Number(value) => value
-                            .as_f64()
-                            .map_or(StatementCell::Null, StatementCell::Number),
-                        Value::Bool(value) => StatementCell::Bool(*value),
-                        Value::Array(_) | Value::Object(_) => StatementCell::NonScalar,
-                    })
-                    .collect()
-            })
-            .collect(),
+/// Only configured axes enter the bounded chart projection. Source column
+/// order is unchanged, so loose inline charts keep the existing last-match
+/// rule; a missing trailing cell stays absent, not an explicit JSON null.
+fn transform_report_rows<'a>(
+    columns: impl ExactSizeIterator<Item = &'a str>,
+    rows: &[Vec<Value>],
+    config: &ChartConfig,
+) -> TransformResult {
+    let axes: std::collections::HashSet<_> = config
+        .x_axis
+        .iter()
+        .chain(&config.y_axes)
+        .chain(&config.group_by)
+        .map(String::as_str)
+        .collect();
+    let ordinals: Vec<_> = columns
+        .enumerate()
+        .filter(|(_, name)| axes.contains(name))
+        .collect();
+    let rows: Vec<_> = rows
+        .iter()
+        .take(MAX_CHART_ROWS)
+        .map(|row| ordinals.iter()
+            .map_while(|(index, _)| row.get(*index))
+            .map(plot_cell)
+            .collect())
+        .collect();
+    transform_rows(ordinals.iter().map(|(_, name)| *name), &rows, config)
+}
+
+fn plot_cell(value: &Value) -> StatementCell {
+    match value {
+        Value::Null => StatementCell::Null,
+        Value::String(text) => StatementCell::Text(text.clone()),
+        Value::Number(value) => value.as_f64().map_or(StatementCell::Null, StatementCell::Number),
+        Value::Bool(value) => StatementCell::Bool(*value),
+        Value::Array(_) | Value::Object(_) => StatementCell::NonScalar,
     }
 }
 
@@ -213,6 +252,9 @@ pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<ChartField> {
 
 #[cfg(test)]
 mod prepare_tests;
+
+#[cfg(test)]
+mod recorded_tests;
 
 #[cfg(test)]
 mod config_update_tests {
