@@ -573,3 +573,85 @@ class DataSyncJourneys:
         originals = {path: path.read_bytes() for path in (self.db, target)}
         self.verify_mapping_objects("a_matched", "b_disabled", "z_source_only", "z_target_only")
         self.expect_sync_files_unchanged(originals)
+
+    def test_saved_sync_profile_restores_exact_typed_source_scope_without_writes(self):
+        """Real profile load (not history recovery) restores typed source
+        filter and recordset, and retains a disabled table mapping."""
+        target = self.root / "sync-profile-scope-target.sqlite"
+        start = 9007199254740993
+        source_rows = [(start - 1, "outside-low"), (start, "changed"),
+                       (start + 1, "insert"), (start + 2, "outside-limit")]
+        target_rows = [(start - 1, "old outside"), (start, "old"),
+                       (start + 2, "old outside limit")]
+        for path, rows, control in ((self.db, source_rows, "source control"),
+                                    (target, target_rows, "target control")):
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE a_records (id BIGINT NOT NULL PRIMARY KEY, note TEXT)")
+                db.executemany("INSERT INTO a_records VALUES (?, ?)", rows)
+                db.execute("CREATE TABLE z_control (id INTEGER PRIMARY KEY, note TEXT)")
+                db.execute("INSERT INTO z_control VALUES (1, ?)", (control,))
+                db.commit()
+        self.sync_wizard_profiles(target)
+        profile = self.root / "sync_profiles.json"
+        profile.write_text(json.dumps([{
+            "version": 1, "id": "4f860a18-b4e3-4a9c-8f8d-cc4c1ffef7a3", "name": "Exact range profile",
+            "sourceConnectionId": "sync-src", "targetConnectionId": "sync-dst",
+            "sourceDatabase": "main", "targetDatabase": "main",
+            "sourceSchema": None, "targetSchema": None,
+            "tables": [
+                {"sourceTable": "a_records", "targetTable": "a_records", "enabled": True,
+                 "sourceFilter": {"logic": "and", "filters": [
+                     {"column": "id", "operator": "gt", "value": start - 1}],
+                     "recordset": {"orderBy": "id", "start": {"value": start, "inclusive": True}, "limit": 2}}},
+                {"sourceTable": "z_control", "targetTable": "z_control", "enabled": False},
+            ],
+            "options": {"insert": True, "update": True, "delete": False,
+                        "matchingStrategy": "primaryKey", "batchSize": 1000, "largeValueMode": "full"},
+            "createdAt": "2026-11-29T08:00:00Z", "updatedAt": "2026-11-29T09:00:00Z",
+        }]), encoding="utf-8")
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+        stored_profile = profile.read_bytes()
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            selected = db.execute("SELECT id,note FROM a_records WHERE id>? AND id>=? ORDER BY id LIMIT 2",
+                                  (start - 1, start)).fetchall()
+        self.assertEqual(selected, [(start, "changed"), (start + 1, "insert")])
+        actual_target = dict(target_rows)
+        self.assertEqual(sum(key not in actual_target for key, _ in selected), 1)
+        self.assertEqual(sum(key in actual_target and actual_target[key] != note for key, note in selected), 1)
+        row = "data-sync-mapping-row-a_records->a_records"
+        actions = [
+            *open_tool_steps(.5, .9, "data-sync"),
+            tap(2.0, "data-sync-profile-select-trigger"), tap(2.5, "option0"),
+            tap(3.5, "data-sync-profile-load"),
+            tap(9.0, "data-sync-next"), tap(10.5, "data-sync-next"),
+            tap(15.0, f"{row}-data-sync-recordset"),
+        ]
+        review = self.replay(actions, until=20.0, fps=15, timeout=240, size="1440x900",
+                             desktop=desktop_backdrop(self.root), window="data-sync-singleton", theme="light",
+                             checkpoints=(8.4, 14.4))
+        loaded, objects = [json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(2)]
+        self.expect_rendered(loaded, key="data-sync-profile-status")
+        self.expect_rendered(loaded, text="Exact range profile", within="data-sync-profile-select")
+        self.expect_rendered(objects, key=f"{row}-status", text="Matched")
+        self.expect_rendered(objects, key="data-sync-mapping-row-z_control->z_control-status", text="Disabled")
+        self.expect_rendered(review, key="data-sync-table-scope-a_records")
+        self.expect_rendered(review, text=str(start), within="data-sync-recordset-start")
+        self.expect_rendered(review, text="2", within="data-sync-recordset-limit")
+        self.expect_rendered(review, text=str(start - 1), within="data-transfer-source-filter-row-0-value")
+        self.assertFalse(visible(review, key="data-sync-compare-table-a_records"))
+        self.expect_sync_files_unchanged(originals)
+        self.assertEqual(profile.read_bytes(), stored_profile)
+
+        compared = self.replay([
+            *actions, tap(21.0, f"{row}-data-sync-recordset"), tap(23.0, "native-sync-compare"),
+        ], until=30.0, fps=15, timeout=240, size="1440x900",
+            desktop=desktop_backdrop(self.root), window="data-sync-singleton", theme="light")
+        self.expect_rendered(compared, key="data-sync-compare-table-a_records")
+        self.assertFalse(visible(compared, key="data-sync-compare-table-z_control"))
+        self.expect_rendered(compared, key="data-sync-summary-inserts", text="+1 inserts")
+        self.expect_rendered(compared, key="data-sync-summary-updates", text="~1 updates")
+        self.expect_sync_files_unchanged(originals)
+        self.assertEqual(profile.read_bytes(), stored_profile)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT id,note FROM a_records ORDER BY id").fetchall(), target_rows)
+            self.assertEqual(db.execute("SELECT * FROM z_control").fetchall(), [(1, "target control")])
