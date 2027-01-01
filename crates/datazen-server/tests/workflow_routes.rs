@@ -207,6 +207,10 @@ async fn put_workflow(
 }
 
 async fn wired_fixture() -> WireFixture {
+    wired_fixture_with_store(Arc::new(AdminStore::open_in_memory().expect("memory store"))).await
+}
+
+async fn wired_fixture_with_store(store: Arc<AdminStore>) -> WireFixture {
     use datazen_server::execution::budget::ServerBudgetCoordinator;
     use datazen_server::execution::budget_bridge::BudgetPortBridge;
     use datazen_server::execution::driver_exec::ServerDriverExecBackend;
@@ -216,7 +220,6 @@ async fn wired_fixture() -> WireFixture {
     use datazen_server::execution::resource_host::ServerResourceExecutionHost;
     use datazen_server::execution::secret_provider::ServerSecretVault;
 
-    let store = Arc::new(AdminStore::open_in_memory().expect("memory store"));
     store.migrate().expect("migrations");
 
     let primary = register_login(&store, "org-1", "user-1", "sess-wf-primary");
@@ -469,6 +472,98 @@ async fn rune_inventory_opt_in_proves_the_actual_login_and_preserves_legacy_scop
     assert_eq!(call(&fx.app, "GET", route, &replacement.cookie, Some(&replacement.csrf), None).await, (StatusCode::OK, original));
     assert_eq!(call(&fx.app, "GET", route, &fx.other_org.cookie, Some(&fx.other_org.csrf), None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(call(&fx.app, "GET", route, "", Some(&fx.primary.csrf), None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn workflow_inventory_reports_actual_sqlite_read_failure_without_losing_legacy_rows() {
+    // Separate disposable management database, not a simulated repository failure.
+    struct FixtureDir(std::path::PathBuf);
+    impl Drop for FixtureDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = FixtureDir(std::env::temp_dir().join(format!(
+        "dz-workflow-inventory-{}",
+        uuid::Uuid::new_v4()
+    )));
+    std::fs::create_dir(&dir.0).unwrap();
+    let path = dir.0.join("management.sqlite");
+    let fx = wired_fixture_with_store(Arc::new(AdminStore::open(&path).unwrap())).await;
+    let scope = datazen::shared::scope::OrganizationScope::new(
+        datazen::shared::id::OrganizationId::new("org-1"),
+    );
+    let user: datazen::workflow::domain::model::WorkflowDefinition =
+        serde_json::from_value(query_workflow_json("valid", &fx.connection_id)).unwrap();
+    fx.registry.save(&scope, &user).await.unwrap();
+    let mut hidden = user.clone();
+    hidden.id = "hidden".into();
+    hidden.visibility = datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden;
+    fx.registry.save(&scope, &hidden).await.unwrap();
+
+    // One invalid document must still be skipped, not fail an otherwise valid inventory.
+    let sabotage = rusqlite::Connection::open(&path).unwrap();
+    sabotage
+        .execute(
+        "INSERT INTO workflows
+         (organization_id,id,name,description,visibility,definition_yaml,created_at,updated_at)
+         SELECT organization_id,'invalid','Invalid','','user','[',created_at,updated_at
+         FROM workflows WHERE organization_id='org-1' AND id='valid'",
+            [],
+        )
+        .unwrap();
+    let route = "/api/v1/workflows";
+    let (status, expected) = call(&fx.app, "GET", route, &fx.primary.cookie, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let [row] = expected.as_array().unwrap().as_slice() else {
+        panic!("only a valid user-visible row should be returned");
+    };
+    assert_eq!(row["id"], "valid");
+
+    // The successful seed epoch is unchanged; only the SQLite query now fails.
+    sabotage
+        .execute_batch("ALTER TABLE workflows RENAME TO test_unavailable_workflows;")
+        .unwrap();
+    assert!(fx.registry.ensure_loaded(&scope).await.is_ok());
+    for token in [None, Some(fx.primary.csrf.as_str())] {
+        let (status, body) = call(&fx.app, "GET", route, &fx.primary.cookie, token, None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(
+            body["code"],
+            datazen::shared::error::ApiErrorCode::ServiceUnavailable.as_str()
+        );
+        assert!(!body.is_array());
+    }
+    assert_eq!(
+        call(
+            &fx.app,
+            "GET",
+            route,
+            &fx.other_org.cookie,
+            Some(&fx.other_org.csrf),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&fx.app, "GET", route, "", Some(&fx.primary.csrf), None)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Recover the same table: the original successful result returns unchanged.
+    sabotage
+        .execute_batch("ALTER TABLE test_unavailable_workflows RENAME TO workflows;")
+        .unwrap();
+    for token in [None, Some(fx.primary.csrf.as_str())] {
+        assert_eq!(
+            call(&fx.app, "GET", route, &fx.primary.cookie, token, None).await,
+            (StatusCode::OK, expected.clone())
+        );
+    }
 }
 
 // ── t1：定义 CRUD 往返 ──────────────────────────────────────────────────────

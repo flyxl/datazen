@@ -170,31 +170,39 @@ impl WorkflowRegistry {
 
     /// The user-visible workflows, as the workflow list shows them.
     pub async fn list(&self, scope: &OrganizationScope) -> Vec<WorkflowListItem> {
-        self.user_visible_definitions(scope)
-            .await
+        self.list_checked(scope).await.unwrap_or_default()
+    }
+
+    /// An authoritative inventory distinguishes unavailable storage from an empty list.
+    pub async fn list_checked(
+        &self,
+        scope: &OrganizationScope,
+    ) -> Result<Vec<WorkflowListItem>, String> {
+        Ok(self
+            .list_definitions_checked(scope)
+            .await?
             .into_iter()
             .map(|definition| list_item_for(&definition))
-            .collect()
+            .collect())
     }
 
     /// The user-visible definitions — the scheduler runs these.
     pub async fn list_definitions(&self, scope: &OrganizationScope) -> Vec<WorkflowDefinition> {
-        self.user_visible_definitions(scope).await
+        self.list_definitions_checked(scope).await.unwrap_or_default()
     }
 
-    async fn user_visible_definitions(&self, scope: &OrganizationScope) -> Vec<WorkflowDefinition> {
-        if let Err(error) = self.ensure_seeded(scope).await {
+    pub async fn list_definitions_checked(
+        &self,
+        scope: &OrganizationScope,
+    ) -> Result<Vec<WorkflowDefinition>, String> {
+        self.ensure_seeded(scope).await.inspect_err(|error| {
             tracing::warn!("Failed to seed workflows before list: {error}");
-            return Vec::new();
-        }
-        let records = match self.store.list_workflows(scope, WorkflowVisibility::User) {
-            Ok(records) => records,
-            Err(error) => {
-                tracing::warn!("Failed to list workflows: {error}");
-                return Vec::new();
-            }
-        };
-        records
+        })?;
+        let records = self
+            .store
+            .list_workflows(scope, WorkflowVisibility::User)
+            .inspect_err(|error| tracing::warn!("Failed to list workflows: {error}"))?;
+        Ok(records
             .into_iter()
             .filter_map(|record| match decode_record(record) {
                 Ok(definition) => Some(definition),
@@ -203,7 +211,7 @@ impl WorkflowRegistry {
                     None
                 }
             })
-            .collect()
+            .collect())
     }
 
     /// Save one definition.
@@ -266,12 +274,14 @@ fn decode_record(record: WorkflowDefinitionRecord) -> Result<WorkflowDefinition,
 mod tests {
     use super::*;
     use crate::workflow::domain::model::WorkflowSchedule;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     /// 一个**按组织分区**的内存存储：多个组织的 workflow 并存于同一份数据。
     #[derive(Default)]
     struct MemoryRepository {
         records: Mutex<Vec<(OrganizationId, WorkflowDefinitionRecord)>>,
+        fail_list: AtomicBool,
     }
 
     impl MemoryRepository {
@@ -303,6 +313,9 @@ mod tests {
             scope: &OrganizationScope,
             visibility: WorkflowVisibility,
         ) -> Result<Vec<WorkflowDefinitionRecord>, String> {
+            if self.fail_list.load(Ordering::Relaxed) {
+                return Err("fixture repository unavailable".into());
+            }
             Ok(self
                 .records()
                 .into_iter()
@@ -443,6 +456,10 @@ mod tests {
         store.upsert_workflow(&scope, &broken).unwrap();
 
         let listed = registry.list_definitions(&scope).await;
+        assert_eq!(
+            serde_json::to_value(&listed).unwrap(),
+            serde_json::to_value(registry.list_definitions_checked(&scope).await.unwrap()).unwrap()
+        );
         let [selected] = listed.as_slice() else {
             panic!("only the valid visible row is listed");
         };
@@ -477,6 +494,38 @@ mod tests {
                 owned.description.as_ptr()
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn authoritative_inventory_does_not_treat_repository_failure_as_empty() {
+        let scope = scope_of("org-a");
+        let other = scope_of("org-b");
+        let store = Arc::new(MemoryRepository::default());
+        let registry = WorkflowRegistry::new(store.clone(), Vec::new());
+        assert!(registry.list_checked(&scope).await.unwrap().is_empty());
+        registry
+            .save(&scope, &definition("visible", WorkflowVisibility::User))
+            .await
+            .unwrap();
+        store.fail_list.store(true, Ordering::Relaxed);
+        let expected = "fixture repository unavailable";
+        // Already loaded: an error in the actual inventory read is not empty.
+        assert_eq!(registry.list_checked(&scope).await.unwrap_err(), expected);
+        assert_eq!(
+            registry.list_definitions_checked(&scope).await.unwrap_err(),
+            expected
+        );
+        // A first read also reports the original seed/list failure.
+        assert_eq!(registry.list_checked(&other).await.unwrap_err(), expected);
+        // Existing scheduler and legacy consumers retain their old fallback.
+        assert!(registry.list(&scope).await.is_empty());
+        assert!(registry.list_definitions(&scope).await.is_empty());
+        store.fail_list.store(false, Ordering::Relaxed);
+        assert_eq!(
+            registry.list_checked(&scope).await.unwrap()[0].id,
+            "visible"
+        );
+        assert!(registry.list_checked(&other).await.unwrap().is_empty());
     }
 
     #[tokio::test]

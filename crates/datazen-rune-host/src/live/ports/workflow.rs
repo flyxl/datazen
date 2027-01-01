@@ -160,7 +160,8 @@ impl datazen_ui_api::ports::WorkflowPort for LiveAdapter {
 
     fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
         let scope = crate::dashboards::host_scope();
-        let mut definitions = futures_executor::block_on(self.workflows.list_definitions(&scope));
+        let mut definitions =
+            futures_executor::block_on(self.workflows.list_definitions_checked(&scope))?;
         definitions.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(definitions
             .into_iter()

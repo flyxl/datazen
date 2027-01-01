@@ -189,12 +189,16 @@ async fn handler_list_workflows(
     let scope = datazen::shared::scope::OrganizationScope::new(
         datazen::shared::id::OrganizationId::new(state.organization_id.clone()),
     );
-    if let Err(error) = state.registry.ensure_loaded(&scope).await {
-        return store_unavailable(error);
+    match state.registry.list_checked(&scope).await {
+        // No cached inventory can outlive the authenticated response boundary.
+        Ok(items) => (
+            StatusCode::OK,
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(items),
+        )
+            .into_response(),
+        Err(error) => store_unavailable(error),
     }
-    let items = state.registry.list(&scope).await;
-    // No cached inventory can outlive the authenticated response boundary.
-    (StatusCode::OK, [(axum::http::header::CACHE_CONTROL, "no-store")], Json(items)).into_response()
 }
 
 /// `saveWorkflow`（PUT /api/v1/workflows/{id}）→ 204。体 =
