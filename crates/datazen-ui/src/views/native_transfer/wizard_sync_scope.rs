@@ -8,10 +8,7 @@ use crate::{
     native_transfer_source::SourceDraft,
     state_def::AppState,
     ui::kit::kit,
-    views::{
-        data_sync::recordset_editor::{BoundName, SyncRecordsetEditor, SyncRecordsetEditorVm},
-        data_transfer::source_filter_editor::{SourceFilterEditor, ValueDrafts},
-    },
+    views::data_sync::recordset_editor::{BoundName, SyncRecordsetEditor, SyncRecordsetEditorVm},
 };
 
 pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut Vec<El>) -> El {
@@ -80,31 +77,11 @@ pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut 
     })
     .build_inner(dark, &k, layer);
     let filter =
-        SourceFilterEditor::<AppState>::new(metadata.columns.clone(), draft.filter_snapshot())
-            .open(draft.filter_select)
-            .value_drafts(ValueDrafts {
-                edits: draft.filter_edits.clone(),
-                bind: Rc::new({
-                    let table = table.clone();
-                    move |state, index| &mut scope(state, &table).filter_edits[index]
-                }),
-            })
-            .on_toggle({
-                let table = table.clone();
-                move |state, slot| {
-                    let draft = scope(state, &table);
-                    draft.filter_select = (draft.filter_select != Some(slot)).then_some(slot);
-                }
-            })
-            .on_close({
-                let table = table.clone();
-                move |state| scope(state, &table).filter_select = None
-            })
-            .on_change({
-                let table = table.clone();
-                move |state, filter| scope(state, &table).set_filter(filter)
-            })
-            .build_inner(dark, &k, layer);
+        super::wizard_transfer_source::source_filter_editor(metadata.columns.clone(), draft, {
+            let table = table.clone();
+            move |state| scope(state, &table)
+        })
+        .build_inner(dark, k, layer);
     crate::ui::layout::stack(format!("data-sync-table-scope-{table}"), 8.0)
         .child(range)
         .child(filter)
