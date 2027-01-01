@@ -76,6 +76,10 @@ React/Tauri → Rune 迁移曾因任务依赖尚未完工，先搭建可编译�
 - 六轨分别负责 Host/连接/目录/结构、UI API/Settings/Wapp、Workflow/Dashboard/Store、ER/Grid/渲染、三件套/Core、Web。每片提供实际引用链、删除前后代码量、适用 feature 与平台、对应真实库和 UI journey（Web 含实际 Server/授权，WASM 编译）；有不确定外部使用则先查合同，不盲删。只记录消除生产重复的净减，与为完成接线新增的生产行相抵；已明确弃用的 Mock 专属测试可有证据地退役，由真实行为断言接替，不通过减少覆盖率制造绿灯。
 - 不引入 Host 对 Driver 的判断、不逆向依赖、不削弱权限/范围/取消/错误/真实数据语义及 React 既有功能/UI 布局。真实截图条件恢复后仍按既定五轮比较，不以结构测试代替视觉验收。
 
+### 大文件与阶段调度计划（2027-01-02 02:10 对齐）
+
+按完整批次推进，不因进度询问临时改变当前执行任务。新发现记入待办，根据依赖、真实消重和风险排序，在当前切片交付后安排。已推送的第289轮及独立权限修复中，五核心 crate 超过800生产行的文件 40→35；Host live.rs 6369→5823，Workflow page1112→683（editor404）。计划：290先合流、验收已完成的生产Mock退役和Grid模块；随后高优先Host live.rs的功能装配、Server sync/execution及Host Dashboard；再按实际责任拆Grid/SQL Editor/Workspace等。切分不以800为强制阈值，保持高内聚、所有权和单向依赖，以实际回归测试判定完成。询问进度仅核对，不应打断正在编译/验收的冻结版本。
+
 ## 二、第一批，降低数据传递成本
 
 下文路径的内核、Host、UI 分别指 `crates/datazen/src`、`crates/datazen-rune-host/src`、`crates/datazen-ui/src`。每轮输出独立差异和前后数据。轮次可拆成更小的提交，不能把多轮变化混成一次测量。

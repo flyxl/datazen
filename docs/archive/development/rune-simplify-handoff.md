@@ -1,4 +1,13 @@
-# Rune 精简交接 · 第 288 轮
+# Rune 精简交接 · 第 289 轮
+
+289 Rune产品 `4720fea30aaf09f07c5b693a394fa05b049fd7a1`（14笔），已先fetch、确认无额外远端改动并推送。默认check 1m42s、WGSL验收build 4m27s、WASM55.18s，SHA-256 `dd5e4ebf009ef6bd6f782af60188ff8116b5b6242f50e129734a8ba6349c198e`；不改发行默认feature。Web212/212、typecheck与DDD/platform/server closure通过。另独立Web授权修复 `0d334ccdc36a72700fb10fc82d51e284c72f43d1` 已先fetch并核实远端，实际同修复源 stock Server SHA `36f01eae0bd193bc9cd4234ca2691ae0b865010aef246f58b8af817cb49ac113`，真实隔离HTTP正负复验拒绝未授权签发/创建且零未经授权记录，OrgAdmin原合法创建仍成功、真SDK PG provision/replay2/2、Server254/254、Web212/212、typecheck与架构双门禁通过；不包括密码HTTP开放或跨login事务待修复片。
+
+- 三crate完整中心单测实际使用授权修复后的精确源 `0d334cc`，链接5m58s，UI981/981、API1023/1023、Host624通过/0失败/10忽略，前后ELF hash核对一致。旧Dashboard Manual挂载红由纠正真实测试契约（原fixture手动刷新却未触发）闭合：实际不开自动、真实Refresh点击，OnOpen独立对照通过；保原旧失败收据。真实Wapp summary4、Prompt3、WebSocket5定向均在全套通过；WebSocket实际外部relay测试工具缺失不冒称运行。Dashboard重复x-label sibling key warning作为单独后续问题，不与已通过的权限或渲染判定混同。
+- 实库同版Native：root browse/query/Dashboard3/3、Wapp3/3与Prompt2/2、Workflow双草稿/YAML/save/cancel和视觉步骤编辑2/2、PG/MySQL真CREATE→目录refresh各1/1、PG History修正后的正式stock1/1。实际289旧结构PG2/2、SQLite/Oracle对照另保Oracle默认FK NO ACTION/RESTRICT红，不冒充下一结构优化通过。真实ER200四项stock/parser/scene/SHA同288 1438几何/opacity零误差、五段轨迹一致，Catalog p50 2.227→2.740ms、Canvas16.742→18.596ms、局部view26.031→29.698ms，单次不同负荷不能断言提速或回归，确定借原数据不复制。额外真实ER SQLite/PG、空图与PNG/SVG picker/no-clobber5/5。真实PG筛选显式scope 1/1、实际提交/执行并独立SQL校验1/1、真实PG sibling独立窗1/1、SQLite mapped/composite 2/2；旧固定PG几何阈值红仍保。实际隔离Onboarding样例两窗口基线通过、8行/合计7300、仅sample、早停不写；空连接三尺寸/损坏恢复/真实表查询4/4（供下一无seed片，不是已修）。原完整AI Memory E2E fixture缺旧Tauri文件，修test-only后全AI仍missing Skills（验收SKU未启feature），明确只做Memory scoped实际1/1，完整AI不标绿。
+- 289规范三crate324,613（UI219,807/API29,092/Host75,714）+外围2,946=327,559，较288净增53；独立安全修复归属外围+55规范Rust行（非物理估算）→3,001，严格最新327,614，缺91,476。非Rust累计723物理行另列。五核心>800生产行从40→35，UI10、API1、Host10、Core9、Server5；Host live.rs 6369→5823（物理6368）；Workflow page1112→683 plus editor404、真实净-25；API lib1385。真实生产mock退役/大文件职责拆分分账，不能通过仅移动、压行或删测试降低验收标准。
+- 用户01:49明确优先退役迁移期生产Mock（已写入方案c6fc0c6）。首批明确生产净减候选至少1361行（随后还有旧scope、WorkspaceApi mock等独立），尚未合流/统一实测，不计为当前成绩。用户02:10明确询问仅做状态与计划，不为即时问题打断当前批次；先完成290已就绪mock/功能模块，之后按计划深入Host live、Server sync、Dashboard，随后Grid/SQL Editor/Workspace；不设机械800行硬上限。
+
+## 第 288 轮
 
 产品 `4ec99f57ab8dad899b938360b0cc0b5177001cbe`（30笔）已推送并核对远端。初次合流2处旧调用编译失败，`f5b0136/4ec99f5` 精确修复；默认check24.01s、WASM37.26s、Web212/212、typecheck、DDD/平台/Server依赖通过。启用既有wgsl-compiler仅作统一Native验收构建4m01s，SHA-256 `45fd7f903309b480c324c2dcfe4cb9629fe472ef540c2ca6982004697f229970`。三crate实际--lib链接4m05s，执行并前后hash确认：UI977/977、API1022/1022、Host612通过/1失败/10忽略；唯一旧Manual Dashboard未挂载widget-chart失败保留，已定位未触发手动刷新，下一版独立测试候选3341d8d（不改行为或弱化断言）。另显式PG selective实库单项1/1与三项selection边界均通过，新增Host9项定向全过（不重复计总数）。
 
