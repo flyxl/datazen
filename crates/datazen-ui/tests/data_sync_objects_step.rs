@@ -46,8 +46,7 @@ fn view(state: &StepState, _cx: &mut Cx<StepState>) -> El {
             |s, _tx| s.transfer_opens += 1,
         )
         .on_toggle_disabled(|s: &mut StepState, t| s.toggled.push(t))
-        .on_update_source_filter(|_s: &mut StepState, _t, _f| {})
-        .on_toggle_filter_editor(|_s: &mut StepState, _t| {})
+        .scope_editor(|_| None, |_s: &mut StepState, _t| {})
         .build(true),
     )
 }
@@ -192,9 +191,13 @@ fn receipt_mapping_object_projection_clone_stage() {
         .map(|table_index| DataSyncTableResult {
             source_table: format!("source_{table_index:03}"),
             target_table: format!("target_{table_index:03}"),
-            columns: (0..40).map(|index| format!("column_{index:02}")).collect(),
-            column_types: (0..40).map(|_| "VARCHAR(128)".to_owned()).collect(),
-            primary_keys: vec!["column_00".to_owned()],
+            status: if table_index % 10 == 0 {
+                DataSyncMappingStatus::Incompatible
+            } else {
+                DataSyncMappingStatus::Matched
+            },
+            incompatible_reason: (table_index % 10 == 0)
+                .then(|| "both tables must have a PRIMARY KEY".to_owned()),
             ..Default::default()
         })
         .collect();
@@ -205,13 +208,7 @@ fn receipt_mapping_object_projection_clone_stage() {
                 .map(|row| {
                     row.source_table.capacity()
                         + row.target_table.capacity()
-                        + [&row.columns, &row.column_types, &row.primary_keys]
-                            .into_iter()
-                            .map(|values| {
-                                values.capacity() * std::mem::size_of::<String>()
-                                    + values.iter().map(String::capacity).sum::<usize>()
-                            })
-                            .sum::<usize>()
+                        + row.incompatible_reason.as_ref().map_or(0, String::capacity)
                 })
                 .sum::<usize>()
     };
@@ -236,7 +233,7 @@ fn receipt_mapping_object_projection_clone_stage() {
     clone_times.sort();
     move_times.sort();
     println!(
-        "200x40 mapping clone stage extra selected Vec/String capacity={copied}B -> 0B; clone median={}ns move median={}ns (not frame latency or RSS)",
+        "200 mapping verdicts clone stage extra selected Vec/String capacity={copied}B -> 0B; clone median={}ns move median={}ns (not frame latency or RSS)",
         clone_times[15].as_nanos(), move_times[15].as_nanos()
     );
     assert!(copied > 0);

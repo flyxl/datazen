@@ -31,43 +31,51 @@ fn vm(
     rows: Vec<DataSyncTableResult>,
     compared: bool,
     filter_table: Option<&str>,
-) -> MappingPanelVm {
-    MappingPanelVm {
-        rows,
-        disabled_tables: HashSet::new(),
-        compared,
-        filter_table: filter_table.map(str::to_string),
-    }
+) -> (MappingPanelVm, Option<String>) {
+    (
+        MappingPanelVm {
+            rows,
+            disabled_tables: HashSet::new(),
+            compared,
+        },
+        filter_table.map(str::to_string),
+    )
 }
 
 #[derive(Default)]
 struct PanelState {
     vm: MappingPanelVm,
+    expanded: Option<String>,
     toggled: Vec<String>,
     schema_diff_opens: usize,
     transfer_opens: usize,
     editor_toggles: Vec<String>,
 }
 
+fn scope_slot(state: &PanelState) -> impl Fn(&str) -> Option<El> + 'static {
+    let expanded = state.expanded.clone();
+    move |source| {
+        (expanded.as_deref() == Some(source))
+            .then(|| col().key(format!("{}-editor", base(source))).h(40.0))
+    }
+}
+
 fn view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
-    let mut panel =
+    let panel =
         MappingPanel::<PanelState>::new(state.vm.clone(), |s, _tx| s.schema_diff_opens += 1)
             .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
             .on_open_data_transfer_tx(|s: &mut PanelState, _tx| s.transfer_opens += 1)
-            .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table));
-    panel = panel.on_update_source_filter(|_s: &mut PanelState, _table, _filter| {});
+            .scope_editor(scope_slot(state), |s, table| s.editor_toggles.push(table));
     col().w_full().h_full().child(panel.build(true))
 }
 
-/// Filter wiring present, transfer wiring absent: the matched rows get
-/// their expand buttons while the incompatible rows' transfer button
-/// stays hidden (`onOpenDataTransfer?`).
+/// Scope wiring present, transfer wiring absent: the matched rows get their
+/// expand buttons while the incompatible rows' transfer button stays hidden.
 fn view_filter_only(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
     let panel =
         MappingPanel::<PanelState>::new(state.vm.clone(), |s, _tx| s.schema_diff_opens += 1)
             .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
-            .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table))
-            .on_update_source_filter(|_s: &mut PanelState, _table, _filter| {});
+            .scope_editor(scope_slot(state), |s, table| s.editor_toggles.push(table));
     col().w_full().h_full().child(panel.build(true))
 }
 
@@ -78,9 +86,10 @@ fn view_without_callbacks(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
     )
 }
 
-fn mount(vm: MappingPanelVm, callbacks: bool, size: (f32, f32)) -> Runtime<PanelState> {
+fn mount((vm, expanded): (MappingPanelVm, Option<String>), callbacks: bool, size: (f32, f32)) -> Runtime<PanelState> {
     let state = PanelState {
         vm,
+        expanded,
         ..PanelState::default()
     };
     let view = if callbacks {
@@ -93,9 +102,10 @@ fn mount(vm: MappingPanelVm, callbacks: bool, size: (f32, f32)) -> Runtime<Panel
     rt
 }
 
-fn mount_filter_only(vm: MappingPanelVm, size: (f32, f32)) -> Runtime<PanelState> {
+fn mount_filter_only((vm, expanded): (MappingPanelVm, Option<String>), size: (f32, f32)) -> Runtime<PanelState> {
     let state = PanelState {
         vm,
+        expanded,
         ..PanelState::default()
     };
     let mut rt = Runtime::new(state, view_filter_only, size, env(true));
@@ -218,7 +228,7 @@ fn the_incompatible_status_and_reason_line() {
 #[test]
 fn matched_rows_without_filter_wiring_get_no_buttons() {
     let rows = vec![table("users", DataSyncMappingStatus::Matched)];
-    // callbacks: false leaves on_update_source_filter unwired.
+    // callbacks: false leaves the inspected scope binding absent.
     let rt = mount(vm(rows, false, None), false, (960.0, 640.0));
     assert!(!has_key(
         &rt,
@@ -381,7 +391,8 @@ fn the_editor_section_mounts_only_for_the_expanded_matched_row() {
     let rt = mount(vm(rows.clone(), false, None), true, (960.0, 640.0));
     assert!(!has_key(&rt, &format!("{}-editor", base("users"))));
 
-    // Expanded: the editor with the recordset and predicate sub-editors.
+    // Expanded: the one host-owned editor slot. The production mounted scope
+    // test exercises the actual recordset and predicate sub-editors.
     let rt = mount(vm(rows, false, Some("users")), true, (960.0, 640.0));
     assert!(has_key(&rt, &format!("{}-editor", base("users"))));
 

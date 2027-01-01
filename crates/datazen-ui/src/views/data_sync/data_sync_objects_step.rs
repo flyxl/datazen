@@ -32,8 +32,7 @@ use std::rc::Rc;
 
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::data_sync::data_sync_compare_step::{DataSyncTableResult, SyncState};
-use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm};
-use crate::views::data_transfer::source_filter_editor::StructuredSourceFilter;
+use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm, ScopeBinding};
 
 /// The step builder. `S` is the host state that owns the disabled set, the
 /// filters and the navigation actions (the panel's callbacks pass through).
@@ -42,7 +41,7 @@ pub struct DataSyncObjectsStep<S: 'static> {
     rows: Vec<DataSyncTableResult>,
     disabled_tables: HashSet<String>,
     dark: bool,
-    scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    scope_editor: Option<ScopeBinding<S>>,
     on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
     on_open_data_transfer: Rc<dyn Fn(&mut S, &mut Tx)>,
     callbacks: Callbacks<S>,
@@ -52,10 +51,6 @@ crate::ui::callback_group! {
     Callbacks<S> for DataSyncObjectsStep<S> {
         /// `onToggleDisabled` — passed through to the mapping panel.
         on_toggle_disabled(&mut S, String);
-        /// `onUpdateSourceFilter` — passed through.
-        on_update_source_filter(&mut S, String, Option<StructuredSourceFilter>);
-        /// The mapping panel's expand toggle — passed through.
-        on_toggle_filter_editor(&mut S, String);
     }
 }
 
@@ -84,8 +79,12 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         pub dark: bool;
     }
 
-    pub(crate) fn scope_editor(mut self, render: impl Fn(&str) -> Option<El> + 'static) -> Self {
-        self.scope_editor = Some(Rc::new(render));
+    pub fn scope_editor(
+        mut self,
+        render: impl Fn(&str) -> Option<El> + 'static,
+        toggle: impl Fn(&mut S, String) + 'static,
+    ) -> Self {
+        self.scope_editor = Some(ScopeBinding::new(render, toggle));
         self
     }
 
@@ -129,7 +128,6 @@ impl<S: 'static> DataSyncObjectsStep<S> {
                 rows: self.rows,
                 disabled_tables: self.disabled_tables,
                 compared: false,
-                filter_table: None,
             },
             move |s, tx| schema_diff(s, tx),
         )
@@ -137,16 +135,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         if let Some(callback) = self.callbacks.on_toggle_disabled {
             panel = panel.on_toggle_disabled(move |s, table| callback(s, table));
         }
-        if let Some(callback) = self.callbacks.on_update_source_filter {
-            panel =
-                panel.on_update_source_filter(move |s, table, filter| callback(s, table, filter));
-        }
-        if let Some(callback) = self.callbacks.on_toggle_filter_editor {
-            panel = panel.on_toggle_filter_editor(move |s, table| callback(s, table));
-        }
-        if let Some(editor) = self.scope_editor {
-            panel = panel.scope_editor(editor);
-        }
+        panel.scope_editor = self.scope_editor;
         panel.build(self.dark)
     }
 

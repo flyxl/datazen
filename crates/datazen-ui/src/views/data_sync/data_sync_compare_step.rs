@@ -1,6 +1,5 @@
 //! Comparison types and table keys shared by the native sync wizard and mapping views.
 
-use crate::views::data_transfer::source_filter_editor::StructuredSourceFilter;
 
 /// React `SyncState` (`windows/data-sync/utils.ts:18`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -50,10 +49,8 @@ pub enum DataSyncMappingStatus {
 /// React `TableResult` (`backend-client/types/dataSync.ts:233-261`),
 /// aliased `DataSyncTableResult` in `commands/sync.ts:59`.
 ///
-/// The interface deliberately spans two projections — the inspect result
-/// (columns/rows, no row counts) and the frozen preview summary (counts
-/// and paging, never row payloads) — so the count/paging fields are
-/// `Option`: absent on the face that does not carry them.
+/// The mapping verdict and the preview summary share count/paging fields;
+/// the selected table's editor metadata and draft are owned separately.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DataSyncTableResult {
     pub source_table: String,
@@ -61,9 +58,6 @@ pub struct DataSyncTableResult {
     pub status: DataSyncMappingStatus,
     pub incompatible_reason: Option<String>,
     pub warnings: Vec<String>,
-    pub columns: Vec<String>,
-    pub column_types: Vec<String>,
-    pub primary_keys: Vec<String>,
     pub unchanged_count: Option<usize>,
     pub insert_count: Option<usize>,
     pub update_count: Option<usize>,
@@ -73,13 +67,6 @@ pub struct DataSyncTableResult {
     pub first_cursor: Option<String>,
     pub has_more: Option<bool>,
     pub rows: Vec<DataSyncRowChange>,
-    /// React `sourceFilter?: DataSyncSourceFilter` — the structured filter
-    /// this table's predicate/recordset editors edit. T024 left it
-    /// unmodelled (the compare step never reads it); T336 (MappingPanel)
-    /// is the first consumer, so it lands here. The mirror is
-    /// `StructuredSourceFilter` (`views/data_transfer/source_filter_editor.rs`,
-    /// T202) — the `{filters, logic, recordset}` shape.
-    pub source_filter: Option<StructuredSourceFilter>,
 }
 
 /// React `TableDiffFilter` (`windows/data-sync/mappingView.ts:16`).

@@ -46,8 +46,7 @@ fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
             |_s, _tx| {},
         )
         .on_toggle_disabled(|_s: &mut AuditState, _t| {})
-        .on_update_source_filter(|_s: &mut AuditState, _t, _f| {})
-        .on_toggle_filter_editor(|_s: &mut AuditState, _t| {})
+        .scope_editor(|_| None, |_s: &mut AuditState, _t| {})
         .build(true),
     )
 }

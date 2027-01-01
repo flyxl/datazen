@@ -39,8 +39,7 @@ fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
         MappingPanel::<AuditState>::new(state.vm.clone(), |_s, _tx| {})
             .on_toggle_disabled(|_s: &mut AuditState, _t| {})
             .on_open_data_transfer_tx(|_s: &mut AuditState, _tx| {})
-            .on_toggle_filter_editor(|_s: &mut AuditState, _t| {})
-            .on_update_source_filter(|_s: &mut AuditState, _t, _f| {})
+            .scope_editor(|_| None, |_s: &mut AuditState, _t| {})
             .build(true),
     )
 }
@@ -57,7 +56,6 @@ fn audit_vm(rows: Vec<DataSyncTableResult>, compared: bool) -> MappingPanelVm {
         rows,
         disabled_tables: HashSet::new(),
         compared,
-        filter_table: None,
     }
 }
 

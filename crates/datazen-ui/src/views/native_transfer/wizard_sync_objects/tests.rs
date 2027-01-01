@@ -646,6 +646,31 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
             range.start.unwrap().value,
             serde_json::Value::String(value.into())
         );
+
+        // The actual SourceDraft-bound predicate belongs to the same table,
+        // not the lightweight mapping verdict or the other expanded table.
+        focus_tab(&mut rt, "data-transfer-source-filter-add");
+        press(&mut rt, Key::Enter);
+        focus_tab(&mut rt, "data-transfer-source-filter-row-0-value");
+        press(&mut rt, Key::Text(value.into()));
+        press(&mut rt, Key::Enter);
+        let scope = rt.state.formal_sync_scope(&mapping.source_table).unwrap();
+        let predicate = scope.predicate.unwrap();
+        assert_eq!(predicate.filters.len(), 1);
+        assert_eq!(predicate.filters[0].column, column);
+        assert_eq!(predicate.filters[0].value, serde_json::Value::String(value.into()));
+        assert_eq!(
+            scope.recordset.unwrap().start.unwrap().value,
+            serde_json::Value::String(value.into())
+        );
+    }
+    for (table, column, value) in [
+        ("source_table", "source_pk", "9007199254740993"),
+        ("people", "people_pk", "9007199254740995"),
+    ] {
+        let predicate = rt.state.formal_sync_scope(table).unwrap().predicate.unwrap();
+        assert_eq!(predicate.filters[0].column, column);
+        assert_eq!(predicate.filters[0].value, serde_json::Value::String(value.into()));
     }
     assert_eq!(
         rt.state.native_transfer.source_selections["source_table"]

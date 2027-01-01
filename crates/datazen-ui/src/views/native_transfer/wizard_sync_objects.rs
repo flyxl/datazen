@@ -231,14 +231,14 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 )
             });
         let endpoints = selected_pair(state);
-        step = step
-            .scope_editor(move |source| {
+        step = step.scope_editor(
+            move |source| {
                 editor
                     .as_ref()
                     .filter(|(table, _)| table == source)
                     .map(|(_, editor)| editor.clone())
-            })
-            .on_toggle_filter_editor(move |state, table| {
+            },
+            move |state, table| {
                 let Some(anchor) = endpoints.as_ref() else {
                     return;
                 };
@@ -250,7 +250,8 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         state.toggle_formal_sync_scope(pair);
                     }
                 }
-            });
+            },
+        );
     }
     let theme = app_theme(dark);
     let choices = if reading {

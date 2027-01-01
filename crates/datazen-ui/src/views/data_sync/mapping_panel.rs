@@ -4,10 +4,8 @@
 //! inspected table pair, the include checkbox, the status cell (the label
 //! or, past a comparison, the row-diff counters), the per-row action
 //! buttons, the incompatible reason line, and the expandable source-filter
-//! / recordset editors. The React component holds one `useState` cell —
-//! `filterTable`, the table whose editors are expanded — which becomes the
-//! host-held [`MappingPanelVm::filter_table`] (the same trade every
-//! one-open-slot component here makes).
+//! / recordset editors. The host owns the actual inspected table's draft
+//! and provides a single bound editor slot and toggle.
 //!
 //! ## Keys
 //!
@@ -31,7 +29,6 @@
 //! | schema-diff button | `{base}-schema-diff` |
 //! | open-transfer button | `{base}-data-sync-open-transfer` |
 //! | incompatible reason | `{base}-reason` |
-//! | editor container | `{base}-editor` |
 //! | incompatible hint | `data-sync-incompatible-hint` |
 //!
 //! ## Documented deviations from React
@@ -58,9 +55,6 @@
 //!   editor section, and pressing the row's own button again collapses
 //!   it (`current === row.sourceTable ? null : row.sourceTable`).
 
-// The production consumer is the Data Sync window track (T268); until it
-// wires the panel in, the component tests are the only callers.
-
 use crate::ui::prelude::*;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -69,15 +63,10 @@ use rune::{col, icon, row, text, tok::Family, El, ScrollSpec, Tx};
 
 use crate::icons::ICON_EXTERNAL_LINK;
 use crate::ui::toggle::Checkbox;
-use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
+use crate::views::data_sync::data_sync_compare_step::{DataSyncMappingStatus, DataSyncTableResult};
 use crate::views::data_sync::mapping_view::{
     display_table_name, mapping_label_key, row_diff_counts, summarize_mappings, table_has_row_diffs,
 };
-use crate::views::data_sync::recordset_editor::{SyncRecordsetEditor, SyncRecordsetEditorVm};
-use crate::views::data_transfer::source_filter_editor::{
-    SourceFilterEditor, StructuredSourceFilter,
-};
-use crate::views::TransferRecordset;
 
 const ACTIONS_WIDTH: f32 = 96.0;
 const SOURCE_FILTER_WIDTH: f32 = 42.0;
@@ -85,23 +74,37 @@ const RECORDSET_WIDTH: f32 = 50.0;
 const SCHEMA_DIFF_WIDTH: f32 = 56.0;
 const DATA_TRANSFER_WIDTH: f32 = 58.0;
 
-/// The panel's data: the inspected table results, the disabled set, whether
-/// a comparison has run, and the expanded editors' table key.
+/// Mapping verdicts only; the inspected scope has a separate authoritative draft.
 #[derive(Clone, Default)]
 pub struct MappingPanelVm {
     pub rows: Vec<DataSyncTableResult>,
     pub disabled_tables: HashSet<String>,
     pub compared: bool,
-    /// `useState<string | null>`: the source table whose filter editors
-    /// are expanded, or none.
-    pub filter_table: Option<String>,
+}
+
+/// One bound scope editor and its two buttons' shared action.
+pub(crate) struct ScopeBinding<S: 'static> {
+    render: Rc<dyn Fn(&str) -> Option<El>>,
+    toggle: Rc<dyn Fn(&mut S, String)>,
+}
+
+impl<S: 'static> ScopeBinding<S> {
+    pub(crate) fn new(
+        render: impl Fn(&str) -> Option<El> + 'static,
+        toggle: impl Fn(&mut S, String) + 'static,
+    ) -> Self {
+        Self {
+            render: Rc::new(render),
+            toggle: Rc::new(toggle),
+        }
+    }
 }
 
 /// The panel builder. `S` is the host state that owns the disabled set,
 /// the navigation actions and the source filters.
 pub struct MappingPanel<S: 'static> {
     vm: MappingPanelVm,
-    scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    pub(crate) scope_editor: Option<ScopeBinding<S>>,
     on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
     callbacks: Callbacks<S>,
 }
@@ -112,16 +115,6 @@ crate::ui::callback_group! {
         on_toggle_disabled(&mut S, String);
         /// Optional `onOpenDataTransfer()` navigation, including sibling windows.
         on_open_data_transfer_tx(&mut S, &mut Tx);
-        /// `onUpdateSourceFilter(sourceTable, filter)` — optional in React;
-        /// wiring it enables the matched rows' expand buttons and editors.
-        on_update_source_filter(&mut S, String, Option<StructuredSourceFilter>);
-        /// The expand toggle the two buttons share: the host owns the
-        /// `filterTable` cell (the one-open-slot trade every select-like
-        /// component here makes), so the panel hands the press over and the
-        /// host flips its cell — `current === row.sourceTable ? null :
-        /// row.sourceTable`. React's two buttons write the same state; the
-        /// host's callback is that write.
-        on_toggle_filter_editor(&mut S, String);
     }
 }
 
@@ -139,8 +132,13 @@ impl<S: 'static> MappingPanel<S> {
         }
     }
 
-    crate::ui::setters! {
-        pub(crate) scope_editor: Rc<dyn Fn(&str) -> Option<El>> => Some;
+    pub fn scope_editor(
+        mut self,
+        render: impl Fn(&str) -> Option<El> + 'static,
+        toggle: impl Fn(&mut S, String) + 'static,
+    ) -> Self {
+        self.scope_editor = Some(ScopeBinding::new(render, toggle));
+        self
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -157,7 +155,7 @@ impl<S: 'static> MappingPanel<S> {
         }
         let summary = summarize_mappings(&self.vm.rows);
         root = root.child(self.title_row(&k, &summary));
-        root = root.child(self.table_list(&k, dark));
+        root = root.child(self.table_list(&k));
         root.push_if(summary.incompatible > 0, || self.incompatible_hint(&k));
         root
     }
@@ -205,7 +203,7 @@ impl<S: 'static> MappingPanel<S> {
 
     /// The scrollable table: `max-h-36 overflow-auto rounded-lg border
     /// border-edge` — 144pt of scroll with an 8pt radius.
-    fn table_list(&self, k: &Kit, dark: bool) -> El {
+    fn table_list(&self, k: &Kit) -> El {
         const VIEWPORT: &str = "data-sync-mapping-panel-list";
         const CONTENT: &str = "data-sync-mapping-panel-list-content";
         let actions_width = ACTIONS_WIDTH;
@@ -215,7 +213,7 @@ impl<S: 'static> MappingPanel<S> {
                 self.vm
                     .rows
                     .iter()
-                    .map(|table| self.table_row(k, dark, table, actions_width)),
+                    .map(|table| self.table_row(k, table, actions_width)),
             );
         let list = layout::full_column(VIEWPORT)
             .max_h(144.0)
@@ -281,22 +279,21 @@ impl<S: 'static> MappingPanel<S> {
     fn table_row(
         &self,
         k: &Kit,
-        dark: bool,
         table_row: &DataSyncTableResult,
         actions_width: f32,
     ) -> El {
         let base = Self::row_key(table_row);
         let is_disabled = table_row.status
-            == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Disabled
+            == DataSyncMappingStatus::Disabled
             || self.vm.disabled_tables.contains(&table_row.source_table);
         let reason = table_row
             .incompatible_reason
             .as_deref()
             .filter(|reason| !reason.is_empty());
         let can_toggle = table_row.status
-            == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
+            == DataSyncMappingStatus::Matched
             || table_row.status
-                == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Disabled;
+                == DataSyncMappingStatus::Disabled;
 
         // React's row div carries `border-t border-edge px-3 py-1.5`, the
         // INCOMPATIBLE amber wash and the disabled dim — the div with the
@@ -330,7 +327,7 @@ impl<S: 'static> MappingPanel<S> {
         }
         // `bg-amber-500/5` on INCOMPATIBLE rows — the outer row div's class.
         if table_row.status
-            == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible
+            == DataSyncMappingStatus::Incompatible
         {
             cell = cell.fill(k.alpha(k.c.warning.fg, 0.05));
         }
@@ -355,11 +352,13 @@ impl<S: 'static> MappingPanel<S> {
         if let Some(editor) = self
             .scope_editor
             .as_ref()
-            .and_then(|render| render(&table_row.source_table))
+            .filter(|_| {
+                table_row.status == DataSyncMappingStatus::Matched
+                    && !table_row.source_table.is_empty()
+            })
+            .and_then(|scope| (scope.render)(&table_row.source_table))
         {
             cell = cell.child(col().w_full().pl(36.0).pt(8.0).child(editor));
-        } else if self.editors_expanded_for(table_row) {
-            cell = cell.child(self.editor_section(k, dark, &base, table_row));
         }
         cell
     }
@@ -398,7 +397,7 @@ impl<S: 'static> MappingPanel<S> {
         let counts = row_diff_counts(table_row);
         let shows_diffs = self.vm.compared
             && table_row.status
-                == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
+                == DataSyncMappingStatus::Matched
             && table_has_row_diffs(table_row);
         let label = if shows_diffs {
             t("sync.rowDiffs")
@@ -419,22 +418,17 @@ impl<S: 'static> MappingPanel<S> {
     /// wired) the open-transfer button.
     fn actions_cell(&self, k: &Kit, base: &str, table_row: &DataSyncTableResult, width: f32) -> El {
         let mut actions = row().key(format!("{base}-actions-content")).gap(4.0);
-        if table_row.status
-            == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
-            && (self.callbacks.on_update_source_filter.is_some() || self.scope_editor.is_some())
-        {
+        if let Some(scope) = self.scope_editor.as_ref().filter(|_| {
+            table_row.status == DataSyncMappingStatus::Matched
+        }) {
             for (suffix, caption) in [
                 ("data-sync-source-filter", "sync.sourceFilter"),
                 ("data-sync-recordset", "sync.recordset"),
             ] {
                 let key = format!("{base}-{suffix}");
                 let source = table_row.source_table.clone();
-                let on_toggle = self.callbacks.on_toggle_filter_editor.clone();
-                let toggle = move |s: &mut S, _: &mut rune::Tx| {
-                    if let Some(callback) = &on_toggle {
-                        callback(s, source.clone());
-                    }
-                };
+                let on_toggle = scope.toggle.clone();
+                let toggle = move |s: &mut S, _: &mut rune::Tx| on_toggle(s, source.clone());
                 let width = if suffix == "data-sync-source-filter" {
                     SOURCE_FILTER_WIDTH
                 } else {
@@ -445,7 +439,7 @@ impl<S: 'static> MappingPanel<S> {
             }
         }
         if table_row.status
-            == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible
+            == DataSyncMappingStatus::Incompatible
         {
             let callback = self.on_open_schema_diff.clone();
             actions = actions.child(
@@ -509,75 +503,6 @@ impl<S: 'static> MappingPanel<S> {
             .px(8.0)
     }
 
-    /// The expanded editor section: the recordset editor over the row's
-    /// current recordset, then the predicate editor over the whole filter.
-    fn editor_section(
-        &self,
-        k: &Kit,
-        dark: bool,
-        base: &str,
-        table_row: &DataSyncTableResult,
-    ) -> El {
-        let recordset = table_row
-            .source_filter
-            .as_ref()
-            .and_then(|filter| filter.recordset.clone());
-        let source = table_row.source_table.clone();
-
-        let on_recordset_change = self.callbacks.on_update_source_filter.clone();
-        let current_filter = table_row.source_filter.clone();
-        let mut recordset_editor = SyncRecordsetEditor::new(SyncRecordsetEditorVm {
-            primary_keys: table_row.primary_keys.clone(),
-            recordset: recordset.clone(),
-            limit_error: false,
-            order_select_open: false,
-        });
-        recordset_editor =
-            recordset_editor.on_change(move |s: &mut S, next: Option<TransferRecordset>| {
-                if let Some(callback) = &on_recordset_change {
-                    // React's `onChange` keeps the filters when a recordset
-                    // lands, drops the recordset when the filters remain, and
-                    // clears the whole filter when neither remains.
-                    match next {
-                        Some(recordset) => {
-                            let mut filter = current_filter.clone().unwrap_or_default();
-                            filter.recordset = Some(recordset);
-                            callback(s, source.clone(), Some(filter));
-                        }
-                        None => {
-                            let has_filters = current_filter
-                                .as_ref()
-                                .is_some_and(|filter| !filter.filters.is_empty());
-                            if has_filters {
-                                let mut without = current_filter.clone().unwrap_or_default();
-                                without.recordset = None;
-                                callback(s, source.clone(), Some(without));
-                            } else {
-                                callback(s, source.clone(), None);
-                            }
-                        }
-                    }
-                }
-            });
-
-        let on_filter_change = self.callbacks.on_update_source_filter.clone();
-        let source_for_predicate = table_row.source_table.clone();
-        let mut predicate_editor =
-            SourceFilterEditor::new(table_row.columns.clone(), table_row.source_filter.clone());
-        predicate_editor =
-            predicate_editor.on_change(move |s: &mut S, filter: Option<StructuredSourceFilter>| {
-                if let Some(callback) = &on_filter_change {
-                    callback(s, source_for_predicate.clone(), filter);
-                }
-            });
-
-        layout::full_column(format!("{base}-editor"))
-            .pl(36.0)
-            .pt(8.0)
-            .child(recordset_editor.build_inner(dark, k, &mut Vec::new()))
-            .child(predicate_editor.build_inner(dark, k, &mut Vec::new()))
-    }
-
     /// The incompatible hint line with the external-link glyph.
     fn incompatible_hint(&self, k: &Kit) -> El {
         layout::aligned_row("data-sync-incompatible-hint", 4.0)
@@ -591,15 +516,5 @@ impl<S: 'static> MappingPanel<S> {
                 k.base_text(t("sync.incompatibleHint"), k.ty.text_xsmall.lh(16.0))
                     .key("data-sync-incompatible-hint-text"),
             )
-    }
-
-    /// `filterTable === row.sourceTable && onUpdateSourceFilter &&
-    /// row.status === 'MATCHED'`.
-    fn editors_expanded_for(&self, table_row: &DataSyncTableResult) -> bool {
-        self.callbacks.on_update_source_filter.is_some()
-            && table_row.status
-                == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
-            && !table_row.source_table.is_empty()
-            && self.vm.filter_table.as_deref() == Some(table_row.source_table.as_str())
     }
 }

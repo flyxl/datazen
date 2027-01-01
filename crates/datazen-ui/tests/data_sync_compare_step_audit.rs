@@ -62,18 +62,15 @@ fn audit_sync_options_default_matches_default_sync_options() {
 }
 
 #[test]
-fn audit_table_result_default_is_the_empty_inspect_face() {
-    // backend-client dataSync.ts TableResult: every optional face is
-    // absent by default; the mirror keeps them Option/empty.
+fn audit_table_result_default_is_the_empty_mapping_verdict() {
+    // The mapping verdict carries no separate editor metadata or filter;
+    // unset verdict/result fields remain absent by default.
     let result = DataSyncTableResult::default();
     assert_eq!(result.source_table, "");
     assert_eq!(result.target_table, "");
     assert_eq!(result.status, DataSyncMappingStatus::Matched);
     assert_eq!(result.incompatible_reason, None);
     assert!(result.warnings.is_empty());
-    assert!(result.columns.is_empty());
-    assert!(result.column_types.is_empty());
-    assert!(result.primary_keys.is_empty());
     assert_eq!(result.unchanged_count, None);
     assert_eq!(result.insert_count, None);
     assert_eq!(result.update_count, None);
