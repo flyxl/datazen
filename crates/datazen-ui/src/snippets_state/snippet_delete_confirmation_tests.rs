@@ -1,0 +1,190 @@
+use super::*;
+
+#[derive(Default)]
+struct Probe {
+    calls: Vec<(Owner, Request)>,
+    delivery: Option<datazen_ui_api::native_legacy_snippets::Delivery>,
+}
+
+struct Port(std::rc::Rc<std::cell::RefCell<Probe>>);
+datazen_ui_api::default_desktop_ports!(Port, except SqlWorkspacePort);
+
+impl datazen_ui_api::ports::ConnectionPort for Port {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        panic!("snippet-only fixture unexpectedly listed connections")
+    }
+}
+
+impl datazen_ui_api::ports::SqlWorkspacePort for Port {
+    fn supports_native_legacy_snippets(&self) -> bool {
+        true
+    }
+
+    fn begin_native_legacy_snippets(
+        &mut self,
+        owner: Owner,
+        request: Request,
+    ) -> Result<(), Error> {
+        self.0.borrow_mut().calls.push((owner, request));
+        Ok(())
+    }
+
+    fn poll_native_legacy_snippets(
+        &mut self,
+    ) -> Option<datazen_ui_api::native_legacy_snippets::Delivery> {
+        self.0.borrow_mut().delivery.take()
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Port {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&datazen_ui_api::ColumnSort>,
+        _: Option<&datazen_ui_api::ColumnFilter>,
+    ) -> Result<datazen_ui_api::TablePage, String> {
+        panic!("snippet-only fixture unexpectedly read a table")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("snippet-only fixture unexpectedly wrote table cells")
+    }
+}
+
+impl datazen_ui_api::DesktopAdapter for Port {}
+
+#[test]
+fn async_editor_snippets_keep_stale_draft_and_drain_away_return_without_apply() {
+    use datazen_ui_api::native_legacy_snippets::Delivery;
+    let probe = std::rc::Rc::new(std::cell::RefCell::new(Probe::default()));
+    let mut state = AppState::default();
+    state.desktop = Box::new(Port(probe.clone()));
+    state.workspace.save_snippet("same", "original").unwrap();
+    let original = state.host_snippets().pop().unwrap();
+    state.open_settings(Some("editor"));
+    state.open_native_snippet_edit(&original);
+    let epoch = state.native_snippet_add.epoch;
+    state.native_snippet_add.sql = TextEdit::new("my draft".to_owned());
+    state.submit_native_snippet_add(epoch);
+    state.submit_native_snippet_add(epoch);
+    let owner = {
+        let observed = probe.borrow();
+        assert_eq!(observed.calls.len(), 1);
+        assert_eq!(
+            observed.calls[0].1,
+            Request::EditSettings {
+                expected: original.clone(),
+                prefix: original.name.clone(),
+                sql: "my draft".into(),
+                description: String::new()
+            }
+        );
+        observed.calls[0].0
+    };
+    probe.borrow_mut().delivery = Some(Delivery {
+        owner,
+        result: Err(Error::Stale),
+    });
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_add.open);
+    assert_eq!(state.native_snippet_add.sql.text, "my draft");
+
+    state.refresh_native_snippets(epoch, true);
+    let refresh_owner = probe.borrow().calls[1].0;
+    let replacement = Snippet {
+        sql: "peer changed it".into(),
+        ..original.clone()
+    };
+    probe.borrow_mut().delivery = Some(Delivery {
+        owner: refresh_owner,
+        result: Ok(Outcome::Refreshed(vec![replacement.clone()])),
+    });
+    assert!(state.poll_native_legacy_snippets());
+    assert_eq!(
+        state.native_snippet_add.edit_target.as_ref(),
+        Some(&original)
+    );
+    assert_eq!(state.native_snippet_add.sql.text, "my draft");
+    state.submit_native_snippet_add(epoch);
+    assert_eq!(
+        probe.borrow().calls.len(),
+        2,
+        "refresh must never rebase or submit a stale draft"
+    );
+    state.close_native_snippet_add(epoch);
+    assert_eq!(
+        probe.borrow().calls.len(),
+        2,
+        "Cancel never enqueues a mutation"
+    );
+
+    let list_epoch = state.native_snippet_add.epoch;
+    state.refresh_native_snippets(list_epoch, false);
+    assert_eq!(
+        probe.borrow().calls.len(),
+        2,
+        "ordinary list has no refresh action"
+    );
+    state.request_snippet_delete(&original);
+    state.answer_snippet_delete(state.native_snippet_delete.confirm.pending_id, true);
+    let delete_owner = probe.borrow().calls[2].0;
+    probe.borrow_mut().delivery = Some(Delivery {
+        owner: delete_owner,
+        result: Err(Error::Stale),
+    });
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_list_recovery());
+    state.refresh_native_snippets(list_epoch, false);
+    let hidden_owner = probe.borrow().calls[3].0;
+    state.set_settings_section("general");
+    state.set_settings_section("editor");
+    assert_ne!(state.native_snippet_add.epoch, list_epoch);
+    probe.borrow_mut().delivery = Some(Delivery {
+        owner: hidden_owner,
+        result: Ok(Outcome::Refreshed(vec![replacement])),
+    });
+    assert!(state.poll_native_legacy_snippets());
+    assert!(!state.native_snippets_busy());
+    assert!(
+        state.native_snippet_add.legacy.inventory.is_none(),
+        "away-and-return must not publish a previous editor owner's reply"
+    );
+}
+
+#[test]
+fn stale_request_and_changed_live_snippet_cannot_delete() {
+    let mut state = AppState::default();
+    state.workspace.save_snippet("saved", "SELECT 1;").unwrap();
+    let original = state.host_snippets().into_iter().next().unwrap();
+
+    state.request_snippet_delete(&original);
+    assert!(
+        !state.native_snippet_delete.confirm.is_open(),
+        "outside owner"
+    );
+    state.open_settings(Some("editor"));
+    state.request_snippet_delete(&original);
+    let first = state.native_snippet_delete.confirm.pending_id;
+    state.set_settings_section("general");
+    assert!(!state.native_snippet_delete.confirm.is_open());
+    state.set_settings_section("editor");
+    state.request_snippet_delete(&original);
+    let second = state.native_snippet_delete.confirm.pending_id;
+    assert_ne!(first, second);
+    state.answer_snippet_delete(first, true);
+    assert!(state.native_snippet_delete.confirm.is_open());
+    assert_eq!(state.host_snippets(), vec![original.clone()]);
+
+    state
+        .workspace
+        .update_snippet("saved", "SELECT 2;")
+        .unwrap();
+    state.answer_snippet_delete(second, true);
+    assert!(!state.native_snippet_delete.confirm.is_open());
+    let current = state.host_snippets();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0].sql, "SELECT 2;");
+    assert_ne!(current[0], original);
+}
