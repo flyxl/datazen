@@ -57,6 +57,7 @@ pub mod snippets;
 #[cfg(target_os = "linux")]
 pub mod startup_diagnostics_consent;
 pub mod store;
+mod strict_json;
 pub mod tray;
 mod wapp_action;
 #[cfg(target_os = "macos")]

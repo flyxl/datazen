@@ -775,7 +775,7 @@ impl FileWorkflowStore {
     pub(crate) fn workflow_for_monitor(&self, id: &str) -> Option<WorkflowDefinitionRecord> {
         let records = self.state.lock().ok()?;
         let disk = read(&self.edit_path().ok()?).ok()?;
-        let _: super::native_widget_edit::UniqueJson = serde_json::from_slice(&disk.raw).ok()?;
+        let _: crate::strict_json::UniqueJson = serde_json::from_slice(&disk.raw).ok()?;
         let rows: Vec<WorkflowDefinitionRecord> = serde_json::from_slice(&disk.raw).ok()?;
         if rows.as_slice() != records.as_slice() {
             return None;
@@ -839,7 +839,7 @@ impl FileWorkflowStore {
         let mut rows: Vec<Box<RawValue>> = match original.as_ref() {
             Some(blob) => {
                 if strict_stock_append {
-                    let _: super::native_widget_edit::UniqueJson =
+                    let _: crate::strict_json::UniqueJson =
                         serde_json::from_slice(&blob.raw).map_err(|_| Error::Invalid)?;
                 }
                 let raw: Vec<Box<RawValue>> =

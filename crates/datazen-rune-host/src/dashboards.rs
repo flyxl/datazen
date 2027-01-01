@@ -724,7 +724,7 @@ impl FileDashboardStore {
     ) -> Result<serde_json::Value, datazen_ui_api::native_dashboard_board_rename::Error> {
         use datazen_ui_api::native_dashboard_board_rename::Error;
 
-        let native_widget_edit::UniqueJson(original) =
+        let crate::strict_json::UniqueJson(original) =
             serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
         let mut comparison = original.as_object().cloned().ok_or(Error::InvalidCatalog)?;
         let expected = serde_json::to_value(expected).map_err(|_| Error::InvalidCatalog)?;
@@ -1139,7 +1139,7 @@ impl FileDashboardStore {
                         .is_ok_and(|text| known_dashboard_document(text, true)) => {}
             Some((raw, _)) => {
                 let snapshot = serde_json::to_value(before).map_err(|_| Error::InvalidCatalog)?;
-                let native_widget_edit::UniqueJson(disk) =
+                let crate::strict_json::UniqueJson(disk) =
                     serde_json::from_slice(raw).map_err(|_| Error::InvalidCatalog)?;
                 if disk != snapshot {
                     return Err(Error::CatalogChanged);
@@ -1406,7 +1406,7 @@ fn known_dashboard_document(text: &str, require_empty: bool) -> bool {
     if text.trim().is_empty() {
         return true;
     }
-    let Ok(native_widget_edit::UniqueJson(serde_json::Value::Object(document))) =
+    let Ok(crate::strict_json::UniqueJson(serde_json::Value::Object(document))) =
         serde_json::from_str(text)
     else {
         return false;

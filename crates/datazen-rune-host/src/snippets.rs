@@ -153,6 +153,7 @@ mod tests;
 #[cfg(unix)]
 mod latest {
     use super::{FileSnippets, SnippetRow};
+    use crate::strict_json::UniqueJson;
     use datazen_ui_api::{
         native_legacy_snippets::{Error, Outcome, Request},
         Snippet,
@@ -161,8 +162,6 @@ mod latest {
         fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags},
         io::Errno,
     };
-    use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
-    use serde::Deserialize;
     use serde_json::Value;
     use std::{
         fs::{File, Metadata, TryLockError},
@@ -211,59 +210,6 @@ mod latest {
             Ok(()) => Ok(()),
             Err(TryLockError::WouldBlock) => Err(Admission::Busy),
             Err(_) => Err(Admission::Unavailable),
-        }
-    }
-
-    // serde_json::Value normally keeps the last duplicate member. That
-    // cannot preserve peer data faithfully on a read/modify/write.
-    struct StrictValue(Value);
-
-    impl<'de> Deserialize<'de> for StrictValue {
-        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            struct StrictVisitor;
-            impl<'de> Visitor<'de> for StrictVisitor {
-                type Value = StrictValue;
-                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    f.write_str("JSON with unique object members")
-                }
-                fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
-                    Ok(StrictValue(Value::Null))
-                }
-                fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
-                    Ok(StrictValue(Value::Bool(v)))
-                }
-                fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                    Ok(StrictValue(v.into()))
-                }
-                fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                    Ok(StrictValue(v.into()))
-                }
-                fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
-                    serde_json::Number::from_f64(v)
-                        .map(|v| StrictValue(Value::Number(v)))
-                        .ok_or_else(|| E::custom("invalid JSON number"))
-                }
-                fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                    Ok(StrictValue(Value::String(v.into())))
-                }
-                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                    let mut items = Vec::new();
-                    while let Some(StrictValue(value)) = seq.next_element()? {
-                        items.push(value);
-                    }
-                    Ok(StrictValue(Value::Array(items)))
-                }
-                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                    let mut items = serde_json::Map::new();
-                    while let Some((key, StrictValue(value))) = map.next_entry()? {
-                        if items.insert(key, value).is_some() {
-                            return Err(de::Error::custom("duplicate JSON object member"));
-                        }
-                    }
-                    Ok(StrictValue(Value::Object(items)))
-                }
-            }
-            d.deserialize_any(StrictVisitor)
         }
     }
 
@@ -433,8 +379,7 @@ mod latest {
         if raw.iter().all(u8::is_ascii_whitespace) {
             return Ok((Vec::new(), Vec::new(), raw));
         }
-        let StrictValue(Value::Array(values)) =
-            serde_json::from_slice(&raw).map_err(|_| INVALID)?
+        let UniqueJson(Value::Array(values)) = serde_json::from_slice(&raw).map_err(|_| INVALID)?
         else {
             return Err(INVALID.into());
         };
