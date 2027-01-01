@@ -4,7 +4,7 @@ use crate::AppState;
 use rune::El;
 
 use super::appearance_section::{
-    AppearanceSection, AppearanceWappVm, PackChoice, ThemeMode, ThemePreference,
+    AppearanceSection, PackChoice, ThemeMode, ThemePreference,
 };
 
 const NATIVE_SCHEME_LISTBOX: usize = 0;
@@ -38,17 +38,8 @@ pub(crate) fn view(state: &AppState, dark: bool) -> El {
         mode: state.theme_mode(),
         pack_id: state.theme_pack_id(),
     };
-    let wapps = state
-        .wapps
-        .iter()
-        .map(|wapp| AppearanceWappVm {
-            id: wapp.id.clone(),
-            enabled: wapp.enabled,
-            themes: wapp.themes.clone(),
-        })
-        .collect::<Vec<_>>();
     let mut overlays = Vec::new();
-    let section = AppearanceSection::new(&preference, &wapps)
+    let section = AppearanceSection::new(&preference, &state.wapps)
         .supported_modes(&ThemeMode::MODES)
         .show_theme_packs(state.desktop.supports_native_theme_packs())
         .error(state.appearance_error.as_deref())

@@ -11,14 +11,23 @@ use rune::{col, El, Env, Runtime};
 
 use datazen_ui::views::appearance_section::{
     collect_theme_options, encode_wapp_theme_pack_id, parse_wapp_theme_pack_id,
-    resolve_pack_choice, AppearanceSection, AppearanceWappTheme, AppearanceWappVm, PackChoice,
+    resolve_pack_choice, AppearanceSection, AppearanceWappTheme, PackChoice,
     ThemeMode, ThemePreference, BUILTIN_PACK_VALUE,
 };
+use datazen_ui_api::types::wapp::{WappSummary, WAPP_API_VERSION};
 
-fn wapp(id: &str, enabled: bool, themes: &[(&str, &str)]) -> AppearanceWappVm {
-    AppearanceWappVm {
+fn wapp(id: &str, enabled: bool, themes: &[(&str, &str)]) -> WappSummary {
+    WappSummary {
         id: id.to_owned(),
+        name: id.to_owned(),
+        version: "1.0.0".into(),
+        api_version: WAPP_API_VERSION,
+        author: None,
+        description: None,
+        icon: None,
         enabled,
+        permissions: Vec::new(),
+        pages: Vec::new(),
         themes: themes
             .iter()
             .map(|(id, name)| AppearanceWappTheme {
@@ -27,10 +36,11 @@ fn wapp(id: &str, enabled: bool, themes: &[(&str, &str)]) -> AppearanceWappVm {
                 modes: vec!["light".into(), "dark".into()],
             })
             .collect(),
+        ai_tools: None,
     }
 }
 
-fn acme() -> AppearanceWappVm {
+fn acme() -> WappSummary {
     wapp(
         "acme.bill-audit",
         true,
@@ -41,7 +51,7 @@ fn acme() -> AppearanceWappVm {
 #[derive(Clone)]
 struct AuditState {
     theme: ThemePreference,
-    wapps: Vec<AppearanceWappVm>,
+    wapps: Vec<WappSummary>,
     error: Option<String>,
     open: Option<usize>,
     dark: bool,
@@ -164,6 +174,12 @@ fn pack_ids_encode_and_parse_strictly() {
     assert_eq!(
         parse_wapp_theme_pack_id(Some(&nested)),
         Some(("a".to_owned(), "b:t".to_owned()))
+    );
+    let unicode = encode_wapp_theme_pack_id("扩展", "主题:蓝");
+    assert_eq!(unicode, "wapp:扩展:主题:蓝");
+    assert_eq!(
+        parse_wapp_theme_pack_id(Some(&unicode)),
+        Some(("扩展".to_owned(), "主题:蓝".to_owned()))
     );
 }
 

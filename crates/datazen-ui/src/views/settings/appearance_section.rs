@@ -109,24 +109,8 @@ fn appearance_scheme_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec
 /// (packId = null).
 pub const BUILTIN_PACK_VALUE: &str = "__builtin__";
 
-/// `WAPP_THEME_PACK_PREFIX` (`wapp:`).
-pub const WAPP_THEME_PACK_PREFIX: &str = "wapp:";
-
-/// `encodeWappThemePackId` (carried until T633 absorbs it).
-pub fn encode_wapp_theme_pack_id(wapp_id: &str, theme_id: &str) -> String {
-    format!("{WAPP_THEME_PACK_PREFIX}{wapp_id}:{theme_id}")
-}
-
-/// `parseWappThemePackId` (carried): strict — the prefix, a separator
-/// beyond position 0, and a non-empty theme id, else `None`.
-pub fn parse_wapp_theme_pack_id(pack_id: Option<&str>) -> Option<(String, String)> {
-    let rest = pack_id?.strip_prefix(WAPP_THEME_PACK_PREFIX)?;
-    let sep = rest.find(':')?;
-    if sep == 0 || sep == rest.len() - 1 {
-        return None;
-    }
-    Some((rest[..sep].to_owned(), rest[sep + 1..].to_owned()))
-}
+// The host, the UI registry, and the settings picker use one pack ID contract.
+pub use datazen_ui_api::{encode_wapp_theme_pack_id, parse_wapp_theme_pack_id, WAPP_THEME_PACK_PREFIX};
 
 use crate::ui::theme::mode_key;
 pub use crate::ui::theme::{ThemeMode, ThemePreference};
@@ -134,13 +118,7 @@ pub use crate::ui::theme::{ThemeMode, ThemePreference};
 /// Theme choices read the same manifest entries as the workspace app list.
 pub use datazen_ui_api::types::wapp::WappThemeSummary as AppearanceWappTheme;
 
-/// One wapp row (the fields the theme options read).
-#[derive(Clone, Debug)]
-pub struct AppearanceWappVm {
-    pub id: String,
-    pub enabled: bool,
-    pub themes: Vec<AppearanceWappTheme>,
-}
+use datazen_ui_api::types::wapp::WappSummary;
 
 /// One flattened theme option (React `ThemeOption`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,7 +129,7 @@ pub struct ThemeOption {
 
 /// `collectThemeOptions`: flatten **enabled** wapps into a single
 /// theme-option list — a disabled wapp's themes are not switchable.
-pub fn collect_theme_options(wapps: &[AppearanceWappVm]) -> Vec<ThemeOption> {
+pub fn collect_theme_options(wapps: &[WappSummary]) -> Vec<ThemeOption> {
     wapps
         .iter()
         .filter(|wapp| wapp.enabled)
@@ -196,7 +174,7 @@ pub fn resolve_pack_choice(value: &str, active: &ThemePreference) -> Option<Pack
 pub struct AppearanceSection<'a, S: 'static> {
     key: &'a str,
     theme: &'a ThemePreference,
-    wapps: &'a [AppearanceWappVm],
+    wapps: &'a [WappSummary],
     /// The last apply error (the red line).
     error: Option<&'a str>,
     modes: &'a [ThemeMode],
@@ -210,7 +188,7 @@ pub struct AppearanceSection<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> AppearanceSection<'a, S> {
-    pub fn new(theme: &'a ThemePreference, wapps: &'a [AppearanceWappVm]) -> Self {
+    pub fn new(theme: &'a ThemePreference, wapps: &'a [WappSummary]) -> Self {
         Self {
             key: "appearance-section",
             theme,
