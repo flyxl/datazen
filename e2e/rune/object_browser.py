@@ -54,7 +54,7 @@ class ObjectBrowserJourneys:
             for name in ("db-object-view", "db-object-title", "db-object-refresh",
                          "db-object-execute", "db-object-ddl-copy", "db-object-ddl-ddl"):
                 self.expect_rendered(tree, key=name)
-            self.expect_rendered(tree, key="db-object-title", text=f"trigger · {trigger}")
+            self.expect_rendered(tree, key="db-object-title", text=f"Triggers · {trigger}")
             self.expect_rendered(tree, key="db-object-ddl-ddl", text=expected)
             self.expect_disabled(tree, "db-object-execute")
             self.assertFalse(visible(tree, key="object-browser"))
