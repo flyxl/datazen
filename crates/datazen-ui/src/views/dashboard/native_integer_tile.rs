@@ -1,7 +1,7 @@
 //! Explicit stock table actions. The only automatic follow-up is a read of
 //! a published or explicitly selected history result, never a Run.
 use super::{
-    chart_widget_tile::{ChartWidgetVm, TileViewMode},
+    chart_widget_tile::TileViewMode,
     run_history_drawer::{RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm},
 };
 use crate::ui::prelude::*;
@@ -29,9 +29,12 @@ impl IntegerState {
         if let (Some(owner), Some(lease)) = (&self.owner, &self.lease) {
             desktop.release_native_dashboard_integer_display(owner, lease);
         }
-        let epoch = self.drawer.index_epoch.saturating_add(1);
-        *self = Self::default();
-        self.drawer.index_epoch = epoch;
+        let mut drawer = std::mem::take(&mut self.drawer);
+        drawer.close();
+        *self = Self {
+            drawer,
+            ..Self::default()
+        };
     }
 }
 fn target(board: &str, w: &Widget) -> Target {
@@ -47,17 +50,11 @@ fn is_chart(w: &Widget) -> bool {
 fn stock(w: &Widget) -> bool {
     matches!(w.source, Source::IdleSqlTable | Source::IdleSqlChart)
 }
-fn vm(w: &Widget) -> ChartWidgetVm {
-    ChartWidgetVm {
-        id: w.id.clone(),
-        title: w.title.clone(),
-        view_mode: if is_chart(w) {
-            TileViewMode::Chart
-        } else {
-            TileViewMode::Table
-        },
-        chart_config: None,
-        enabled: true,
+fn initial_view(w: &Widget) -> TileViewMode {
+    if is_chart(w) {
+        TileViewMode::Chart
+    } else {
+        TileViewMode::Table
     }
 }
 // A display projection only. Never infer schema, chart configuration or SQL
@@ -144,7 +141,7 @@ impl AppState {
         }
         if action == Action::History {
             ui.detail = None;
-            ui.drawer.begin_resync(&target.board, &vm(&w))
+            ui.drawer.begin_resync(initial_view(&w))
         }
         ui.pending = Some(action);
     }
@@ -280,7 +277,7 @@ impl AppState {
                     .collect::<Option<Vec<_>>>();
                 if let Some(entries) = entries {
                     ui.drawer.deliver_index(entries, ui.drawer.index_epoch);
-                    if let Some(id) = ui.drawer.selected_id.clone() {
+                    if let Some(id) = ui.drawer.run_fetch_due().map(str::to_owned) {
                         self.integer_detail(&owner, id, false)
                     }
                 } else {
@@ -292,8 +289,7 @@ impl AppState {
             }
             (Action::Detail(id), detail @ (Outcome::Detail(_) | Outcome::ScalarDetail(_))) => {
                 if let Some(data) = DisplayTable::from_detail(detail) {
-                    if ui.drawer.open && ui.drawer.selected_id.as_ref() == Some(&id) {
-                        ui.drawer.loading_run = false;
+                    if ui.drawer.complete_run(&id, ui.drawer.run_epoch) {
                         ui.detail = Some(data)
                     } else if !ui.drawer.open {
                         ui.latest = Some(data)
@@ -409,7 +405,6 @@ pub(super) fn overlay(
     else {
         return;
     };
-    let widget = vm(w);
     let key = owner.clone();
     let pick = key.clone();
     let epoch = ui.drawer.index_epoch;
@@ -423,7 +418,7 @@ pub(super) fn overlay(
         &ui.drawer
     } else {
         let mut hidden = RunHistoryDrawerState::default();
-        hidden.begin_resync(board, &widget);
+        hidden.begin_resync(initial_view(w));
         if ui.pending.is_none() {
             hidden.deliver_index_error(
                 t("dashboard.legacyReportUnavailable").into(),
@@ -433,7 +428,7 @@ pub(super) fn overlay(
         muted = hidden;
         &muted
     };
-    let mut drawer = RunHistoryDrawer::new(drawer_state, &widget)
+    let mut drawer = RunHistoryDrawer::new(drawer_state, &w.title)
         .on_close(move |s: &mut AppState| {
             let ui = &mut s.native_dashboard_selection.integer;
             if ui.owner.as_ref() == Some(&key) && ui.drawer.index_epoch == epoch {
@@ -461,17 +456,16 @@ pub(super) fn overlay(
                 super::retained_table::integer_table(data, k)
             }
         };
-        drawer = drawer.typed_table(&render);
-        if is_chart(w) && valid {
+        let chart_available = is_chart(w) && valid;
+        drawer = drawer.result(&render, chart_available);
+        if chart_available {
             let owner = owner.clone();
-            drawer = drawer.with_typed_view_toggle().on_view_mode_change(
-                move |s: &mut AppState, mode| {
-                    let ui = &mut s.native_dashboard_selection.integer;
-                    if ui.owner.as_ref() == Some(&owner) && ui.drawer.index_epoch == epoch {
-                        ui.drawer.set_view_mode(mode);
-                    }
-                },
-            );
+            drawer = drawer.on_view_mode_change(move |s: &mut AppState, mode| {
+                let ui = &mut s.native_dashboard_selection.integer;
+                if ui.owner.as_ref() == Some(&owner) && ui.drawer.index_epoch == epoch {
+                    ui.drawer.set_view_mode(mode);
+                }
+            });
         }
     }
     drawer.build(dark, layer);

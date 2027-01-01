@@ -1,107 +1,6 @@
-//! Port of `packages/frontend/src/windows/dashboard/RunHistoryDrawer.tsx`
-//! (T175).
-//!
-//! The run-history drawer: a right-anchored overlay (`fixed inset-0 z-50
-//! flex justify-end` — scrim plus a `max-w-3xl` aside with a left edge rule)
-//! the dashboard panel mounts over the grid. The left column lists the
-//! widget's last [`HISTORY_LIMIT`] runs (the started-at line, the status line
-//! in its status colour, the fired-alert glyph); selecting one loads the full
-//! run, whose ok / error / timeout outcome paints in the right column
-//! alongside the chart↔table view switch the tile also carries.
-//!
-//! ## What maps where
-//!
-//! - The two `dashboardCommands` IPC calls are host concerns, not Rune's:
-//!   the host watches React's `[open, dashboardId, widget]` dep array through
-//!   [`RunHistoryDrawerState::needs_resync`] (the widget's object identity
-//!   reduces to its id pair, as T146 documents), applies
-//!   [`RunHistoryDrawerState::begin_resync`], then fetches `listWidgetRuns(
-//!   dashboardId, widget.id, HISTORY_LIMIT)` out-of-band and delivers the
-//!   answer through `deliver_index` / `deliver_index_error`. The run fetch
-//!   arms whenever the selection changes ([`RunHistoryDrawerState::select`],
-//!   or the auto-selection inside `deliver_index`); the host serves
-//!   [`RunHistoryDrawerState::run_fetch_due`] once per `run_epoch` and
-//!   delivers through `deliver_run` / `deliver_run_error`.
-//! - React's per-effect `cancelled` flags are the two epoch tokens
-//!   (`index_epoch` / `run_epoch`, bumped by `begin_resync`, by
-//!   `begin_run_fetch` and by `close`): a delivery carrying a superseded
-//!   token — or one that lands after close — returns `false` and lands
-//!   nothing, exactly as a cancelled promise's `setState` never runs.
-//! - The seven `useState` values plus the open flag live in
-//!   [`RunHistoryDrawerState`]. `begin_resync` is the index effect's
-//!   synchronous half, including the run effect's null-selection arm (a
-//!   fresh open always has no selection, so its `setLoadedRun(null)` is the
-//!   reset). `select` collapses `handleSelect` and the run effect's fetch
-//!   arm; it returns `false` for the already-selected entry because React's
-//!   dep array does not change (no re-fetch). `loading_run` deliberately
-//!   survives `begin_resync` — React's effect never clears it either, so a
-//!   cancelled run fetch leaves the run spinner up until the next fetch
-//!   settles, in both trees.
-//! - React's `widget` / `RunIndexEntry` / `WidgetRun` wire types project to
-//!   the T069 view models: [`ChartWidgetVm`] / [`RunIndexEntryVm`] /
-//!   [`WidgetRunVm`] (the host converts, as in T018/T069).
-//! - The `chartData` memo — `widgetRunToChartData(loadedRun, chartConfig)`
-//!   from `lib/dashboard/runToChart.ts` — is the T030/T182 transform **seam**
-//!   (as in T069): the host delivers the transformed points through
-//!   [`RunHistoryDrawer::chart_data`], and `hasChart` is
-//!   `chartConfig && hasRenderableChart(chartData, chartConfig)` over the
-//!   tile's ported predicate.
-//! - `viewMode` is state seeded from `widget.viewMode` on every open (React's
-//!   effect line `setViewMode(widget.viewMode)`); the switch buttons are the
-//!   host callback [`RunHistoryDrawer::on_view_mode_change`] (the
-//!   `setViewMode` half). The switch's gate is `loadedRun?.status === 'ok'`
-//!   alone — it stays mounted while the next run loads, exactly as React's.
-//! - `onClose` is a callback; the scrim is inert (React's has no handler —
-//!   only the header button closes; there is no Escape path either).
-//! - The table mode reuses `chart_widget_tile::table_grid` (the shared
-//!   keyed grid, already 28pt rows for React's `rowHeight={28}`); the full
-//!   `DataTable` (T165) is not landed, so cell text is the JS `String(value)`
-//!   form and `exportTableName` has no surface yet (T069's documented delta).
-//! - The index-error block is the `ui/banner.rs` boxed banner (danger
-//!   tokens) with React's `mx-4 mt-3` margins; `formatLastConnected` is
-//!   `support::formatters::format_last_connected`; `capitalize` becomes the
-//!   pre-capitalised status labels ("Ok" / "Error" / "Timeout"), since Rune
-//!   has no text-transform; `shadow-xl` is `k.elevate(elevation.overlay)`,
-//!   the dialog mapping.
-//!
-//! ## Keys
-//!
-//! React `data-testid` values stay verbatim; the rest derive from the
-//! component (an entry's `{id}` is React's `key={entry.id}`):
-//!
-//! | part | key |
-//! |------|-----|
-//! | root (`data-testid`) | `run-history-drawer` |
-//! | scrim / aside panel | `run-history-drawer-scrim` / `-panel` |
-//! | header / title / widget title / close | `run-history-drawer-header` / `-title` / `-widget-title` / `-close` |
-//! | index-error banner | `run-history-index-error` (+ `-text`, from `ui/banner.rs`) |
-//! | body row / list column | `run-history-drawer-body` / `-list` |
-//! | index loading / empty | `run-history-list-loading` (+ `-spinner`), `run-history-list-empty` (+ `-text`) |
-//! | scroll list | `run-history-list-scroll` |
-//! | an entry | `run-history-entry-{id}` (+ `-time`, `-status`, `-alert`) |
-//! | view toggle (`data-testid`) | `run-history-view-toggle`, group `-group`, buttons `run-history-view-chart` / `run-history-view-table` |
-//! | content / states column | `run-history-drawer-content` / `-states` |
-//! | run-load error / select-run hint | `run-history-load-error` (+ `-text`), `run-history-select-run` (+ `-text`) |
-//! | run loading | `run-history-loading` (+ `-spinner`, `-text`) |
-//! | error / timeout states | `run-history-error-state` (+ `-text`), `run-history-timeout-state` (+ `-text`) |
-//! | chart body | `run-history-chart` (then T008's `chart-canvas` keys) |
-//! | table body | `run-history-table`, grid `run-history-table-grid` (`-row-i`/`-cell-i-j` from `ui/table.rs`) |
-//! | empty-chart / empty-table states | `run-history-empty-chart` (+ `-text`), `run-history-empty-table` (+ `-text`) |
-//!
-//! Known deltas (documented, not silent): the drawer is two pushed layer
-//! elements (inert scrim, then the `justify_end` root) — the `ui/dialog.rs`
-//! convention for React's portal-less overlay; React's `absolute inset-0`
-//! state overlays paint exclusively as filled states (every content branch
-//! is `!loadingRun`-gated in React too, so the observable tree matches); the
-//! boxed banner's uniform 8pt padding stands in for React's `px-3 py-2`
-//! (a 4pt horizontal delta); `hover:bg-surface-raised` on unselected entries
-//! is the hover fill with no transition counterpart; the aside's `w-full`
-//! resolves against the layer row so `max-w-3xl` caps it at 768pt exactly as
-//! the flex container does.
-
-//! The file is split at the 800-line ceiling: `body.rs` carries the body row
-//! half of the React component (the run-index column, the entry rows, the
-//! view switch and the loaded run's states).
+//! Stock Dashboard history chrome. The live tile owns the scoped display
+//! lease and its retained table; the drawer holds selection and loading state
+//! and mounts the supplied typed result only after the owner's admission.
 
 use crate::ui::prelude::*;
 mod body;
@@ -111,18 +10,13 @@ use std::rc::Rc;
 use rune::{el, Color};
 use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::components::chart::chart_canvas::ChartDataPoint;
+use super::chart_widget_tile::{TileViewMode, WidgetRunStatus};
 use crate::icons::ICON_X;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::palette;
-use crate::views::dashboard::chart_widget_tile::{
-    ChartWidgetVm, TileViewMode, WidgetRunStatus, WidgetRunVm,
-};
 
 // ---- Geometry (Tailwind, verbatim) ------------------------------------------
 
-/// React's `HISTORY_LIMIT` — the `listWidgetRuns` page size the host passes.
-pub const HISTORY_LIMIT: usize = 50;
 /// React `max-w-3xl` on the aside.
 pub(super) const DRAWER_MAX_W: f32 = 768.0;
 /// React `bg-black/40` on the scrim.
@@ -202,16 +96,10 @@ crate::state_macros::state_with_defaults! {
         /// Bumped on each run fetch (and by resync/close); the run fetch's
         /// cancel token.
         pub run_epoch: u64,
-        /// The pair the current index epoch was issued for (React's dep array);
-        /// the host compares through [`Self::needs_resync`].
-        pub dashboard_id: String,
-        pub widget_id: String,
         /// React's `index`.
         pub index: Vec<RunIndexEntryVm>,
         /// React's `selectedId` (`None` = nothing selected).
         pub selected_id: Option<String>,
-        /// React's `loadedRun`.
-        pub loaded_run: Option<WidgetRunVm>,
         pub loading_index: bool,
         pub loading_run: bool,
         pub index_error: Option<String>,
@@ -224,48 +112,36 @@ crate::state_macros::state_with_defaults! {
 }
 
 impl RunHistoryDrawerState {
-    /// React's dep-array check for the index effect: `[open, dashboardId,
-    /// widget]` changed — the drawer is closed, or the id pair differs (the
-    /// empty default never matches a real pair, so the mount counts too).
-    pub fn needs_resync(&self, dashboard_id: &str, widget_id: &str) -> bool {
-        !self.open || self.dashboard_id != dashboard_id || self.widget_id != widget_id
-    }
-
     /// The index effect's synchronous half (the drawer opening, or the
     /// widget changing while open): reset the selection-side state, seed the
     /// view mode, arm the index fetch and cancel anything in flight. The
     /// stale `index` and `loading_run` deliberately survive — React's effect
     /// clears neither (the loading gates hide both).
-    pub fn begin_resync(&mut self, dashboard_id: &str, widget: &ChartWidgetVm) {
+    pub fn begin_resync(&mut self, view_mode: TileViewMode) {
         self.open = true;
-        self.dashboard_id = dashboard_id.to_owned();
-        self.widget_id = widget.id.clone();
         self.index_epoch = self.index_epoch.saturating_add(1);
         self.run_epoch = self.run_epoch.saturating_add(1);
         self.selected_id = None;
-        self.loaded_run = None;
         self.index_error = None;
         self.run_error = None;
-        self.view_mode = widget.view_mode;
+        self.view_mode = view_mode;
         self.loading_index = true;
     }
 
-    /// The close path (React's `onClose` prop flipping `open` false): the
-    /// drawer builds nothing, and both effects' cleanups cancel anything in
-    /// flight. The remaining state survives exactly as React's does — the
-    /// next open's effect resets it.
+    /// Retire the drawer and both delivery generations when its owner closes.
     pub fn close(&mut self) {
-        self.open = false;
-        self.index_epoch = self.index_epoch.saturating_add(1);
-        self.run_epoch = self.run_epoch.saturating_add(1);
+        *self = Self {
+            index_epoch: self.index_epoch.saturating_add(1),
+            run_epoch: self.run_epoch.saturating_add(1),
+            ..Self::default()
+        };
     }
 
     /// `handleSelect` plus the run effect's synchronous half
     /// (`setLoadingRun(true); setRunError(null)`). React's effect re-runs
     /// only when the id actually changes, so re-selecting the current entry
-    /// returns `false` — nothing fetched, nothing re-armed. `loaded_run`
-    /// survives a new fetch (React keeps the previous run mounted under the
-    /// absolute loading overlay).
+    /// returns `false` — nothing fetched, nothing re-armed. Display stays
+    /// with the owner and is removed while the new selection acquires a lease.
     pub fn select(&mut self, id: &str) -> bool {
         if self.selected_id.as_deref() == Some(id) {
             return false;
@@ -310,24 +186,20 @@ impl RunHistoryDrawerState {
         true
     }
 
-    /// The run fetch's `.then` + `.finally`: the run lands and the spinner
-    /// stops.
-    pub fn deliver_run(&mut self, run: WidgetRunVm, token: u64) -> bool {
-        if !self.open || token != self.run_epoch {
+    /// Mark an exact selected report ready. The owner still holds its rows.
+    pub fn complete_run(&mut self, id: &str, token: u64) -> bool {
+        if token != self.run_epoch || self.run_fetch_due() != Some(id) {
             return false;
         }
-        self.loaded_run = Some(run);
         self.loading_run = false;
         true
     }
 
-    /// The run fetch's `.catch` + `.finally`: the run clears (so the view
-    /// switch goes with it) and the error text lands.
+    /// The run fetch failed; the owner has no admitted detail to display.
     pub fn deliver_run_error(&mut self, reason: String, token: u64) -> bool {
         if !self.open || token != self.run_epoch {
             return false;
         }
-        self.loaded_run = None;
         self.run_error = Some(reason);
         self.loading_run = false;
         true
@@ -388,45 +260,29 @@ type ViewModeFn<S> = Rc<dyn Fn(&mut S, TileViewMode) + 'static>;
 /// state slice (the ported-dialog pattern of T018/T069/T146).
 pub struct RunHistoryDrawer<'a, S: 'static> {
     state: &'a RunHistoryDrawerState,
-    widget: &'a ChartWidgetVm,
-    /// The `chartData` memo's output for `(loadedRun, widget.chartConfig)` —
-    /// the T030/T182 transform seam (host-fed).
-    chart_data: Option<&'a [ChartDataPoint]>,
-    typed_table: Option<&'a dyn Fn(&Kit) -> El>,
-    typed_view_toggle: bool,
+    title: &'a str,
+    result: Option<(&'a dyn Fn(&Kit) -> El, bool)>,
     on_close: Option<ActionFn<S>>,
     on_select: Option<SelectFn<S>>,
     on_view_mode_change: Option<ViewModeFn<S>>,
 }
 
 impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
-    pub fn new(state: &'a RunHistoryDrawerState, widget: &'a ChartWidgetVm) -> Self {
+    pub fn new(state: &'a RunHistoryDrawerState, title: &'a str) -> Self {
         Self {
             state,
-            widget,
-            chart_data: None,
-            typed_table: None,
-            typed_view_toggle: false,
+            title,
+            result: None,
             on_close: None,
             on_select: None,
             on_view_mode_change: None,
         }
     }
 
-    crate::ui::setters! {
-        /// The `chartData` memo for `widget.chartConfig` over the loaded run
-        /// (the transform seam; `None` while no run is loaded or the widget
-        /// carries no config, which is React's memo returning null).
-        pub(super) typed_table: &'a dyn Fn(&Kit) -> El => Some;
-    }
-
-    pub(super) fn with_typed_view_toggle(mut self) -> Self {
-        self.typed_view_toggle = true;
+    /// Mount an already-authorized typed table/chart without retaining a second copy.
+    pub(super) fn result(mut self, render: &'a dyn Fn(&Kit) -> El, chart_available: bool) -> Self {
+        self.result = Some((render, chart_available));
         self
-    }
-
-    crate::ui::setters! {
-        pub chart_data: Option<&'a [ChartDataPoint]>;
     }
 
     crate::ui::callbacks! {
@@ -513,7 +369,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                             .color(k.c.text_base), // text-fg
                     )
                     .child(
-                        text(self.widget.title.clone())
+                        text(self.title)
                             .key(format!("{ROOT_KEY}-widget-title"))
                             .font(type_xs()) // text-xs
                             .color(k.c.text_muted) // text-fg-muted

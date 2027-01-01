@@ -1,25 +1,13 @@
-//! The body half of the T175 `RunHistoryDrawer` port
-//! (`packages/frontend/src/windows/dashboard/RunHistoryDrawer.tsx`, the
-//! `flex min-h-0 flex-1` row and everything inside it): the left run-index
-//! column with its three branches (loading / empty / the entry list), the
-//! entry rows (started-at line, status line, alert glyph), and the right
-//! content column — the chart↔table view switch over the loaded run's
-//! mutually exclusive states. The shared state, view models, geometry
-//! constants and React testid keys it reads are the parent module's
-//! privates.
-
+//! Stock history's list and result panes, without a second result model.
 use crate::ui::prelude::*;
 
 use rune::{Color, ScrollSpec};
 
-use crate::components::chart::chart_canvas::ChartCanvas;
+use super::super::chart_widget_tile::TileViewMode;
 use crate::icons::ICON_ALERT_TRIANGLE;
 use crate::support::formatters::format_last_connected;
 use crate::ui::palette;
 use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::views::dashboard::chart_widget_tile::{
-    has_renderable_chart, table_grid, TileViewMode, WidgetRunStatus,
-};
 
 use super::{
     status_color, status_label, type_xs, RunHistoryDrawer, RunIndexEntryVm, ALERT_ICON, ALERT_MT,
@@ -147,21 +135,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
 
     // ---- the right column ------------------------------------------------------
 
-    /// The right column: `relative min-h-0 min-w-0 flex-1 flex flex-col` —
-    /// the view switch (ok runs only) over the state body.
     fn content_column(&self, k: &Kit, dark: bool) -> El {
         let mut column = layout::split_column(format!("{ROOT_KEY}-content")).min_h(0.0);
-        if let Some(render) = self.typed_table {
-            column.push_if(self.typed_view_toggle, || self.view_toggle_row(k));
+        if let Some((render, chart_available)) = self.result {
+            column.push_if(chart_available, || self.view_toggle_row(k));
             return column.child(render(k));
-        }
-        // React's gate is `loadedRun?.status === 'ok'` alone — the switch
-        // stays mounted while the next run loads.
-        if matches!(
-            self.state.loaded_run.as_ref().map(|run| run.status),
-            Some(WidgetRunStatus::Ok)
-        ) {
-            column = column.child(self.view_toggle_row(k));
         }
         column.child(self.content_body(k, dark))
     }
@@ -269,74 +247,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     ),
             );
         }
-        let Some(run) = self.state.loaded_run.as_ref() else {
-            // Unreachable through the state machine (a cleared run with a
-            // live selection is either loading or errored, both above);
-            // React's branches all skip, painting nothing.
-            return body;
-        };
-        match run.status {
-            WidgetRunStatus::Error => body.child(centered_note(
-                k,
-                "run-history-error-state",
-                // React `loadedRun.error ?? t('dashboard.runError')`.
-                run.error.as_deref().unwrap_or(t("dashboard.runError")),
-                k.c.danger.fg, // React text-red-400
-            )),
-            WidgetRunStatus::Timeout => body.child(centered_note(
-                k,
-                "run-history-timeout-state",
-                t("dashboard.runTimeout"),
-                palette::timeout_amber(dark), // React text-amber-400
-            )),
-            WidgetRunStatus::Ok => match self.state.view_mode {
-                TileViewMode::Chart => {
-                    // React's `hasChart && chartData && chartConfig`:
-                    // the config, the seam data and the predicate together.
-                    let chart = match (self.widget.chart_config.as_ref(), self.chart_data) {
-                        (Some(config), Some(data)) if has_renderable_chart(Some(data), config) => {
-                            Some((config, data))
-                        }
-                        _ => None,
-                    };
-                    match chart {
-                        Some((config, data)) => body.child(
-                            layout::pane("run-history-chart")
-                                .child(ChartCanvas::<S>::new(config, data).dark(dark).build()),
-                        ),
-                        None => body.child(centered_note(
-                            k,
-                            "run-history-empty-chart",
-                            // React `rowCount === 0 ? emptyResult
-                            // : chartNotConfigured`.
-                            if run.row_count == 0 {
-                                t("dashboard.emptyResult")
-                            } else {
-                                t("dashboard.chartNotConfigured")
-                            },
-                            k.c.text_muted,
-                        )),
-                    }
-                }
-                TileViewMode::Table => {
-                    if run.rows.is_empty() {
-                        body.child(centered_note(
-                            k,
-                            "run-history-empty-table",
-                            t("dashboard.emptyResult"),
-                            k.c.text_muted,
-                        ))
-                    } else {
-                        body.child(
-                            layout::pane("run-history-table")
-                                // The shared keyed grid (28pt rows, the JS
-                                // String(value) cells — T069's mapping).
-                                .child(table_grid(run, "run-history-table", dark)),
-                        )
-                    }
-                }
-            },
-        }
+        body
     }
 }
 

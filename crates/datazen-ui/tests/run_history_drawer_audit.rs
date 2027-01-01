@@ -1,52 +1,19 @@
-//! Independent audit for T175 (the RunHistoryDrawer Rune port).
-//!
-//! Tester-written: the coder's module is a black box and every assertion
-//! below re-reads `packages/frontend/src/windows/dashboard/RunHistoryDrawer.tsx`
-//! and its React test `__tests__/RunHistoryDrawer.test.tsx`: the null render
-//! while closed, the index load and first-entry auto-selection, the epoch
-//! guards on every delivery, the re-select-no-refetch rule, the shell
-//! geometry (right-anchored `max-w-3xl` aside over the inert scrim), the
-//! left column's three branches, the entry rows (time / status ink /
-//! alert glyph), the view switch and the loaded run's chart / table /
-//! error / timeout / empty states. Element evidence comes from
-//! `Runtime::elements()` (runtime layout), never from a value the component
-//! reports about itself; presses go through real pointer events.
-//!
-//! The chart transform (`widgetRunToChartData`, T030/T182) is a documented
-//! seam: the audit feeds the drawer transformed points exactly as the host
-//! will, and asserts the drawer's own gating on top of them.
+//! Stock Dashboard History drawer geometry and its genuine selection/delivery
+//! state. Typed content, chart controls, empty/error states, and display lease
+//! revocation are exercised through the real tile in `dashboard_integer_table`.
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartConfig, ChartDataPoint, ChartType, ChartValue as CanvasValue,
-};
-use datazen_ui::support::chart_field_inference::ChartValue;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::ui::palette;
-use datazen_ui::views::dashboard::chart_widget_tile::{
-    ChartWidgetVm, TileViewMode, WidgetRunStatus, WidgetRunVm,
-};
+use datazen_ui::views::dashboard::chart_widget_tile::{TileViewMode, WidgetRunStatus};
 use datazen_ui::views::dashboard::run_history_drawer::{
-    RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm, HISTORY_LIMIT,
+    RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm,
 };
 
 // ---- Fixtures ---------------------------------------------------------------
 
-fn widget() -> ChartWidgetVm {
-    ChartWidgetVm {
-        id: "w1".to_owned(),
-        title: "Sales".to_owned(),
-        view_mode: TileViewMode::Chart,
-        chart_config: Some(ChartConfig {
-            chart_type: ChartType::Bar,
-            x_axis: Some("category".to_owned()),
-            y_axes: vec!["amount".to_owned()],
-            ..Default::default()
-        }),
-        enabled: true,
-    }
-}
+const WIDGET_TITLE: &str = "Sales";
 
 fn entry(
     id: &str,
@@ -74,77 +41,35 @@ fn entries() -> Vec<RunIndexEntryVm> {
     ]
 }
 
-fn ok_run() -> WidgetRunVm {
-    WidgetRunVm {
-        status: WidgetRunStatus::Ok,
-        error: None,
-        row_count: 2,
-        columns: vec!["category".to_owned(), "amount".to_owned()],
-        rows: vec![
-            vec![
-                ChartValue::String("Alpha".to_owned()),
-                ChartValue::Number(100.0),
-            ],
-            vec![
-                ChartValue::String("Beta".to_owned()),
-                ChartValue::Number(200.0),
-            ],
-        ],
-        alert_fired: false,
-    }
-}
-
-/// The transform seam's delivery: two points shaped like the run above.
-fn seam_points() -> Vec<ChartDataPoint> {
-    vec![
-        ChartDataPoint::new()
-            .with("category", CanvasValue::Text("Alpha".to_owned()))
-            .with("amount", CanvasValue::Number(100.0)),
-        ChartDataPoint::new()
-            .with("category", CanvasValue::Text("Beta".to_owned()))
-            .with("amount", CanvasValue::Number(200.0)),
-    ]
-}
-
 #[derive(Clone)]
 struct AuditState {
     drawer: RunHistoryDrawerState,
-    widget: ChartWidgetVm,
-    points: Vec<ChartDataPoint>,
-    /// The seam gate: the host's memo is null until the run and the config
-    /// are both there (and this audit chooses to deliver).
-    supply_chart_data: bool,
     dark: bool,
     closes: usize,
     selections: Vec<String>,
-    view_modes: Vec<TileViewMode>,
 }
 
 impl AuditState {
     /// Open, index landed, first entry auto-selected, its ok run loaded.
     fn loaded() -> Self {
         let mut drawer = RunHistoryDrawerState::default();
-        drawer.begin_resync("dash-1", &widget());
+        drawer.begin_resync(TileViewMode::Chart);
         let token = drawer.index_epoch;
         drawer.deliver_index(entries(), token);
         let token = drawer.run_epoch;
-        drawer.deliver_run(ok_run(), token);
+        assert!(drawer.complete_run("run-1", token));
         Self {
             drawer,
-            widget: widget(),
-            points: seam_points(),
-            supply_chart_data: true,
             dark: true,
             closes: 0,
             selections: Vec::new(),
-            view_modes: Vec::new(),
         }
     }
 
     /// Open with the index still in flight.
     fn loading_index() -> Self {
         let mut drawer = RunHistoryDrawerState::default();
-        drawer.begin_resync("dash-1", &widget());
+        drawer.begin_resync(TileViewMode::Chart);
         Self {
             drawer,
             ..Self::loaded_rest()
@@ -154,33 +79,16 @@ impl AuditState {
     fn loaded_rest() -> Self {
         Self {
             drawer: RunHistoryDrawerState::default(),
-            widget: widget(),
-            points: seam_points(),
-            supply_chart_data: true,
             dark: true,
             closes: 0,
             selections: Vec::new(),
-            view_modes: Vec::new(),
-        }
-    }
-
-    /// The host's memo gates: a loaded run plus a widget config.
-    fn seam_slice(&self) -> Option<&[ChartDataPoint]> {
-        if self.drawer.loaded_run.is_some()
-            && self.widget.chart_config.is_some()
-            && self.supply_chart_data
-        {
-            Some(self.points.as_slice())
-        } else {
-            None
         }
     }
 }
 
 fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let mut layer = Vec::new();
-    RunHistoryDrawer::<AuditState>::new(&s.drawer, &s.widget)
-        .chart_data(s.seam_slice())
+    RunHistoryDrawer::<AuditState>::new(&s.drawer, WIDGET_TITLE)
         .on_close(|s: &mut AuditState| {
             s.closes += 1;
             s.drawer.close();
@@ -188,10 +96,6 @@ fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
         .on_select(|s: &mut AuditState, id: String| {
             s.selections.push(id.clone());
             s.drawer.select(&id);
-        })
-        .on_view_mode_change(|s: &mut AuditState, mode: TileViewMode| {
-            s.view_modes.push(mode);
-            s.drawer.set_view_mode(mode);
         })
         .build(s.dark, &mut layer);
     // The layer children ride the root so elements() sees them. The root
@@ -261,55 +165,34 @@ fn settle(rt: &mut Runtime<AuditState>) {
 
 #[test]
 fn a_closed_drawer_needs_a_resync_and_builds_nothing() {
-    let mut rt = rt(AuditState::loaded_rest());
-    rt.update(|s, _| {
-        assert!(
-            s.drawer.needs_resync("dash-1", "w1"),
-            "closed needs a resync"
-        );
-    });
+    let rt = rt(AuditState::loaded_rest());
+    assert!(!rt.state.drawer.open);
     let mut layer = Vec::new();
-    RunHistoryDrawer::<AuditState>::new(&rt.state.drawer, &rt.state.widget)
+    RunHistoryDrawer::<AuditState>::new(&rt.state.drawer, WIDGET_TITLE)
         .build(rt.state.dark, &mut layer);
     assert!(layer.is_empty(), "React renders null while closed");
 }
 
 #[test]
 fn begin_resync_resets_and_arms_the_index_fetch() {
-    let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
-    assert!(state.open);
-    assert!(state.loading_index, "setLoadingIndex(true)");
+    let mut state = AuditState::loaded().drawer;
+    let prior_index = state.index_epoch;
+    let prior_run = state.run_epoch;
+    state.begin_resync(TileViewMode::Table);
+    assert!(state.open && state.loading_index);
     assert_eq!(state.selected_id, None);
-    assert!(state.loaded_run.is_none());
     assert_eq!(state.index_error, None);
     assert_eq!(state.run_error, None);
-    assert_eq!(
-        state.view_mode,
-        TileViewMode::Chart,
-        "setViewMode(widget.viewMode)"
-    );
-    assert!(!state.needs_resync("dash-1", "w1"), "the pair is served");
-    assert!(
-        state.needs_resync("dash-2", "w1"),
-        "a dashboard change refetches"
-    );
-    assert!(
-        state.needs_resync("dash-1", "w2"),
-        "a widget change refetches"
-    );
-
-    // The view mode re-seeds from the widget on every open.
-    let mut table_widget = widget();
-    table_widget.view_mode = TileViewMode::Table;
-    state.begin_resync("dash-1", &table_widget);
     assert_eq!(state.view_mode, TileViewMode::Table);
+    assert!(state.index_epoch > prior_index && state.run_epoch > prior_run);
+    assert!(!state.complete_run("run-1", prior_run));
+    assert!(!state.deliver_index(entries(), prior_index));
 }
 
 #[test]
 fn deliver_index_lands_the_list_and_auto_selects_the_first_entry() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let token = state.index_epoch;
     assert!(state.deliver_index(entries(), token));
     assert_eq!(state.index.len(), 2);
@@ -323,42 +206,41 @@ fn deliver_index_lands_the_list_and_auto_selects_the_first_entry() {
 #[test]
 fn stale_tokens_land_nothing() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let stale = state.index_epoch - 1;
     assert!(!state.deliver_index(entries(), stale));
     assert!(!state.deliver_index_error("boom".to_owned(), stale));
     assert!(state.loading_index, "the spinner is untouched");
     assert!(state.index.is_empty());
-    assert!(!state.deliver_run(ok_run(), state.run_epoch - 1));
+    assert!(!state.complete_run("run-1", state.run_epoch - 1));
     assert!(!state.deliver_run_error("boom".to_owned(), state.run_epoch - 1));
 }
 
 #[test]
 fn a_closed_drawer_drops_in_flight_deliveries() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let token = state.index_epoch;
     state.deliver_index(entries(), token);
     let run_token = state.run_epoch;
     state.close();
     assert!(
-        !state.deliver_run(ok_run(), run_token),
+        !state.complete_run("run-1", run_token),
         "the cleanup cancelled it"
     );
     assert!(
         !state.deliver_index(entries(), token),
         "the index token died too"
     );
-    assert!(
-        state.needs_resync("dash-1", "w1"),
-        "reopen re-runs the effect"
-    );
+    assert!(!state.open && state.run_fetch_due().is_none());
+    state.begin_resync(TileViewMode::Chart);
+    assert!(state.loading_index && state.index.is_empty());
 }
 
 #[test]
 fn deliver_index_error_lands_the_text_and_stops_the_spinner() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let token = state.index_epoch;
     assert!(state.deliver_index_error("Error: index boom".to_owned(), token));
     assert_eq!(state.index_error.as_deref(), Some("Error: index boom"));
@@ -369,11 +251,11 @@ fn deliver_index_error_lands_the_text_and_stops_the_spinner() {
 #[test]
 fn re_selecting_the_current_entry_does_not_refetch() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let token = state.index_epoch;
     state.deliver_index(entries(), token);
     let run_token = state.run_epoch;
-    state.deliver_run(ok_run(), run_token);
+    assert!(state.complete_run("run-1", run_token));
     assert!(!state.loading_run);
 
     assert!(!state.select("run-1"), "React's dep array did not change");
@@ -384,31 +266,37 @@ fn re_selecting_the_current_entry_does_not_refetch() {
     assert!(state.loading_run, "setLoadingRun(true)");
     assert_eq!(state.run_error, None, "setRunError(null)");
     assert_eq!(state.run_fetch_due(), Some("run-2"));
-    assert!(
-        state.loaded_run.is_some(),
-        "the previous run stays loaded under the overlay"
-    );
+    assert!(!state.complete_run("run-1", state.run_epoch));
+    assert_eq!(state.run_fetch_due(), Some("run-2"));
 }
 
 #[test]
 fn deliver_run_error_clears_the_run_and_lands_the_text() {
     let mut state = RunHistoryDrawerState::default();
-    state.begin_resync("dash-1", &widget());
+    state.begin_resync(TileViewMode::Chart);
     let token = state.index_epoch;
     state.deliver_index(entries(), token);
     let run_token = state.run_epoch;
-    state.deliver_run(ok_run(), run_token);
+    assert!(state.complete_run("run-1", run_token));
     state.select("run-2");
     let run_token = state.run_epoch;
     assert!(state.deliver_run_error("Error: run load failed".to_owned(), run_token));
-    assert!(state.loaded_run.is_none(), "setLoadedRun(null)");
+    assert_eq!(state.run_fetch_due(), None);
     assert_eq!(state.run_error.as_deref(), Some("Error: run load failed"));
     assert!(!state.loading_run);
 }
 
 #[test]
-fn history_limit_is_reacts_fifty() {
-    assert_eq!(HISTORY_LIMIT, 50, "the listWidgetRuns page size");
+fn no_matching_report_leaves_ready_in_flight_until_its_own_delivery() {
+    let mut state = RunHistoryDrawerState::default();
+    state.begin_resync(TileViewMode::Chart);
+    assert!(!state.complete_run("run-1", state.run_epoch));
+    assert!(state.deliver_index(entries(), state.index_epoch));
+    let generation = state.run_epoch;
+    assert!(!state.complete_run("run-2", generation));
+    assert_eq!(state.run_fetch_due(), Some("run-1"));
+    assert!(state.complete_run("run-1", generation));
+    assert!(!state.complete_run("run-1", generation));
 }
 
 // ---- the shell ---------------------------------------------------------------
@@ -493,7 +381,7 @@ fn the_index_loading_state_shows_the_spinner() {
 #[test]
 fn an_empty_index_shows_no_history_and_the_select_run_hint() {
     let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
+    scene.drawer.begin_resync(TileViewMode::Chart);
     let token = scene.drawer.index_epoch;
     scene.drawer.deliver_index(Vec::new(), token);
     let rt = rt(scene);
@@ -543,7 +431,7 @@ fn entries_carry_their_time_status_and_alert_glyph() {
 #[test]
 fn a_timeout_entry_uses_the_timeout_amber_ink() {
     let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
+    scene.drawer.begin_resync(TileViewMode::Chart);
     let token = scene.drawer.index_epoch;
     scene.drawer.deliver_index(
         vec![entry(
@@ -580,7 +468,7 @@ fn the_close_button_fires_on_close() {
 #[test]
 fn the_index_error_banner_shows_the_text() {
     let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
+    scene.drawer.begin_resync(TileViewMode::Chart);
     let token = scene.drawer.index_epoch;
     scene
         .drawer
@@ -596,195 +484,35 @@ fn the_index_error_banner_shows_the_text() {
     assert!(has(&rt, "run-history-select-run"));
 }
 
-// ---- the right column ----------------------------------------------------------
+// The real stock tile owns rendering and authorization of result contents.
+// See `dashboard_integer_table` for loaded table/chart, empty, failure, and
+// replacement. The chrome below never synthesizes a loaded report.
 
 #[test]
-fn an_ok_run_shows_the_view_toggle_and_the_chart() {
-    let rt = rt(AuditState::loaded());
-    assert!(has(&rt, "run-history-view-toggle"), "data-testid");
-    assert!(has(&rt, "run-history-view-chart"));
-    assert!(has(&rt, "run-history-view-table"));
-    assert!(has(&rt, "run-history-chart"));
-    assert!(has(&rt, "chart-canvas-container"), "the T008 canvas mounts");
-    assert!(has(&rt, renderer_note_key(ChartType::Bar)));
-}
-
-#[test]
-fn the_table_toggle_switches_to_the_grid_and_back() {
-    let mut rt = rt(AuditState::loaded());
-    press(&mut rt, "run-history-view-table");
-    assert_eq!(rt.state.view_modes, vec![TileViewMode::Table]);
-    assert!(has(&rt, "run-history-table"));
-    assert!(has(&rt, "run-history-table-grid"));
-    assert!(has(&rt, "run-history-table-grid-head"));
-    assert_eq!(
-        element_text(&rt, "run-history-table-grid-cell-0-0-text").as_deref(),
-        Some("Alpha"),
-        "the cell text is the JS String(value) form"
-    );
-    assert!(!has(&rt, "run-history-chart"), "no chart in table mode");
-
-    press(&mut rt, "run-history-view-chart");
-    assert_eq!(
-        rt.state.view_modes,
-        vec![TileViewMode::Table, TileViewMode::Chart]
-    );
-    assert!(has(&rt, "run-history-chart"));
-    assert!(!has(&rt, "run-history-table"));
-}
-
-#[test]
-fn the_toggle_only_exists_for_an_ok_run() {
-    let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
-    let token = scene.drawer.index_epoch;
-    scene.drawer.deliver_index(entries(), token);
-    let token = scene.drawer.run_epoch;
-    scene.drawer.deliver_run(
-        WidgetRunVm {
-            status: WidgetRunStatus::Error,
-            error: Some("Query failed".to_owned()),
-            ..ok_run()
-        },
-        token,
-    );
+fn the_pending_report_uses_the_spinner_instead_of_any_result() {
+    let mut scene = AuditState::loaded();
+    assert!(scene.drawer.select("run-2"));
     let rt = rt(scene);
-    assert!(
-        !has(&rt, "run-history-view-toggle"),
-        "React loadedRun?.status === 'ok'"
-    );
-    assert_eq!(
-        element_text(&rt, "run-history-error-state-text").as_deref(),
-        Some("Query failed")
-    );
+    assert!(has(&rt, "run-history-loading"));
+    assert!(has(&rt, "run-history-loading-spinner"));
+    assert!(!has(&rt, "run-history-view-toggle"));
 }
 
 #[test]
-fn an_error_run_without_a_message_falls_back_to_the_i18n_key() {
-    let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
-    let token = scene.drawer.index_epoch;
-    scene.drawer.deliver_index(entries(), token);
-    let token = scene.drawer.run_epoch;
-    scene.drawer.deliver_run(
-        WidgetRunVm {
-            status: WidgetRunStatus::Error,
-            error: None,
-            ..ok_run()
-        },
-        token,
-    );
-    let rt = rt(scene);
-    assert_eq!(
-        element_text(&rt, "run-history-error-state-text").as_deref(),
-        Some(datazen_ui::i18n::t("dashboard.runError")),
-        "React run.error ?? t('dashboard.runError')"
-    );
-}
-
-#[test]
-fn a_timeout_run_shows_the_timeout_state() {
-    let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
-    let token = scene.drawer.index_epoch;
-    scene.drawer.deliver_index(entries(), token);
-    let token = scene.drawer.run_epoch;
-    scene.drawer.deliver_run(
-        WidgetRunVm {
-            status: WidgetRunStatus::Timeout,
-            ..ok_run()
-        },
-        token,
-    );
-    let rt = rt(scene);
-    assert_eq!(
-        element_text(&rt, "run-history-timeout-state-text").as_deref(),
-        Some(datazen_ui::i18n::t("dashboard.runTimeout"))
-    );
-}
-
-#[test]
-fn a_failed_run_load_shows_the_load_error_and_drops_the_run() {
-    let mut scene = AuditState::loaded_rest();
-    scene.drawer.begin_resync("dash-1", &scene.widget);
-    let token = scene.drawer.index_epoch;
-    scene.drawer.deliver_index(entries(), token);
-    let token = scene.drawer.run_epoch;
-    scene
+fn a_failed_run_load_shows_the_exact_error_without_a_chart_switch() {
+    let mut scene = AuditState::loaded();
+    assert!(scene.drawer.select("run-2"));
+    let generation = scene.drawer.run_epoch;
+    assert!(scene
         .drawer
-        .deliver_run_error("Error: run load failed".to_owned(), token);
+        .deliver_run_error("Error: run load failed".to_owned(), generation));
     let rt = rt(scene);
     assert_eq!(
         element_text(&rt, "run-history-load-error-text").as_deref(),
         Some("Error: run load failed")
     );
-    assert!(
-        !has(&rt, "run-history-view-toggle"),
-        "loadedRun(null) hides the switch"
-    );
-    assert!(!has(&rt, "run-history-chart"));
-}
-
-#[test]
-fn an_unconfigurable_chart_shows_the_hint_by_row_count() {
-    // rowCount > 0 but the seam delivered no points.
-    let mut scene = AuditState::loaded();
-    scene.supply_chart_data = false;
-    let unconfigured_rt = rt(scene);
-    assert_eq!(
-        element_text(&unconfigured_rt, "run-history-empty-chart-text").as_deref(),
-        Some(datazen_ui::i18n::t("dashboard.chartNotConfigured"))
-    );
-    assert!(!has(&unconfigured_rt, "run-history-chart"));
-
-    let mut scene = AuditState::loaded();
-    scene.supply_chart_data = false;
-    scene.drawer.loaded_run = Some(WidgetRunVm {
-        row_count: 0,
-        rows: Vec::new(),
-        ..ok_run()
-    });
-    let rt = rt(scene);
-    assert_eq!(
-        element_text(&rt, "run-history-empty-chart-text").as_deref(),
-        Some(datazen_ui::i18n::t("dashboard.emptyResult")),
-        "React rowCount === 0 ? emptyResult : chartNotConfigured"
-    );
-}
-
-#[test]
-fn an_empty_table_shows_the_empty_result_state() {
-    let mut scene = AuditState::loaded();
-    scene.drawer.set_view_mode(TileViewMode::Table);
-    scene.drawer.loaded_run = Some(WidgetRunVm {
-        row_count: 0,
-        rows: Vec::new(),
-        ..ok_run()
-    });
-    let rt = rt(scene);
-    assert!(has(&rt, "run-history-empty-table"));
-    assert!(
-        !has(&rt, "run-history-table"),
-        "React hides the table wrapper"
-    );
-}
-
-#[test]
-fn the_view_toggle_stays_while_the_next_run_loads() {
-    let mut rt = rt(AuditState::loaded());
-    rt.update(|s, _| {
-        assert!(s.drawer.select("run-2"));
-    });
-    settle(&mut rt);
-    // React gates the switch on the loaded run alone; the loading overlay
-    // replaces the content beneath it.
-    assert!(has(&rt, "run-history-view-toggle"));
-    assert!(has(&rt, "run-history-loading"));
-    assert!(has(&rt, "run-history-loading-spinner"));
-    assert!(
-        !has(&rt, "run-history-chart"),
-        "the content branches are !loadingRun"
-    );
+    assert!(!has(&rt, "run-history-view-toggle"));
+    assert!(!has(&rt, "run-history-loading"));
 }
 
 #[test]

@@ -9,8 +9,18 @@ use datazen_ui_api::{
 use rune::{Env, Runtime};
 use std::{cell::RefCell, rc::Rc};
 #[derive(Default)]
+enum Configuration {
+    #[default]
+    Saved,
+    Missing,
+    NoSeries,
+    WrongColumn,
+}
+
+#[derive(Default)]
 struct Recorder {
     chart: bool,
+    config: Configuration,
     scalar: bool,
     releases: usize,
     calls: Vec<Action>,
@@ -110,6 +120,22 @@ impl datazen_ui_api::ports::DashboardPort for Host {
                     })
                     .collect(),
             ),
+            Action::Detail(id) if id == "failed" => Outcome::Unavailable,
+            Action::Detail(id) if id == "empty" && r.log.contains(id) => {
+                Outcome::ScalarDetail(ScalarTable {
+                    columns: vec!["label".into(), "amount".into()],
+                    rows: Vec::new(),
+                })
+            }
+            Action::Detail(id) if id == "non-numeric" && r.log.contains(id) => {
+                Outcome::ScalarDetail(ScalarTable {
+                    columns: vec!["label".into(), "amount".into()],
+                    rows: vec![vec![
+                        ReportScalar::Text("plain".into()),
+                        ReportScalar::Text("text".into()),
+                    ]],
+                })
+            }
             Action::Detail(id) if r.chart && r.log.contains(id) => {
                 Outcome::ScalarDetail(ScalarTable {
                     columns: vec!["label".into(), "amount".into()],
@@ -160,13 +186,24 @@ impl datazen_ui_api::ports::DashboardPort for Host {
         t: &Target,
         l: &DisplayLease,
     ) -> Option<datazen_ui_api::ChartConfig> {
-        (self.native_dashboard_integer_table_display_current(t, l) && self.0.borrow().chart).then(
-            || datazen_ui_api::ChartConfig {
-                x_axis: Some("label".into()),
-                y_axes: vec!["amount".into()],
-                ..Default::default()
-            },
-        )
+        if !self.native_dashboard_integer_table_display_current(t, l) {
+            return None;
+        }
+        let recorder = self.0.borrow();
+        if !recorder.chart {
+            return None;
+        }
+        let y_axes = match recorder.config {
+            Configuration::Saved => vec!["amount".into()],
+            Configuration::Missing => return None,
+            Configuration::NoSeries => Vec::new(),
+            Configuration::WrongColumn => vec!["undeclared".into()],
+        };
+        Some(datazen_ui_api::ChartConfig {
+            x_axis: Some("label".into()),
+            y_axes,
+            ..Default::default()
+        })
     }
 
     fn release_native_dashboard_integer_display(&mut self, t: &Target, l: &DisplayLease) {
@@ -396,4 +433,208 @@ fn mounted_saved_scalar_chart_history_toggle_is_read_only_and_revocation_hides_i
         frames(&mut rt);
         assert!(rt.find("dashboard-stock-scalar-chart").is_none());
     }
+}
+
+fn assert_drawn_text(rt: &Runtime<AppState>, key: &str, expected: &str) {
+    assert!(
+        rt.elements().iter().any(|item| {
+            !item.exiting
+                && item.key.as_deref() == Some(key)
+                && item.text.as_deref() == Some(expected)
+        }),
+        "{key} should visibly say {expected}"
+    );
+}
+
+#[test]
+fn the_saved_chart_renders_real_marks_and_the_same_table_without_another_run() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        valid: true,
+        log: vec!["old".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (1440., 900.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert!(rt.find("chart-canvas-container").is_some());
+    assert!(rt.find("bar-chart-series-amount").is_some());
+    assert!(rt.find("chart-empty-state").is_none());
+    assert!(rt.find("run-history-view-toggle").is_some());
+    click(&mut rt, "run-history-view-table");
+    assert!(rt.find("dashboard-exact-data-grid").is_some());
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-1", "-0.125");
+    click(&mut rt, "run-history-view-chart");
+    assert!(rt.find("chart-canvas-container").is_some());
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    assert_eq!(
+        r.borrow().calls,
+        [Action::History, Action::Detail("old".into())]
+    );
+}
+
+#[test]
+fn absent_saved_chart_config_never_creates_a_chart_toggle_or_fake_series() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        config: Configuration::Missing,
+        valid: true,
+        log: vec!["old".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (960., 640.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert_drawn_text(
+        &rt,
+        "chart-empty-state-text",
+        datazen_ui::i18n::t("chart.empty.noConfig"),
+    );
+    assert!(rt.find("run-history-view-toggle").is_none());
+    assert!(rt.find("chart-canvas-container").is_none());
+    assert_eq!(
+        r.borrow().calls,
+        [Action::History, Action::Detail("old".into())]
+    );
+}
+
+#[test]
+fn an_empty_history_report_keeps_its_schema_and_both_read_only_views() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        valid: true,
+        log: vec!["empty".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (960., 640.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert_drawn_text(
+        &rt,
+        "chart-empty-state-text",
+        datazen_ui::i18n::t("chart.empty.noData"),
+    );
+    assert!(rt.find("chart-canvas-container").is_none());
+    click(&mut rt, "run-history-view-table");
+    assert!(rt.find("dashboard-exact-no-rows").is_some());
+    let tree = rt.accessibility_json().to_string();
+    assert!(tree.contains("label") && tree.contains("amount"));
+    assert!(rt.find("dashboard-exact-value-row-0").is_none());
+    assert_eq!(
+        r.borrow().calls,
+        [Action::History, Action::Detail("empty".into())]
+    );
+}
+
+#[test]
+fn invalid_axes_cannot_manufacture_a_chart_and_cannot_hide_the_original_table() {
+    for config in [Configuration::NoSeries, Configuration::WrongColumn] {
+        let r = Rc::new(RefCell::new(Recorder {
+            chart: true,
+            config,
+            valid: true,
+            log: vec!["old".into()],
+            ..Recorder::default()
+        }));
+        let mut rt = mount(r.clone(), (1440., 900.));
+        click(&mut rt, "dashboard-integer-44-history");
+        assert_drawn_text(
+            &rt,
+            "chart-empty-state-text",
+            datazen_ui::i18n::t("chart.empty.noConfig"),
+        );
+        assert!(rt.find("chart-canvas-container").is_none());
+        click(&mut rt, "run-history-view-table");
+        assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+        assert_eq!(
+            r.borrow().calls,
+            [Action::History, Action::Detail("old".into())]
+        );
+    }
+}
+
+#[test]
+fn the_numeric_guard_rejects_text_series_with_the_real_chart_empty_reason() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        valid: true,
+        log: vec!["non-numeric".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (1440., 900.));
+    click(&mut rt, "dashboard-integer-44-history");
+    assert_drawn_text(
+        &rt,
+        "chart-empty-state-text",
+        datazen_ui::i18n::t("chart.empty.noNumericField"),
+    );
+    assert!(rt.find("chart-canvas-container").is_none());
+    click(&mut rt, "run-history-view-table");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "plain");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-1", "text");
+    assert_eq!(
+        r.borrow().calls,
+        [Action::History, Action::Detail("non-numeric".into())]
+    );
+}
+
+#[test]
+fn held_replacement_detail_cannot_present_the_retired_display_lease() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        valid: true,
+        log: vec!["old".into(), "next".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (1440., 900.));
+    click(&mut rt, "dashboard-integer-44-history");
+    click(&mut rt, "run-history-view-table");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+    r.borrow_mut().paused = true;
+    click(&mut rt, "run-history-drawer-entry-next");
+    assert!(rt.find("run-history-drawer-list-loading").is_some());
+    assert!(rt.find("run-history-view-toggle").is_none());
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    assert!(!rt.accessibility_json().to_string().contains("标签-old"));
+    r.borrow_mut().paused = false;
+    rt.invalidate();
+    frames(&mut rt);
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-next");
+    assert_eq!(
+        r.borrow().calls,
+        [
+            Action::History,
+            Action::Detail("old".into()),
+            Action::Detail("next".into())
+        ]
+    );
+}
+
+#[test]
+fn unavailable_history_detail_never_reuses_the_last_report_or_its_controls() {
+    let r = Rc::new(RefCell::new(Recorder {
+        chart: true,
+        valid: true,
+        log: vec!["old".into(), "failed".into()],
+        ..Recorder::default()
+    }));
+    let mut rt = mount(r.clone(), (1440., 900.));
+    click(&mut rt, "dashboard-integer-44-history");
+    click(&mut rt, "run-history-view-table");
+    assert_drawn_text(&rt, "dashboard-exact-cell-0-0", "标签-old");
+    click(&mut rt, "run-history-drawer-entry-failed");
+    assert_drawn_text(
+        &rt,
+        "run-history-drawer-index-error-text",
+        datazen_ui::i18n::t("dashboard.legacyReportUnavailable"),
+    );
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    assert!(rt.find("run-history-view-toggle").is_none());
+    assert!(!rt.accessibility_json().to_string().contains("标签-old"));
+    assert_eq!(
+        r.borrow().calls,
+        [
+            Action::History,
+            Action::Detail("old".into()),
+            Action::Detail("failed".into())
+        ]
+    );
 }
