@@ -305,12 +305,125 @@ fn sqlite_er_bundle_is_complete_owner_scoped_and_does_not_warm_structure_cache()
         rows[1].foreign_keys[0].target_columns,
         [Some("id".to_owned())]
     );
+    // A batch preserves the exact request order and refuses only the invalid
+    // identities. The old single-row API is still the same checked operation.
+    let wrong_db = datazen_ui_api::native_er_catalog::Identity {
+        database: "not-main".into(),
+        ..rows[1].relation.clone()
+    };
+    let wrong_physical_schema = datazen_ui_api::native_er_catalog::Identity {
+        schema: Some("not-the-physical-schema".into()),
+        ..rows[1].relation.clone()
+    };
+    let missing = datazen_ui_api::native_er_catalog::Identity {
+        table: "not-a-table".into(),
+        ..rows[1].relation.clone()
+    };
+    let identities = [
+        &rows[1].relation,
+        &wrong_physical_schema,
+        &rows[0].relation,
+        &wrong_db,
+        &missing,
+        &rows[2].relation,
+    ];
+    let targets = adapter
+        .native_er_table_targets(
+            &request.attachment,
+            &request.database,
+            &request.display_schema,
+            &identities,
+        )
+        .expect("the current live attachment can project table targets");
+    assert_eq!(
+        targets
+            .iter()
+            .map(|target| target.as_ref().map(|t| t.table.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            Some("orders"),
+            None,
+            Some("events"),
+            None,
+            None,
+            Some("users")
+        ]
+    );
+    for (identity, target) in identities.iter().zip(&targets) {
+        assert_eq!(
+            adapter.native_er_table_target(
+                &request.attachment,
+                &request.database,
+                &request.display_schema,
+                identity,
+            ),
+            target.clone()
+        );
+        if let Some(target) = target {
+            assert_eq!(target.connection, request.attachment.connection);
+            assert_eq!(target.session, request.attachment.generation);
+            assert_eq!(target.database, request.database);
+            assert_eq!(target.schema, request.display_schema);
+        }
+    }
+    let mut wrong_owner = request.attachment.clone();
+    wrong_owner.attachment_token.push_str("-wrong");
+    assert!(adapter
+        .native_er_table_targets(
+            &wrong_owner,
+            &request.database,
+            &request.display_schema,
+            &identities,
+        )
+        .is_none());
+    assert_eq!(
+        adapter.native_er_table_targets(
+            &request.attachment,
+            &request.database,
+            "not-the-display-schema",
+            &[&rows[0].relation],
+        ),
+        Some(vec![None])
+    );
+    assert_eq!(
+        adapter.native_er_table_targets(
+            &request.attachment,
+            "not-main",
+            &request.display_schema,
+            &[&rows[0].relation],
+        ),
+        Some(vec![None])
+    );
+    assert!(adapter
+        .native_er_table_targets(
+            &request.attachment,
+            &request.database,
+            &request.display_schema,
+            &vec![&rows[0].relation; 513],
+        )
+        .is_none());
     assert!(adapter.schemas.lock().unwrap().is_empty());
     assert!(adapter.begin_job(AdapterJob::OpenConnection {
         generation: 2,
         id: "live".into()
     }));
     poll_open(&mut adapter).unwrap();
+    assert!(adapter
+        .native_er_table_targets(
+            &request.attachment,
+            &request.database,
+            &request.display_schema,
+            &identities,
+        )
+        .is_none());
+    assert!(adapter
+        .native_er_table_target(
+            &request.attachment,
+            &request.database,
+            &request.display_schema,
+            &rows[1].relation,
+        )
+        .is_none());
     assert!(matches!(
         adapter.begin_native_er_catalog(request),
         Err(Error::Stale)

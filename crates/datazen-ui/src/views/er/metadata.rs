@@ -207,16 +207,18 @@ pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
     }
 }
 
+pub(super) fn bulk_targets(state: &AppState) -> Option<(&Request, &BTreeMap<String, Table>)> {
+    let State::Ready(request, tables, _) = &state.er_metadata else {
+        return None;
+    };
+    matches(state, request).then_some((request, tables))
+}
+
 pub(crate) fn bulk_target<'a>(
     state: &'a AppState,
     table: &str,
 ) -> Option<(&'a Request, &'a Identity)> {
-    let State::Ready(request, tables, _) = &state.er_metadata else {
-        return None;
-    };
-    if !matches(state, request) {
-        return None;
-    }
+    let (request, tables) = bulk_targets(state)?;
     Some((request, &tables.get(table)?.relation))
 }
 

@@ -239,3 +239,98 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
     assert_ne!(*refresh, structure);
     assert_eq!(refreshed_target, &owner);
 }
+
+#[test]
+fn legacy_single_target_adapter_keeps_batch_order_and_missing_items() {
+    use datazen_ui_api::ports::SchemaPort;
+
+    let allowed = Identity {
+        database: "fixture".into(),
+        schema: Some("physical".into()),
+        table: " shared.name ".into(),
+    };
+    let missing = Identity {
+        table: "unknown".into(),
+        ..allowed.clone()
+    };
+    let adapter = ReadOnly;
+    let result = adapter
+        .native_er_table_targets(&owner(), "fixture", "shown", &[&missing, &allowed])
+        .expect("the compatibility path returns one entry per input");
+    assert_eq!(result.len(), 2);
+    assert!(result[0].is_none());
+    assert_eq!(
+        result[1],
+        adapter.native_er_table_target(&owner(), "fixture", "shown", &allowed)
+    );
+}
+
+#[test]
+fn batch_render_hints_refuse_length_mismatch_and_wrong_owners() {
+    let identity = Identity {
+        database: "fixture".into(),
+        schema: Some("physical".into()),
+        table: " shared.name ".into(),
+    };
+    let second = Identity {
+        table: "other".into(),
+        ..identity.clone()
+    };
+    let request = Request {
+        attachment: owner(),
+        epoch: 6,
+        database: "fixture".into(),
+        display_schema: "shown".into(),
+        tables: vec![identity.table.clone(), second.table.clone()],
+    };
+    let bound = NativeStructureTarget {
+        connection: request.attachment.connection.clone(),
+        session: request.attachment.generation,
+        database: request.database.clone(),
+        schema: request.display_schema.clone(),
+        table: identity.table.clone(),
+    };
+    let wanted = || {
+        vec![
+            (identity.table.as_str(), &identity),
+            (second.table.as_str(), &second),
+        ]
+    };
+    assert!(authorized_targets(&request, wanted(), vec![Some(bound.clone())]).is_empty());
+    assert!(
+        authorized_targets(&request, wanted(), vec![Some(bound.clone()), None, None]).is_empty()
+    );
+    assert!(valid_table_name(" shared.name "));
+    assert!(!valid_table_name(""));
+    assert!(!valid_table_name("bad\0name"));
+    let actual = authorized_targets(&request, wanted(), vec![Some(bound.clone()), None]);
+    assert_eq!(actual.len(), 1);
+    assert_eq!(actual.get(&identity.table), Some(&bound));
+    // An allowed table cannot be substituted for the second request's name.
+    let swapped = authorized_targets(&request, wanted(), vec![None, Some(bound.clone())]);
+    assert!(swapped.is_empty());
+    for wrong in [
+        NativeStructureTarget {
+            connection: "other".into(),
+            ..bound.clone()
+        },
+        NativeStructureTarget {
+            session: 6,
+            ..bound.clone()
+        },
+        NativeStructureTarget {
+            database: "other".into(),
+            ..bound.clone()
+        },
+        NativeStructureTarget {
+            schema: "other".into(),
+            ..bound.clone()
+        },
+        NativeStructureTarget {
+            table: "other".into(),
+            ..bound.clone()
+        },
+    ] {
+        assert!(authorized_targets(&request, wanted(), vec![Some(wrong), None]).is_empty());
+    }
+}

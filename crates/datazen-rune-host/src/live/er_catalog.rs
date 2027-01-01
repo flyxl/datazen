@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+const MAX_TABLES: usize = 512;
+
 fn scope(live: &LiveSession, request: &Request) -> Option<Option<String>> {
     if !live.is_open()
         || live.kv_epoch.is_some()
@@ -18,7 +20,7 @@ fn scope(live: &LiveSession, request: &Request) -> Option<Option<String>> {
                 .attachment
                 .object_databases
                 .contains(&request.database))
-        || request.tables.len() > 512
+        || request.tables.len() > MAX_TABLES
     {
         return None;
     }
@@ -34,28 +36,41 @@ fn identity(value: datazen_driver_api::ErRelationIdentity) -> Identity {
     }
 }
 
-pub(super) fn table_target(
+/// The caller holds the live session for the entire projection. Validate
+/// the complete attachment once, then retain the existing bound-table,
+/// physical-namespace, and non-view checks for every requested identity.
+pub(super) fn table_targets(
     live: &LiveSession,
     attachment: &datazen_ui_api::native_navigator_objects::Attachment,
     database: &str,
     display_schema: &str,
-    relation: &Identity,
-) -> Option<datazen_ui_api::NativeStructureTarget> {
-    if relation.database != database
+    relations: &[&Identity],
+) -> Option<Vec<Option<datazen_ui_api::NativeStructureTarget>>> {
+    if relations.len() > MAX_TABLES
         || navigator_objects::attachment(live).as_ref() != Some(attachment)
     {
         return None;
     }
-    let bound = datazen_ui_api::NativeStructureTarget {
-        connection: attachment.connection.clone(),
-        session: attachment.generation,
-        database: database.into(),
-        schema: display_schema.into(),
-        table: relation.table.clone(),
-    };
-    let exact = super::bound_structure::resolve(&bound, live)?;
-    (!super::bound_structure::is_view(&bound, live) && exact.schema == relation.schema)
-        .then_some(bound)
+    Some(
+        relations
+            .iter()
+            .map(|relation| {
+                if relation.database != database {
+                    return None;
+                }
+                let bound = datazen_ui_api::NativeStructureTarget {
+                    connection: attachment.connection.clone(),
+                    session: attachment.generation,
+                    database: database.into(),
+                    schema: display_schema.into(),
+                    table: relation.table.clone(),
+                };
+                let exact = super::bound_structure::resolve(&bound, live)?;
+                (!super::bound_structure::is_view(&bound, live) && exact.schema == relation.schema)
+                    .then_some(bound)
+            })
+            .collect(),
+    )
 }
 
 pub(super) async fn read(

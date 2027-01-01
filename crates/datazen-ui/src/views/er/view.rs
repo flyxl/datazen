@@ -129,17 +129,12 @@ pub fn er_view(
     let table_names: Vec<_> = graph.nodes.iter().map(|node| node.id.clone()).collect();
     // Use the same captured qualified owner as secondary press. Never let
     // an old painted card acquire a replacement connection's table.
-    let decorations: Rc<std::collections::BTreeMap<String, datazen_ui_api::NativeStructureTarget>> =
-        Rc::new(
-            graph
-                .nodes
-                .iter()
-                .filter_map(|n| {
-                    super::open_table::target(state, database, schema, &n.id)
-                        .map(|target| (n.id.clone(), target))
-                })
-                .collect(),
-        );
+    let decorations = Rc::new(super::open_table::targets(
+        state,
+        database,
+        schema,
+        graph.nodes.iter().map(|node| node.id.as_str()),
+    ));
     let primary_targets = Rc::clone(&decorations);
     let primary_node_click = state.database_row_er_foreground() && !decorations.is_empty();
     let actions = Rc::new(

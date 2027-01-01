@@ -8,8 +8,12 @@ use crate::{
     },
     AppState,
 };
-use datazen_ui_api::NativeStructureTarget;
+use datazen_ui_api::{
+    native_er_catalog::{Identity, Request},
+    NativeStructureTarget,
+};
 use rune::{el, El, PointerPress};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -43,30 +47,92 @@ impl State {
     }
 }
 
+fn target_scope_current(s: &AppState, database: &str, schema: &str) -> bool {
+    s.active == Section::Workspace
+        && s.connect_loading.is_none()
+        && !s.grid.editing
+        && s.grid.dirty_cells() == 0
+        && s.commit_loading.is_none()
+        && !super::super::query_selected(s)
+        && s.er_schema
+            .as_ref()
+            .is_some_and(|(db, sc)| db == database && sc == schema)
+}
+
+fn valid_table_name(table: &str) -> bool {
+    !table.is_empty() && !table.contains('\0')
+}
+
 pub(crate) fn target(
     s: &AppState,
     database: &str,
     schema: &str,
     table: &str,
 ) -> Option<NativeStructureTarget> {
-    if s.active != Section::Workspace
-        || s.connect_loading.is_some()
-        || s.grid.editing
-        || s.grid.dirty_cells() != 0
-        || s.commit_loading.is_some()
-        || super::super::query_selected(s)
-        || !s
-            .er_schema
-            .as_ref()
-            .is_some_and(|(db, sc)| db == database && sc == schema)
-        || table.is_empty()
-        || table.contains('\0')
-    {
+    if !target_scope_current(s, database, schema) || !valid_table_name(table) {
         return None;
     }
     let (request, relation) = super::metadata::bulk_target(s, table)?;
     s.desktop
         .native_er_table_target(&request.attachment, database, schema, relation)
+}
+
+// A rendered hint is never a grant: pointer/menu actions still call target()
+// against the live session. Project the hints without rechecking the complete
+// attachment and rebuilding its command definitions once per node.
+pub(super) fn targets<'a>(
+    s: &AppState,
+    database: &str,
+    schema: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> BTreeMap<String, NativeStructureTarget> {
+    if !target_scope_current(s, database, schema) {
+        return BTreeMap::new();
+    }
+    let Some((request, tables)) = super::metadata::bulk_targets(s) else {
+        return BTreeMap::new();
+    };
+    let wanted: Vec<_> = names
+        .into_iter()
+        .filter(|name| valid_table_name(name))
+        .filter_map(|name| Some((name, &tables.get(name)?.relation)))
+        .collect();
+    if wanted.is_empty() {
+        return BTreeMap::new();
+    }
+    let identities: Vec<_> = wanted.iter().map(|(_, identity)| *identity).collect();
+    let Some(projected) =
+        s.desktop
+            .native_er_table_targets(&request.attachment, database, schema, &identities)
+    else {
+        return BTreeMap::new();
+    };
+    authorized_targets(request, wanted, projected)
+}
+
+fn authorized_targets(
+    request: &Request,
+    wanted: Vec<(&str, &Identity)>,
+    projected: Vec<Option<NativeStructureTarget>>,
+) -> BTreeMap<String, NativeStructureTarget> {
+    if wanted.len() != projected.len() {
+        return BTreeMap::new();
+    }
+    wanted
+        .into_iter()
+        .zip(projected)
+        .filter_map(|((name, identity), target)| {
+            let target = target?;
+            (target.connection == request.attachment.connection
+                && target.session == request.attachment.generation
+                && target.database == request.database
+                && target.schema == request.display_schema
+                && identity.database == request.database
+                && identity.table == name
+                && target.table == identity.table)
+                .then(|| (name.to_owned(), target))
+        })
+        .collect()
 }
 pub(crate) fn open_primary(s: &mut AppState, owner: &NativeStructureTarget) {
     if !s.database_row_er_foreground()

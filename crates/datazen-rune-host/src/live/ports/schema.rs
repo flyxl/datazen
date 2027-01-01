@@ -311,8 +311,21 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
         display_schema: &str,
         relation: &datazen_ui_api::native_er_catalog::Identity,
     ) -> Option<datazen_ui_api::NativeStructureTarget> {
+        self.native_er_table_targets(attachment, database, display_schema, &[relation])?
+            .into_iter()
+            .next()
+            .flatten()
+    }
+
+    fn native_er_table_targets(
+        &self,
+        attachment: &datazen_ui_api::native_navigator_objects::Attachment,
+        database: &str,
+        display_schema: &str,
+        relations: &[&datazen_ui_api::native_er_catalog::Identity],
+    ) -> Option<Vec<Option<datazen_ui_api::NativeStructureTarget>>> {
         let live = self.session.lock().ok()?;
-        er_catalog::table_target(&live, attachment, database, display_schema, relation)
+        er_catalog::table_targets(&live, attachment, database, display_schema, relations)
     }
 
     fn supports_native_er_export(&self) -> bool {

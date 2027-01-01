@@ -152,6 +152,26 @@ pub trait SchemaPort {
         ) -> Option<NativeStructureTarget>;
     }
 
+    /// Project a view's exact ER relation targets together. Results retain input
+    /// order and length; a missing item is not permission to use its neighbors.
+    /// Older adapters overriding the single-row contract remain compatible.
+    fn native_er_table_targets(
+        &self,
+        attachment: &native_navigator_objects::Attachment,
+        database: &str,
+        display_schema: &str,
+        relations: &[&native_er_catalog::Identity],
+    ) -> Option<Vec<Option<NativeStructureTarget>>> {
+        Some(
+            relations
+                .iter()
+                .map(|relation| {
+                    self.native_er_table_target(attachment, database, display_schema, relation)
+                })
+                .collect(),
+        )
+    }
+
     fn begin_native_er_catalog(
         &mut self,
         _request: native_er_catalog::Request,
