@@ -186,27 +186,51 @@ pub(super) fn catalog_items<T>(
     let mut items = Vec::new();
     for entry in entries {
         let Some((policy, dialect)) = policy else {
-            items.push(label(&entry, &|name| fallback.quote(name)));
+            push_catalog_item(&mut items, label(&entry, &|name| fallback.quote(name)));
             continue;
         };
         if policy != Always {
-            items.push(label(&entry, &|name| {
-                if dialect.should_quote_identifier(name) {
-                    dialect.quote_identifier(name)
-                } else {
-                    name.to_owned()
-                }
-            }));
+            push_catalog_item(
+                &mut items,
+                label(&entry, &|name| {
+                    if dialect.should_quote_identifier(name) {
+                        dialect.quote_identifier(name)
+                    } else {
+                        name.to_owned()
+                    }
+                }),
+            );
         }
         if policy != Unquoted {
-            items.push(label(&entry, &|name| dialect.quote_identifier(name)));
+            push_catalog_item(
+                &mut items,
+                label(&entry, &|name| dialect.quote_identifier(name)),
+            );
         }
     }
+    rank_and_limit(&mut items);
+    items
+}
+
+/// The least `COMPLETION_LIMIT` distinct fully formatted labels of any prefix
+/// suffice to rank every later label. Compact a small batch, not every item:
+/// the common short list still uses exactly one sort, while a huge catalog
+/// never retains more than twice the result limit.
+fn push_catalog_item(items: &mut Vec<String>, label: String) {
+    if items.len() == 2 * COMPLETION_LIMIT {
+        rank_and_limit(items);
+    }
+    items.push(label);
+}
+
+fn rank_and_limit(items: &mut Vec<String>) {
     items.sort_unstable();
     items.dedup();
     items.truncate(COMPLETION_LIMIT);
-    items
 }
+
+#[cfg(test)]
+mod bounded_tests;
 
 #[cfg(test)]
 mod tests {
