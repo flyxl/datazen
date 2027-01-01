@@ -296,3 +296,83 @@ fn actual_owned_settings_parser_moves_opaque_payloads_and_does_not_clone_rule_ar
         "the parser must not clone any of the three 256KiB receipt fragments"
     );
 }
+
+#[test]
+fn session_merge_consumes_the_persisted_snapshot_without_clone_of_unrelated_configs() {
+    use datazen_ui::support::value_presentation::contracts::VersionedPresentationConfig;
+    use datazen_ui::support::value_presentation::presentation_plan::ValuePresentationSnapshot;
+    let mut snapshot = ValuePresentationSnapshot::default();
+    snapshot.revision = 8;
+    snapshot.configs.insert(
+        "opaque.renderer".into(),
+        VersionedPresentationConfig {
+            config_version: 1,
+            config: json!({"opaque": "x".repeat(256 * 1024)}),
+        },
+    );
+    snapshot
+        .overrides
+        .insert(key_for("actual_column"), ColumnPresentationOverride::Raw);
+    snapshot
+        .overrides
+        .insert(key_for("untouched"), ColumnPresentationOverride::Raw);
+    let pointer = snapshot.configs["opaque.renderer"].config["opaque"]
+        .as_str()
+        .unwrap()
+        .as_ptr();
+
+    let mut session = ColumnPresentationSession::new();
+    let (snapshot, count, bytes) = measured(|| session.apply_session_column_overrides(snapshot));
+    assert_eq!(snapshot.revision, 8);
+    assert_eq!(
+        snapshot.configs["opaque.renderer"].config["opaque"]
+            .as_str()
+            .unwrap()
+            .as_ptr(),
+        pointer
+    );
+    eprintln!("session unchanged snapshot: {count} allocations/{bytes} bytes");
+    assert_eq!(
+        bytes, 0,
+        "empty session returns the existing owned snapshot"
+    );
+
+    session.set_column_override(source_base(), "actual_column", &custom_ms());
+    let (snapshot, count, bytes) = measured(|| session.apply_session_column_overrides(snapshot));
+    assert_eq!(snapshot.revision, 9);
+    assert_eq!(
+        snapshot.overrides.get(&key_for("actual_column")),
+        Some(&custom_ms())
+    );
+    assert_eq!(
+        snapshot.overrides.get(&key_for("untouched")),
+        Some(&ColumnPresentationOverride::Raw)
+    );
+    assert_eq!(
+        snapshot.configs["opaque.renderer"].config["opaque"]
+            .as_str()
+            .unwrap()
+            .as_ptr(),
+        pointer
+    );
+    eprintln!("session changed snapshot: {count} allocations/{bytes} bytes");
+    assert!(
+        bytes < 128 * 1024,
+        "only the live session entries may be copied"
+    );
+
+    // Even after previous edits bumped the session revision, a now-empty
+    // session must not add its old revision or copy the receipt.
+    session.clear_column_override(source_base(), "actual_column");
+    let (snapshot, count, bytes) = measured(|| session.apply_session_column_overrides(snapshot));
+    assert_eq!(snapshot.revision, 9);
+    assert_eq!(
+        snapshot.configs["opaque.renderer"].config["opaque"]
+            .as_str()
+            .unwrap()
+            .as_ptr(),
+        pointer
+    );
+    eprintln!("session cleared snapshot: {count} allocations/{bytes} bytes");
+    assert_eq!(bytes, 0);
+}

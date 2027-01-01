@@ -32,9 +32,8 @@
 //!   isolation becomes simply constructing a fresh instance — no global
 //!   to clean. Listeners unsubscribe via tokens (the registry's pattern).
 //! - The empty-session identity return ("the very same object") becomes
-//!   an equal clone with the same revision — Rust ownership replaces the
-//!   JS identity optimization; the pinned behavior is that the revision
-//!   passes through untouched.
+//!   the same owned snapshot with the same revision; only actual session
+//!   override entries are copied from the still-live session store.
 
 use std::collections::BTreeMap;
 
@@ -142,20 +141,15 @@ impl ColumnPresentationSession {
     /// returns the snapshot with its revision untouched.
     pub fn apply_session_column_overrides(
         &self,
-        snapshot: &ValuePresentationSnapshot,
+        mut snapshot: ValuePresentationSnapshot,
     ) -> ValuePresentationSnapshot {
-        if self.revision_counter == 0 || self.overrides.is_empty() {
-            return snapshot.clone();
+        if self.revision_counter != 0 && !self.overrides.is_empty() {
+            for (key, value) in &self.overrides {
+                snapshot.overrides.insert(key.clone(), value.clone());
+            }
+            snapshot.revision += self.revision_counter;
         }
-        let mut overrides = snapshot.overrides.clone();
-        for (key, value) in &self.overrides {
-            overrides.insert(key.clone(), value.clone());
-        }
-        ValuePresentationSnapshot {
-            revision: snapshot.revision + self.revision_counter,
-            overrides,
-            ..snapshot.clone()
-        }
+        snapshot
     }
 
     fn changed(&mut self) {

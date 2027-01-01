@@ -126,7 +126,6 @@ fn refresh_snapshots(state: &mut AppState, stored: &StoredValuePresentationSetti
 pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
     // Bootstrap refreshes the snapshot before the first poll, so the
     // pre-initialize `None` state is unreachable here.
-    let snapshot = state.column_presentation.snapshot.clone();
     let target = target(state);
     let columns = if target.is_some() {
         (0..state.grid.cols)
@@ -148,10 +147,12 @@ pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
         namespace: Some(target.schema.as_str()),
         table: target.table.as_str(),
     });
-    state
-        .column_presentation
+    // The plans only read the snapshot, even when the cache is invalid.
+    // Do not copy all configuration and overrides on every app poll.
+    let presentation = &mut state.column_presentation;
+    presentation
         .runtime_plans
-        .reconcile(columns, source, &snapshot)
+        .reconcile(columns, source, &presentation.snapshot)
 }
 
 pub(super) fn open_from_header(

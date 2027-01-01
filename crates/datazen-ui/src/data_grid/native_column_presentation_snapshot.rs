@@ -33,7 +33,7 @@ pub(super) fn build(
         &state.value_presentation_registry,
         revision,
     );
-    session.apply_session_column_overrides(&persisted)
+    session.apply_session_column_overrides(persisted)
 }
 
 pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {

@@ -141,9 +141,9 @@ fn clear_removes_the_entry_and_notifies() {
 fn empty_session_passes_the_snapshot_through() {
     let session = ColumnPresentationSession::new();
     let snapshot = base_snapshot(Vec::new());
-    let merged = session.apply_session_column_overrides(&snapshot);
-    // Identity is JS-only; the pinned behavior is equality + the same
-    // revision (the passthrough invariant).
+    let merged = session.apply_session_column_overrides(snapshot.clone());
+    // A caller holding a separate snapshot can move its own copy; the
+    // merge returns it with the exact same contents and revision.
     assert_eq!(merged.revision, snapshot.revision);
     assert_eq!(merged.overrides, snapshot.overrides);
 }
@@ -158,7 +158,7 @@ fn merge_lets_session_values_win_and_sums_revisions() {
     session.set_column_override(source_base(), "epoch_ms", &custom_unix_ms());
     session.set_column_override(source_base(), "other", &ColumnPresentationOverride::Raw);
 
-    let merged = session.apply_session_column_overrides(&snapshot);
+    let merged = session.apply_session_column_overrides(snapshot.clone());
     assert_eq!(merged.revision, 3 + 2);
     assert_eq!(
         merged.overrides.get(&override_key_for("epoch_ms")),
