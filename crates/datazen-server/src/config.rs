@@ -363,17 +363,83 @@ fn read_optional_text(key: &str) -> Result<Option<String>, ServerError> {
 }
 
 fn read_optional_origin(key: &str) -> Result<Option<String>, ServerError> {
-    let Some(value) = read_optional_text(key)? else {
-        return Ok(None);
-    };
-    // origin 形态校验（§8.1 的等值比较对象）：scheme://authority，无路径。
-    if !(value.starts_with("https://") || value.starts_with("http://")) || value.contains('/') {
-        // 允许结尾恰好一个 '/'？Origin 头不含路径——这里拒绝任何 '/'。
-        return Err(ServerError::ConfigInvalid(format!(
+    let invalid = || {
+        ServerError::ConfigInvalid(format!(
             "{key} must be a bare origin (scheme://host[:port]) without a path"
-        )));
+        ))
+    };
+    match std::env::var(key) {
+        Ok(value) if value.is_empty() => Ok(None),
+        Ok(value) => parse_bare_origin(&value).map(Some).ok_or_else(invalid),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(invalid()),
     }
-    Ok(Some(value))
+}
+
+/// Validate the input before URL normalization (which can strip path and
+/// control characters). Compare the resulting origin as browsers serialize it.
+fn parse_bare_origin(value: &str) -> Option<String> {
+    let (scheme, authority) = value.split_once("://")?;
+    if !matches!(scheme, "http" | "https")
+        || authority.is_empty()
+        || authority.ends_with(':')
+        || authority.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\' | '?' | '#' | '@' | '%')
+        })
+    {
+        return None;
+    }
+    let url = reqwest::Url::parse(value).ok()?;
+    if url.host_str()?.is_empty() || url.port() == Some(0) {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
+}
+
+#[cfg(test)]
+mod public_origin_tests {
+    use super::parse_bare_origin;
+
+    #[test]
+    fn validates_bare_http_and_https_origins_including_ports_and_ipv6() {
+        for (configured, browser) in [
+            ("http://127.0.0.1:18776", "http://127.0.0.1:18776"),
+            (
+                "https://db.example.test:9443",
+                "https://db.example.test:9443",
+            ),
+            ("https://[2001:db8::1]:9443", "https://[2001:db8::1]:9443"),
+            ("https://DB.example.test:443", "https://db.example.test"),
+        ] {
+            assert_eq!(parse_bare_origin(configured).as_deref(), Some(browser));
+        }
+    }
+
+    #[test]
+    fn rejects_non_origins_before_normalization() {
+        for configured in [
+            "ftp://db.example.test",
+            "http://",
+            "/relative",
+            "https:///db.example.test",
+            "https://db.example.test/",
+            "https://db.example.test/path",
+            "https://db.example.test?key=value",
+            "https://db.example.test#fragment",
+            "https://user:password@db.example.test",
+            "https://db.example.test\\other",
+            "https://db%2fexample.test",
+            "https://db.example.test:",
+            "https://db.example.test:0",
+            "https://db.example.test:65536",
+            "https://[invalid-ipv6]",
+            "https://db\texample.test",
+            "\nhttps://db.example.test",
+            "https://db.example.test\r",
+        ] {
+            assert!(parse_bare_origin(configured).is_none(), "{configured:?}");
+        }
+    }
 }
 
 fn parse_usize(key: &str, raw: Option<String>, default: usize) -> Result<usize, ServerError> {
