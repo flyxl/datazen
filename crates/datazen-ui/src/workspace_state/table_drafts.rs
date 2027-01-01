@@ -26,7 +26,7 @@ struct Draft {
     conditions: Vec<FilterCondition>,
     column: u32,
     editor: TextEdit,
-    bound: Option<(u32, NativeStructureTarget, Option<()>)>,
+    bound: Option<(u32, NativeStructureTarget, super::bound_read::BoundRead)>,
     error: Option<String>,
     committing: Option<u32>,
 }

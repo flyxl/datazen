@@ -522,6 +522,11 @@ export const TABLE_DATA_READ_ROUTE = {
   pathTemplate: '/table-data/reads',
 } as const satisfies RouteSpec;
 
+export const TABLE_DATA_PREVIEW_ROUTE = {
+  httpMethod: 'POST',
+  pathTemplate: '/table-data/read-sql-previews',
+} as const satisfies RouteSpec;
+
 export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
   // ── settings（§6.1）───────────────────────────────────────────────
   getSettings: { httpMethod: 'GET', pathTemplate: '/settings', body: noBody },
@@ -635,7 +640,7 @@ export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
 
   // ── tableData：读与预览（§6.7，POST 读、查询文档体）────────────────
   getTableData: TABLE_DATA_READ_ROUTE,
-  previewTableReadSql: { httpMethod: 'POST', pathTemplate: '/table-data/read-sql-previews' },
+  previewTableReadSql: TABLE_DATA_PREVIEW_ROUTE,
   estimateTableRows: { httpMethod: 'POST', pathTemplate: '/table-data/row-count-estimates' },
   resolveForeignKeyTargets: {
     httpMethod: 'POST',

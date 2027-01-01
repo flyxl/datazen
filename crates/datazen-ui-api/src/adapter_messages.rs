@@ -20,10 +20,11 @@ pub enum AdapterJob {
         action: NativeMcpClientAction,
     },
     RunNativeLegacyDashboardReport(native_legacy_dashboard_report::RunRequest),
-    /// Fresh metadata for the ordinary SQLite table editor. No row SQL is executed.
+    /// Fresh metadata for the accepted table page. No row SQL is executed.
     PreviewTableRead {
         epoch: u64,
         table: String,
+        bound: Option<NativeStructureTarget>,
         page: u32,
         page_size: u32,
         sort: Option<ColumnSort>,

@@ -372,7 +372,9 @@ pub(super) fn filter_bar(
             k.c.border_base,
         );
         let Some(owner) = owner else {
-            return bar;
+            return bar.children(filter_sql::trigger(state, dark).filter(|_| {
+                state.selected_bound_table().is_some() && !state.selected_bound_view()
+            }));
         };
 
         use crate::components::filter_editor::{FilterColumn, FilterEditor, FilterPanelMode};
@@ -520,5 +522,10 @@ pub(super) fn filter_bar(
             .child(chip.child(label))
             .child(field.height(24.0).width(220.0).build(dark))
             .child(count)
+            .children(
+                filter_sql::trigger(state, dark).filter(|_| {
+                    state.selected_bound_table().is_some() && !state.selected_bound_view()
+                }),
+            )
     }
 }

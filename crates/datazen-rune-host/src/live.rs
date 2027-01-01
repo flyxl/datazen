@@ -249,6 +249,7 @@ enum HostJob {
         epoch: u64,
         session: QueuedSqlAdmission,
         table: String,
+        bound: Option<datazen_ui_api::NativeStructureTarget>,
         page: u32,
         page_size: u32,
         default_order: NativeTableDefaultOrder,
@@ -2319,10 +2320,10 @@ impl LiveAdapter {
                             };
                             Deliver(target.into_delivery(generation, results))
                         }
-                        HostJob::PreviewTableRead { epoch, session, table, page, page_size,
+                        HostJob::PreviewTableRead { epoch, session, table, bound, page, page_size,
                             default_order, count_strategy, sort, filter, structured, raw_preview } => {
                             let result = if session.allows(&worker_session) {
-                                runtime.block_on(preview_live_table(&worker_session, &table, page, page_size,
+                                runtime.block_on(preview_live_table(&worker_session, &table, bound.as_ref(), page, page_size,
                                     default_order, count_strategy, sort, filter, structured, raw_preview))
                             } else { Err("The SQL connection changed. Reopen the table.".into()) };
                             Deliver(AdapterDelivery::TableReadPreview { epoch, result })

@@ -490,6 +490,14 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
 }
 
 impl datazen_ui_api::ports::TablePort for WebAdapter {
+    fn supports_bound_table_read_preview(&self, target: &NativeStructureTarget) -> bool {
+        self.mailbox
+            .tables
+            .borrow()
+            .as_ref()
+            .is_some_and(|session| session.has_target(target))
+    }
+
     fn read_table_page(
         &mut self,
         _: &str,
@@ -692,6 +700,48 @@ impl DesktopAdapter for WebAdapter {
                     structured,
                     false,
                 );
+            }
+            AdapterJob::PreviewTableRead {
+                epoch,
+                table,
+                bound: Some(target),
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+                raw_preview: None,
+            } => {
+                let read = Read {
+                    table,
+                    page,
+                    page_size,
+                    sort,
+                    filter,
+                };
+                let body = self
+                    .mailbox
+                    .tables
+                    .borrow()
+                    .as_ref()
+                    .ok_or_else(|| UNAVAILABLE.into())
+                    .and_then(|session| session.encode_read(&read, Some(&target), structured));
+                match body {
+                    Ok(body) => self.enqueue("previewTableRead", body, move |result| {
+                        Some(AdapterDelivery::TableReadPreview {
+                            epoch,
+                            result: result.and_then(reply_text).and_then(|text| {
+                                serde_json::from_str(&text).map_err(|_| {
+                                    "The server returned an invalid SQL preview.".into()
+                                })
+                            }),
+                        })
+                    }),
+                    Err(error) => self.mailbox.push(AdapterDelivery::TableReadPreview {
+                        epoch,
+                        result: Err(error),
+                    }),
+                }
             }
             AdapterJob::ReadBoundTable {
                 generation,

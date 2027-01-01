@@ -287,8 +287,8 @@ impl AppState {
                     return;
                 }
                 if let Some((waiting, owner, slot)) = &mut self.bound_table {
-                    if *waiting == generation && *owner == target && slot.is_none() {
-                        *slot = Some(());
+                    if *waiting == generation && *owner == target && !slot.completed {
+                        slot.complete(&target, result.as_ref().ok().map(|read| &read.page));
                         self.deliver_table_page(generation, result);
                     }
                 }

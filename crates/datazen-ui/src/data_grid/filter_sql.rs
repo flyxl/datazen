@@ -170,19 +170,21 @@ impl AppState {
     /// Normalize inherited connectors only at the request boundary. Both grid
     /// refreshes and fresh SQL previews consume this exact same applied plan.
     pub(crate) fn effective_structured_filter(&self) -> Vec<FilterCondition> {
-        self.structured_filter
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, mut row)| {
-                row.connector = if i == 0 {
-                    None
-                } else {
-                    row.connector.or(Some(self.structured_logic))
-                };
+        self.effective_structured_rows()
+            .map(|(row, connector)| {
+                let mut row = row.clone();
+                row.connector = connector;
                 row
             })
             .collect()
+    }
+
+    pub(crate) fn effective_structured_rows(
+        &self,
+    ) -> impl Iterator<Item = (&FilterCondition, Option<FilterConnector>)> {
+        self.structured_filter.iter().enumerate().map(move |(i, row)| {
+            (row, (i != 0).then(|| row.connector.unwrap_or(self.structured_logic)))
+        })
     }
 
     pub(crate) fn clear_structured_filters(&mut self) {
@@ -554,9 +556,40 @@ fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
     Some((header_lease(state)?, plan))
 }
 
+fn bound_lease(state: &AppState) -> Option<HeaderLease> {
+    use crate::types::{Section, TableView};
+    let (target, _) = state.bound_preview_plan()?;
+    if state.ai_chat_open
+        || state.active != Section::Workspace
+        || state.table_view != TableView::Data
+        || state.grid.dirty_cells() != 0
+        || state.er_schema.is_some()
+        || (state.selected_bound_view() && !panel_open(state))
+        || !state.desktop.supports_bound_table_read_preview(target)
+    {
+        return None;
+    }
+    super::freeze::make_header_lease(
+        state,
+        super::freeze::Owner {
+            tab: state.tabs.selected()?.id,
+            session: target.session,
+            connection: &target.connection,
+            table: &target.table,
+        },
+    )
+}
+
+fn preview_lease(state: &AppState) -> Option<HeaderLease> {
+    if state.selected_bound_table().is_some() {
+        bound_lease(state)
+    } else {
+        owned(state).map(|(lease, _)| lease)
+    }
+}
+
 fn alive(state: &AppState, lease: HeaderLease, epoch: u64) -> bool {
-    state.grid.filter_sql_menu == Some((lease, epoch))
-        && owned(state).is_some_and(|(current, _)| current == lease)
+    state.grid.filter_sql_menu == Some((lease, epoch)) && preview_lease(state) == Some(lease)
 }
 
 pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
@@ -583,16 +616,22 @@ pub(crate) fn retire_stale(state: &mut AppState, now: f64) -> bool {
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
-    // A pending read must not leave a stale actionable preview. Keep the control
-    // visible but disabled for the currently loaded ordinary SQLite table.
-    super::freeze::Owner::current(state)?;
-    let lease = owned(state).map(|(lease, _)| lease);
+    // A pending read must not leave a stale actionable preview. Bound
+    // tables get only this metadata action; the rest of the toolbar is unchanged.
+    if let Some(target) = state.selected_bound_table() {
+        if !state.desktop.supports_bound_table_read_preview(target) {
+            return None;
+        }
+    } else {
+        super::freeze::Owner::current(state)?;
+    }
+    let lease = preview_lease(state);
     Some(preview_sql_button(
         dark,
         lease.is_none(),
         Rc::new(move |s: &mut AppState| {
             let Some(lease) = lease else { return };
-            if !owned(s).is_some_and(|(current, _)| current == lease) {
+            if preview_lease(s) != Some(lease) {
                 return;
             }
             enqueue_preview(s, lease, None, PreviewOpener::Structured);
@@ -639,22 +678,38 @@ fn enqueue_preview(
     s.grid.filter_sql_copied_until = None;
     s.filter_sql_request_id = s.filter_sql_request_id.wrapping_add(1);
     let epoch = s.filter_sql_request_id;
-    let table = s.grid.table_label().to_owned();
-    let sort = s.manual_sort_for_table(&table).cloned();
-    let page_size = s.effective_table_page_size(&table);
-    let request = AdapterJob::PreviewTableRead {
-        epoch,
-        table,
-        page: s.table_page,
-        page_size,
-        sort,
-        filter: if raw { None } else { s.filter.clone() },
-        structured: if raw {
-            vec![]
-        } else {
-            s.effective_structured_filter()
-        },
-        raw_preview,
+    let request = if s.selected_bound_table().is_some() {
+        let Some((target, plan)) = s.bound_preview_plan().filter(|_| !raw) else {
+            return;
+        };
+        AdapterJob::PreviewTableRead {
+            epoch,
+            table: target.table.clone(),
+            bound: Some(target.clone()),
+            page: plan.page,
+            page_size: plan.page_size,
+            sort: plan.sort.clone(),
+            filter: plan.filter.clone(),
+            structured: plan.structured.clone(),
+            raw_preview: None,
+        }
+    } else {
+        let table = s.grid.table_label().to_owned();
+        AdapterJob::PreviewTableRead {
+            epoch,
+            bound: None,
+            sort: s.manual_sort_for_table(&table).cloned(),
+            page_size: s.effective_table_page_size(&table),
+            table,
+            page: s.table_page,
+            filter: if raw { None } else { s.filter.clone() },
+            structured: if raw {
+                vec![]
+            } else {
+                s.effective_structured_filter()
+            },
+            raw_preview,
+        }
     };
     s.grid.filter_sql_menu = Some((lease, epoch));
     s.grid.filter_sql_preview_opener = opener;

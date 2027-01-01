@@ -91,7 +91,7 @@ function readyForQuery(session: SessionView, database: string): boolean {
   );
 }
 
-type RawTableRead = (request: string) => Promise<string>;
+type RawTableRead = (request: string, preview?: boolean) => Promise<string>;
 
 async function* readChunks(client: BackendClient, execution: ExecutionView) {
   for (const artifactId of execution.artifactIds) {
@@ -505,11 +505,15 @@ export function createRuneDispatch(
           throw new Error('The database catalog session changed. Reopen the connection.');
         return chunks;
       }
+      case 'previewTableRead':
       case 'readTable': {
         if (!active) throw new Error('Open a connection before reading a table.');
         const body = stringArgument(argument);
         const request = JSON.parse(body) as {
           context?: { connectionId?: unknown; dbSessionId?: unknown };
+          rawWhere?: unknown;
+          unbounded?: unknown;
+          manualHandle?: unknown;
         };
         if (
           request.context?.connectionId !== active.connectionId ||
@@ -517,8 +521,12 @@ export function createRuneDispatch(
         ) {
           throw new Error('The selected table connection changed. Reopen the table.');
         }
+        const preview = operation === 'previewTableRead';
+        if (preview && (request.rawWhere != null || request.unbounded === true || request.manualHandle != null)) {
+          throw new Error('Rune Web supports only the bound structured page preview.');
+        }
         // Use the original JSON bytes, not the JS-parsed copy, for arbitrary i64 filters.
-        return readTableData(body);
+        return readTableData(body, preview);
       }
       case 'closeSession': {
         const previous = active;

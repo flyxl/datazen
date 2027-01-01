@@ -232,6 +232,10 @@ function setup(
         },
       });
     }
+    if (path === '/table-data/read-sql-previews') {
+      expect(init?.body).toBe(wireRead);
+      return new Response('{"dataSql":"SELECT exact","countSql":null,"exactCountSql":"COUNT exact","countKind":"exact"}');
+    }
     if (path === '/table-data/reads') {
       expect(init?.body).toBe(wireRead);
       if (failure === 'table401')
@@ -291,6 +295,27 @@ describe('Rune Web data adapter', () => {
     expect(fetcher.mock.calls).toHaveLength(before);
     await dispatch('closeSession', '');
     await expect(dispatch('readTable', wireRead)).rejects.toThrow('Open a connection');
+  });
+
+  it('uses the authorized raw preview route exactly once without reading or executing SQL', async () => {
+    const { dispatch, commands, fetcher } = setup();
+    await dispatch('openConnection', 'profile-a');
+    const before = fetcher.mock.calls.length;
+    const raw = await dispatch('previewTableRead', wireRead);
+    expect(JSON.parse(String(raw))).toMatchObject({ dataSql: 'SELECT exact', countKind: 'exact' });
+    expect(fetcher.mock.calls.slice(before).map(([url]) => String(url))).toEqual([
+      '/api/v1/table-data/read-sql-previews',
+    ]);
+    expect(commands).toEqual(['list_databases', 'list_catalog']);
+    const after = fetcher.mock.calls.length;
+    for (const shape of ['"rawWhere":"1=1"', '"manualHandle":{}', '"unbounded":true']) {
+      await expect(dispatch('previewTableRead', wireRead.slice(0, -1) + ',' + shape + '}'))
+        .rejects.toThrow('bound structured page preview');
+    }
+    await expect(dispatch('previewTableRead', wireRead.replace('session-a', 'wrong'))).rejects.toThrow('connection changed');
+    expect(fetcher.mock.calls).toHaveLength(after);
+    await dispatch('closeSession', '');
+    await expect(dispatch('previewTableRead', wireRead)).rejects.toThrow('Open a connection');
   });
 
   it.each([undefined, null, 'keyvalue', 'document', 'unknown'])(

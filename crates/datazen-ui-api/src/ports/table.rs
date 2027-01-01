@@ -5,6 +5,9 @@ pub trait TablePort {
         false;
         fn supports_native_table_toolbar(&self) -> bool;
         fn supports_native_column_stats(&self, _target: &NativeStructureTarget) -> bool;
+        /// A metadata-only preview for this exact bound relation, not a write,
+        /// raw predicate, or general table-toolbar capability.
+        fn supports_bound_table_read_preview(&self, _target: &NativeStructureTarget) -> bool;
         /// True only if the exact specialized request was queued. False promises
         /// nothing was sent; there is no automatic ordinary refresh fallback.
         fn begin_native_table_time_display(

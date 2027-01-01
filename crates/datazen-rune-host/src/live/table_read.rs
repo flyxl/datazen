@@ -19,11 +19,12 @@ use super::{
     table_filters::structured_conditions, table_schema_receipt, LiveSession, QueuedSqlAdmission,
 };
 
-/// Fresh preview only for the current ordinary file-backed table.
+/// Fresh metadata-only preview for the current exact relation.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn preview_live_table(
     session: &Arc<Mutex<LiveSession>>,
     table: &str,
+    bound: Option<&datazen_ui_api::NativeStructureTarget>,
     page: u32,
     page_size: u32,
     default_order: NativeTableDefaultOrder,
@@ -33,22 +34,35 @@ pub(super) async fn preview_live_table(
     structured: Vec<datazen_ui_api::FilterCondition>,
     raw_preview: Option<String>,
 ) -> Result<datazen_ui_api::NativeAppliedTablePlan, String> {
-    let (driver, handle, target, connection) = {
+    let (driver, handle, target, connection, owner) = {
         let s = session
             .lock()
             .map_err(|_| "The table session is unavailable.")?;
         let driver = s.driver.clone().ok_or("The table session is closed.")?;
-        if !s.is_open() || !local_db::supports(&driver.driver_type()) {
-            return Err(format!(
-                "The {} table session is unavailable.",
-                local_db::NAME
-            ));
+        if !s.is_open() {
+            return Err("The table session is unavailable.".into());
         }
+        let owner = QueuedSqlAdmission::snapshot(&s).ok_or(bound_structure::STALE)?;
+        let target = if let Some(bound) = bound {
+            if bound.table != table || raw_preview.is_some() {
+                return Err(bound_structure::STALE.into());
+            }
+            bound_structure::resolve(bound, &s).ok_or(bound_structure::STALE)?
+        } else {
+            if !local_db::supports(&driver.driver_type()) {
+                return Err(format!(
+                    "The {} table session is unavailable.",
+                    local_db::NAME
+                ));
+            }
+            s.table_targets.resolve(table)?
+        };
         (
             driver,
             s.handle.clone().ok_or("The table session is closed.")?,
-            s.table_targets.resolve(table)?,
+            target,
             s.connection.clone().ok_or("Missing connection.")?,
+            owner,
         )
     };
     let runner = SessionRunner {
@@ -95,7 +109,7 @@ pub(super) async fn preview_live_table(
         cursor_depth: None,
         unbounded: None,
     };
-    datazen::table_browsing::api::preview_table_read_with_order(
+    let preview = datazen::table_browsing::api::preview_table_read_with_order(
         driver.as_ref(),
         request,
         Counter::new(1),
@@ -104,7 +118,16 @@ pub(super) async fn preview_live_table(
         default_order,
     )
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let current = session.lock().map_err(|_| bound_structure::STALE)?;
+    if !owner.matches(&current)
+        || bound.is_some_and(|bound| {
+            bound_structure::resolve(bound, &current).as_ref() != Some(&target)
+        })
+    {
+        return Err(bound_structure::STALE.into());
+    }
+    Ok(preview)
 }
 
 /// One page of a table through the existing read use case, over the live

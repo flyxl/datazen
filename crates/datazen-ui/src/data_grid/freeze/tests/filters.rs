@@ -25,6 +25,10 @@ impl datazen_ui_api::ports::TablePort for PreviewOnly {
         true
     }
 
+    fn supports_bound_table_read_preview(&self, _: &datazen_ui_api::NativeStructureTarget) -> bool {
+        true
+    }
+
     fn read_table_page(
         &mut self,
         _: &str,
@@ -53,11 +57,17 @@ impl DesktopAdapter for PreviewOnly {
         ) {
             return false;
         }
-        assert!(matches!(job, AdapterJob::PreviewTableRead { .. }));
+        assert!(matches!(
+            job,
+            AdapterJob::PreviewTableRead { .. } | AdapterJob::ReadBoundTable { .. }
+        ));
         self.0.borrow_mut().push(job);
         true
     }
 }
+
+#[path = "bound_preview.rs"]
+mod bound_preview;
 
 fn filter_table() -> (AppState, Rc<RefCell<Vec<AdapterJob>>>) {
     let mut state = customer_table();

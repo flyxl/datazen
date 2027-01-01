@@ -438,7 +438,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) bound_table: Option<(
             u32,
             datazen_ui_api::NativeStructureTarget,
-            Option<()>,
+            crate::workspace_state::bound_read::BoundRead,
         )>,
         pub(crate) bound_structure: Option<(
             u32,

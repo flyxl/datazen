@@ -5,6 +5,16 @@ impl datazen_ui_api::ports::TablePort for LiveAdapter {
         true
     }
 
+    fn supports_bound_table_read_preview(
+        &self,
+        target: &datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        self.session.lock().is_ok_and(|s| {
+            QueuedSqlAdmission::snapshot(&s).is_some()
+                && bound_structure::resolve(target, &s).is_some()
+        })
+    }
+
     fn begin_native_table_ai_filter(
         &mut self,
         target: datazen_ui_api::NativeStructureTarget,

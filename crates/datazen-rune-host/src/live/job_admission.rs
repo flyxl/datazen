@@ -145,6 +145,7 @@ impl LiveAdapter {
             AdapterJob::PreviewTableRead {
                 epoch,
                 table,
+                bound,
                 page,
                 page_size,
                 sort,
@@ -157,6 +158,7 @@ impl LiveAdapter {
                     epoch,
                     session: QueuedSqlAdmission::capture(&self.session),
                     table,
+                    bound,
                     page,
                     page_size,
                     sort,

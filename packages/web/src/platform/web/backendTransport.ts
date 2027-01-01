@@ -55,6 +55,7 @@ import {
 import {
   HTTP_ROUTES,
   TABLE_DATA_READ_ROUTE,
+  TABLE_DATA_PREVIEW_ROUTE,
   type RouteSpec,
   type WebHttpMethod,
 } from './httpRoutes';
@@ -117,7 +118,7 @@ function readCsrfCookie(): string | null {
  */
 export interface WebBackendTransport extends BackendTransport {
   /** Already-encoded table request and raw response; Rust reads each number losslessly. */
-  readTableDataJson(body: string): Promise<string>;
+  readTableDataJson(body: string, preview?: boolean): Promise<string>;
 }
 
 export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
@@ -217,15 +218,16 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
     requiresProfileSubmissionToken: true,
     unsupportedMethods: buildWebUnsupportedMethods(),
 
-    async readTableDataJson(body) {
-      const route = TABLE_DATA_READ_ROUTE;
+    async readTableDataJson(body, preview = false) {
+      const route = preview ? TABLE_DATA_PREVIEW_ROUTE : TABLE_DATA_READ_ROUTE;
+      const method = preview ? 'previewTableReadSql' : 'getTableData';
       const response = await send(
         route.httpMethod,
         `${baseUrl}${route.pathTemplate}`,
         body,
-        'getTableData',
+        method,
       );
-      if (!response.ok) throw await rejectionOf(response, 'getTableData');
+      if (!response.ok) throw await rejectionOf(response, method);
       return response.text();
     },
 

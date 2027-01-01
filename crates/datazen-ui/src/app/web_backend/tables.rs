@@ -225,30 +225,42 @@ impl TableSession {
         (target.connection_id == self.connection).then_some(self.routing_scope())
     }
 
+    pub(super) fn has_target(&self, target: &NativeStructureTarget) -> bool {
+        self.relation(&target.table, Some(target)).is_ok()
+    }
+
+    fn relation(
+        &self,
+        table: &str,
+        target: Option<&NativeStructureTarget>,
+    ) -> Result<&RelationRef, String> {
+        if let Some(target) = target {
+            if target.connection != self.connection
+                || target.session != self.generation
+                || target.table != table
+            {
+                return Err(STALE.into());
+            }
+        }
+        let mut matches = self.relations.iter().filter(|relation| {
+            relation.name == table
+                && target.is_none_or(|target| {
+                    target.database == relation.database && target.schema == schema_label(relation)
+                })
+        });
+        matches
+            .next()
+            .filter(|_| matches.next().is_none())
+            .ok_or_else(|| "Choose the exact table in the database navigator.".into())
+    }
+
     pub(super) fn encode_read(
         &self,
         read: &Read,
         target: Option<&NativeStructureTarget>,
         mut filters: Vec<FilterCondition>,
     ) -> Result<String, String> {
-        if let Some(target) = target {
-            if target.connection != self.connection
-                || target.session != self.generation
-                || target.table != read.table
-            {
-                return Err(STALE.into());
-            }
-        }
-        let mut matches = self.relations.iter().filter(|relation| {
-            relation.name == read.table
-                && target.is_none_or(|target| {
-                    target.database == relation.database && target.schema == schema_label(relation)
-                })
-        });
-        let relation = matches
-            .next()
-            .filter(|_| matches.next().is_none())
-            .ok_or("Choose the exact table in the database navigator.")?;
+        let relation = self.relation(&read.table, target)?;
         if filters.is_empty() {
             if let Some(filter) = &read.filter {
                 filters.push(FilterCondition {

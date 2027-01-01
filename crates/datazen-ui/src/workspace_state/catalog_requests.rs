@@ -82,15 +82,30 @@ impl AppState {
         let page_size = self.effective_table_page_size(&target.table);
         let read_owner = self.table_page_size_owner(&target.table);
         let generation = self.next_read_generation();
+        let sort = self.manual_sort_for_table(&target.table).cloned();
+        let filter = self.filter.clone();
+        let structured = self.effective_structured_filter();
+        let value_search = self.selected_bound_value_filter().cloned();
+        let preview =
+            value_search.is_none() && self.desktop.supports_bound_table_read_preview(&target);
+        let read = super::bound_read::BoundRead::pending(preview.then(|| {
+            super::bound_read::BoundReadPlan {
+                page,
+                page_size,
+                sort: sort.clone(),
+                filter: filter.clone(),
+                structured: structured.clone(),
+            }
+        }));
         if !self.desktop.begin_job(AdapterJob::ReadBoundTable {
             generation,
             target: target.clone(),
             page,
             page_size,
-            sort: self.manual_sort_for_table(&target.table).cloned(),
-            filter: self.filter.clone(),
-            structured: self.effective_structured_filter(),
-            value_search: self.selected_bound_value_filter().cloned(),
+            sort,
+            filter,
+            structured,
+            value_search,
         }) {
             return false;
         }
@@ -98,7 +113,7 @@ impl AppState {
         self.table_loading = Some(generation);
         self.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
         self.grid.set_editable(false);
-        self.bound_table = Some((generation, target, None));
+        self.bound_table = Some((generation, target, read));
         true
     }
 

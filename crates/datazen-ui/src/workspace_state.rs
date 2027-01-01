@@ -12,6 +12,7 @@ use datazen_ui_api::{
     WorkspaceApi,
 };
 
+pub(crate) mod bound_read;
 pub(crate) mod catalog_deferred;
 mod catalog_requests;
 mod connection_change;

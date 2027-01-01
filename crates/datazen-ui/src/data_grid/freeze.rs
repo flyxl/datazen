@@ -210,7 +210,7 @@ pub(super) fn table_data_resize_lease(state: &AppState) -> Option<HeaderLease> {
     make_header_lease(state, Owner::active_read_grid(state)?)
 }
 
-fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> {
+pub(super) fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> {
     if state.connect_loading.is_some()
         || state.table_loading.is_some()
         || state.commit_loading.is_some()
