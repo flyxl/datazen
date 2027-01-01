@@ -264,7 +264,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     }
 
     let saved = saved_object_filter::projection(state);
-    let catalog = state.catalog();
+    let catalog = state.catalog_view();
     let kv = state.native_kv.as_ref();
     let mut schema = SchemaStateSnapshot {
         database_type: Some(profile.engine.clone()),

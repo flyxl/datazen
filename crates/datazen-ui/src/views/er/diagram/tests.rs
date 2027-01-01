@@ -1,5 +1,6 @@
 use super::*;
-use datazen_ui_api::{DatabaseNode, SchemaNode};
+use datazen_ui_api::{Catalog, DatabaseNode, MemoryWorkspace, SchemaNode, WorkspaceApi};
+use std::borrow::Cow;
 
 #[test]
 fn live_catalog_is_the_same_borrow_even_when_empty() {
@@ -24,7 +25,7 @@ fn live_catalog_is_the_same_borrow_even_when_empty() {
         Catalog { databases: vec![] },
     ] {
         state.desktop_catalog = Some(catalog);
-        let Cow::Borrowed(result) = diagram_catalog(&state) else {
+        let Cow::Borrowed(result) = state.catalog_view() else {
             panic!("a live catalog must never be cloned or replaced");
         };
         assert!(std::ptr::eq(
@@ -38,8 +39,11 @@ fn live_catalog_is_the_same_borrow_even_when_empty() {
 fn missing_live_catalog_preserves_owned_demo_fallback() {
     let mut state = AppState::default();
     state.desktop_catalog = None;
+    state.workspace = MemoryWorkspace::new();
+    state.workspace.connect("local").unwrap();
     let expected = state.catalog();
-    let Cow::Owned(result) = diagram_catalog(&state) else {
+    assert!(!expected.databases.is_empty());
+    let Cow::Owned(result) = state.catalog_view() else {
         panic!("the demo port returns its own catalog");
     };
     assert_eq!(result, expected);

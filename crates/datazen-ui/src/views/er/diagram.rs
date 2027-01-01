@@ -5,8 +5,6 @@ use crate::graph_canvas::{
     GraphViewport,
 };
 use crate::{i18n::t, state_def::AppState};
-use datazen_ui_api::Catalog;
-use std::borrow::Cow;
 
 pub(super) const ER_METRICS: GraphMetrics = GraphMetrics {
     width: super::node_metrics::ER_NODE_WIDTH,
@@ -40,23 +38,13 @@ pub(super) fn viewport(state: &AppState) -> GraphViewport {
     }
 }
 
-/// Borrow the live session's catalog; only the demo port returns an owned
-/// catalog. A present but empty live catalog must never fall back to demo.
-fn diagram_catalog(state: &AppState) -> Cow<'_, Catalog> {
-    state
-        .desktop_catalog
-        .as_ref()
-        .map(Cow::Borrowed)
-        .unwrap_or_else(|| Cow::Owned(state.catalog()))
-}
-
 pub(super) fn er_graph(
     state: &AppState,
     database: &str,
     schema: &str,
     timing: &mut FrameTiming,
 ) -> Diagram {
-    let catalog = diagram_catalog(state);
+    let catalog = state.catalog_view();
     let tables = catalog
         .databases
         .iter()

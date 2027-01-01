@@ -1,5 +1,7 @@
 //! AppState method implementations.
 
+use std::borrow::Cow;
+
 use crate::state_def::AppState;
 use crate::types::{Section, TableView};
 use datazen_ui_api::{
@@ -239,13 +241,17 @@ impl AppState {
         }
     }
 
-    /// The catalog the tree, the ER view and the open-ER path read: the live
-    /// host's once its open job answered one (N3), the memory port's
-    /// otherwise. The demo path is unchanged.
-    pub fn catalog(&self) -> datazen_ui_api::Catalog {
+    /// The mounted readers borrow the live catalog, even when empty or
+    /// partially loaded. Only an absent live catalog uses the memory port.
+    pub(crate) fn catalog_view(&self) -> Cow<'_, datazen_ui_api::Catalog> {
         self.desktop_catalog
-            .clone()
-            .unwrap_or_else(|| self.workspace.catalog())
+            .as_ref()
+            .map_or_else(|| Cow::Owned(self.workspace.catalog()), Cow::Borrowed)
+    }
+
+    /// Owned snapshot for callers that need to keep the catalog.
+    pub fn catalog(&self) -> datazen_ui_api::Catalog {
+        self.catalog_view().into_owned()
     }
 
     /// A session is open when either world says so: the memory port's, or the

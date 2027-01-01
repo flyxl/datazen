@@ -97,7 +97,7 @@ impl AppState {
     /// Open the ER diagram for the current schema: the selected table's schema,
     /// else the first.
     pub fn open_er(&mut self) {
-        let catalog = self.catalog();
+        let catalog = self.catalog_view();
         let bound = self.selected_bound_table();
         let database = if let Some(owner) = bound {
             if !self.bound_structure_is_current(owner) {
@@ -330,8 +330,8 @@ impl AppState {
     }
 
     fn mount_er_schema(&mut self, database: &str, schema: &str) -> bool {
-        let catalog = self.catalog();
-        let Some(tables) = catalog
+        let Some(tables) = self
+            .catalog_view()
             .databases
             .iter()
             .find(|db| db.name == database)
