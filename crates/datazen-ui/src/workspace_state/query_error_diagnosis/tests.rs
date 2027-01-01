@@ -1,4 +1,5 @@
 use super::*;
+use crate::types::Section;
 use datazen_ui_api::ConnectionProfile;
 
 fn failed_query() -> (AppState, u32, u32) {

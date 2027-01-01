@@ -42,12 +42,12 @@
 
 use datazen_ui_api::{
     AiMemoryCreateInput, AiMemoryKind, AiMemoryScopeKind, AiMemorySensitivity, AiMemorySource,
-    AiMemoryStatus, AiPreviewCell,
+    AiMemoryStatus,
 };
 use rune::Tx;
 
 use crate::components::ai::{
-    has_snapshot_content, AiChatContextSnapshot, AiChatResultPreview, AiMemoryCreateRequest,
+    has_snapshot_content, AiChatContextSnapshot, AiMemoryCreateRequest,
     AiPendingDraft,
 };
 use crate::sql_editor::SqlEditor;
@@ -306,17 +306,12 @@ impl crate::AppState {
         })
     }
 
-    /// React's `autoContext` memo (`ContentViewDrawers.tsx:186–224`),
-    /// read off the live query panel: the editor's trimmed SQL, the
-    /// editor selection, and the result head (20 columns / 5 rows /
-    /// 500 chars per cell). `None` when the workspace shows no query
-    /// tab or nothing has content — the same `undefined` React passes
-    /// then. Two honest gaps, both T088-owned: `last_error` has no
-    /// Rune source (no query-error field in `AppState`), and grid
-    /// cells are already strings, so every cell is a truncated string
-    /// instead of React's number / boolean / JSON distinction.
+    /// Local context chips use the current editor and its delivered result.
+    /// The bounded preview preserves an explicit SQL NULL; legacy display
+    /// strings never establish a number, Boolean or JSON cell type. This does
+    /// not attach any additional information to the native chat request.
     fn ai_chat_snapshot(&self) -> Option<AiChatContextSnapshot> {
-        if !query_selected(self) {
+        if self.active != Section::Workspace || !query_selected(self) {
             return None;
         }
         let editor_sql = self.sql.doc().trim();
@@ -332,36 +327,48 @@ impl crate::AppState {
         } else {
             Some(selection.to_string())
         };
-        let result_preview = self.results.grid.as_ref().and_then(|grid| {
-            if grid.cols == 0 && grid.rows == 0 {
-                return None;
-            }
-            let columns: Vec<String> = (0..grid.cols.min(SNAPSHOT_MAX_COLUMNS))
-                .map(|col| grid.column_name(col).unwrap_or("").to_string())
-                .collect();
-            let rows: Vec<Vec<AiPreviewCell>> = (0..grid.rows.min(SNAPSHOT_MAX_ROWS))
-                .map(|row| {
-                    (0..grid.cols.min(SNAPSHOT_MAX_COLUMNS))
-                        .map(|col| {
-                            let cell = grid.cell(row, col);
-                            let truncated: String =
-                                cell.chars().take(SNAPSHOT_MAX_CELL_CHARS).collect();
-                            AiPreviewCell::String(truncated)
-                        })
-                        .collect()
-                })
-                .collect();
-            Some(AiChatResultPreview {
-                columns,
-                rows,
-                row_count: None,
-                elapsed_ms: None,
-            })
-        });
+        let owned = self.selected_native_result_owner();
+        // The explicit demo/test workspace may still supply a loaded grid
+        // without a native result lease. It must not authorize any new
+        // metadata, and a mismatched native owner is never a demo fallback.
+        let demo_grid = self.demo_fallback_allowed()
+            && self.results.selected().is_none_or(|tab| {
+                tab.owner_editor_tab.is_none() && tab.owner_target.is_none()
+            });
+        let successful = owned.filter(|tab| tab.error_key.is_none());
+        let result_preview = (!self.query_loading_for_editor()
+            && (successful.is_some() || demo_grid))
+            .then(|| self.results.grid.as_ref())
+            .flatten()
+            .and_then(|grid| {
+                let mut preview = grid.ai_chat_preview_head(
+                    SNAPSHOT_MAX_COLUMNS,
+                    SNAPSHOT_MAX_ROWS,
+                    SNAPSHOT_MAX_CELL_CHARS,
+                )?;
+                if let Some(result) = successful {
+                    preview.row_count = grid.ai_chat_complete_count(
+                        result.artifact.as_ref(),
+                        result.execution_stats,
+                    );
+                    preview.elapsed_ms = result.execution_stats
+                        .filter(|stats| stats.affected_rows.is_none())
+                        .map(|stats| stats.elapsed_ms);
+                }
+                Some(preview)
+            });
+        // Use the existing safe classification for an owned failure. Do not
+        // copy a potentially sensitive raw driver diagnostic into this chip.
+        let last_error = owned
+            .filter(|tab| tab.error_key.is_some() && !self.query_loading_for_editor()
+                && self.query_error_owner(tab.id).is_some())
+            .and_then(|tab| tab.error_key)
+            .map(crate::i18n::t)
+            .map(str::to_owned);
         let snapshot = AiChatContextSnapshot {
             editor_sql,
             selection,
-            last_error: None,
+            last_error,
             result_preview,
         };
         if has_snapshot_content(Some(&snapshot)) {
@@ -371,6 +378,9 @@ impl crate::AppState {
         }
     }
 }
+
+#[cfg(test)]
+mod snapshot_tests;
 
 #[cfg(test)]
 mod memory_create_tests {

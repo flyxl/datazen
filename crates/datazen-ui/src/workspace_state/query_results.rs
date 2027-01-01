@@ -46,6 +46,27 @@ impl QueryResultTab {
 }
 
 impl AppState {
+    /// The current retained result must belong to the current editor and the
+    /// same live connection/database target. Neither a display row nor a
+    /// parked editor's result grants that local ownership.
+    pub(crate) fn selected_native_result_owner(&self) -> Option<&QueryResultTab> {
+        if self.active != crate::types::Section::Workspace {
+            return None;
+        }
+        let result = self.results.selected()?;
+        let editor_tab = result.owner_editor_tab?;
+        if self.tabs.selected_query()?.id != editor_tab {
+            return None;
+        }
+        let target = result.owner_target.as_ref()?;
+        let current_target = self
+            .query_database_target()
+            .or_else(|| self.desktop.native_from_catalog_target());
+        (self.desktop_connection.as_deref() == Some(target.connection_id.as_str())
+            && current_target.as_ref() == Some(target))
+            .then_some(result)
+    }
+
     pub(crate) fn query_result_writable(&self) -> bool {
         self.active == crate::types::Section::Workspace
             && self.tabs.selected_query().is_some()

@@ -1,3 +1,4 @@
+mod ai_preview;
 mod binary_edits;
 mod cell_text;
 mod column_geometry;

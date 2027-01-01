@@ -5,7 +5,7 @@ use datazen_ui_api::{
 };
 use rune::Tx;
 
-use crate::{components::ai::DiagnosisPanelState, i18n::t, types::Section, AppState};
+use crate::{components::ai::DiagnosisPanelState, i18n::t, AppState};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -166,31 +166,10 @@ impl AppState {
     }
 
     pub(crate) fn query_error_owner(&self, result_id: u32) -> Option<FailedQueryOwner<'_>> {
-        let result = self
-            .results
-            .tabs
-            .iter()
-            .find(|tab| tab.id == result_id && tab.error_key.is_some())?;
-        if self.results.selected != Some(result_id) || self.active != Section::Workspace {
-            return None;
-        }
+        let result = self.selected_native_result_owner()
+            .filter(|tab| tab.id == result_id && tab.error_key.is_some())?;
         let editor_tab = result.owner_editor_tab?;
-        if !self
-            .tabs
-            .selected_query()
-            .is_some_and(|tab| tab.id == editor_tab)
-        {
-            return None;
-        }
         let target = result.owner_target.as_ref()?;
-        let current_target = self
-            .query_database_target()
-            .or_else(|| self.desktop.native_from_catalog_target());
-        if self.desktop_connection.as_deref() != Some(target.connection_id.as_str())
-            || current_target.as_ref() != Some(target)
-        {
-            return None;
-        }
         let profile = self.desktop_profile(&target.connection_id)?;
         let error = result
             .error_message

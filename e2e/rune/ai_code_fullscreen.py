@@ -145,6 +145,80 @@ class AiCodeFullscreenJourney:
         ), "the unconfigured AI panel must explain how to configure a provider")
         self.assertFalse(encrypted.exists(), "opening the unconfigured AI panel must not write profiles")
 
+    def test_local_ai_context_chips_follow_the_owned_real_query_without_sending(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executemany("INSERT INTO customers VALUES (?, ?)",
+                           [(i, f"fixture-{i}") for i in range(3, 8)])
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        before = self.db.read_bytes()
+        requests = []
+
+        class NoSendProvider(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                requests.append("GET")
+                self.send_error(403)
+
+            def do_POST(self):
+                requests.append("POST")
+                self.send_error(403)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), NoSendProvider)
+        self.addCleanup(server.server_close)
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8"
+        )
+        opts = {"size": "1440x900", "theme": "light", "fps": 15, "timeout": 180}
+        self.expect_rendered(self.replay(profile_steps(endpoint), until=9.5, **opts),
+                             key="ai-models-list")
+        self.assertEqual(requests, [], "saving the disposable profile is not a model request")
+        columns = ["id", "NULL AS nil", "'' AS blank", "customer_name",
+                   "printf('%0600d', id) AS long_value"]
+        columns.extend(f"'fixture-{i}' AS c{i}" for i in range(20))
+        sql = "SELECT " + ", ".join(columns) + " FROM customers ORDER BY id"
+        steps = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+            *paste(4.0, "sql-editor-scroll", sql), tap(5.7, "sql-run"),
+            tap(8.5, "conn-toolbar-ai"),
+            tap(11.3, "ai-auto-context-result-remove"),
+            *paste(13.7, "sql-editor-scroll", "SELECT id, customer_name FROM customers WHERE id=7"),
+            tap(15.1, "sql-run"),
+            tap(18.2, "conn-toolbar-new-query"),
+            *paste(20.6, "sql-editor-scroll", "SELECT id FROM missing_fixture_table"),
+            tap(22.0, "sql-run"),
+        ]
+        failed = self.replay(steps, until=25.5, checkpoints=(10.4, 12.7, 17.3, 19.9), **opts,
+                             snap=self.artifacts / "local-ai-context-terminal-error.png" if self.artifacts else None)
+        first, removed, changed, new_editor = [
+            json.loads((self.root / f"tree.{i}.json").read_text(encoding="utf-8")) for i in range(4)
+        ]
+        self.expect_rendered(first, key="ai-chat-panel")
+        self.expect_rendered(first, key="ai-auto-context-sql")
+        self.expect_rendered(first, key="ai-auto-context-result")
+        self.expect_rendered(first, text="1", within="result-cell-0-0")
+        self.assertFalse(visible(first, key="ai-auto-context-error"))
+        self.assertFalse(visible(removed, key="ai-auto-context-result"),
+                         "an unchanged host result never restores the removed chip")
+        self.expect_rendered(removed, key="ai-auto-context-sql")
+        self.expect_rendered(changed, key="ai-auto-context-result")
+        self.expect_rendered(changed, text="7", within="result-cell-0-0")
+        self.assertFalse(visible(new_editor, key="ai-auto-context-result"),
+                         "a new editor cannot inherit the parked result chip")
+        self.expect_rendered(failed, key="query-error-message")
+        self.expect_rendered(failed, key="ai-auto-context-error")
+        self.assertFalse(visible(failed, key="ai-auto-context-result"))
+        self.assertEqual(requests, [], "rendering local context has sent no provider request")
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_failed_query_ask_in_chat_prefills_redacted_draft(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
