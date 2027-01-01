@@ -10,7 +10,8 @@ use rune::{tok, El, TextEdit};
 
 use super::mcp_client_section::McpClientSection;
 use super::mcp_client_section_state::{
-    McpClientSectionState, McpServerConfigVm, McpTransport, SavePlan,
+    McpClientSectionState, McpClientStatus as VisibleMcpClientStatus, McpServerConfigVm,
+    McpTransport, SavePlan,
 };
 use crate::{types::Section, AppState};
 
@@ -90,17 +91,7 @@ pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     .on_draft_enabled_for_ai(|state, enabled| {
         state.native_mcp_client.set_draft_enabled_for_ai(enabled)
     })
-    .on_edit(|state, id| {
-        if let Some(config) = state
-            .native_mcp_client
-            .saved_configs
-            .iter()
-            .find(|config| config.id == id)
-            .cloned()
-        {
-            state.native_mcp_client.start_edit(&config);
-        }
-    })
+    .on_edit(|state, id| state.native_mcp_client.start_edit(&id))
     .on_delete(delete_config)
     .on_add_server(|state| state.native_mcp_client.start_add())
     .on_save(save_draft)
@@ -115,31 +106,40 @@ pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     .build(&mut layer)
 }
 
+/// Retain only the IDs/actions required after a successful persistence
+/// receipt, in the same connected-server order. Do not clone configurations
+/// (which can contain private environment values) to derive this plan.
+fn reconnect_actions(
+    previous: &[McpServerConfigVm],
+    next: &[McpServerConfigVm],
+    connected: &[VisibleMcpClientStatus],
+) -> Vec<NativeMcpClientAction> {
+    let mut actions = Vec::new();
+    for server in connected {
+        let old = previous.iter().find(|config| config.id == server.server_id);
+        let current = next.iter().find(|config| config.id == server.server_id);
+        if old != current || current.is_none_or(|config| !config.enabled) {
+            actions.push(NativeMcpClientAction::Disconnect(server.server_id.clone()));
+            if old != current && current.is_some_and(|config| config.enabled) {
+                actions.push(NativeMcpClientAction::Connect(server.server_id.clone()));
+            }
+        }
+    }
+    actions
+}
+
 fn save_configs(state: &mut AppState, next: Vec<McpServerConfigVm>) -> bool {
-    let previous = state.native_mcp_client.saved_configs.clone();
-    let connected = state.native_mcp_client.mcp_servers.clone();
     match state
         .desktop
         .save_native_mcp_client_configs(next.iter().map(to_config).collect())
     {
         Ok(()) => {
-            state.native_mcp_client.saved_configs = next.clone();
-            state.native_mcp_client.mcp_error = None;
-            for server in connected {
-                let old = previous.iter().find(|config| config.id == server.server_id);
-                let current = next.iter().find(|config| config.id == server.server_id);
-                if old != current || current.is_none_or(|config| !config.enabled) {
-                    queue_action(
-                        state,
-                        NativeMcpClientAction::Disconnect(server.server_id.clone()),
-                    );
-                    if old != current && current.is_some_and(|config| config.enabled) {
-                        queue_action(
-                            state,
-                            NativeMcpClientAction::Connect(server.server_id.clone()),
-                        );
-                    }
-                }
+            let section = &mut state.native_mcp_client;
+            let actions = reconnect_actions(&section.saved_configs, &next, &section.mcp_servers);
+            section.saved_configs = next;
+            section.mcp_error = None;
+            for action in actions {
+                queue_action(state, action);
             }
             true
         }
@@ -161,7 +161,7 @@ fn save_configs(state: &mut AppState, next: Vec<McpServerConfigVm>) -> bool {
 }
 
 fn save_draft(state: &mut AppState) {
-    if let SavePlan::Save { next, .. } = state.native_mcp_client.begin_save() {
+    if let SavePlan::Save { next } = state.native_mcp_client.begin_save() {
         if save_configs(state, next) {
             state.native_mcp_client.note_save_ok();
         } else {
@@ -290,6 +290,7 @@ mod tests {
     struct Fixture {
         configs: Rc<RefCell<Vec<McpServerConfig>>>,
         jobs: Rc<RefCell<Vec<AdapterJob>>>,
+        refuse_save: bool,
     }
 
     datazen_ui_api::default_desktop_ports!(Fixture, except McpPort);
@@ -311,6 +312,9 @@ mod tests {
             &mut self,
             configs: Vec<McpServerConfig>,
         ) -> Result<(), NativeMcpClientInventoryError> {
+            if self.refuse_save {
+                return Err(NativeMcpClientInventoryError::UnreadableSettings);
+            }
             *self.configs.borrow_mut() = configs;
             Ok(())
         }
@@ -390,6 +394,7 @@ mod tests {
         state.desktop = Box::new(Fixture {
             configs: configs.clone(),
             jobs: jobs.clone(),
+            refuse_save: false,
         });
         state.active = Section::Settings;
         state.set_settings_section("mcpClient");
@@ -408,6 +413,7 @@ mod tests {
             AdapterJob::NativeMcpClient { epoch, action } => (epoch, action),
             _ => panic!("unexpected MCP client initialization job"),
         };
+        assert_eq!(action, NativeMcpClientAction::Refresh);
         rt.update(|state, _| {
             state.deliver_host_job(AdapterDelivery::NativeMcpClient {
                 epoch,
@@ -532,6 +538,101 @@ mod tests {
         press(&mut rt, "mcp-config-switch-e2e-mcp-test");
         assert!(!configs.borrow()[0].enabled);
         assert!(rt.find("mcp-config-reconnect-e2e-mcp-test").is_none());
+    }
+
+    #[test]
+    fn reconnect_plan_preserves_live_order_and_uses_only_changed_or_disabled_ids() {
+        let config = |id: &str, enabled: bool| McpServerConfigVm {
+            id: id.into(),
+            enabled,
+            ..Default::default()
+        };
+        let previous = vec![
+            config("same", true),
+            config("changed", true),
+            config("disabled", true),
+            config("removed", true),
+            config("already-disabled", false),
+        ];
+        let mut next = vec![
+            config("same", true),
+            config("changed", true),
+            config("disabled", false),
+            config("already-disabled", false),
+            config("new", true),
+        ];
+        next[1].command = "synthetic-updated-command".into();
+        let connected = [
+            "removed",
+            "same",
+            "changed",
+            "disabled",
+            "unknown",
+            "already-disabled",
+        ]
+        .into_iter()
+        .map(|id| VisibleMcpClientStatus {
+            server_id: id.into(),
+            server_name: id.into(),
+            tool_count: 1,
+        })
+        .collect::<Vec<_>>();
+        use NativeMcpClientAction::{Connect, Disconnect};
+        assert_eq!(
+            reconnect_actions(&previous, &next, &connected),
+            [
+                Disconnect("removed".into()),
+                Disconnect("changed".into()),
+                Connect("changed".into()),
+                Disconnect("disabled".into()),
+                Disconnect("unknown".into()),
+                Disconnect("already-disabled".into()),
+            ]
+        );
+        // An offline newly configured server is not implicitly connected.
+        assert!(reconnect_actions(&previous, &next, &[]).is_empty());
+    }
+
+    #[test]
+    fn refused_config_save_retains_draft_inventory_and_schedules_no_actions() {
+        let original = McpServerConfigVm {
+            id: "fixture".into(),
+            name: "Fixture".into(),
+            command: "synthetic-unused-command".into(),
+            ..Default::default()
+        };
+        let configs = Rc::new(RefCell::new(vec![to_config(&original)]));
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(Fixture {
+            configs: configs.clone(),
+            jobs: jobs.clone(),
+            refuse_save: true,
+        });
+        let section = &mut state.native_mcp_client;
+        section.saved_configs = vec![original.clone()];
+        section.mcp_servers = vec![VisibleMcpClientStatus {
+            server_id: original.id.clone(),
+            server_name: original.name.clone(),
+            tool_count: 1,
+        }];
+        section.start_edit("fixture");
+        section.draft.command = TextEdit::new("synthetic-updated-unused-command");
+        save_draft(&mut state);
+        let section = &state.native_mcp_client;
+        assert_eq!(section.saved_configs, [original]);
+        assert_eq!(
+            configs.borrow()[0].command.as_deref(),
+            Some("synthetic-unused-command")
+        );
+        assert!(section.show_form && !section.saving);
+        assert_eq!(
+            section.draft.command.text,
+            "synthetic-updated-unused-command"
+        );
+        assert!(section.mcp_error.is_some());
+        assert!(section.pending_epoch.is_none() && section.queued_actions.is_empty());
+        assert!(jobs.borrow().is_empty());
     }
 
     #[test]

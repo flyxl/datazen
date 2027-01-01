@@ -28,7 +28,11 @@ fn config(id: &str, name: &str, enabled: bool) -> McpServerConfigVm {
 }
 
 /// A connected server (`McpClientStatus`).
-fn server(id: &str, name: &str, tools: usize) -> datazen_ui::views::mcp_client_section_state::McpClientStatus {
+fn server(
+    id: &str,
+    name: &str,
+    tools: usize,
+) -> datazen_ui::views::mcp_client_section_state::McpClientStatus {
     datazen_ui::views::mcp_client_section_state::McpClientStatus {
         server_id: id.to_owned(),
         server_name: name.to_owned(),
@@ -120,15 +124,15 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     .on_draft_enabled_for_ai(|s, next| s.section.set_draft_enabled_for_ai(next))
     .on_edit(|s, id| {
         s.edits.push(id.clone());
-        if let Some(found) = s.section.saved_configs.iter().find(|c| c.id == id).cloned() {
-            s.section.start_edit(&found);
-        }
+        s.section.start_edit(&id);
     })
     .on_delete(|s, id| {
         s.deletes.push(id.clone());
         let plan = s.section.delete_plan(&id);
         s.section.saved_configs = plan.next;
-        s.section.mcp_server_errors.remove(&plan.clear_server_error_id);
+        s.section
+            .mcp_server_errors
+            .remove(&plan.clear_server_error_id);
     })
     .on_add_server(|s| {
         s.adds += 1;
@@ -172,13 +176,23 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    let mut rt = Runtime::new(scene, view, (960.0, 900.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        (960.0, 900.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
-    rt.elements().into_iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn text_of(rt: &Runtime<AuditState>, key: &str) -> String {
@@ -196,7 +210,9 @@ fn settle(rt: &mut Runtime<AuditState>) {
 }
 
 fn press(rt: &mut Runtime<AuditState>, key: &str) {
-    let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out and pressable"));
+    let point = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out and pressable"));
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
@@ -223,15 +239,30 @@ fn the_id_rule_is_ascii_word_dash_underscore_nonempty() {
 #[test]
 fn rows_to_env_trims_drops_empty_and_lets_the_last_row_win() {
     let rows = vec![
-        EnvRowEdit { key: TextEdit::new("  API_KEY ".to_owned()), value: TextEdit::new("secret".to_owned()) },
-        EnvRowEdit { key: TextEdit::new("  ".to_owned()), value: TextEdit::new("dropped".to_owned()) },
-        EnvRowEdit { key: TextEdit::new(String::new()), value: TextEdit::new("dropped".to_owned()) },
-        EnvRowEdit { key: TextEdit::new("API_KEY".to_owned()), value: TextEdit::new("winner".to_owned()) },
+        EnvRowEdit {
+            key: TextEdit::new("  API_KEY ".to_owned()),
+            value: TextEdit::new("secret".to_owned()),
+        },
+        EnvRowEdit {
+            key: TextEdit::new("  ".to_owned()),
+            value: TextEdit::new("dropped".to_owned()),
+        },
+        EnvRowEdit {
+            key: TextEdit::new(String::new()),
+            value: TextEdit::new("dropped".to_owned()),
+        },
+        EnvRowEdit {
+            key: TextEdit::new("API_KEY".to_owned()),
+            value: TextEdit::new("winner".to_owned()),
+        },
     ];
     let env = rows_to_env(&rows);
     let mut expected = std::collections::BTreeMap::new();
     expected.insert("API_KEY".to_owned(), "winner".to_owned());
-    assert_eq!(env, expected, "trimmed, empties dropped, the later row wins");
+    assert_eq!(
+        env, expected,
+        "trimmed, empties dropped, the later row wins"
+    );
 
     // envToRows round-trips (sorted key order — the documented delta).
     let back = env_to_rows(&env);
@@ -271,13 +302,17 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
         key: TextEdit::new("A".to_owned()),
         value: TextEdit::new("1".to_owned()),
     }];
-    let SavePlan::Save { config, next } = state.begin_save() else {
+    let SavePlan::Save { next } = state.begin_save() else {
         panic!("editing the same id saves");
     };
+    let config = &next[0];
     // The build: id trimmed, name falls back to the trimmed id, args
     // split/trimmed/filtered, env from rows, command UNTRIMMED.
     assert_eq!(config.id, "existing");
-    assert_eq!(config.name, "existing", "the empty name falls back to the id");
+    assert_eq!(
+        config.name, "existing",
+        "the empty name falls back to the id"
+    );
     assert_eq!(config.args, ["--one", "--two", "--three"]);
     assert_eq!(config.env.get("A").map(String::as_str), Some("1"));
     assert!(state.saving, "saving is armed");
@@ -292,10 +327,14 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
     state.draft.id = TextEdit::new("fresh".to_owned());
     state.draft.command = TextEdit::new("node".to_owned());
     state.draft.name = TextEdit::new("  Named  ".to_owned());
-    let SavePlan::Save { config, next } = state.begin_save() else {
+    let SavePlan::Save { next } = state.begin_save() else {
         panic!("a fresh unique id saves");
     };
-    assert_eq!(config.name, "Named", "a non-empty trimmed name is used trimmed");
+    let config = &next[1];
+    assert_eq!(
+        config.name, "Named",
+        "a non-empty trimmed name is used trimmed"
+    );
     assert_eq!(next.len(), 2, "the fresh config appends");
     assert_eq!(next[1].id, "fresh");
 }
@@ -389,7 +428,10 @@ fn mount_renders_the_headings_and_empty_states() {
     assert!(has(&rt, "mcp-runtime-title"));
     assert!(!has(&rt, "mcp-server-form"), "no form before the add press");
     assert!(has(&rt, "mcp-add-server"));
-    assert!(!has(&rt, "mcp-saved-config-list"), "no list without configs");
+    assert!(
+        !has(&rt, "mcp-saved-config-list"),
+        "no list without configs"
+    );
 }
 
 /// One saved config renders its card, switch, and actions; the connect
@@ -405,7 +447,10 @@ fn saved_configs_render_their_cards_and_actions() {
     // alpha: enabled, not connected, no error → connect.
     // beta: disabled → nothing.
     // gamma: enabled with a server error → reconnect.
-    scene.section.mcp_server_errors.insert("gamma".to_owned(), "boom".to_owned());
+    scene
+        .section
+        .mcp_server_errors
+        .insert("gamma".to_owned(), "boom".to_owned());
     let rt = rt(scene);
     for id in ["alpha", "beta", "gamma"] {
         assert!(has(&rt, &format!("mcp-saved-config-{id}")), "{id} card");
@@ -415,8 +460,14 @@ fn saved_configs_render_their_cards_and_actions() {
     }
     assert!(has(&rt, "mcp-config-connect-alpha"));
     assert!(!has(&rt, "mcp-config-reconnect-alpha"));
-    assert!(!has(&rt, "mcp-config-connect-beta"), "a disabled config has no connect");
-    assert!(has(&rt, "mcp-config-reconnect-gamma"), "the errored config reconnects");
+    assert!(
+        !has(&rt, "mcp-config-connect-beta"),
+        "a disabled config has no connect"
+    );
+    assert!(
+        has(&rt, "mcp-config-reconnect-gamma"),
+        "the errored config reconnects"
+    );
     // The failed badge and the per-server error strip.
     assert!(has(&rt, "mcp-config-failed-gamma"));
     assert!(has(&rt, "mcp-config-error-gamma"));
@@ -443,7 +494,10 @@ fn the_add_form_walks_the_full_path() {
     assert!(has(&rt, "mcp-server-form"));
     assert!(has(&rt, "mcp-server-id"));
     assert!(has(&rt, "mcp-server-name"));
-    assert!(has(&rt, "mcp-server-command-input"), "the PathInput's input");
+    assert!(
+        has(&rt, "mcp-server-command-input"),
+        "the PathInput's input"
+    );
     assert!(has(&rt, "mcp-server-args"));
     assert!(has(&rt, "mcp-add-env"), "the env block's + button");
     assert!(!has(&rt, "mcp-env-row-0"), "no env rows yet");
@@ -466,11 +520,15 @@ fn the_add_form_walks_the_full_path() {
 
     press(&mut rt, "mcp-save");
     assert!(!has(&rt, "mcp-server-form"), "the form closed on save");
-    assert!(has(&rt, "mcp-saved-config-my-server"), "the config is listed");
+    assert!(
+        has(&rt, "mcp-saved-config-my-server"),
+        "the config is listed"
+    );
     assert_eq!(rt.state.saves.len(), 1);
-    let SavePlan::Save { config, .. } = rt.state.saves[0].clone() else {
+    let SavePlan::Save { next } = &rt.state.saves[0] else {
         panic!("the save plan is a Save");
     };
+    let config = next.iter().find(|config| config.id == "my-server").unwrap();
     assert_eq!(config.id, "my-server");
     assert_eq!(config.name, "my-server", "the empty name falls back");
     assert_eq!(config.args, ["--stdio"]);
@@ -489,14 +547,20 @@ fn the_duplicate_guard_surfaces_and_the_edit_seeds_the_form() {
         s.section.draft.command = TextEdit::new("node".to_owned());
     });
     settle(&mut rt);
-    assert!(has(&rt, "mcp-server-form-error"), "the derived duplicate hint shows");
+    assert!(
+        has(&rt, "mcp-server-form-error"),
+        "the derived duplicate hint shows"
+    );
     // The save button is disabled under the duplicate guard — no press.
     assert!(has(&rt, "mcp-save"));
     // Editing the existing one seeds the form (id frozen by disabled).
     press(&mut rt, "mcp-config-edit-taken");
     assert!(has(&rt, "mcp-server-form"));
     assert_eq!(rt.state.section.draft.id.text, "taken", "the seed");
-    assert!(!has(&rt, "mcp-server-form-error"), "editing escapes the duplicate check");
+    assert!(
+        !has(&rt, "mcp-server-form-error"),
+        "editing escapes the duplicate check"
+    );
 }
 
 /// The env rows add and remove.
@@ -549,8 +613,12 @@ fn an_expanded_empty_server_shows_the_no_tools_line() {
     press(&mut rt, "mcp-server-tools-toggle-empty");
     assert!(!has(&rt, "mcp-server-tools-empty"));
     // The no-tools text line is present (its text is the mcp pack's).
-    assert!(rt.elements().into_iter().any(|e| !e.exiting
-        && e.text.as_deref() == Some(datazen_ui::i18n::t("mcpClient.noTools"))));
+    assert!(
+        rt.elements()
+            .into_iter()
+            .any(|e| !e.exiting
+                && e.text.as_deref() == Some(datazen_ui::i18n::t("mcpClient.noTools")))
+    );
 }
 
 /// The connect actions fire and respect the busy guard.

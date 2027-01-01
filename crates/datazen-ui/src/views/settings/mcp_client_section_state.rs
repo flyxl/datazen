@@ -6,16 +6,13 @@
 //! section state with its handlers. The mapping table lives in the
 //! section module's header.
 
-// No production consumer yet (the settings view wiring track mounts
-// the section); this crate's tests are the callers meanwhile.
+// Mounted by the actual native MCP client route. The host owns configuration
+// persistence and the live connection/tool inventory.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{WebMcpConnectedServer, WebMcpToolInfo};
 use rune::TextEdit;
-
-use crate::commands::ai::mcp::{mcp_client_list_request, mcp_client_tools_request};
-use crate::commands::ai::AiRequest;
 
 /// React `McpClientStatus` (types/index.ts) — one connected server.
 /// The api crate's [`WebMcpConnectedServer`] is the identical wire
@@ -171,14 +168,11 @@ pub enum SavePlan {
     /// A fresh config whose id already exists: `save_error` shows
     /// `t("mcpClient.duplicateId")`.
     DuplicateId,
-    /// Save: the built config and the next list (replace the edited
+    /// Save: the next list (replace the edited
     /// entry, append a new one). `saving` is armed; the host persists
     /// through `saveMcpClientServers` and answers `note_save_ok` /
     /// `note_save_failed`.
-    Save {
-        config: McpServerConfigVm,
-        next: Vec<McpServerConfigVm>,
-    },
+    Save { next: Vec<McpServerConfigVm> },
 }
 
 impl SavePlan {
@@ -250,12 +244,6 @@ impl McpClientSectionState {
         Self::default()
     }
 
-    /// The mount effect: the load pair the host runs (`loadMcpServers`
-    /// + `loadMcpTools`, both fire-and-forget).
-    pub fn on_mount(&self) -> [AiRequest; 2] {
-        [mcp_client_list_request(), mcp_client_tools_request()]
-    }
-
     /// `loadMcpServers`' answer (`set({ mcpServers })`).
     pub fn deliver_servers(&mut self, servers: Vec<McpClientStatus>) {
         self.mcp_servers = servers;
@@ -310,8 +298,11 @@ impl McpClientSectionState {
         self.show_form = true;
     }
 
-    /// `startEdit`: seed the form from the config.
-    pub fn start_edit(&mut self, config: &McpServerConfigVm) {
+    /// Seed only the draft fields from the authoritative saved configuration.
+    pub fn start_edit(&mut self, id: &str) {
+        let Some(config) = self.saved_configs.iter().find(|config| config.id == id) else {
+            return;
+        };
         self.editing_id = Some(config.id.clone());
         let (draft, rows) = McpServerFormDraft::from_config(config);
         self.draft = draft;
@@ -411,13 +402,13 @@ impl McpClientSectionState {
                 .collect::<Vec<_>>(),
             None => {
                 let mut next = self.saved_configs.clone();
-                next.push(config.clone());
+                next.push(config);
                 next
             }
         };
         self.saving = true;
         self.save_error = None;
-        SavePlan::Save { config, next }
+        SavePlan::Save { next }
     }
 
     /// The save landed: close and reset the form, disarm `saving` (the

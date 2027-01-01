@@ -19,10 +19,8 @@
 //!   store action (`connectMcpServer`, `disconnectMcpServer`,
 //!   `loadMcpServers`, `loadMcpTools`, `saveMcpClientServers`,
 //!   `clearMcpError`, `clearMcpServerError`) fires through the
-//!   builder's action slots. The mount effect is
-//!   [`McpClientSectionState::on_mount`] — the
-//!   `mcp_client_list_request` + `mcp_client_tools_request` pair the
-//!   host runs.
+//!   builder's action slots. The native route requests a single
+//!   typed Refresh and receives the real server/tool snapshot.
 //! - `savedConfigs` (`settings.mcpClientServers ?? []`) is the
 //!   settings-store projection, host-delivered the same way.
 //! - `EMPTY_DRAFT` / the form fields: the draft's text inputs are
