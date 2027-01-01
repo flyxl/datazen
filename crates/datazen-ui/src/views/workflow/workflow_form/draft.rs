@@ -308,59 +308,53 @@ pub fn command_option_label(def: &WorkflowCommandDefinition) -> String {
     format!("{} · {category}{deprecated}", def.name)
 }
 
-/// One property of the command's input schema (React's `schemaProperties`).
-pub struct CommandSchemaField {
-    pub name: String,
-    pub schema: Value,
-    pub required: bool,
+/// One borrowed property of the driver's command schema, in map order.
+pub(super) struct CommandSchemaField<'a> {
+    pub(super) name: &'a str,
+    pub(super) schema: &'a Value,
+    pub(super) required: bool,
 }
 
-/// React's `schemaProperties`: the input schema's `properties` entries with
-/// their required flags. `serde_json`'s map iterates sorted; React keeps the
-/// JSON's insertion order — a documented ordering seam.
-pub fn schema_properties(def: Option<&WorkflowCommandDefinition>) -> Vec<CommandSchemaField> {
-    let Some(def) = def else { return Vec::new() };
-    let Some(schema) = def.input_schema.as_object() else {
-        return Vec::new();
-    };
-    let properties: Vec<(String, Value)> = schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .map(|props| props.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-        .unwrap_or_default();
-    let required = schema
+fn properties(schema: &Value) -> Option<&Map<String, Value>> {
+    schema.get("properties").and_then(Value::as_object)
+}
+
+pub(super) fn schema_properties(
+    def: &WorkflowCommandDefinition,
+) -> impl Iterator<Item = CommandSchemaField<'_>> {
+    let schema = &def.input_schema;
+    let required: BTreeSet<_> = schema
         .get("required")
         .and_then(Value::as_array)
-        .map(|names| {
-            names
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<BTreeSet<_>>()
-        })
-        .unwrap_or_default();
-    properties
         .into_iter()
-        .map(|(name, raw)| CommandSchemaField {
-            required: required.contains(name.as_str()),
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    properties(schema)
+        .into_iter()
+        .flatten()
+        .map(move |(name, schema)| CommandSchemaField {
             name,
-            schema: raw,
+            schema,
+            required: required.contains(name.as_str()),
         })
-        .collect()
 }
 
-/// React's `defaultInput`: `false` / `[]` / `{}` / `''` per schema type.
+/// React's `defaultInput`: only the Draft owns newly materialized values.
 pub fn default_input(def: Option<&WorkflowCommandDefinition>) -> Map<String, Value> {
-    let mut input = Map::new();
-    for field in schema_properties(def) {
-        let value = match field.schema.get("type").and_then(Value::as_str) {
-            Some("boolean") => Value::Bool(false),
-            Some("array") => Value::Array(Vec::new()),
-            Some("object") => Value::Object(Map::new()),
-            _ => Value::String(String::new()),
-        };
-        input.insert(field.name, value);
-    }
-    input
+    def.and_then(|def| properties(&def.input_schema))
+        .into_iter()
+        .flatten()
+        .map(|(name, schema)| {
+            let value = match schema.get("type").and_then(Value::as_str) {
+                Some("boolean") => Value::Bool(false),
+                Some("array") => Value::Array(Vec::new()),
+                Some("object") => Value::Object(Map::new()),
+                _ => Value::String(String::new()),
+            };
+            (name.clone(), value)
+        })
+        .collect()
 }
 
 /// React's `getDefinitions` filter: workflow-capable, and a deprecated

@@ -1,5 +1,5 @@
 //! Command selection and schema-driven input controls.
-use super::*;
+use super::{draft::schema_properties, *};
 use crate::ui::field::FieldFrame;
 use crate::ui::typography::KitText;
 use rune_kit::TextArea;
@@ -95,28 +95,27 @@ fn command_input_editor<S: 'static>(
     definition: Option<&WorkflowCommandDefinition>,
 ) -> El {
     let key = format!("workflow-form-step-{i}-input");
-    if definition.is_none() {
-        // React's no-definition hint line.
+    let Some(definition) = definition else {
         return col().key(key).child(k.muted_text(
             "Select a command to configure its input.".to_owned(),
             label_style(k),
         ));
-    }
+    };
 
-    let fields = schema_properties(definition);
+    let mut fields = schema_properties(definition).peekable();
+    let raw_input = fields.peek().is_none();
     let mut editor = crate::ui::layout::full_column(key.clone())
         .shrink()
         .gap(8.0);
-    for field in &fields {
-        let field_name = field.name.clone();
+    for field in fields {
+        let field_name = field.name.to_owned();
         let fkey = format!("{key}-{field_name}");
         let label = field
             .schema
             .get("title")
             .and_then(Value::as_str)
             .filter(|title| !title.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| field_name.clone());
+            .unwrap_or(field.name);
         let required_mark = if field.required { " *" } else { "" };
         let field_type = field.schema.get("type").and_then(Value::as_str);
 
@@ -164,11 +163,9 @@ fn command_input_editor<S: 'static>(
             // a parse writes back into the draft (invalid text keeps editing,
             // see the module doc).
             let entry_key = format!("step{i}.{field_name}");
-            let seed = seed_json_text(step.input.get(&field_name));
-            let entry = (slots.input_edits_read)(s)
-                .get(&entry_key)
-                .cloned()
-                .unwrap_or_else(|| TextEdit::new(seed));
+            let entry = input_edit_view(s, slots, &entry_key, || {
+                seed_json_text(step.input.get(&field_name))
+            });
             let edit_key = entry_key.clone();
             editor = editor.child(
                 col()
@@ -178,12 +175,9 @@ fn command_input_editor<S: 'static>(
                         TextArea::new(&entry)
                             .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key))
                             .on_change(move |s: &mut S, _tx| {
-                                let text = (slots.input_edits_read)(s)
-                                    .get(&entry_key)
-                                    .map(|e| e.text.clone())
-                                    .unwrap_or_default();
+                                let text = input_edit_text(s, slots, &entry_key);
                                 // React inserts whatever parses.
-                                if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
+                                if let Ok(parsed) = serde_json::from_str::<Value>(text) {
                                     let draft = (slots.draft_mut)(s);
                                     if let Some(step) = draft.steps.get_mut(i) {
                                         step.input.insert(field_name.clone(), parsed);
@@ -202,32 +196,24 @@ fn command_input_editor<S: 'static>(
         // number / integer / string / unspecified scalar fields.
         let is_number = matches!(field_type, Some("number") | Some("integer"));
         let entry_key = format!("step{i}.{field_name}");
-        let seed = match step.input.get(&field_name) {
+        let entry = input_edit_view(s, slots, &entry_key, || match step.input.get(&field_name) {
             Some(Value::String(text)) => text.clone(),
-            Some(Value::Number(n)) => n.to_string(),
+            Some(Value::Number(number)) => number.to_string(),
             Some(other) => other.to_string(),
             None => String::new(),
-        };
-        let entry = (slots.input_edits_read)(s)
-            .get(&entry_key)
-            .cloned()
-            .unwrap_or_else(|| TextEdit::new(seed));
+        });
         let placeholder = field
             .schema
             .get("description")
             .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+            .unwrap_or_default();
         let edit_key = entry_key.clone();
         let mut field_editor = TextField::standard(fkey.clone(), &entry)
             .height(INPUT_H)
-            .placeholder(placeholder.clone())
+            .placeholder(placeholder)
             .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key));
         field_editor = field_editor.on_change(move |s: &mut S, _tx| {
-            let text = (slots.input_edits_read)(s)
-                .get(&entry_key)
-                .map(|e| e.text.as_str())
-                .unwrap_or_default();
+            let text = input_edit_text(s, slots, &entry_key);
             let value = if is_number {
                 coerce_number(text)
             } else {
@@ -245,27 +231,21 @@ fn command_input_editor<S: 'static>(
         );
     }
 
-    if fields.is_empty() {
+    if raw_input {
         // The raw JSON fallback over the whole input object.
         let entry_key = format!("step{i}.raw");
-        let seed =
-            serde_json::to_string_pretty(&Value::Object(step.input.clone())).unwrap_or_default();
-        let entry = (slots.input_edits_read)(s)
-            .get(&entry_key)
-            .cloned()
-            .unwrap_or_else(|| TextEdit::new(seed));
+        let entry = input_edit_view(s, slots, &entry_key, || {
+            serde_json::to_string_pretty(&step.input).unwrap_or_default()
+        });
         let edit_key = entry_key.clone();
         editor = editor.child(
             TextArea::new(&entry)
                 .label("Command input JSON")
                 .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key))
                 .on_change(move |s: &mut S, _tx| {
-                    let text = (slots.input_edits_read)(s)
-                        .get(&entry_key)
-                        .map(|e| e.text.clone())
-                        .unwrap_or_default();
+                    let text = input_edit_text(s, slots, &entry_key);
                     // React accepts objects only.
-                    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) {
+                    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(text) {
                         let draft = (slots.draft_mut)(s);
                         if let Some(step) = draft.steps.get_mut(i) {
                             step.input = map;
@@ -297,3 +277,6 @@ fn coerce_number(text: &str) -> Value {
         Err(_) => Value::String(text.to_owned()),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -495,6 +495,30 @@ pub(super) fn input_edit_at<'a, S: 'static>(
         .or_insert_with(|| TextEdit::new(String::new()))
 }
 
+/// Borrow the live editor. Only a field without a text draft needs a seed.
+pub(super) fn input_edit_view<'a, S: 'static>(
+    s: &'a S,
+    slots: WorkflowFormSlots<S>,
+    key: &str,
+    seed: impl FnOnce() -> String,
+) -> std::borrow::Cow<'a, TextEdit> {
+    match (slots.input_edits_read)(s).get(key) {
+        Some(edit) => std::borrow::Cow::Borrowed(edit),
+        None => std::borrow::Cow::Owned(TextEdit::new(seed())),
+    }
+}
+
+pub(super) fn input_edit_text<'a, S: 'static>(
+    s: &'a S,
+    slots: WorkflowFormSlots<S>,
+    key: &str,
+) -> &'a str {
+    (slots.input_edits_read)(s)
+        .get(key)
+        .map(|edit| edit.text.as_str())
+        .unwrap_or_default()
+}
+
 /// Drops the step's input-editor text state — the port's equivalent of the
 /// `useEffect([definition?.id])` reset in React's `CommandInputEditor`,
 /// called wherever React changes the definition the editor shows (command

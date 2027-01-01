@@ -1,8 +1,8 @@
 //! Native text editing for the command catalog's `sql` schema field.
 
-use super::workflow_form::{input_edit_at, WorkflowFormSlots};
+use super::workflow_form::{input_edit_at, input_edit_text, input_edit_view, WorkflowFormSlots};
 use crate::ui::field::FieldFrame;
-use rune::{col, text, El, TextEdit};
+use rune::{col, text, El};
 use rune_kit::{Kit, TextArea};
 use serde_json::Value;
 
@@ -20,17 +20,14 @@ pub(crate) fn build<S: 'static>(
         return col();
     };
     let edit_key = format!("step{step_index}.{field_name}");
-    let seed = step
-        .input
-        .get(&field_name)
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let entry = (slots.input_edits_read)(state)
-        .get(&edit_key)
-        .cloned()
-        .unwrap_or_else(|| TextEdit::new(seed.to_owned()));
+    let entry = input_edit_view(state, slots, &edit_key, || {
+        step.input
+            .get(&field_name)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    });
     let change_key = edit_key.clone();
-    let input_key = field_name.clone();
 
     col().gap(4.0).child(text(field_label)).child(
         TextArea::new(&entry)
@@ -38,12 +35,9 @@ pub(crate) fn build<S: 'static>(
             .placeholder("SELECT ...")
             .on_edit(move |state: &mut S| input_edit_at(state, slots, &edit_key))
             .on_change(move |state: &mut S, _| {
-                let value = (slots.input_edits_read)(state)
-                    .get(&change_key)
-                    .map(|edit| edit.text.clone())
-                    .unwrap_or_default();
+                let value = input_edit_text(state, slots, &change_key).to_owned();
                 if let Some(step) = (slots.draft_mut)(state).steps.get_mut(step_index) {
-                    step.input.insert(input_key.clone(), Value::String(value));
+                    step.input.insert(field_name.clone(), Value::String(value));
                 }
             })
             .plain()

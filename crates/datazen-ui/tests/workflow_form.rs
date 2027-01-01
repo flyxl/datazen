@@ -685,6 +685,42 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
 // ---- the command step ---------------------------------------------------------
 
 #[test]
+fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
+    let raw_runtime = |schema| {
+        let mut state = command_state();
+        let mut definition = ping_definition();
+        definition.input_schema = schema;
+        state
+            .workflow_form_commands
+            .insert("c1".into(), vec![definition].into());
+        chosen_command_runtime(state)
+    };
+    let mut rt = raw_runtime(json!({}));
+    let key = "workflow-form-step-0-input-raw";
+    type_into(&mut rt, key, "[17]");
+    assert!(rt.state.workflow_draft().steps[0].input.is_empty());
+    assert_eq!(rt.state.workflow_form_input_edits["step0.raw"].text, "[17]");
+
+    let mut rt = raw_runtime(json!({ "properties": {} }));
+    let input = json!({"nested": ["蓝", {"enabled": true}], "retries": 17});
+    type_into(&mut rt, key, &serde_json::to_string(&input).unwrap());
+    assert_eq!(
+        &rt.state.workflow_draft().steps[0].input,
+        input.as_object().unwrap()
+    );
+    rt.paste(" invalid tail");
+    rt.frame(0.0);
+    rt.frame(0.0);
+    assert!(rt.state.workflow_form_input_edits["step0.raw"]
+        .text
+        .contains("invalid tail"));
+    assert_eq!(
+        &rt.state.workflow_draft().steps[0].input,
+        input.as_object().unwrap()
+    );
+}
+
+#[test]
 fn the_command_step_builds_default_input_and_its_schema_editor() {
     // The command listbox offers the workflow-capable definitions; a
     // deprecated one stays hidden until it is the chosen (React's filter).
