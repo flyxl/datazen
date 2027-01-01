@@ -212,12 +212,14 @@ pub fn apply_options_to_rows(
 
 /// `operationAllowed`: the options' three switches.
 pub fn operation_allowed(operation: DataSyncOperation, options: &SyncOptions) -> bool {
-    match operation {
-        DataSyncOperation::Insert => options.insert,
-        DataSyncOperation::Update => options.update,
-        DataSyncOperation::Delete => options.delete,
-        DataSyncOperation::Unchanged => false,
-    }
+    datazen_ui_api::operation_allowed(
+        operation,
+        &datazen_ui_api::SyncOptions {
+            insert: options.insert,
+            update: options.update,
+            delete: options.delete,
+        },
+    )
 }
 
 /// `selectedRowCount`: rows that are selected, not UNCHANGED, and still

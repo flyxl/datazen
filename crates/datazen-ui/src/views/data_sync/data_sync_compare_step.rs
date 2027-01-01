@@ -15,15 +15,10 @@ pub enum SyncState {
     Done,
 }
 
-/// React `DataSyncOperation` (`backend-client/types/dataSync.ts:33`):
-/// the row operation of one comparison change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataSyncOperation {
-    Insert,
-    Update,
-    Delete,
-    Unchanged,
-}
+pub use datazen_ui_api::native_migration_profiles::{
+    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy,
+};
+pub use datazen_ui_api::DataSyncOperation;
 
 /// React `DataSyncRowChange` (`backend-client/types/dataSync.ts:217-224`).
 ///
@@ -137,30 +132,6 @@ impl Default for SyncOptions {
             conflict_policy: Some(SyncConflictPolicy::Abort),
         }
     }
-}
-
-/// React `SyncOptions['matchingStrategy']`: only `'primaryKey'` exists.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SyncMatchingStrategy {
-    #[default]
-    PrimaryKey,
-}
-
-/// React `SyncOptions['largeValueMode']`: `'full' | 'hash'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SyncLargeValueMode {
-    #[default]
-    Full,
-    Hash,
-}
-
-/// React `SyncOptions['conflictPolicy']`: `'abort' | 'skip' | 'force'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SyncConflictPolicy {
-    #[default]
-    Abort,
-    Skip,
-    Force,
 }
 
 /// React `tablePageKey` (`windows/data-sync/mappingView.ts:74-79`):
