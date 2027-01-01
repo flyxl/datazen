@@ -142,6 +142,68 @@ class DatabaseViewJourney(native.NativeJourneys):
         with closing(sqlite3.connect(self.db)) as database:
             self.assertEqual(list(database.iterdump()), original)
 
+    def test_bound_structure_and_ddl_exact_post_data_obligations(self):
+        # Run the original structure/DDL assertions independently so a Data
+        # grid layout failure cannot hide read-only structure regressions.
+        with closing(sqlite3.connect(self.db)) as database:
+            metadata = database.execute("PRAGMA table_info(customer_view)").fetchall()
+            ddl = database.execute("SELECT sql FROM sqlite_schema WHERE name=?", (VIEW,)).fetchone()[0]
+            original = list(database.iterdump())
+        opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
+        columns = [*opened, tap(5.2, "view-columns")]
+        definition = [*columns, key(6.5, "Tab"), key(6.75, "Enter")]
+        for size in ("960x640", "700x560"):
+            with self.subTest(size=size):
+                structure = self.capture("structure", columns, size=size, until=6.3)
+                self.expect_rendered(structure, key="structure-view-table-name", text=VIEW)
+                self.expect_rendered(structure, key="conn-toolbar-new-query", within="content-toolbar")
+                self.expect_rendered(structure, key="content-toolbar-er-diagram-button",
+                                     within="content-toolbar")
+                toolbar = self._settled_rect(structure, "content-toolbar")
+                tabs = self._settled_rect(structure, "tab-strip")
+                self.assertAlmostEqual(toolbar[3], 48, delta=1)
+                self.assertAlmostEqual(toolbar[1] + toolbar[3], tabs[1], delta=1)
+                new_query = self._settled_rect(structure, "conn-toolbar-new-query")
+                self.assertAlmostEqual(new_query[3], 32, delta=1)
+                self.assertLessEqual(new_query[2], 32)
+                self.expect_rendered(structure, key="tab-view-icon-1", within="tab-strip")
+                view_tab = self._settled_rect(structure, "tab-1")
+                underline = self._settled_rect(structure, "tab-underline-1")
+                self.assertAlmostEqual(view_tab[2], 266, delta=2)
+                self.assertAlmostEqual(underline[2], view_tab[2], delta=2)
+
+                self.expect_rendered(structure, text=f"Rune SQLite E2E · main · {VIEW}",
+                                     within="tab-strip")
+
+
+                self.expect_rendered(structure, key="structure-view-fields", text=f"{len(metadata)} fields")
+                self.expect_rendered(structure, key="structure-view-fks", text="0 foreign keys")
+                for _, name, sql_type, *_ in metadata:
+                    self.expect_rendered(structure, key=f"struct-col-name-{name}", text=name)
+                    self.expect_rendered(structure, key=f"struct-col-type-{name}", text=sql_type)
+                self.assertFalse(visible(structure, key="struct-edit-structure"))
+                table = self._settled_rect(structure, "structure-view-table")
+                viewport = self._settled_rect(structure, "structure-view-table-scroll")
+                self.assertAlmostEqual(table[2], max(viewport[2], 600), delta=2)
+                for col, offset in enumerate((0, .24, .41, .57, .72, .84)):
+                    # The narrow viewport intentionally clips the last columns.
+                    headings = [node["rect"] for node in structure["elements"]
+                                if node.get("key") == f"structure-view-head-{col}"
+                                and not node.get("exiting")]
+                    self.assertEqual(len(headings), 1)
+                    self.assertAlmostEqual(headings[0][0], table[0] + table[2] * offset, delta=2)
+
+                ddl_view = self.capture("ddl", definition, size=size, until=7.8)
+                self.expect_rendered(ddl_view, key="table-ddl-title", text=VIEW)
+                for line in ddl.splitlines():
+                    self.expect_rendered(ddl_view, text=line, within="table-ddl")
+                self.expect_rendered(ddl_view, text="Copy", within="table-ddl-copy")
+
+        copied = self.replay([*definition, tap(7.8, "table-ddl-copy")], until=8.4, size="960x640")
+        self.expect_rendered(copied, text="Copied", within="table-ddl-copy")
+        with closing(sqlite3.connect(self.db)) as database:
+            self.assertEqual(list(database.iterdump()), original)
+
     def test_view_toolbar_opens_query_and_schema_diagram(self):
         opened = [CONNECT, tap(3.25, f"tree-table-{VIEW}")]
         query = self.replay([*opened, tap(5.2, "conn-toolbar-new-query")],
@@ -259,6 +321,7 @@ if __name__ == "__main__":
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
     unittest.main(argv=[__file__, *(tests or [
         "DatabaseViewJourney.test_view_reads_data_structure_and_ddl_without_writing",
+        "DatabaseViewJourney.test_bound_structure_and_ddl_exact_post_data_obligations",
         "DatabaseViewJourney.test_view_toolbar_opens_query_and_schema_diagram",
         "DatabaseViewJourney.test_unreadable_view_keeps_its_definition_available",
         "DatabaseViewJourney.test_view_uses_live_shared_data_controls",
