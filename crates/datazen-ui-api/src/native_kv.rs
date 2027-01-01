@@ -1,5 +1,7 @@
 //! Native key-value workbench protocol. The provider validates console requests.
 
+pub(super) mod search;
+
 use serde::Deserialize;
 
 /// UI routing only. Native operations still require an admitted live handle.
