@@ -54,7 +54,6 @@ use datazen_ui_api::{
     DataSyncExecutionOutcome,
 };
 use fd_lock::RwLock;
-use sha2::{Digest, Sha256};
 
 const JOBS_UNAVAILABLE: &str = "The local Data Sync job store is unavailable.";
 const SCOPE_CHANGED: &str = "The saved Data Sync connection or schema changed. Compare again.";
@@ -238,20 +237,18 @@ async fn open(
             return Err(SCOPE_CHANGED);
         }
         let physical = checked_identify(&config, driver.as_ref()).map_err(|_| SCOPE_CHANGED)?;
-        let scope_digest = Sha256::digest(
-            serde_json::to_vec(&(&scope.database, &scope.schema)).map_err(|_| SCOPE_CHANGED)?,
-        );
+        let (scope_id, recovery) = super::recovery::target(reviewed)?;
+        if recovery.connection_id != config.id {
+            return Err(SCOPE_CHANGED);
+        }
         Ok((
             EndpointRef {
                 connection_id,
                 service_key: physical.service_key,
-                objects: vec![format!("scope:{scope_digest:x}")],
+                objects: vec![scope_id],
                 role,
             },
-            JobRecoveryTarget {
-                connection_id: config.id.clone(),
-                object_ids: vec![format!("scope:{scope_digest:x}")],
-            },
+            recovery,
         ))
     }
     .await;

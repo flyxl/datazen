@@ -170,6 +170,10 @@ pub(super) async fn run(
     jobs.ensure_endpoint_services(&endpoints)
         .map_err(|_| JOBS_UNAVAILABLE)?;
     let id = JobId::new(format!("sync-prepare-{}", uuid::Uuid::new_v4()));
+    let recovery_targets = [
+        super::recovery::target(&input.source)?.1,
+        super::recovery::target(&input.target)?.1,
+    ];
     let definition = JobDefinition {
         job_id: id.clone(),
         organization_id: ctx.organization_id.clone(),
@@ -179,6 +183,8 @@ pub(super) async fn run(
             "planVersion": PLAN_VERSION,
             "handlerVersion": HANDLER_VERSION,
             "checkpointVersion": CHECKPOINT_VERSION,
+            "recoveryTargets": recovery_targets,
+            "recoveryPolicy": "verify-only",
         }),
         created_at: jobs.now(),
     };

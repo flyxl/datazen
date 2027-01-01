@@ -1,0 +1,198 @@
+//! Read-only verification of interrupted Data Sync jobs. A durable receipt
+//! describes the old endpoint scope, not the effects of its SQL.
+use std::sync::Arc;
+
+use datazen::{
+    connection::application::ConnectionService,
+    execution::runtime::driver_registry::DriverRegistry,
+    jobs::{
+        domain::{
+            job::{
+                JobDetails, JobRecoveryRequest, JobRecoveryResult, JobRecoveryTarget,
+                JobRecoveryVerdict, JobRecoveryVerification, JobState,
+            },
+            recovery::JobRecoveryVerifier,
+        },
+        JobHost,
+    },
+    migration::data_sync::job::body::{APPLY_KIND, PREPARE_KIND},
+    shared::{
+        context::RequestContext,
+        error::PortError,
+        id::{JobId, JobStateVersion},
+    },
+};
+use datazen_ui_api::native_transfer::TransferEndpoint;
+use sha2::{Digest, Sha256};
+
+use super::read_side::{comparison_family, distinct_endpoints, ReadSide};
+
+const UNAVAILABLE: &str = "The Data Sync recovery candidate is unavailable or has changed.";
+const SCOPE_MISMATCH: &str = "Select the original source and target scopes for Data Sync recovery.";
+const LEGACY_SCOPE: &str =
+    "This older Data Sync receipt cannot prove its original database identities. Compare again.";
+
+/// Retain the existing namespace fingerprint for budget admission, and record
+/// a second digest of the driver's credential-free physical identity for
+/// recovery. Neither an absolute file path nor a server descriptor is stored.
+pub(super) fn target(
+    endpoint: &TransferEndpoint,
+) -> Result<(String, JobRecoveryTarget), &'static str> {
+    if endpoint.identity.trim().is_empty() {
+        return Err(SCOPE_MISMATCH);
+    }
+    let database = endpoint
+        .sql_scope
+        .as_ref()
+        .map(|scope| scope.database.as_str());
+    let schema = endpoint
+        .sql_scope
+        .as_ref()
+        .and_then(|scope| scope.schema.as_deref());
+    let scope =
+        Sha256::digest(serde_json::to_vec(&(database, schema)).map_err(|_| SCOPE_MISMATCH)?);
+    let scope_id = format!("scope:{scope:x}");
+    let physical = Sha256::digest(endpoint.identity.as_bytes());
+    let recovery = JobRecoveryTarget {
+        connection_id: endpoint.connection_id.clone(),
+        object_ids: vec![scope_id.clone(), format!("physical:{physical:x}")],
+    };
+    Ok((scope_id, recovery))
+}
+
+pub(super) async fn verify(
+    jobs: &JobHost,
+    connections: &ConnectionService,
+    registry: &DriverRegistry,
+    job_id: JobId,
+    expected_version: JobStateVersion,
+    source: &TransferEndpoint,
+    destination: &TransferEndpoint,
+) -> Result<JobDetails, String> {
+    let ctx = crate::host_request_context();
+    let record = jobs
+        .get(ctx, job_id.clone())
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    if record.definition.owner != super::apply::job_owner(ctx)
+        || !matches!(record.view.kind.as_str(), APPLY_KIND | PREPARE_KIND)
+        || record.state_version != expected_version
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let details = jobs
+        .details(ctx, job_id.clone())
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    if details.state_version != expected_version
+        || details.job.state != JobState::Failed
+        || details.job.pending_verification_reason.is_none()
+        || !details
+            .recovery
+            .as_ref()
+            .is_some_and(|r| r.verdict == JobRecoveryVerdict::PendingVerification)
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let targets = [target(source)?.1, target(destination)?.1];
+    if details.recovery_targets.len() != 2
+        || details.recovery_targets.iter().any(|target| {
+            !target
+                .object_ids
+                .iter()
+                .any(|id| id.starts_with("physical:"))
+        })
+    {
+        return Err(LEGACY_SCOPE.into());
+    }
+    if details.recovery_targets != targets {
+        return Err(SCOPE_MISMATCH.into());
+    }
+    distinct_endpoints(source, destination)?;
+    // Use newly opened read-only resources, with the same driver identity
+    // check as the existing Data Sync comparison. Never open the writer/admit
+    // or dispatch an apply job. Keep both handles alive until verification ends.
+    let source = ReadSide::open(connections, registry, source).await?;
+    let result = match ReadSide::open(connections, registry, destination).await {
+        Ok(destination) => {
+            let result = async {
+                comparison_family(&source, &destination)?;
+                ensure_schema(&source).await?;
+                ensure_schema(&destination).await?;
+                let verifier = Arc::new(VerifiedEndpoints {
+                    kind: details.job.kind,
+                    targets,
+                });
+                jobs.verify_recovery_at(ctx, job_id, expected_version, verifier)
+                    .await
+                    .map_err(|_| UNAVAILABLE.to_owned())
+            }
+            .await;
+            destination.close().await;
+            result
+        }
+        Err(error) => Err(error),
+    };
+    source.close().await;
+    result
+}
+
+/// A database identity alone does not prove that the selected named schema
+/// is still present. Recheck the actual read-only catalog when one is named.
+async fn ensure_schema(side: &ReadSide) -> Result<(), String> {
+    if let Some(schema) = &side.schema {
+        let available = side
+            .driver
+            .get_schemas(&side.handle, &side.database)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|schemas| schemas.contains(schema));
+        if !available {
+            return Err(SCOPE_MISMATCH.into());
+        }
+    }
+    Ok(())
+}
+
+struct VerifiedEndpoints {
+    kind: String,
+    targets: [JobRecoveryTarget; 2],
+}
+
+#[async_trait::async_trait]
+impl JobRecoveryVerifier for VerifiedEndpoints {
+    fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    async fn verify(
+        &self,
+        _: &RequestContext,
+        request: &JobRecoveryRequest,
+    ) -> Result<JobRecoveryVerification, PortError> {
+        // The receipt snapshot is covered by the caller's CAS version; its
+        // immutable recovery target must still match the authorized endpoints.
+        if request.details.recovery_targets != self.targets {
+            return Err(PortError::BackendUnavailable(
+                "Recovery scope changed".into(),
+            ));
+        }
+        // Endpoint reauthorization alone does not prove row effects. As with
+        // the Server verifier, preserve unknown effects and require a fresh
+        // comparison before any new write.
+        Ok(JobRecoveryVerification {
+            result: JobRecoveryResult {
+                verdict: JobRecoveryVerdict::RequireManualReview,
+                resume_through: None,
+                reason_code: Some("syncEffectsRequireFreshComparison".into()),
+            },
+            confirmed_boundaries: Vec::new(),
+            domain_results: Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "recovery/tests.rs"]
+mod tests;

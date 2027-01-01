@@ -8,6 +8,8 @@ mod compare;
 mod prepare;
 #[path = "live_data_sync/read_side.rs"]
 mod read_side;
+#[path = "live_data_sync/recovery.rs"]
+mod recovery;
 #[path = "live_data_sync/scope.rs"]
 pub(super) mod scope;
 

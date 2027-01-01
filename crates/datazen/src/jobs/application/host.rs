@@ -20,7 +20,7 @@ use crate::jobs::domain::job::{
 };
 use crate::shared::context::RequestContext;
 use crate::shared::error::PortError;
-use crate::shared::id::{IdempotencyKey, JobId, Timestamp, WorkerId};
+use crate::shared::id::{IdempotencyKey, JobId, JobStateVersion, Timestamp, WorkerId};
 use futures_util::FutureExt;
 
 use crate::execution::runtime::budget::ledger::BudgetLedger;
@@ -181,12 +181,37 @@ impl JobHost {
         job_id: JobId,
         verifier: Arc<dyn JobRecoveryVerifier>,
     ) -> Result<JobDetails, PortError> {
+        self.verify_recovery_version(ctx, job_id, None, verifier)
+            .await
+    }
+
+    /// Verify the exact candidate selected by the caller. A stale receipt must
+    /// not run a verifier against a newer job snapshot.
+    pub async fn verify_recovery_at(
+        &self,
+        ctx: &RequestContext,
+        job_id: JobId,
+        expected: JobStateVersion,
+        verifier: Arc<dyn JobRecoveryVerifier>,
+    ) -> Result<JobDetails, PortError> {
+        self.verify_recovery_version(ctx, job_id, Some(expected), verifier)
+            .await
+    }
+
+    async fn verify_recovery_version(
+        &self,
+        ctx: &RequestContext,
+        job_id: JobId,
+        expected: Option<JobStateVersion>,
+        verifier: Arc<dyn JobRecoveryVerifier>,
+    ) -> Result<JobDetails, PortError> {
         let details = self.repository.get_details(ctx, job_id.clone()).await?;
         let pending = details
             .recovery
             .as_ref()
             .is_some_and(|result| result.verdict == JobRecoveryVerdict::PendingVerification);
-        if details.job.state != JobState::Failed
+        if expected.is_some_and(|version| version != details.state_version)
+            || details.job.state != JobState::Failed
             || details.job.pending_verification_reason.is_none()
             || !pending
             || verifier.kind() != details.job.kind
