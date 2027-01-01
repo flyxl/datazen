@@ -35,7 +35,7 @@ fn execution(outcome: DataSyncExecutionOutcome, cancelled: bool) -> DataSyncExec
             id: "test-job".into(),
             kind: "apply".into(),
             state: datazen_ui_api::JobState::Cancelled,
-            committed: 0,
+            committed: Some(0),
             cancel_requested: true,
             state_version: None,
             recovery_verdict: None,

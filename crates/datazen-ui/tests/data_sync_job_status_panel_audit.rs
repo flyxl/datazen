@@ -5,14 +5,16 @@
 //! justify-between geometry (order of the parts by x position), and the
 //! light theme.
 
-use rune::{col, Cx, El, Env, Runtime};
+use rune::{Cx, El, Env, Runtime, col};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
-    committed_result, durable_job_state_label,
-    DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DomainCounter,
-    DurableJobView, JobProgress, JobRecoveryVerdict, JobState,
+    DataSyncJobStatusPanel, JobRecoveryVerdict, JobState, durable_job_state_label,
 };
+use datazen_ui_api::native_data_sync::ApplyJobReceipt;
+#[path = "common/sync_receipt_panel.rs"]
+mod panel_fixture;
+use panel_fixture::PanelFixture;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -21,36 +23,31 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn details(job_id: &str, state: JobState, verdict: Option<JobRecoveryVerdict>) -> DataSyncJobDetailsVm {
-    DataSyncJobDetailsVm {
-        job: DurableJobView {
-            job_id: job_id.to_owned(),
-            kind: "dataSyncApply".to_owned(),
-            state,
-            cancel_requested: false,
-            progress: JobProgress {
-                committed: Some(3),
-                ..JobProgress::default()
-            },
-        },
+fn details(job_id: &str, state: JobState, verdict: Option<JobRecoveryVerdict>) -> ApplyJobReceipt {
+    ApplyJobReceipt {
+        id: job_id.to_owned(),
+        kind: "dataSyncApply".to_owned(),
+        state,
+        cancel_requested: false,
+        committed: Some(3),
         recovery_verdict: verdict,
         state_version: Some(1),
-        domain_counters: Vec::new(),
+        recovery_evidence: None,
     }
 }
 
 #[derive(Default)]
 struct Scene {
-    vm: DataSyncJobStatusPanelVm,
+    vm: PanelFixture,
     dark: bool,
-    verifies: Vec<DataSyncJobDetailsVm>,
+    verifies: Vec<(String, Option<u64>)>,
     cancels: Vec<String>,
 }
 
 fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
-        DataSyncJobStatusPanel::<Scene>::new(scene.vm.clone())
-            .on_verify_recovery(|state: &mut Scene, details| state.verifies.push(details))
+        DataSyncJobStatusPanel::<Scene>::new(scene.vm.view())
+            .on_verify_recovery(|state: &mut Scene, id, version| state.verifies.push((id, version)))
             .on_cancel_job(|state: &mut Scene, id| state.cancels.push(id))
             .build(scene.dark),
     )
@@ -89,24 +86,27 @@ fn rect_of<S>(rt: &Runtime<S>, key: &str) -> [f32; 4] {
 
 #[test]
 fn hydration_error_alone_mounts_one_banner_and_no_list() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         hydration_error: Some("store poisoned".to_owned()),
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
     assert!(!has_key(&rt, "data-sync-pending-hint"));
     assert!(has_key(&rt, "data-sync-hydration-error"));
-    assert_eq!(text_of(&rt, "data-sync-hydration-error-text"), "store poisoned");
+    assert_eq!(
+        text_of(&rt, "data-sync-hydration-error-text"),
+        "store poisoned"
+    );
     assert!(!has_key(&rt, "data-sync-not-executed-hint"));
     assert!(!has_key(&rt, "data-sync-job-history"));
 }
 
 #[test]
 fn counts_without_jobs_mount_banners_but_no_list() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         pending_verification_count: 1,
         not_executed_count: 3,
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
     assert!(has_key(&rt, "data-sync-pending-hint"));
@@ -117,9 +117,9 @@ fn counts_without_jobs_mount_banners_but_no_list() {
 
 #[test]
 fn an_empty_hydration_error_string_is_falsy_and_renders_nothing() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         hydration_error: Some(String::new()),
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
     assert!(
@@ -134,35 +134,56 @@ fn an_empty_hydration_error_string_is_falsy_and_renders_nothing() {
 fn large_domain_and_progress_counts_render_without_float_rounding() {
     let precise = 9_007_199_254_740_993u64;
     let mut domain = details("j-domain", JobState::Succeeded, None);
-    domain.domain_counters.push(DomainCounter { code: "committed".to_owned(), value: precise });
-    let mut progress = details("j-progress", JobState::Running, Some(JobRecoveryVerdict::PendingVerification));
-    progress.job.progress.committed = Some(u64::MAX);
-    assert_eq!(committed_result(&domain), Some(precise));
-    assert_eq!(committed_result(&progress), Some(u64::MAX));
+    domain.committed = Some(precise);
+    let mut progress = details(
+        "j-progress",
+        JobState::Running,
+        Some(JobRecoveryVerdict::PendingVerification),
+    );
+    progress.committed = Some(u64::MAX);
+    progress.state_version = Some(9_007_199_254_740_995);
+    assert_eq!(domain.committed, Some(precise));
+    assert_eq!(progress.committed, Some(u64::MAX));
     for (w, h) in [(880.0, 600.0), (960.0, 640.0)] {
-        let mut rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
-            durable_jobs: vec![domain.clone(), progress.clone()],
-            ..Default::default()
-        }), (w, h));
+        let mut rt = mount(
+            Scene::with_vm(PanelFixture {
+                durable_jobs: vec![domain.clone(), progress.clone()],
+                ..Default::default()
+            }),
+            (w, h),
+        );
         for (id, expected) in [("j-domain", precise), ("j-progress", u64::MAX)] {
-            assert_eq!(text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
-                format!("{}: {expected}", t("migration.verdict.committedRows")));
+            assert_eq!(
+                text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
+                format!("{}: {expected}", t("migration.verdict.committedRows"))
+            );
         }
         let base = "data-sync-durable-job-j-progress";
         let committed = rect_of(&rt, &format!("{base}-committed"));
         let verify = rect_of(&rt, "data-sync-verify-recovery-j-progress");
         let cancel = rect_of(&rt, "data-sync-cancel-job-j-progress");
-        assert!(committed[0] + committed[2] <= verify[0] + 0.5,
-            "exact count must not overlap the recovery button: {committed:?}, {verify:?}");
-        assert!(verify[0] + verify[2] <= cancel[0] + 0.5 && cancel[0] + cancel[2] <= w + 0.5,
-            "both actions remain visible: {verify:?}, {cancel:?}");
+        assert!(
+            committed[0] + committed[2] <= verify[0] + 0.5,
+            "exact count must not overlap the recovery button: {committed:?}, {verify:?}"
+        );
+        assert!(
+            verify[0] + verify[2] <= cancel[0] + 0.5 && cancel[0] + cancel[2] <= w + 0.5,
+            "both actions remain visible: {verify:?}, {cancel:?}"
+        );
         let row = rect_of(&rt, base);
         let history = rect_of(&rt, "data-sync-job-history");
-        assert!(row[0] >= history[0] - 0.5 && row[0] + row[2] <= history[0] + history[2] + 0.5,
-            "the row stays inside the actual scroll viewport: {row:?}, {history:?}");
-        assert!(cancel[0] + cancel[2] <= row[0] + row[2] + 0.5,
-            "cancel cannot extend outside its row: {cancel:?}, {row:?}");
-        for key in ["data-sync-verify-recovery-j-progress", "data-sync-cancel-job-j-progress"] {
+        assert!(
+            row[0] >= history[0] - 0.5 && row[0] + row[2] <= history[0] + history[2] + 0.5,
+            "the row stays inside the actual scroll viewport: {row:?}, {history:?}"
+        );
+        assert!(
+            cancel[0] + cancel[2] <= row[0] + row[2] + 0.5,
+            "cancel cannot extend outside its row: {cancel:?}, {row:?}"
+        );
+        for key in [
+            "data-sync-verify-recovery-j-progress",
+            "data-sync-cancel-job-j-progress",
+        ] {
             let rect = rect_of(&rt, key);
             let x = rect[0] + rect[2] / 2.0;
             let y = rect[1] + rect[3] / 2.0;
@@ -171,8 +192,15 @@ fn large_domain_and_progress_counts_render_without_float_rounding() {
             rt.frame(0.0);
         }
         assert_eq!(rt.state.verifies.len(), 1);
-        assert_eq!(rt.state.verifies[0].job.job_id, "j-progress");
-        assert_eq!(committed_result(&rt.state.verifies[0]), Some(u64::MAX));
+        assert_eq!(
+            rt.state.verifies[0],
+            ("j-progress".to_owned(), progress.state_version)
+        );
+        assert_eq!(rt.state.vm.durable_jobs[1], progress);
+        assert_eq!(
+            text_of(&rt, "data-sync-durable-job-j-progress-committed"),
+            format!("{}: {}", t("migration.verdict.committedRows"), u64::MAX)
+        );
         assert_eq!(rt.state.cancels, ["j-progress".to_owned()]);
     }
 }
@@ -180,18 +208,23 @@ fn large_domain_and_progress_counts_render_without_float_rounding() {
 #[test]
 fn missing_committed_count_is_not_displayed_as_a_known_zero() {
     let mut absent = details("j-absent", JobState::Queued, None);
-    absent.job.progress.committed = None;
+    absent.committed = None;
     let mut zero = details("j-zero", JobState::Succeeded, None);
-    zero.job.progress.committed = Some(0);
-    assert_eq!(committed_result(&absent), None);
-    assert_eq!(committed_result(&zero), Some(0));
-    let rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
-        durable_jobs: vec![absent, zero],
-        ..Default::default()
-    }), (960.0, 640.0));
+    zero.committed = Some(0);
+    assert_eq!(absent.committed, None);
+    assert_eq!(zero.committed, Some(0));
+    let rt = mount(
+        Scene::with_vm(PanelFixture {
+            durable_jobs: vec![absent, zero],
+            ..Default::default()
+        }),
+        (960.0, 640.0),
+    );
     for (id, expected) in [("j-absent", "—"), ("j-zero", "0")] {
-        assert_eq!(text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
-            format!("{}: {expected}", t("migration.verdict.committedRows")));
+        assert_eq!(
+            text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
+            format!("{}: {expected}", t("migration.verdict.committedRows"))
+        );
     }
 }
 
@@ -208,7 +241,7 @@ fn the_five_wire_states_print_verbatim_without_a_receipt() {
     ] {
         let d = details("j", state, None);
         assert_eq!(durable_job_state_label(&d), wire);
-        assert_eq!(committed_result(&d), Some(3));
+        assert_eq!(d.committed, Some(3));
     }
 }
 
@@ -216,13 +249,13 @@ fn the_five_wire_states_print_verbatim_without_a_receipt() {
 
 #[test]
 fn row_parts_keep_the_react_dom_order_left_to_right() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         durable_jobs: vec![details(
             "j-order",
             JobState::Running,
             Some(JobRecoveryVerdict::PendingVerification),
         )],
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
     let base = "data-sync-durable-job-j-order";
@@ -232,7 +265,10 @@ fn row_parts_keep_the_react_dom_order_left_to_right() {
     let verify_x = rect_of(&rt, "data-sync-verify-recovery-j-order")[0];
     let cancel_x = rect_of(&rt, "data-sync-cancel-job-j-order")[0];
     assert!(
-        kind_x <= state_x && state_x <= committed_x && committed_x <= verify_x && verify_x <= cancel_x,
+        kind_x <= state_x
+            && state_x <= committed_x
+            && committed_x <= verify_x
+            && verify_x <= cancel_x,
         "kind {kind_x} <= state {state_x} <= committed {committed_x} <= verify {verify_x} <= cancel {cancel_x}"
     );
     // The three spans and the two buttons are all vertically centered on
@@ -245,7 +281,10 @@ fn row_parts_keep_the_react_dom_order_left_to_right() {
         format!("{base}-committed"),
     ] {
         let [x, y, w, h] = rect_of(&rt, &part_x_key);
-        assert!(y >= row_y - 0.5 && y + h <= row_y + row_h + 0.5, "{part_x_key} stays inside the row: x={x} y={y}");
+        assert!(
+            y >= row_y - 0.5 && y + h <= row_y + row_h + 0.5,
+            "{part_x_key} stays inside the row: x={x} y={y}"
+        );
     }
 }
 
@@ -253,11 +292,11 @@ fn row_parts_keep_the_react_dom_order_left_to_right() {
 
 #[test]
 fn five_rows_stack_in_job_order() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         durable_jobs: (0..5)
             .map(|i| details(&format!("j-{i}"), JobState::Succeeded, None))
             .collect(),
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
     let mut last_y = -1.0;
@@ -273,14 +312,14 @@ fn five_rows_stack_in_job_order() {
 
 #[test]
 fn the_light_theme_mounts_the_same_tree() {
-    let vm = DataSyncJobStatusPanelVm {
+    let vm = PanelFixture {
         pending_verification_count: 1,
         durable_jobs: vec![details(
             "j-light",
             JobState::Running,
             Some(JobRecoveryVerdict::PendingVerification),
         )],
-        ..DataSyncJobStatusPanelVm::default()
+        ..PanelFixture::default()
     };
     let mut scene = Scene::with_vm(vm);
     scene.dark = false;
@@ -293,7 +332,7 @@ fn the_light_theme_mounts_the_same_tree() {
 }
 
 impl Scene {
-    fn with_vm(vm: DataSyncJobStatusPanelVm) -> Self {
+    fn with_vm(vm: PanelFixture) -> Self {
         Self {
             vm,
             dark: true,

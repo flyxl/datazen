@@ -8,7 +8,7 @@ pub(super) use dialogs::mount_dialogs;
 
 use datazen_ui_api::native_data_sync::Operation;
 use datazen_ui_api::native_migration_profiles::{SyncConflictPolicy, SyncOptions};
-use rune::{col, row, text, tok::Family, El, TextStyle, Tx};
+use rune::{El, TextStyle, Tx, col, row, text, tok::Family};
 
 use crate::{
     i18n::t,
@@ -312,12 +312,8 @@ fn copy_preview_sql(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
-    use crate::views::{
-        data_sync::{
-            DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DurableJobView,
-            JobRecoveryVerdict,
-        },
-        JobProgress,
+    use crate::views::data_sync::{
+        DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, JobRecoveryVerdict,
     };
     let native = &state.native_transfer;
     if native.tool != super::NativeTool::SyncPreview {
@@ -328,31 +324,11 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
     {
         return None;
     }
-    let durable_jobs = form
-        .active_job
-        .iter()
-        .filter(|job| job.state.is_active())
-        .chain(&native.sync_jobs)
-        .map(|receipt| DataSyncJobDetailsVm {
-            job: DurableJobView {
-                job_id: receipt.id.clone(),
-                kind: receipt.kind.clone(),
-                state: receipt.state,
-                cancel_requested: receipt.cancel_requested,
-                progress: JobProgress {
-                    committed: Some(receipt.committed),
-                    ..Default::default()
-                },
-            },
-            recovery_verdict: receipt.recovery_verdict,
-            state_version: receipt.state_version,
-            domain_counters: Vec::new(),
-        })
-        .collect();
     Some(
         DataSyncJobStatusPanel::<AppState>::new(DataSyncJobStatusPanelVm {
-            durable_jobs,
-            hydration_error: native.sync_jobs_error.clone(),
+            active_job: form.active_job.as_ref().filter(|job| job.state.is_active()),
+            durable_jobs: &native.sync_jobs,
+            hydration_error: native.sync_jobs_error.as_deref(),
             pending_verification_count: native
                 .sync_jobs
                 .iter()
@@ -363,16 +339,15 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
                 .iter()
                 .filter(|job| job.recovery_verdict == Some(JobRecoveryVerdict::NotExecuted))
                 .count(),
-            verifying_recovery_job: form.verifying_recovery_job().map(str::to_owned),
+            verifying_recovery_job: form.verifying_recovery_job(),
             cancelling_durable_job: form
                 .active_job
                 .as_ref()
                 .filter(|_| form.cancel_requested)
-                .map(|job| job.id.clone()),
-            ..Default::default()
+                .map(|job| job.id.as_str()),
         })
-        .on_verify_recovery(|state, details| {
-            state.verify_formal_sync_recovery(details.job.job_id, details.state_version);
+        .on_verify_recovery(|state, id, version| {
+            state.verify_formal_sync_recovery(id, version);
         })
         .on_cancel_job_tx(|state, id, tx| {
             if state
@@ -395,8 +370,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
 
 pub(super) fn result(state: &AppState, dark: bool) -> El {
     use crate::views::data_sync::{
-        data_sync_result_step::DataSyncResultStep,
-        mapping_view::CompareSummaryStats,
+        data_sync_result_step::DataSyncResultStep, mapping_view::CompareSummaryStats,
     };
     let result = state.native_transfer.formal_sync.result.as_ref();
     let initially_incompatible = state
@@ -458,15 +432,15 @@ fn result_counts(
     initially_incompatible: &[datazen_ui_api::native_data_sync::TablePair],
 ) -> Vec<String> {
     if result.remaining.is_none() {
-        let committed = result
-            .job
-            .as_ref()
-            .map_or(result.inserted + result.updated + result.deleted, |job| {
-                job.committed
-            });
+        use crate::components::migration::progress::CounterLabel;
+        let committed = result.job.as_ref().map_or_else(
+            || Some(result.inserted + result.updated + result.deleted),
+            |job| job.committed,
+        );
         return vec![format!(
-            "{}: {committed}",
-            t("migration.verdict.committedRows")
+            "{}: {}",
+            t("migration.verdict.committedRows"),
+            CounterLabel(committed)
         )];
     }
     let stats = result_summary_stats(result, initially_incompatible);
@@ -489,20 +463,27 @@ fn result_summary_stats(
 ) -> crate::views::data_sync::mapping_view::CompareSummaryStats {
     use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
-    let mut incompatible = initially_incompatible.to_vec();
     let Some(remaining) = &result.remaining else {
         return CompareSummaryStats {
-            incompatible: incompatible.len(),
+            incompatible: initially_incompatible.len(),
             ..Default::default()
         };
     };
-    let mut stats = CompareSummaryStats::default();
-    for pair in &remaining.incompatible {
-        if !incompatible.contains(pair) {
-            incompatible.push(pair.clone());
-        }
-    }
-    stats.incompatible = incompatible.len();
+    // Preserve existing initial counts (even duplicate initial entries).
+    // Only the first previously unseen remaining pair adds a count.
+    let mut stats = CompareSummaryStats {
+        incompatible: initially_incompatible.len()
+            + remaining
+                .incompatible
+                .iter()
+                .enumerate()
+                .filter(|(i, pair)| {
+                    !initially_incompatible.contains(pair)
+                        && !remaining.incompatible[..*i].contains(pair)
+                })
+                .count(),
+        ..Default::default()
+    };
     for table in &remaining.tables {
         stats.inserts += table.inserts;
         stats.updates += table.updates;
@@ -524,3 +505,7 @@ fn label(message: impl Into<String>, dark: bool) -> El {
         .color(colors(dark).fg_muted)
         .wrap()
 }
+
+#[cfg(test)]
+#[path = "wizard_sync/tests.rs"]
+mod tests;

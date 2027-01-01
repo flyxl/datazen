@@ -277,7 +277,9 @@ pub struct ApplyJobReceipt {
     pub id: String,
     pub kind: String,
     pub state: crate::JobState,
-    pub committed: u64,
+    /// A confirmed count in its native integer representation. Missing evidence
+    /// must remain distinct from a confirmed zero.
+    pub committed: Option<u64>,
     pub cancel_requested: bool,
     /// Terminal details carry the exact durable CAS version. Live progress
     /// alone does not claim a recovery snapshot.

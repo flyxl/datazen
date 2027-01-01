@@ -410,7 +410,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     }
     let receipt = ApplyJobReceipt {
         id: "restart-candidate".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
-        committed: 9_007_199_254_740_993, cancel_requested: false,
+        committed: Some(9_007_199_254_740_993), cancel_requested: false,
         state_version: Some(9_007_199_254_740_995),
         recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
         recovery_evidence: None,
@@ -487,7 +487,7 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
     s.native_transfer.target.install_import_catalog(None);
     s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![ApplyJobReceipt {
         id: "missing-endpoints".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
-        committed: 0, cancel_requested: false, state_version: Some(2),
+        committed: Some(0), cancel_requested: false, state_version: Some(2),
         recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
         recovery_evidence: None,
     }])));
@@ -510,7 +510,7 @@ fn sync_manual_review_after_verification_unavailable_is_not_reported_as_scope_ev
     s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
     let mut receipt = ApplyJobReceipt {
         id: "verification-unavailable".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
-        committed: 0, cancel_requested: false, state_version: Some(8),
+        committed: Some(0), cancel_requested: false, state_version: Some(8),
         recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
         recovery_evidence: None,
     };

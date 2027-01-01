@@ -16,11 +16,9 @@
 //!   renders `migrationJob.notExecutedJob`, `pendingVerification` renders
 //!   `migrationJob.pendingVerificationHint`, anything else (no recovery, or
 //!   the other three verdicts) falls through to the raw wire job state.
-//! * The committed count prefers the domain counters: the first
-//!   `domainResults.flatMap(counters)` entry with `code === 'committed'`
-//!   wins, and only a missing entry falls back to
-//!   `Number(job.progress.committed)` — the `??` fallback fires on
-//!   `undefined` only, never to rescue a `NaN` the counter itself produced.
+//! * The native Host resolves the first committed domain counter (including
+//!   zero), falling back to the progress count. This panel borrows that
+//!   authoritative receipt and preserves a missing count.
 //! * The verify-recovery button mounts only when the verdict is
 //!   `pendingVerification`; the cancel button mounts only while the job is
 //!   `queued` or `running`. Disabled states and label swaps mirror the
@@ -79,95 +77,46 @@ use crate::ui::prelude::*;
 use rune::ScrollSpec;
 
 use crate::components::migration::progress::CounterLabel;
-use crate::views::{JobProgress, JobState};
+use datazen_ui_api::native_data_sync::ApplyJobReceipt;
 
 pub use datazen_ui_api::native_data_sync::JobRecoveryVerdict;
-
-/// One entry of `domainResults.flatMap((result) => result.counters)` —
-/// the `(code, value)` pairs this panel flattens the domain results into.
-/// The other fields of `JobDomainResult` never reach this strip.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DomainCounter {
-    pub code: String,
-    pub value: u64,
-}
-
-/// The fields of `JobView` this panel reads, plus the recovery verdict and
-/// the flattened domain counters — the `Pick<JobDetails, 'job' |
-/// 'recoveryTargets' | 'domainResults' | 'recovery'>` projection React
-/// types as `DataSyncJobDetails`. `recoveryTargets` is part of the React
-/// type but never read by this component (the verify callback receives the
-/// whole details object and the window re-queries by itself), so it is not
-/// modelled here.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DataSyncJobDetailsVm {
-    pub job: DurableJobView,
-    /// `recovery?.verdict`, `None` when there is no receipt or the verdict
-    /// does not parse.
-    pub recovery_verdict: Option<JobRecoveryVerdict>,
-    /// Exact terminal receipt version selected by the rendered verify action.
-    pub state_version: Option<u64>,
-    /// `domainResults.flatMap((result) => result.counters)`.
-    pub domain_counters: Vec<DomainCounter>,
-}
-
-/// The `JobView` fields the strip renders.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DurableJobView {
-    pub job_id: String,
-    pub kind: String,
-    pub state: JobState,
-    pub cancel_requested: bool,
-    pub progress: JobProgress,
-}
 
 /// The per-row state label: the recovery verdict wins over the raw job
 /// state for the two verdicts React names, everything else (including no
 /// receipt) falls through to the wire state spelling.
-pub fn durable_job_state_label(details: &DataSyncJobDetailsVm) -> String {
+pub fn durable_job_state_label(details: &ApplyJobReceipt) -> String {
     match details.recovery_verdict {
         Some(JobRecoveryVerdict::NotExecuted) => t("migrationJob.notExecutedJob").to_owned(),
         Some(JobRecoveryVerdict::PendingVerification) => {
             t("migrationJob.pendingVerificationHint").to_owned()
         }
-        _ => details.job.state.as_str().to_owned(),
+        _ => details.state.as_str().to_owned(),
     }
 }
 
-/// The first committed domain counter wins; otherwise read the authoritative
-/// progress bucket. No receipt is distinct from a reported zero.
-pub fn committed_result(details: &DataSyncJobDetailsVm) -> Option<u64> {
-    details
-        .domain_counters
-        .iter()
-        .find(|counter| counter.code == "committed")
-        .map(|counter| counter.value)
-        .or(details.job.progress.committed)
-}
-
-/// The controlled state of the panel. Fields mirror the React props one to
-/// one; the two in-flight ids are props (controlled by the window), not
-/// local state, exactly as React receives them.
-#[derive(Clone, Debug, Default)]
-pub struct DataSyncJobStatusPanelVm {
+/// Borrow the same receipt and control state the wizard owns. A live receipt
+/// precedes the retained history, and the panel only renders the first five.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DataSyncJobStatusPanelVm<'a> {
     pub pending_verification_count: usize,
-    pub hydration_error: Option<String>,
+    pub hydration_error: Option<&'a str>,
     pub not_executed_count: usize,
-    pub durable_jobs: Vec<DataSyncJobDetailsVm>,
-    pub verifying_recovery_job: Option<String>,
-    pub cancelling_durable_job: Option<String>,
+    pub active_job: Option<&'a ApplyJobReceipt>,
+    pub durable_jobs: &'a [ApplyJobReceipt],
+    pub verifying_recovery_job: Option<&'a str>,
+    pub cancelling_durable_job: Option<&'a str>,
 }
 
 /// The status strip builder. `S` is the host state that owns the
 /// verify-recovery and cancel actions.
-pub struct DataSyncJobStatusPanel<S: 'static> {
-    vm: DataSyncJobStatusPanelVm,
-    on_verify_recovery: Option<Rc<dyn Fn(&mut S, DataSyncJobDetailsVm)>>,
+pub struct DataSyncJobStatusPanel<'a, S: 'static> {
+    vm: DataSyncJobStatusPanelVm<'a>,
+    on_verify_recovery: Option<Rc<dyn Fn(&mut S, String, Option<u64>)>>,
     on_cancel_job: Option<Rc<dyn Fn(&mut S, String, &mut Tx)>>,
 }
 
-impl<S: 'static> DataSyncJobStatusPanel<S> {
-    pub fn new(vm: DataSyncJobStatusPanelVm) -> Self {
+impl<'a, S: 'static> DataSyncJobStatusPanel<'a, S> {
+    pub fn new(vm: DataSyncJobStatusPanelVm<'a>) -> Self {
         Self {
             vm,
             on_verify_recovery: None,
@@ -175,13 +124,9 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         }
     }
 
-    /// React `onVerifyRecovery(details)`: the whole details projection
-    /// travels back to the host (the window re-queries the durable job by
-    /// itself).
-    pub fn on_verify_recovery(
-        mut self,
-        f: impl Fn(&mut S, DataSyncJobDetailsVm) + 'static,
-    ) -> Self {
+    /// The selected exact job id and durable CAS version are the only input
+    /// needed by the actual recovery action, which re-queries the receipt.
+    pub fn on_verify_recovery(mut self, f: impl Fn(&mut S, String, Option<u64>) + 'static) -> Self {
         self.on_verify_recovery = Some(Rc::new(f));
         self
     }
@@ -208,7 +153,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         });
         // React's truthiness: a present-but-empty error string is falsy
         // and renders nothing, exactly like `null`.
-        if let Some(error) = vm.hydration_error.as_deref().filter(|e| !e.is_empty()) {
+        if let Some(error) = vm.hydration_error.filter(|e| !e.is_empty()) {
             root = root.child(banner(&k, "data-sync-hydration-error", error));
         }
         root.push_if(vm.not_executed_count > 0, || {
@@ -218,7 +163,10 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                 t("migrationJob.notExecutedHint"),
             )
         });
-        root.push_if(!vm.durable_jobs.is_empty(), || self.job_history(&k));
+        root.push_if(
+            vm.active_job.is_some() || !vm.durable_jobs.is_empty(),
+            || self.job_history(&k),
+        );
         root
     }
 
@@ -233,7 +181,13 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
             .pt(8.0)
             .pb(9.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
-        for details in self.vm.durable_jobs.iter().take(5) {
+        for details in self
+            .vm
+            .active_job
+            .into_iter()
+            .chain(self.vm.durable_jobs)
+            .take(5)
+        {
             history = history.child(self.job_row(k, details));
         }
         history
@@ -242,15 +196,15 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// One history row: `flex items-center justify-between gap-3 py-0.5`
     /// with the kind, the state label, the committed count, and at most
     /// the verify-recovery and cancel buttons.
-    fn job_row(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> El {
-        let base = format!("data-sync-durable-job-{}", details.job.job_id);
+    fn job_row(&self, k: &Kit, details: &ApplyJobReceipt) -> El {
+        let base = format!("data-sync-durable-job-{}", details.id);
         let mut row_el = layout::flexible_row(base.clone())
             .items_center()
             .justify_between()
             .gap(12.0)
             .py(2.0)
             .child(
-                k.muted_text(details.job.kind.clone(), crate::ui::typography::SMALL)
+                k.muted_text(details.kind.clone(), crate::ui::typography::SMALL)
                     .key(format!("{base}-kind")),
             )
             .child(
@@ -268,7 +222,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                     format!(
                         "{}: {}",
                         t("migration.verdict.committedRows"),
-                        CounterLabel(committed_result(details))
+                        CounterLabel(details.committed)
                     ),
                     crate::ui::typography::SMALL,
                 )
@@ -285,12 +239,11 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// The verify-recovery button: only a `pendingVerification` verdict
     /// mounts it; disabled while this job's verify is in flight, with the
     /// label swapping to `migrationJob.verifyingRecovery`.
-    fn verify_recovery_button(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> Option<El> {
+    fn verify_recovery_button(&self, k: &Kit, details: &ApplyJobReceipt) -> Option<El> {
         if details.recovery_verdict != Some(JobRecoveryVerdict::PendingVerification) {
             return None;
         }
-        let verifying =
-            self.vm.verifying_recovery_job.as_deref() == Some(details.job.job_id.as_str());
+        let verifying = self.vm.verifying_recovery_job == Some(details.id.as_str());
         let label = if verifying {
             t("migrationJob.verifyingRecovery")
         } else {
@@ -298,24 +251,26 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         };
         let mut button = button::small(label, ButtonVariant::Ghost).disabled(verifying);
         if !verifying {
-            button = button.on_optional_press_with(&self.on_verify_recovery, &details);
+            if let Some(on_verify) = &self.on_verify_recovery {
+                let id = details.id.clone();
+                let version = details.state_version;
+                let on_verify = on_verify.clone();
+                button = button.on_press(move |s: &mut S| on_verify(s, id.clone(), version));
+            }
         }
-        Some(button.build_keyed(
-            k,
-            format!("data-sync-verify-recovery-{}", details.job.job_id),
-        ))
+        Some(button.build_keyed(k, format!("data-sync-verify-recovery-{}", details.id)))
     }
 
     /// The cancel button: only a `queued` or `running` job mounts it;
     /// disabled while a cancel was requested (backend flag or in-flight
     /// local cancel), with the label swapping to
     /// `migrationJob.cancellingJob`.
-    fn cancel_button(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> Option<El> {
-        if !details.job.state.is_active() {
+    fn cancel_button(&self, k: &Kit, details: &ApplyJobReceipt) -> Option<El> {
+        if !details.state.is_active() {
             return None;
         }
-        let cancelling = details.job.cancel_requested
-            || self.vm.cancelling_durable_job.as_deref() == Some(details.job.job_id.as_str());
+        let cancelling =
+            details.cancel_requested || self.vm.cancelling_durable_job == Some(details.id.as_str());
         let label = if cancelling {
             t("migrationJob.cancellingJob")
         } else {
@@ -324,13 +279,13 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         let mut button = button::small(label, ButtonVariant::Ghost).disabled(cancelling);
         if !cancelling {
             if let Some(on_cancel) = &self.on_cancel_job {
-                let job_id = details.job.job_id.clone();
+                let job_id = details.id.clone();
                 let on_cancel = on_cancel.clone();
                 button = button
                     .on_press(move |s: &mut S, tx: &mut rune::Tx| on_cancel(s, job_id.clone(), tx));
             }
         }
-        Some(button.build_keyed(k, format!("data-sync-cancel-job-{}", details.job.job_id)))
+        Some(button.build_keyed(k, format!("data-sync-cancel-job-{}", details.id)))
     }
 }
 

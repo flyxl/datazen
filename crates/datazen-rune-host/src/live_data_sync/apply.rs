@@ -638,7 +638,7 @@ pub(super) fn terminal_receipt(details: &JobDetails) -> Option<ApplyJobReceipt> 
         .flat_map(|result| &result.counters)
         .find(|counter| counter.code == "committed")
     {
-        receipt.committed = counter.value.0;
+        receipt.committed = Some(counter.value.0);
     }
     Some(receipt)
 }
@@ -656,7 +656,7 @@ pub(super) fn job_receipt(job: &datazen::jobs::domain::job::JobView) -> ApplyJob
         id: job.job_id.as_str().to_owned(),
         kind: job.kind.clone(),
         state,
-        committed: job.progress.committed.0,
+        committed: Some(job.progress.committed.0),
         cancel_requested: job.cancel_requested,
         state_version: None,
         recovery_verdict: None,
@@ -767,3 +767,7 @@ fn history_record(
 #[cfg(test)]
 #[path = "apply/selection_tests.rs"]
 mod selection_tests;
+
+#[cfg(test)]
+#[path = "apply/receipt_tests.rs"]
+mod receipt_tests;
