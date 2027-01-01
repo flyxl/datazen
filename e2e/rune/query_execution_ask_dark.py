@@ -1,4 +1,4 @@
-"""Verify Native Dark Ask execution scope against isolated SQLite."""
+"""Verify Native Ask execution scope against isolated SQLite; Dark by default."""
 
 import argparse
 import json
@@ -12,11 +12,13 @@ from scenarios import fixture, tap, visible
 
 
 class QueryExecutionAskDarkJourney(native.NativeJourneys):
+    theme = "dark"
+
     def prepare_ask(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(
             json.dumps({
-                "ui": {"language": "zh-CN", "themeMode": "dark"},
+                "ui": {"language": "zh-CN", "themeMode": self.theme},
                 "safeMode": False,
             }),
             encoding="utf-8",
@@ -47,7 +49,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         entire = self._settled_rect(tree, "execution-strategy-run-entire")
         cancel = self._settled_rect(tree, "execution-strategy-cancel")
         print(
-            f"R28 Native Dark {width}x{height}: "
+            f"R28 Native {self.theme.capitalize()} {width}x{height}: "
             + json.dumps({"dialog": modal, "current": current, "entire": entire, "cancel": cancel})
         )
         self.assertLess(current[1], entire[1], "Current must precede Entire in the option stack")
@@ -70,19 +72,19 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         self.prepare_ask()
         marker = "r28_native_cancel"
         sql = f"SELECT 9101 AS {marker}_first;\nSELECT 9102 AS {marker}_current;"
-        opened = self.replay(self.open_script(sql), until=9.5, size="960x640", theme="dark")
+        opened = self.replay(self.open_script(sql), until=9.5, size="960x640", theme=self.theme)
         self.expect_rendered(opened, key="execution-strategy-ask-modal")
         self.expect_rendered(opened, key="execution-strategy-run-current-preview", text=f"SELECT 9102 AS {marker}_current")
         self.expect_rendered(opened, key="execution-strategy-run-entire-preview", text=sql)
         self.assert_modal_geometry(opened, 960, 640)
 
-        narrow = self.replay(self.open_script(sql), until=9.5, size="700x560", theme="dark")
+        narrow = self.replay(self.open_script(sql), until=9.5, size="700x560", theme=self.theme)
         self.expect_rendered(narrow, key="execution-strategy-ask-modal")
         self.assert_modal_geometry(narrow, 700, 560)
 
         escaped = self.replay(
             [*self.open_script(sql), key(9.7, "Escape")], until=10.2,
-            size="960x640", theme="dark",
+            size="960x640", theme=self.theme,
         )
         self.assertFalse(visible(escaped, key="execution-strategy-ask-modal"))
         self.assert_run_focus(escaped)
@@ -90,7 +92,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
 
         cancelled = self.replay(
             [*self.open_script(sql), tap(9.7, "execution-strategy-cancel")], until=10.2,
-            size="960x640", theme="dark",
+            size="960x640", theme=self.theme,
         )
         self.assertFalse(visible(cancelled, key="execution-strategy-ask-modal"))
         self.assert_run_focus(cancelled)
@@ -102,7 +104,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         sql = f"SELECT 9201 AS {marker}_first;\nSELECT 9202 AS {marker}_current;"
         tree = self.replay(
             [*self.open_script(sql), key(9.2, "Tab"), key(9.6, "Enter")],
-            until=14.0, size="960x640", theme="dark",
+            until=14.0, size="960x640", theme=self.theme,
         )
         self.expect_rendered(tree, key="query-result-statement")
         records = self.history()
@@ -117,7 +119,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         sql = f"SELECT 9301 AS {marker}_first; SELECT 9302 AS {marker}_second;"
         tree = self.replay(
             [*self.open_script(sql), tap(9.7, "execution-strategy-run-entire")],
-            until=14.0, size="960x640", theme="dark",
+            until=14.0, size="960x640", theme=self.theme,
         )
         self.expect_rendered(tree, key="query-result-tab-1")
         self.expect_rendered(tree, key="query-result-tab-2")
@@ -136,7 +138,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         sql = f"SELECT 9401 AS {marker}_first; SELECT * FROM {missing};"
         tree = self.replay(
             [*self.open_script(sql), tap(9.7, "execution-strategy-run-entire")],
-            until=14.0, size="960x640", theme="dark",
+            until=14.0, size="960x640", theme=self.theme,
         )
         self.expect_rendered(tree, key="query-error-message")
         message = next(
@@ -153,7 +155,7 @@ class QueryExecutionAskDarkJourney(native.NativeJourneys):
         self.prepare_ask()
         marker = "r28_native_single"
         sql = f"SELECT 9501 AS {marker};"
-        tree = self.replay(self.open_script(sql), until=13.0, size="960x640", theme="dark")
+        tree = self.replay(self.open_script(sql), until=13.0, size="960x640", theme=self.theme)
         self.assertFalse(visible(tree, key="execution-strategy-ask-modal"))
         self.expect_rendered(tree, key="query-result-statement")
         records = self.history()
@@ -166,8 +168,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--theme", choices=("dark", "light"), default="dark")
     args = parser.parse_args()
     native.BINARY = args.binary.resolve(strict=True)
+    QueryExecutionAskDarkJourney.theme = args.theme
     native.ARTIFACTS = args.artifacts.resolve() if args.artifacts else None
     if native.ARTIFACTS:
         native.ARTIFACTS.mkdir(parents=True, exist_ok=True)
