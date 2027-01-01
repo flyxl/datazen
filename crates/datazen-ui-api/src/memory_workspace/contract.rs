@@ -43,8 +43,6 @@ pub trait WorkspaceApi {
     /// One job's progress snapshot, if the job exists. The memory port
     /// advances the job one step per read.
     fn job_progress(&mut self, job: u64) -> Option<ProgressSnapshot>;
-    /// Start a backup of the connected database.
-    fn start_backup(&mut self) -> Result<u64, String>;
     /// D1: the two endpoints of a sync. Unknown endpoints, or the same endpoint
     /// twice, are refused.
     fn sync_endpoints(&mut self, source: &str, target: &str) -> Result<(), String>;
@@ -79,8 +77,6 @@ pub trait WorkspaceApi {
     /// W7: run a workflow; every step reports name, success and one summary
     /// line. The memory port fails steps that apply anything.
     fn run_workflow(&mut self, name: &str) -> Result<Vec<WorkflowStepResult>, String>;
-    /// Stop a running job. A stopped job reports "stopped" from then on.
-    fn stop_job(&mut self, job: u64) -> Result<(), String>;
     /// Apply a DDL script to the table. The port records what it applied; a
     /// failure changes nothing.
     fn apply_ddl(&mut self, table: &str, sql: &str) -> Result<(), String>;

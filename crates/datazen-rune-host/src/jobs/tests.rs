@@ -131,3 +131,28 @@ fn settings_export_never_replaces_or_leaks_staging_after_a_late_collision() {
     );
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn host_job_stop_is_idempotent_and_keeps_its_real_terminal_snapshot() {
+    let jobs = HostJobs::new();
+    assert!(jobs.progress(999).is_none());
+    assert_eq!(jobs.stop(999), Err("no job 999".into()));
+
+    let (id, job) = jobs.begin_file_job("backing up the fixture".into());
+    let initial = jobs.progress(id).unwrap();
+    assert_eq!(initial.status, "running");
+    assert!(initial
+        .log
+        .iter()
+        .any(|line| line == "backing up the fixture"));
+    job.progress(50, "backup fixture progress".into()).unwrap();
+    jobs.stop(id).unwrap();
+    let stopped = jobs.progress(id).unwrap();
+    assert_eq!(stopped.status, "stopped");
+    assert_eq!(stopped.log.last().map(String::as_str), Some("stopped"));
+    assert!(job.progress(90, "late progress".into()).is_err());
+    // Real HostJobs deliberately treats a second stop as idempotent,
+    // unlike the deleted memory-only backup simulation.
+    jobs.stop(id).unwrap();
+    assert_eq!(jobs.progress(id), Some(stopped));
+}

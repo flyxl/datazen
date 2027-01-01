@@ -194,9 +194,6 @@ impl WorkspaceApi for MemoryWorkspace {
             log: entry.log.clone(),
             backup_progress: None,
         };
-        if entry.stopped {
-            return Some(snapshot("stopped", 100, entry));
-        }
         entry.reads += 1;
         match entry.reads {
             1 => Some(snapshot("running", 0, entry)),
@@ -426,35 +423,6 @@ impl WorkspaceApi for MemoryWorkspace {
             .filter(|(_, stored)| !(connection == "replica" && stored.schema == "analytics"))
             .map(|(name, _)| name.clone())
             .collect()
-    }
-
-    fn start_backup(&mut self) -> Result<u64, String> {
-        if self.session.is_none() {
-            return Err("not connected".into());
-        }
-        Ok(self.queue_job(
-            "backup".into(),
-            "the database".into(),
-            "backing up the database".into(),
-            None,
-        ))
-    }
-
-    fn stop_job(&mut self, job: u64) -> Result<(), String> {
-        let entry = self
-            .jobs
-            .iter_mut()
-            .find(|running| running.job == job)
-            .ok_or_else(|| format!("no job {job}"))?;
-        if entry.stopped {
-            return Err("the job is already stopped".into());
-        }
-        if entry.reads >= 3 {
-            return Err("the job already finished".into());
-        }
-        entry.stopped = true;
-        entry.log.push("stopped by the user".into());
-        Ok(())
     }
 
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {

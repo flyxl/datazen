@@ -17,7 +17,6 @@ struct MemoryJob {
     format: String,
     range: String,
     reads: u32,
-    stopped: bool,
     log: Vec<String>,
     /// The error line a failing job reports; None means the job succeeds.
     fail_line: Option<String>,
@@ -87,7 +86,6 @@ impl MemoryWorkspace {
             format,
             range,
             reads: 0,
-            stopped: false,
             log: vec!["queued".to_owned(), detail],
             fail_line,
         });

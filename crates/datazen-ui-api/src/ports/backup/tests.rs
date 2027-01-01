@@ -51,3 +51,24 @@ fn backup_port_root_contracts_keep_the_same_profile_session_and_job_types() {
         crate::BackupDumpPhase::Writing
     );
 }
+
+#[test]
+fn unsupported_backup_port_does_not_create_or_stop_a_fake_job() {
+    let mut adapter = crate::UnimplementedAdapter;
+    let source = NativeBackupSource {
+        connection_id: "missing-live-source".into(),
+        database: "main".into(),
+        session_generation: 1,
+    };
+    assert!(!adapter.supports_native_backup());
+    assert!(adapter.native_backup_source().is_none());
+    assert_eq!(
+        adapter.start_native_backup(&source, std::path::Path::new("unused.sql")),
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    );
+    assert!(adapter.host_job_progress(1).is_none());
+    assert_eq!(
+        adapter.stop_host_job(1),
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    );
+}

@@ -58,31 +58,6 @@ fn a_progress_snapshot_advances_and_failures_show_their_error_line() {
 }
 
 #[test]
-fn a_backup_stops_and_reports_stopped() {
-    let mut workspace = MemoryWorkspace::new();
-    assert!(workspace.start_backup().is_err(), "no session, no backup");
-    workspace.connect("local").unwrap();
-    let job = workspace.start_backup().unwrap();
-    let first = workspace.job_progress(job).unwrap();
-    assert_eq!(first.status, "running");
-    assert_eq!(first.log[1], "backing up the database");
-
-    workspace.job_progress(job).unwrap();
-    workspace.stop_job(job).unwrap();
-    let stopped = workspace.job_progress(job).unwrap();
-    assert_eq!(stopped.status, "stopped", "a stopped job reports stopped");
-    assert!(stopped.log.last() == Some(&"stopped by the user".to_owned()));
-    let settled = workspace.job_progress(job).unwrap();
-    assert_eq!(settled, stopped, "stopped stays settled");
-
-    assert!(
-        workspace.stop_job(job).is_err(),
-        "stopping twice is refused"
-    );
-    assert!(workspace.stop_job(999).is_err());
-}
-
-#[test]
 fn sync_endpoints_refuse_the_same_connection_twice() {
     let mut workspace = MemoryWorkspace::new();
     assert!(

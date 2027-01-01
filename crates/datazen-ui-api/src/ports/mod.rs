@@ -87,8 +87,8 @@ pub trait DesktopAdapter:
         None
     }
 
-    /// Ask a host job to stop (N11). A finished job answers Ok; the memory
-    /// port's stop stays the fallback path's.
+    /// Ask the owning host job to stop (N11). A finished job answers Ok;
+    /// an adapter without this capability refuses rather than faking a job.
     fn stop_host_job(&self, _job: u64) -> Result<(), String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
