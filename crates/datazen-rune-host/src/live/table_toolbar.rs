@@ -1,6 +1,6 @@
 //! Live table toolbar operations. Database reads and profile IO stay off the UI thread.
 
-use super::{bound_structure, LiveSession};
+use super::{bound_structure, table_filters, LiveSession};
 use crate::ai_profiles::NativeAiProfileStore;
 use datazen::named_views::{
     NamedView as Record, NamedViewError, NamedViewIdMinter, NamedViewRepository, NamedViewScope,
@@ -123,7 +123,7 @@ pub(super) fn smart_filter(
                 if !still_current(&session, &target) {
                     return Err(STALE.into());
                 }
-                translate(filters).map_err(|_| FAILED.into())
+                table_filters::into_ui_conditions(filters).map_err(|_| FAILED.into())
             })
             .await
             .unwrap_or_else(|_| Err("The model timed out. Try again.".into()))

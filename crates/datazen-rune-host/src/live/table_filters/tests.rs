@@ -119,3 +119,106 @@ fn all_22_operators_and_both_connectors_keep_their_wire_identity() {
         serde_json::to_value(legacy).unwrap()
     );
 }
+
+#[test]
+fn smart_filter_projection_preserves_the_old_condition_wire() {
+    use datazen_driver_api::filters::{
+        FilterConnector, DIALECT_FILTER_OPERATORS, SHARED_FILTER_OPERATORS,
+    };
+
+    let values = [
+        Value::Null,
+        Value::Json(serde_json::Value::Null),
+        Value::Bool(false),
+        Value::Integer(i64::MIN),
+        Value::Integer(i64::MAX),
+        Value::Float(-0.0),
+        Value::Float(f64::INFINITY),
+        Value::Float(f64::NAN),
+        Value::String(String::new()),
+        Value::String("123456789012345678901.230000".into()),
+        Value::Timestamp("2027-01-01T17:30:00.123456789+05:30".into()),
+        Value::Bytes(vec![65, 67]),
+        Value::Json(json!([65, 67])),
+        Value::Json(json!({
+            "max": u64::MAX,
+            "marker": {"$datazenType": "bytes", "encoding": "hex", "value": "4143"},
+            "nested": [null, "雪", {"exact": "0.0012300000"}]
+        })),
+    ];
+    for &operator in SHARED_FILTER_OPERATORS
+        .iter()
+        .chain(DIALECT_FILTER_OPERATORS)
+    {
+        for connector in [None, Some(FilterConnector::And), Some(FilterConnector::Or)] {
+            let filters = values
+                .iter()
+                .cloned()
+                .map(|value| FilterCondition {
+                    column: "a.b 雪".into(),
+                    operator,
+                    value,
+                    connector,
+                })
+                .collect::<Vec<_>>();
+            let old: Vec<UiFilterCondition> =
+                serde_json::from_value(serde_json::to_value(&filters).unwrap()).unwrap();
+            let new = into_ui_conditions(filters).unwrap();
+            assert_eq!(new, old);
+            assert_eq!(
+                serde_json::to_string(&new).unwrap(),
+                serde_json::to_string(&old).unwrap()
+            );
+            assert!(new[0].value.is_none() && new[1].value.is_none());
+            assert_eq!(
+                new[12].value, new[11].value,
+                "legacy operands retain one JSON spelling"
+            );
+            assert_eq!(
+                new[13].value.as_ref().unwrap()["max"].as_u64(),
+                Some(u64::MAX)
+            );
+        }
+    }
+}
+
+#[test]
+fn smart_filter_projection_keeps_the_original_text_allocations() {
+    let column = "customer name 雪".to_owned();
+    let raw = "2027-01-01T12:00:00.123Z".to_owned();
+    let document = json!({"raw": "already owned nested value"});
+    let allocations = [
+        column.as_ptr() as usize,
+        raw.as_ptr() as usize,
+        document["raw"].as_str().unwrap().as_ptr() as usize,
+    ];
+    let mut projected = into_ui_conditions(vec![
+        FilterCondition {
+            column,
+            operator: FilterOperator::Gt,
+            value: Value::Timestamp(raw),
+            connector: None,
+        },
+        FilterCondition {
+            column: "details".into(),
+            operator: FilterOperator::JsonContains,
+            value: Value::Json(document),
+            connector: None,
+        },
+    ])
+    .unwrap()
+    .into_iter();
+    let timestamp = projected.next().unwrap();
+    let doc = projected.next().unwrap();
+    assert_eq!(
+        [
+            timestamp.column.as_ptr() as usize,
+            timestamp.value.as_ref().unwrap().as_str().unwrap().as_ptr() as usize,
+            doc.value.as_ref().unwrap()["raw"]
+                .as_str()
+                .unwrap()
+                .as_ptr() as usize,
+        ],
+        allocations
+    );
+}
