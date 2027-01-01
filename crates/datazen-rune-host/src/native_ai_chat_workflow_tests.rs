@@ -131,7 +131,7 @@ fn agent_runs_only_the_selected_workflow_on_the_attached_sqlite_target() {
     });
     assert!(succeeded, "Native Agent workflow turn failed: {response}");
     assert!(response.contains("Workflow completed."));
-    provider.join().expect("loopback workflow provider exits");
+    let tool_report = provider.join().expect("loopback workflow provider exits");
 
     let history = adapter
         .workflow_history
@@ -139,6 +139,24 @@ fn agent_runs_only_the_selected_workflow_on_the_attached_sqlite_target() {
         .expect("read isolated workflow history");
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].workflow_id, "fixture");
+
+    let path = fixture.path().join("workflow-run-history.json");
+    let original = std::fs::read(&path).expect("persisted real workflow report");
+    let reopened = crate::workflow_run_history::FileWorkflowRunHistory::open(&path);
+    let record = reopened.get(&history[0].id).unwrap().unwrap();
+    let step = &record.result.steps[0];
+    assert_eq!(tool_report["success"], record.result.success);
+    assert_eq!(tool_report["finalOutput"], record.result.final_output);
+    assert_eq!(
+        tool_report["steps"][0]["result"],
+        *step.result.as_ref().unwrap()
+    );
+    assert_eq!(tool_report["steps"][0]["status"], "success");
+    assert_eq!(
+        tool_report["steps"][0]["sqlExecuted"].as_str(),
+        step.sql_executed.as_deref()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), original);
 }
 
 #[test]
@@ -550,7 +568,7 @@ fn workflow_definition() -> WorkflowDefinition {
     }
 }
 
-fn mock_workflow_provider() -> (String, thread::JoinHandle<()>) {
+fn mock_workflow_provider() -> (String, thread::JoinHandle<serde_json::Value>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("loopback provider listener");
     let endpoint = format!(
         "http://{}/v1",
@@ -560,6 +578,7 @@ fn mock_workflow_provider() -> (String, thread::JoinHandle<()>) {
         .set_nonblocking(true)
         .expect("nonblocking provider listener");
     let provider = thread::spawn(move || {
+        let mut result = None;
         for index in 0..2 {
             let mut stream = until(|| match listener.accept() {
                 Ok((stream, _)) => Some(stream),
@@ -580,14 +599,15 @@ fn mock_workflow_provider() -> (String, thread::JoinHandle<()>) {
                     "function": {"name": "workflow_fixture", "arguments": "{}"}
                 }]})
             } else {
-                assert!(completion["messages"]
+                let content = completion["messages"]
                     .as_array()
                     .expect("tool messages")
                     .iter()
-                    .any(|message| message["role"] == "tool"
-                        && message["content"]
-                            .as_str()
-                            .is_some_and(|content| content.contains("native-workflow-marker"))));
+                    .filter(|message| message["role"] == "tool")
+                    .filter_map(|message| message["content"].as_str())
+                    .find(|content| content.contains("native-workflow-marker"))
+                    .expect("the existing bridge wire contains the real SQLite result");
+                result = Some(serde_json::from_str(content).expect("small untruncated Core report"));
                 json!({"content": "Workflow completed."})
             };
             let finish = if index == 0 { "tool_calls" } else { "stop" };
@@ -604,6 +624,7 @@ fn mock_workflow_provider() -> (String, thread::JoinHandle<()>) {
             )
             .expect("workflow provider response");
         }
+        result.expect("loopback provider received the original tool result")
     });
     (endpoint, provider)
 }

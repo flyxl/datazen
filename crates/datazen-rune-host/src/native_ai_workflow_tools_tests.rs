@@ -198,3 +198,75 @@ async fn approval_reuses_native_dialog_with_redacted_exact_workflow_plan() {
         BridgeToolDecision::Allow
     );
 }
+
+#[test]
+fn one_native_projection_moves_the_core_rows_after_encoding_the_original_wire() {
+    use crate::live::share_native_workflow_report;
+    use datazen::workflow::domain::model::{
+        StepExecutionResult, StepStatus, WorkflowExecutionResult,
+    };
+    use datazen_ui_api::StepStatus as NativeStatus;
+
+    let source = WorkflowExecutionResult {
+        success: false,
+        final_output: "fixture output".into(),
+        steps: [
+            StepStatus::Success,
+            StepStatus::Failed,
+            StepStatus::Skipped,
+            StepStatus::TimedOut,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, status)| StepExecutionResult {
+            step_id: format!("step-{index}"),
+            step_type: "query".into(),
+            status,
+            result: (index == 0)
+                .then(|| json!({"rows": [[9007199254740993u64, "合成", "", null]]})),
+            execution_time_ms: 4,
+            error: (index == 1).then(|| "fixture failure".to_owned()),
+            connection_name: (index == 0).then(|| "isolated SQLite".to_owned()),
+            sql_executed: Some("SELECT n, label, empty, missing FROM fixture".into()),
+        })
+        .collect(),
+        total_time_ms: 16,
+        error: Some("fixture failure".into()),
+    };
+    let encoded = serde_json::to_string(&source).unwrap();
+    let rows = source.steps[0].result.as_ref().unwrap()["rows"]
+        .as_array()
+        .unwrap()
+        .as_ptr();
+    let native = share_native_workflow_report(source);
+    assert_eq!(
+        native.steps[0].result.as_ref().unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .as_ptr(),
+        rows
+    );
+    assert_eq!(
+        native
+            .steps
+            .iter()
+            .map(|step| step.status)
+            .collect::<Vec<_>>(),
+        [
+            NativeStatus::Success,
+            NativeStatus::Failed,
+            NativeStatus::Skipped,
+            NativeStatus::TimedOut
+        ],
+    );
+    let sent: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(sent["finalOutput"], native.final_output);
+    assert_eq!(
+        sent["steps"][0]["result"],
+        *native.steps[0].result.as_ref().unwrap()
+    );
+    assert_eq!(
+        sent["steps"][1]["error"].as_str(),
+        native.steps[1].error.as_deref()
+    );
+}

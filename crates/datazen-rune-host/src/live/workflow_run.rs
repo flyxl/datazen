@@ -9,7 +9,7 @@ use std::{
 use datazen::connection::domain::ConnectionRepository;
 use datazen::workflow::{
     application::registry::WorkflowRegistry,
-    domain::model::{StepStatus, WorkflowVisibility},
+    domain::model::{StepStatus, WorkflowExecutionResult as CoreWorkflowResult, WorkflowVisibility},
     engine::executor::WorkflowExecutor,
 };
 use datazen_ui_api::{
@@ -67,6 +67,38 @@ fn legacy_summary(step: &StepExecutionResult) -> WorkflowStepResult {
             (None, None) => format!("{:?}", step.status),
         },
     }
+}
+
+/// Move the Core payload into the single immutable UI/history report.
+pub(crate) fn share_native_workflow_report(
+    result: CoreWorkflowResult,
+) -> Arc<WorkflowExecutionResult> {
+    let steps = result
+        .steps
+        .into_iter()
+        .map(|step| StepExecutionResult {
+            step_id: step.step_id,
+            step_type: step.step_type,
+            status: match step.status {
+                StepStatus::Success => UiStatus::Success,
+                StepStatus::Failed => UiStatus::Failed,
+                StepStatus::Skipped => UiStatus::Skipped,
+                StepStatus::TimedOut => UiStatus::TimedOut,
+            },
+            result: step.result,
+            execution_time_ms: step.execution_time_ms,
+            error: step.error,
+            connection_name: step.connection_name,
+            sql_executed: step.sql_executed,
+        })
+        .collect();
+    Arc::new(WorkflowExecutionResult {
+        success: result.success,
+        final_output: result.final_output,
+        steps,
+        total_time_ms: result.total_time_ms,
+        error: result.error,
+    })
 }
 
 /// Run the Core workflow once against the live session and persist its original report.
@@ -140,32 +172,7 @@ pub(super) async fn run_workflow_engine(
         &serde_json::Value::Object(bindings),
     )
     .await?;
-    let steps = result
-        .steps
-        .into_iter()
-        .map(|step| StepExecutionResult {
-            step_id: step.step_id,
-            step_type: step.step_type,
-            status: match step.status {
-                StepStatus::Success => UiStatus::Success,
-                StepStatus::Failed => UiStatus::Failed,
-                StepStatus::Skipped => UiStatus::Skipped,
-                StepStatus::TimedOut => UiStatus::TimedOut,
-            },
-            result: step.result,
-            execution_time_ms: step.execution_time_ms,
-            error: step.error,
-            connection_name: step.connection_name,
-            sql_executed: step.sql_executed,
-        })
-        .collect();
-    let report = Arc::new(WorkflowExecutionResult {
-        success: result.success,
-        final_output: result.final_output,
-        steps,
-        total_time_ms: result.total_time_ms,
-        error: result.error,
-    });
+    let report = share_native_workflow_report(result);
     // The SQL may already have committed. Don't turn a history write failure
     // into a retryable operation failure or run the workflow twice.
     let workflow_id = definition.id;

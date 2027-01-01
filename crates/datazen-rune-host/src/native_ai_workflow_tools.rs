@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::live::workflow_host;
+use crate::live::{share_native_workflow_report, workflow_host};
 use datazen::ai::application::tool_bridge::{
     parse_and_validate_arguments, parse_bridge_tool, truncate_bridge_result, workflow_input_schema,
     workflow_is_read_only, workflow_tool_definition, BridgeToolDecision, WORKFLOW_TOOL_PREFIX,
@@ -16,7 +16,7 @@ use datazen::workflow::domain::error::WorkflowError;
 use datazen::workflow::domain::model::{ErrorHandlingConfig, WorkflowDefinition, WorkflowStep};
 use datazen::workflow::engine::executor::{WorkflowExecuteOptions, WorkflowExecutor};
 use datazen_driver_api::CommandResult;
-use datazen_ui_api::{NativeQueryDatabase, WorkflowExecutionResult as UiWorkflowResult};
+use datazen_ui_api::NativeQueryDatabase;
 use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -210,17 +210,19 @@ pub(super) async fn execute(
         Err(_) => return "Error: the selected workflow failed".into(),
     };
 
-    let history_result = to_ui_workflow_result(&result);
+    // The AI bridge keeps its original Core wire shape. Once encoded, the
+    // same owned result can move into the history DTO without copying rows.
+    let response = serde_json::to_string(&result)
+        .map(|encoded| truncate_bridge_result(&encoded))
+        .unwrap_or_else(|_| "Error: workflow result could not be encoded".into());
     if let Err(error) = turn.host.workflow_history_for_ai_tools().record(
         current.id.clone(),
         current.name.clone(),
-        Arc::new(history_result),
+        share_native_workflow_report(result),
     ) {
         tracing::warn!(workflow_id = %current.id, "Could not store Native AI workflow run history: {error}");
     }
-    serde_json::to_string(&result)
-        .map(|encoded| truncate_bridge_result(&encoded))
-        .unwrap_or_else(|_| "Error: workflow result could not be encoded".into())
+    response
 }
 
 async fn resolve_enabled_workflow(
@@ -466,44 +468,6 @@ fn same_definition(left: &WorkflowDefinition, right: &WorkflowDefinition) -> boo
     match (serde_json::to_value(left), serde_json::to_value(right)) {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
-    }
-}
-
-fn to_ui_workflow_result(
-    result: &datazen::workflow::domain::model::WorkflowExecutionResult,
-) -> UiWorkflowResult {
-    UiWorkflowResult {
-        success: result.success,
-        final_output: result.final_output.clone(),
-        total_time_ms: result.total_time_ms,
-        error: result.error.clone(),
-        steps: result
-            .steps
-            .iter()
-            .map(|step| datazen_ui_api::StepExecutionResult {
-                step_id: step.step_id.clone(),
-                step_type: step.step_type.clone(),
-                status: match step.status {
-                    datazen::workflow::domain::model::StepStatus::Success => {
-                        datazen_ui_api::StepStatus::Success
-                    }
-                    datazen::workflow::domain::model::StepStatus::Failed => {
-                        datazen_ui_api::StepStatus::Failed
-                    }
-                    datazen::workflow::domain::model::StepStatus::Skipped => {
-                        datazen_ui_api::StepStatus::Skipped
-                    }
-                    datazen::workflow::domain::model::StepStatus::TimedOut => {
-                        datazen_ui_api::StepStatus::TimedOut
-                    }
-                },
-                result: step.result.clone(),
-                execution_time_ms: step.execution_time_ms,
-                error: step.error.clone(),
-                connection_name: step.connection_name.clone(),
-                sql_executed: step.sql_executed.clone(),
-            })
-            .collect(),
     }
 }
 

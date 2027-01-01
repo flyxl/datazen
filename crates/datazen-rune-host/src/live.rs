@@ -58,6 +58,7 @@ pub(crate) fn host_registry() -> DriverRegistry {
 mod binary_cell_file;
 mod workflow_host;
 mod workflow_run;
+pub(crate) use workflow_run::share_native_workflow_report;
 use workflow_run::{run_workflow_engine, WorkflowRunTarget};
 #[path = "live/grid_export.rs"]
 mod grid_export;
