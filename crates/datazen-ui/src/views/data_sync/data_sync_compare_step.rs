@@ -1,18 +1,5 @@
 //! The mapping verdict and presentation filters for the native sync wizard.
 
-/// React `SyncState` (`windows/data-sync/utils.ts:18`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SyncState {
-    #[default]
-    Idle,
-    Inspecting,
-    Comparing,
-    Compared,
-    Executing,
-    Unknown,
-    Done,
-}
-
 // Preserve one authoritative type for sync options and row changes.
 pub use datazen_ui_api::native_migration_profiles::{
     SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions,

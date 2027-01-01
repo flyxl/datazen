@@ -16,7 +16,7 @@ use crate::{
     state_def::AppState,
     ui::theme::{app_theme, colors},
     views::data_sync::{
-        data_sync_compare_step::{DataSyncMappingStatus, DataSyncTableResult, SyncState},
+        data_sync_compare_step::{DataSyncMappingStatus, DataSyncTableResult},
         data_sync_objects_step::DataSyncObjectsStep,
     },
 };
@@ -189,13 +189,8 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             }
         })
         .collect();
-    let phase = if reading {
-        SyncState::Inspecting
-    } else {
-        SyncState::Idle
-    };
     let mut step = DataSyncObjectsStep::<AppState>::new(
-        phase,
+        reading,
         rows,
         draft.sync_excluded_tables.clone(),
         |state, tx| open_migration_tool(state, tx, NativeTool::SchemaDiff),

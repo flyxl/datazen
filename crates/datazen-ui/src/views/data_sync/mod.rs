@@ -8,13 +8,11 @@ pub mod data_sync_result_step;
 pub mod mapping_panel;
 pub mod mapping_view;
 pub mod recordset_editor;
-pub mod use_data_sync_feedback;
-pub mod utils;
 
 pub use data_sync_compare_step::{
     CompareSummaryStats, DataSyncMappingStatus, DataSyncOperation,
     DataSyncRowChange, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
-    SyncMatchingStrategy, SyncOptions, SyncState, TableDiffFilter,
+    SyncMatchingStrategy, SyncOptions, TableDiffFilter,
 };
 
 pub use data_sync_job_status_panel::{
@@ -22,5 +20,3 @@ pub use data_sync_job_status_panel::{
     DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DomainCounter,
     DurableJobView, JobRecoveryVerdict,
 };
-
-pub use use_data_sync_feedback::DataSyncFeedback;

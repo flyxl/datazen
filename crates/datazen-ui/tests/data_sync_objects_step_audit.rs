@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult, SyncState,
+    DataSyncMappingStatus, DataSyncTableResult,
 };
 use datazen_ui::views::data_sync::data_sync_objects_step::DataSyncObjectsStep;
 
@@ -31,7 +31,7 @@ fn audit_table(source: &str, status: DataSyncMappingStatus) -> DataSyncTableResu
 
 #[derive(Default)]
 struct AuditState {
-    sync_state: SyncState,
+    inspecting: bool,
     rows: Vec<DataSyncTableResult>,
     disabled: HashSet<String>,
 }
@@ -39,7 +39,7 @@ struct AuditState {
 fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     col().w_full().h_full().child(
         DataSyncObjectsStep::<AuditState>::new(
-            state.sync_state,
+            state.inspecting,
             state.rows.clone(),
             state.disabled.clone(),
             |_s, _tx| {},
@@ -71,7 +71,7 @@ fn audit_geometry_both_sizes_both_branches() {
     ] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
             let state = AuditState {
-                sync_state: SyncState::Idle,
+                inspecting: false,
                 rows: rows.clone(),
                 disabled: HashSet::new(),
             };
@@ -97,7 +97,7 @@ fn audit_inspecting_precedes_the_empty_branch() {
     // Inspecting with NO rows: the spinner wins — the empty branch stays
     // hidden (React's conditional order).
     let state = AuditState {
-        sync_state: SyncState::Inspecting,
+        inspecting: true,
         ..AuditState::default()
     };
     let rt = audit_mount(state, (960.0, 640.0));
@@ -110,7 +110,7 @@ fn audit_the_disabled_set_passes_through_to_the_row_dim() {
     let mut disabled = HashSet::new();
     disabled.insert("logs".to_owned());
     let state = AuditState {
-        sync_state: SyncState::Idle,
+        inspecting: false,
         rows: vec![audit_table("logs", DataSyncMappingStatus::Matched)],
         disabled,
     };
@@ -128,7 +128,7 @@ fn audit_the_inspecting_branch_renders_in_light_theme_too() {
     // The step's dark flag is host-chosen; light must not panic and must
     // paint the same branch.
     let state = AuditState {
-        sync_state: SyncState::Inspecting,
+        inspecting: true,
         rows: vec![audit_table("users", DataSyncMappingStatus::Matched)],
         ..AuditState::default()
     };
@@ -136,7 +136,7 @@ fn audit_the_inspecting_branch_renders_in_light_theme_too() {
     let view = |state: &AuditState, _cx: &mut Cx<AuditState>| -> El {
         col().w_full().h_full().child(
             DataSyncObjectsStep::<AuditState>::new(
-                state.sync_state,
+                state.inspecting,
                 state.rows.clone(),
                 state.disabled.clone(),
                 |_s, _tx| {},

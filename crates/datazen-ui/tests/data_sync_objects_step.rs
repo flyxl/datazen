@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult, SyncState,
+    DataSyncMappingStatus, DataSyncTableResult,
 };
 use datazen_ui::views::data_sync::data_sync_objects_step::DataSyncObjectsStep;
 
@@ -28,7 +28,7 @@ fn table(source: &str) -> DataSyncTableResult {
 
 #[derive(Default)]
 struct StepState {
-    sync_state: SyncState,
+    inspecting: bool,
     rows: Vec<DataSyncTableResult>,
     disabled: HashSet<String>,
     toggled: Vec<String>,
@@ -39,7 +39,7 @@ struct StepState {
 fn view(state: &StepState, _cx: &mut Cx<StepState>) -> El {
     col().w_full().h_full().child(
         DataSyncObjectsStep::<StepState>::new(
-            state.sync_state,
+            state.inspecting,
             state.rows.clone(),
             state.disabled.clone(),
             |s, _tx| s.schema_diff_opens += 1,
@@ -81,7 +81,7 @@ fn click(rt: &mut Runtime<StepState>, key: &str) {
 #[test]
 fn the_inspecting_branch_replaces_the_mapping() {
     let state = StepState {
-        sync_state: SyncState::Inspecting,
+        inspecting: true,
         rows: vec![table("users")],
         ..StepState::default()
     };
@@ -101,7 +101,7 @@ fn the_inspecting_branch_replaces_the_mapping() {
 #[test]
 fn the_mapping_branch_mounts_with_rows() {
     let state = StepState {
-        sync_state: SyncState::Idle,
+        inspecting: false,
         rows: vec![table("users"), table("logs")],
         ..StepState::default()
     };
@@ -120,7 +120,7 @@ fn the_mapping_branch_mounts_with_rows() {
 #[test]
 fn the_empty_branch_mounts_without_rows() {
     let state = StepState {
-        sync_state: SyncState::Idle,
+        inspecting: false,
         ..StepState::default()
     };
     let rt = mount(state);
@@ -133,28 +133,25 @@ fn the_empty_branch_mounts_without_rows() {
 }
 
 #[test]
-fn a_compared_state_still_maps_this_step() {
-    // Only 'inspecting' diverts to the spinner — every other state (even
-    // post-comparison ones) shows the mapping.
-    for state in [SyncState::Compared, SyncState::Executing, SyncState::Done] {
-        let scene = StepState {
-            sync_state: state,
-            rows: vec![table("users")],
-            ..StepState::default()
-        };
-        let rt = mount(scene);
-        assert!(has_key(&rt, "data-sync-mapping-panel"), "{state:?} maps");
-        assert!(
-            !has_key(&rt, "data-sync-objects-step-inspecting"),
-            "{state:?} does not spin"
-        );
-    }
+fn completing_the_inspection_reveals_the_mapping_in_the_same_runtime() {
+    let mut rt = mount(StepState {
+        inspecting: true,
+        rows: vec![table("users")],
+        ..StepState::default()
+    });
+    assert!(has_key(&rt, "data-sync-objects-step-inspecting"));
+    assert!(!has_key(&rt, "data-sync-mapping-panel"));
+    rt.state.inspecting = false;
+    rt.invalidate();
+    rt.frame(1.0);
+    assert!(has_key(&rt, "data-sync-mapping-panel"));
+    assert!(!has_key(&rt, "data-sync-objects-step-inspecting"));
 }
 
 #[test]
 fn pass_through_callbacks_reach_the_step() {
     let state = StepState {
-        sync_state: SyncState::Idle,
+        inspecting: false,
         rows: vec![table("users"), table("legacy_incompatible")],
         ..StepState::default()
     };

@@ -2,7 +2,7 @@
 //!
 //! Third step of the Data Sync wizard: the inspected table mapping the user
 //! reviews before the comparison starts. Three branches, exactly React's
-//! conditional: the inspecting spinner (`syncState === 'inspecting'`), the
+//! conditional: the inspecting spinner (the actual catalog/inspection read), the
 //! mapping table (`rows.length > 0`, compared=false — this step always
 //! shows the pre-comparison face), and the empty state. The panel's own
 //! optional callbacks are required here (`onOpenDataTransfer` is not
@@ -31,13 +31,13 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
-use crate::views::data_sync::data_sync_compare_step::{DataSyncTableResult, SyncState};
+use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
 use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm, ScopeBinding};
 
 /// The step builder. `S` is the host state that owns the disabled set, the
 /// filters and the navigation actions (the panel's callbacks pass through).
 pub struct DataSyncObjectsStep<S: 'static> {
-    sync_state: SyncState,
+    inspecting: bool,
     rows: Vec<DataSyncTableResult>,
     disabled_tables: HashSet<String>,
     dark: bool,
@@ -56,14 +56,14 @@ crate::ui::callback_group! {
 
 impl<S: 'static> DataSyncObjectsStep<S> {
     pub fn new(
-        sync_state: SyncState,
+        inspecting: bool,
         rows: Vec<DataSyncTableResult>,
         disabled_tables: HashSet<String>,
         on_open_schema_diff: impl Fn(&mut S, &mut Tx) + 'static,
         on_open_data_transfer: impl Fn(&mut S, &mut Tx) + 'static,
     ) -> Self {
         Self {
-            sync_state,
+            inspecting,
             rows,
             disabled_tables,
             dark: true,
@@ -91,7 +91,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
     pub fn build(self, _dark: bool) -> El {
         let k = kit(self.dark);
         let root = layout::stack("data-sync-objects-step", 12.0);
-        if self.sync_state == SyncState::Inspecting {
+        if self.inspecting {
             return root.child(self.inspecting_branch(&k));
         }
         if !self.rows.is_empty() {
