@@ -604,6 +604,7 @@ impl AppState {
             self.query_completion_refresh_serial.saturating_add(1);
         self.query_completion_refresh = Default::default();
         self.desktop_catalog = None;
+        self.deferred_db_catalogs = None;
         self.desktop_connection = None;
         self.navigator_value_search_session_generation = None;
         self.query_history.reset_context();
@@ -650,7 +651,7 @@ impl AppState {
         // Rebinding replaces the exact session ownership, including of any
         // retained table subtabs used by ER primary activation.
         self.er_open_menu.clear_table_views();
-        let desktop = &self.desktop;
+        let deferred = self.deferred_db_catalogs.as_ref();
         self.bound_table_tabs.retain(|id, target| {
             if target.connection == connection {
                 if target.is_present_in(catalog) {
@@ -659,14 +660,7 @@ impl AppState {
                 }
                 // A published database name is not a published table list.
                 // Keep the tab, but leave its old session unbound until discovery.
-                if matches!(
-                    desktop.database_catalog_status(connection, session, &target.database),
-                    Some(
-                        datazen_ui_api::ports::DatabaseCatalogStatus::Unloaded
-                            | datazen_ui_api::ports::DatabaseCatalogStatus::Loading
-                            | datazen_ui_api::ports::DatabaseCatalogStatus::Failed(_)
-                    )
-                ) {
+                if deferred.is_some_and(|pending| pending.contains_key(&target.database)) {
                     return true;
                 }
             }
@@ -788,7 +782,8 @@ impl AppState {
 #[cfg(test)]
 mod lazy_catalog_tests {
     use super::*;
-    use datazen_ui_api::ports::{ConnectionPort, DatabaseCatalogStatus, TablePort};
+    use crate::workspace_state::catalog_deferred::DeferredDatabase;
+    use datazen_ui_api::ports::{ConnectionPort, TablePort};
     use datazen_ui_api::{
         AdapterDelivery, Catalog, ColumnFilter, ColumnSort, DatabaseNode, DesktopAdapter,
         NativeStructureTarget, SchemaNode, TablePage,
@@ -806,15 +801,6 @@ mod lazy_catalog_tests {
     impl ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
-        }
-
-        fn database_catalog_status(
-            &self,
-            _: &str,
-            _: u32,
-            _: &str,
-        ) -> Option<DatabaseCatalogStatus> {
-            Some(DatabaseCatalogStatus::Unloaded)
         }
 
         fn begin_database_catalog_view(&mut self, _: &str, _: u32, _: &str) -> bool {
@@ -853,14 +839,15 @@ mod lazy_catalog_tests {
         let mut state = AppState::default();
         state.desktop = Box::new(port);
         state.desktop_connection = Some("conn".into());
-        state.navigator_value_search_session_generation = Some(9);
+        state.navigator_value_search_session_generation = Some(8);
+        state.read_generation = 9;
+        state.connect_loading = Some(9);
         let catalog = Catalog {
             databases: vec![DatabaseNode {
                 name: "b".into(),
                 schemas: Vec::new(),
             }],
         };
-        state.desktop_catalog = Some(catalog.clone());
         let old = NativeStructureTarget {
             connection: "conn".into(),
             session: 8,
@@ -870,9 +857,18 @@ mod lazy_catalog_tests {
         };
         let id = state.tabs.open_bound_table(&old).unwrap();
         state.bound_table_tabs.insert(id, old.clone());
-        state.rebind_scoped_table_tabs("conn", 9, &catalog);
+        state.deliver_host_job(AdapterDelivery::ConnectionOpenedDeferred {
+            generation: 9,
+            id: "conn".into(),
+            catalog,
+            unloaded_databases: vec!["b".into()],
+        });
         assert_eq!(state.bound_table_tabs.get(&id), Some(&old));
-        state.sync_grid_to_selected_tab();
+        assert_eq!(
+            state.database_catalog_status("conn", "b"),
+            Some(&DeferredDatabase::Loading)
+        );
+        assert!(!state.begin_database_catalog_view("conn", "b"));
         assert!(jobs.borrow().is_empty());
         let result = DatabaseNode {
             name: "b".into(),
@@ -882,16 +878,32 @@ mod lazy_catalog_tests {
                 views: Vec::new(),
             }],
         };
-        let delivery = |generation| AdapterDelivery::DatabaseCatalogLoaded {
-            connection: "conn".into(),
-            generation,
-            database: "b".into(),
-            result: Ok(result.clone()),
-        };
-        state.deliver_host_job(delivery(8));
+        let delivery =
+            |connection: &str, generation, result| AdapterDelivery::DatabaseCatalogLoaded {
+                connection: connection.into(),
+                generation,
+                database: "b".into(),
+                result,
+            };
+        state.deliver_host_job(delivery("conn", 8, Ok(result.clone())));
+        state.deliver_host_job(delivery("other", 9, Ok(result.clone())));
         assert_eq!(state.bound_table_tabs.get(&id), Some(&old));
         assert!(jobs.borrow().is_empty());
-        state.deliver_host_job(delivery(9));
+
+        state.deliver_host_job(delivery("conn", 9, Err("temporary failure".into())));
+        assert_eq!(
+            state.database_catalog_status("conn", "b"),
+            Some(&DeferredDatabase::Failed("temporary failure".into())),
+        );
+        assert_eq!(state.bound_table_tabs.get(&id), Some(&old));
+        assert!(state.begin_database_catalog_view("conn", "b"));
+        state.deliver_host_job(delivery("conn", 9, Ok(result.clone())));
+        assert_eq!(state.database_catalog_status("conn", "b"), None);
+        assert!(state
+            .deferred_db_catalogs
+            .as_ref()
+            .is_some_and(|pending| pending.is_empty()));
+        assert!(!state.begin_database_catalog_view("conn", "b"));
         let new = NativeStructureTarget { session: 9, ..old };
         assert_eq!(state.bound_table_tabs.get(&id), Some(&new));
         assert!(jobs.borrow().iter().any(|job| matches!(job,

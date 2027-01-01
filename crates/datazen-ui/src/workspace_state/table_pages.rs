@@ -375,27 +375,18 @@ impl AppState {
         &mut self,
         owner: &datazen_ui_api::NativeStructureTarget,
     ) -> bool {
-        use datazen_ui_api::ports::DatabaseCatalogStatus;
-        let Some(generation) =
-            self.navigator_value_search_session_generation
-                .filter(|generation| {
-                    *generation != owner.session
-                        && self.connect_loading.is_none()
-                        && self.desktop_connection.as_deref() == Some(owner.connection.as_str())
-                })
-        else {
+        use super::catalog_deferred::DeferredDatabase;
+        if self.navigator_value_search_session_generation == Some(owner.session)
+            || self.connect_loading.is_some()
+        {
             return false;
-        };
-        let waiting = match self.desktop.database_catalog_status(
-            &owner.connection,
-            generation,
-            &owner.database,
-        ) {
-            Some(DatabaseCatalogStatus::Loading) => true,
-            Some(DatabaseCatalogStatus::Unloaded | DatabaseCatalogStatus::Failed(_)) => self
-                .desktop
-                .begin_database_catalog_view(&owner.connection, generation, &owner.database),
-            _ => false,
+        }
+        let waiting = match self.database_catalog_status(&owner.connection, &owner.database) {
+            Some(DeferredDatabase::Loading) => true,
+            Some(DeferredDatabase::Unloaded | DeferredDatabase::Failed(_)) => {
+                self.begin_database_catalog_view(&owner.connection, &owner.database)
+            }
+            None => false,
         };
         if waiting {
             self.grid = DataGrid::new();

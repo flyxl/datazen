@@ -3,7 +3,6 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use datazen_ui_api::ports::DatabaseCatalogStatus;
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
     FilterCondition, NativeQueryDatabase, NativeQueryPage, NativeStructureTarget,
@@ -28,6 +27,7 @@ struct Mailbox {
     deliveries: RefCell<Vec<AdapterDelivery>>,
     app: OnceCell<rune::AppHandle<AppState>>,
     tables: RefCell<Option<TableSession>>,
+    latest_open: Cell<Option<u32>>,
     running: Cell<Option<u32>>,
 }
 
@@ -174,29 +174,16 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         true
     }
 
-    fn database_catalog_status(
-        &self,
-        connection: &str,
-        generation: u32,
-        database: &str,
-    ) -> Option<DatabaseCatalogStatus> {
-        self.mailbox
-            .tables
-            .borrow()
-            .as_ref()?
-            .status(connection, generation, database)
-    }
-
     fn begin_database_catalog_view(
         &mut self,
         connection: &str,
         generation: u32,
         database: &str,
     ) -> bool {
-        let mut tables = self.mailbox.tables.borrow_mut();
+        let tables = self.mailbox.tables.borrow();
         let Some(session) = tables
-            .as_mut()
-            .and_then(|tables| tables.begin_catalog(connection, generation, database))
+            .as_ref()
+            .and_then(|tables| tables.catalog_lease(connection, generation))
         else {
             return false;
         };
@@ -224,6 +211,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     }
 
     fn release_workspace_session(&mut self) {
+        self.mailbox.latest_open.set(None);
         self.mailbox.tables.borrow_mut().take();
         self.mailbox.running.set(None);
         self.enqueue("closeSession", String::new(), |_| None);
@@ -343,6 +331,7 @@ impl DesktopAdapter for WebAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         match job {
             AdapterJob::OpenConnection { generation, id } => {
+                self.mailbox.latest_open.set(Some(generation));
                 let profile = self.connections.iter().find(|profile| profile.id == id);
                 let Some(profile) = profile.filter(|profile| !profile.uses_kv_workbench()) else {
                     self.mailbox.push(AdapterDelivery::ConnectionOpened {
@@ -355,16 +344,27 @@ impl DesktopAdapter for WebAdapter {
                 let engine = profile.engine.clone();
                 let mailbox = self.mailbox.clone();
                 self.enqueue("openConnection", id.clone(), move |result| {
+                    if mailbox.latest_open.get() != Some(generation) {
+                        return None;
+                    }
                     let catalog = result.and_then(reply_text).and_then(|reply| {
-                        let (tables, catalog) =
-                            TableSession::parse(&reply, id.clone(), generation, engine)?;
-                        mailbox.tables.replace(Some(tables));
-                        Ok(catalog)
+                        TableSession::parse(&reply, id.clone(), generation, engine)
                     });
-                    Some(AdapterDelivery::ConnectionOpened {
-                        generation,
-                        id,
-                        catalog,
+                    Some(match catalog {
+                        Ok((tables, catalog, unloaded_databases)) => {
+                            mailbox.tables.replace(Some(tables));
+                            AdapterDelivery::ConnectionOpenedDeferred {
+                                generation,
+                                id,
+                                catalog,
+                                unloaded_databases,
+                            }
+                        }
+                        Err(error) => AdapterDelivery::ConnectionOpened {
+                            generation,
+                            id,
+                            catalog: Err(error),
+                        },
                     })
                 });
             }

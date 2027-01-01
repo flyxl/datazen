@@ -4,7 +4,7 @@ use crate::ui::layout::Flexible;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use datazen_ui_api::ports::DatabaseCatalogStatus;
+use crate::workspace_state::catalog_deferred::DeferredDatabase;
 use datazen_ui_api::{
     native_connection_folders::NativeNavigatorEntry, ConnectionProfile, WorkspaceApi,
 };
@@ -279,17 +279,10 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
         let db_name = &database.name;
         let db_key = format!("{id}::{db_name}");
         let map_key = format!("{key}::{db_name}");
-        let catalog_status =
-            state
-                .navigator_value_search_session_generation
-                .and_then(|generation| {
-                    state
-                        .desktop
-                        .database_catalog_status(id, generation, db_name)
-                });
+        let catalog_status = state.database_catalog_status(id, db_name);
         let mut items = Vec::new();
         match catalog_status {
-            Some(DatabaseCatalogStatus::Unloaded) => {
+            Some(DeferredDatabase::Unloaded) => {
                 // A search cannot claim matches in a catalog it did not read.
                 params.unloaded_dbs.insert(map_key.clone());
             }
@@ -298,11 +291,11 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                     params.expanded_dbs.insert(db_key.clone());
                 }
                 match status {
-                    Some(DatabaseCatalogStatus::Loading) => {
+                    Some(DeferredDatabase::Loading) => {
                         params.loading_dbs.insert(map_key.clone());
                     }
-                    Some(DatabaseCatalogStatus::Failed(message)) => {
-                        params.db_errors.insert(map_key.clone(), message);
+                    Some(DeferredDatabase::Failed(message)) => {
+                        params.db_errors.insert(map_key.clone(), message.clone());
                     }
                     _ => {}
                 }
@@ -439,23 +432,14 @@ fn toggle_database(state: &mut AppState, connection: &str, database: &str) {
     let key = format!("{connection}::{database}");
     if state.desktop_connection.as_deref() == Some(connection) {
         state.set_navigator_search_database(database);
-        if let Some(generation) = state.navigator_value_search_session_generation {
-            let request = match state
-                .desktop
-                .database_catalog_status(connection, generation, database)
-            {
-                Some(DatabaseCatalogStatus::Unloaded) => true,
-                Some(DatabaseCatalogStatus::Failed(_)) => state.collapsed.contains(&key),
-                _ => false,
-            };
-            if request
-                && state
-                    .desktop
-                    .begin_database_catalog_view(connection, generation, database)
-            {
-                state.collapsed.remove(&key);
-                return;
-            }
+        let request = match state.database_catalog_status(connection, database) {
+            Some(DeferredDatabase::Unloaded) => true,
+            Some(DeferredDatabase::Failed(_)) => state.collapsed.contains(&key),
+            _ => false,
+        };
+        if request && state.begin_database_catalog_view(connection, database) {
+            state.collapsed.remove(&key);
+            return;
         }
     }
     state.toggle_expand(&key);
@@ -483,17 +467,7 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
     }
     // A later database load may add the same name; lazy catalogs preserve the
     // exact locator of an already-open table instead of rebinding it by label.
-    let lazy_catalog = state
-        .desktop_connection
-        .as_deref()
-        .zip(state.navigator_value_search_session_generation)
-        .is_some_and(|(connection, generation)| {
-            state
-                .desktop
-                .database_catalog_status(connection, generation, &database)
-                .is_some()
-        });
-    let scoped = lazy_catalog
+    let scoped = state.deferred_db_catalogs.is_some()
         || state.desktop_catalog.as_ref().is_some_and(|catalog| {
             relation_paths(catalog, &table).nth(1).is_some()
                 || catalog
@@ -828,4 +802,45 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         tree = tree.child(bind_context(el, key.as_deref(), state, row, profiles));
     }
     tree
+}
+
+#[cfg(test)]
+mod lazy_catalog_tests {
+    use super::*;
+    use datazen_ui_api::{Catalog, DatabaseNode, SchemaNode};
+
+    #[test]
+    fn open_table_keeps_its_scope_after_the_progressive_catalog_is_ready() {
+        let db = |name: &str| DatabaseNode {
+            name: name.into(),
+            schemas: vec![SchemaNode {
+                name: "s".into(),
+                tables: vec!["orders".into()],
+                views: vec![],
+            }],
+        };
+        let mut state = AppState::default();
+        state.active = crate::types::Section::Workspace;
+        state.desktop_connection = Some("conn".into());
+        state.navigator_value_search_session_generation = Some(8);
+        state.desktop_catalog = Some(Catalog {
+            databases: vec![db("a")],
+        });
+        state.deferred_db_catalogs = Some(Default::default());
+        open_relation(&mut state, "a".into(), "s", "orders".into());
+        let first = state.tabs.selected_table().unwrap().id;
+        assert_eq!(state.bound_table_tabs.get(&first).unwrap().database, "a");
+
+        state
+            .desktop_catalog
+            .as_mut()
+            .unwrap()
+            .databases
+            .push(db("b"));
+        open_relation(&mut state, "b".into(), "s", "orders".into());
+        let second = state.tabs.selected_table().unwrap().id;
+        assert_ne!(first, second);
+        assert_eq!(state.bound_table_tabs.get(&first).unwrap().database, "a");
+        assert_eq!(state.bound_table_tabs.get(&second).unwrap().database, "b");
+    }
 }

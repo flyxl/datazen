@@ -192,43 +192,21 @@ impl AppState {
                 generation,
                 id,
                 catalog,
+            } => self.complete_connection_open(generation, id, catalog, None),
+            AdapterDelivery::ConnectionOpenedDeferred {
+                generation,
+                id,
+                catalog,
+                unloaded_databases,
             } => {
-                self.complete_connection_open(generation, id, catalog);
+                self.complete_connection_open(generation, id, Ok(catalog), Some(unloaded_databases))
             }
             AdapterDelivery::DatabaseCatalogLoaded {
                 connection,
                 generation,
                 database,
                 result,
-            } => {
-                if self.desktop_connection.as_deref() != Some(connection.as_str())
-                    || self.navigator_value_search_session_generation != Some(generation)
-                {
-                    return;
-                }
-                match result {
-                    Ok(node) if node.name == database => {
-                        if let Some(previous) = self.desktop_catalog.as_mut().and_then(|catalog| {
-                            catalog.databases.iter_mut().find(|db| db.name == database)
-                        }) {
-                            *previous = node;
-                            self.rebind_deferred_catalog_tabs(&connection, generation, &database);
-                            self.refresh_native_from_completion();
-                        }
-                    }
-                    Err(error)
-                        if self.selected_bound_table().is_some_and(|target| {
-                            target.connection == connection
-                                && target.database == database
-                                && target.session != generation
-                        }) =>
-                    {
-                        self.table_loading = None;
-                        self.table_read_error = Some(error);
-                    }
-                    _ => {}
-                }
-            }
+            } => self.finish_database_catalog_view(&connection, generation, database, result),
             AdapterDelivery::ValueSearched { generation, hits } => {
                 if self.value_search_loading != Some(generation)
                     || generation != self.value_search_generation

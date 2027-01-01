@@ -117,7 +117,7 @@ pub(crate) fn refresh_counts(state: &mut AppState) {
     state.navigator_objects.counts_pending = begin(state, Operation::DatabaseCounts).ok();
 }
 
-pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
+pub(crate) fn attach(state: &mut AppState) {
     clear(state);
     state.navigator_objects.attachment = state
         .desktop
@@ -135,14 +135,17 @@ pub(crate) fn attach(state: &mut AppState, catalog: &Catalog) {
         .attachment
         .as_ref()
         .and_then(|owner| owner.default_database.as_ref())
-        .and_then(|name| {
-            catalog
-                .databases
-                .iter()
-                .find(|database| &database.name == name)
+        .filter(|name| {
+            state.desktop_catalog.as_ref().is_some_and(|catalog| {
+                catalog
+                    .databases
+                    .iter()
+                    .any(|database| &database.name == *name)
+            })
         })
+        .cloned()
     {
-        refresh(state, &database.name, SchemaKind::Trigger);
+        refresh(state, &database, SchemaKind::Trigger);
     }
 }
 

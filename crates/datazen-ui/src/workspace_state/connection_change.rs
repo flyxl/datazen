@@ -83,6 +83,7 @@ impl AppState {
         generation: u32,
         id: String,
         catalog: Result<Catalog, String>,
+        unloaded_databases: Option<Vec<String>>,
     ) {
         if self.connect_loading == Some(generation) {
             self.connect_loading = None;
@@ -119,15 +120,21 @@ impl AppState {
                 self.query_database_picker_tab = None;
                 self.query_plan = None;
                 self.cancel_query_editor_input();
+                self.deferred_db_catalogs = unloaded_databases.map(|names| {
+                    names
+                        .into_iter()
+                        .map(|name| (name, super::catalog_deferred::DeferredDatabase::Unloaded))
+                        .collect()
+                });
                 self.rebind_scoped_table_tabs(&id, generation, &catalog);
                 self.query_tool_reset_session();
                 self.query_completion_refresh_serial =
                     self.query_completion_refresh_serial.saturating_add(1);
                 self.query_completion_refresh = Default::default();
-                self.desktop_catalog = Some(catalog.clone());
+                self.desktop_catalog = Some(catalog);
                 self.desktop_connection = Some(id.clone());
                 self.navigator_value_search_session_generation = Some(session_generation);
-                crate::views::navigator::native_objects::attach(self, &catalog);
+                crate::views::navigator::native_objects::attach(self);
                 self.grid = DataGrid::new();
                 self.grid.set_editable(false);
                 self.table_read_error = None;
@@ -170,14 +177,15 @@ impl AppState {
                 if self.finish_history_row_open(generation, &id, from_history) {
                     return;
                 }
-                let first = catalog
-                    .databases
-                    .first()
-                    .and_then(|database| database.schemas.first())
-                    .and_then(|schema| schema.tables.first().cloned());
                 if self.tabs.selected_table().is_some() {
                     self.sync_grid_to_selected_tab();
-                } else if let Some(table) = first {
+                } else if let Some(table) = self
+                    .desktop_catalog
+                    .as_ref()
+                    .and_then(|catalog| catalog.databases.first())
+                    .and_then(|database| database.schemas.first())
+                    .and_then(|schema| schema.tables.first().cloned())
+                {
                     self.show_table(&table);
                 }
             }

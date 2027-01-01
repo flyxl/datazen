@@ -192,6 +192,11 @@ crate::state_macros::state_with_defaults! {
         /// The live host's catalog once its open job answered one (N3); None
         /// means the memory port's catalog is the truth (the demo path).
         pub desktop_catalog: Option<datazen_ui_api::Catalog>,
+        /// Some marks a progressively discovered catalog, even after every
+        /// listed database is ready. Relation tabs keep literal scoped identities.
+        pub(crate) deferred_db_catalogs: Option<
+            std::collections::BTreeMap<String, crate::workspace_state::catalog_deferred::DeferredDatabase>,
+        >,
         pub(crate) native_kv: Option<crate::views::native_kv::KvWorkbench>,
         pub(crate) parked_redis:
             std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,

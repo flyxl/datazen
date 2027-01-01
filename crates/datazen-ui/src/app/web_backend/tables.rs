@@ -1,7 +1,6 @@
 //! Project the existing HTTP catalog and table-data contracts into the shared grid.
 use std::collections::{BTreeMap, BTreeSet};
 
-use datazen_ui_api::ports::DatabaseCatalogStatus;
 use datazen_ui_api::{
     types::CountStrategy, Catalog, ColumnFilter, ColumnSort, DatabaseNode, FilterCondition,
     FilterOperator, NativeCellCopyKind, NativeQueryDatabase, NativeStructureTarget,
@@ -45,7 +44,6 @@ pub(super) struct TableSession {
     db_session_id: String,
     default_database: Option<String>,
     driver_type: String,
-    databases: BTreeMap<String, DatabaseCatalogStatus>,
     relations: Vec<RelationRef>,
 }
 
@@ -59,7 +57,7 @@ impl TableSession {
         connection: String,
         generation: u32,
         driver_type: String,
-    ) -> Result<(Self, Catalog), String> {
+    ) -> Result<(Self, Catalog, Vec<String>), String> {
         let reply: ConnectionReply = serde_json::from_str(source).map_err(|_| INVALID_CATALOG)?;
         if reply.db_session_id.is_empty() {
             return Err(INVALID_CATALOG.into());
@@ -70,19 +68,14 @@ impl TableSession {
             db_session_id: reply.db_session_id,
             default_database: reply.default_database,
             driver_type,
-            databases: BTreeMap::new(),
             relations: Vec::new(),
         };
         let mut catalog = Catalog {
             databases: Vec::new(),
         };
+        let mut unloaded = BTreeSet::new();
         for name in reply.databases {
-            if name.is_empty()
-                || tables
-                    .databases
-                    .insert(name.clone(), DatabaseCatalogStatus::Unloaded)
-                    .is_some()
-            {
+            if name.is_empty() || !unloaded.insert(name.clone()) {
                 return Err(INVALID_CATALOG.into());
             }
             catalog.databases.push(DatabaseNode {
@@ -96,44 +89,19 @@ impl TableSession {
                 .iter_mut()
                 .find(|db| db.name == source.database)
                 .ok_or(INVALID_CATALOG)?;
-            let status = tables.databases.get_mut(&db.name).ok_or(INVALID_CATALOG)?;
-            if *status != DatabaseCatalogStatus::Unloaded {
+            if !unloaded.remove(&db.name) {
                 return Err(INVALID_CATALOG.into());
             }
             let (node, relations) = decode_catalog(source)?;
             *db = node;
             tables.relations.extend(relations);
-            *status = DatabaseCatalogStatus::Ready;
         }
-        Ok((tables, catalog))
+        Ok((tables, catalog, unloaded.into_iter().collect()))
     }
 
-    pub(super) fn status(
-        &self,
-        connection: &str,
-        generation: u32,
-        database: &str,
-    ) -> Option<DatabaseCatalogStatus> {
-        if self.connection != connection || self.generation != generation {
-            return None;
-        }
-        self.databases.get(database).cloned()
-    }
-
-    pub(super) fn begin_catalog(
-        &mut self,
-        connection: &str,
-        generation: u32,
-        database: &str,
-    ) -> Option<&str> {
-        if !matches!(
-            self.status(connection, generation, database),
-            Some(DatabaseCatalogStatus::Unloaded | DatabaseCatalogStatus::Failed(_))
-        ) {
-            return None;
-        }
-        *self.databases.get_mut(database)? = DatabaseCatalogStatus::Loading;
-        Some(&self.db_session_id)
+    pub(super) fn catalog_lease(&self, connection: &str, generation: u32) -> Option<&str> {
+        (self.connection == connection && self.generation == generation)
+            .then_some(self.db_session_id.as_str())
     }
 
     pub(super) fn finish_catalog(
@@ -143,29 +111,17 @@ impl TableSession {
         database: &str,
         response: Result<String, String>,
     ) -> Option<Result<DatabaseNode, String>> {
-        if self.status(connection, generation, database) != Some(DatabaseCatalogStatus::Loading) {
-            return None;
-        }
-        let result = response.and_then(|source| {
+        self.catalog_lease(connection, generation)?;
+        Some(response.and_then(|source| {
             let reply: DatabaseReply =
                 serde_json::from_str(&source).map_err(|_| INVALID_CATALOG)?;
             if reply.database != database {
                 return Err(INVALID_CATALOG.into());
             }
-            decode_catalog(reply)
-        });
-        let status = self.databases.get_mut(database)?;
-        match result {
-            Ok((node, relations)) => {
-                self.relations.extend(relations);
-                *status = DatabaseCatalogStatus::Ready;
-                Some(Ok(node))
-            }
-            Err(message) => {
-                *status = DatabaseCatalogStatus::Failed(message.clone());
-                Some(Err(message))
-            }
-        }
+            let (node, relations) = decode_catalog(reply)?;
+            self.relations.extend(relations);
+            Ok(node)
+        }))
     }
 
     pub(super) fn query_target(&self) -> Option<NativeQueryDatabase> {
@@ -433,7 +389,7 @@ mod tests {
 
     #[test]
     fn exact_relation_and_i64_filter_survive_the_browser_request() {
-        let (lease, catalog) = TableSession::parse(
+        let (lease, catalog, unloaded) = TableSession::parse(
             &json!({
                 "dbSessionId": "session-42",
                 "defaultDatabase": "d",
@@ -451,6 +407,7 @@ mod tests {
         )
         .expect("valid catalog");
         assert_eq!(catalog.databases[0].schemas[1].views, ["t.with.dot"]);
+        assert!(unloaded.is_empty());
         let mut query = lease.query_target().expect("session database");
         assert_eq!(lease.query_binding(&query), Some("session-42"));
         query.database = "other".into();
@@ -500,8 +457,8 @@ mod tests {
     }
 
     #[test]
-    fn deferred_catalog_retries_only_on_its_current_session_and_keeps_exact_relation() {
-        let (mut lease, opened) = TableSession::parse(
+    fn catalog_wire_reply_preserves_coverage_session_and_exact_relation() {
+        let (mut lease, opened, unloaded) = TableSession::parse(
             r#"{"dbSessionId":"lease","defaultDatabase":"a","databases":["a","b"],"catalogs":[]}"#,
             "connection".into(),
             7,
@@ -509,13 +466,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(opened.databases[1].name, "b");
-        assert_eq!(
-            lease.status("connection", 7, "b"),
-            Some(DatabaseCatalogStatus::Unloaded)
-        );
-        assert_eq!(lease.begin_catalog("connection", 6, "b"), None);
-        assert_eq!(lease.begin_catalog("connection", 7, "b"), Some("lease"));
-        assert_eq!(lease.begin_catalog("connection", 7, "b"), None);
+        assert_eq!(unloaded, ["a", "b"]);
+        assert_eq!(lease.catalog_lease("connection", 6), None);
+        assert_eq!(lease.catalog_lease("other", 7), None);
+        assert_eq!(lease.catalog_lease("connection", 7), Some("lease"));
         let reply = r#"{"database":"b","schemas":["s"],"relations":[{"ref":{"database":"b","schema":"s","name":"t.with.dot"},"kind":"table"}]}"#;
         assert!(lease
             .finish_catalog("connection", 6, "b", Ok(reply.into()))
@@ -528,20 +482,12 @@ mod tests {
                 Ok(reply.replace(r#""database":"b""#, r#""database":"other""#))
             )
             .is_some_and(|result| result.is_err()));
-        assert!(matches!(
-            lease.status("connection", 7, "b"),
-            Some(DatabaseCatalogStatus::Failed(_))
-        ));
-        assert_eq!(lease.begin_catalog("connection", 7, "b"), Some("lease"));
+        assert!(lease.relations.is_empty());
         let b = lease
             .finish_catalog("connection", 7, "b", Ok(reply.into()))
             .expect("current load")
             .expect("valid database b");
         assert_eq!(b.schemas[0].tables, ["t.with.dot"]);
-        assert_eq!(
-            lease.status("connection", 7, "b"),
-            Some(DatabaseCatalogStatus::Ready)
-        );
         assert!(lease
             .relations
             .iter()

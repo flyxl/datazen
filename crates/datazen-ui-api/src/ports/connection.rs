@@ -1,14 +1,5 @@
 use super::*;
 
-/// State of one database in the live catalog. An eager port returns `None`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DatabaseCatalogStatus {
-    Unloaded,
-    Loading,
-    Ready,
-    Failed(String),
-}
-
 pub trait ConnectionPort {
     desktop_fallback! {
         None;
@@ -140,15 +131,7 @@ pub trait ConnectionPort {
     /// The connection list from the desktop use case.
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
 
-    fn database_catalog_status(
-        &self,
-        _connection: &str,
-        _generation: u32,
-        _database: &str,
-    ) -> Option<DatabaseCatalogStatus> {
-        None
-    }
-
+    /// Fetch one known but not yet loaded database in the current session. The UI owns retries.
     fn begin_database_catalog_view(
         &mut self,
         _connection: &str,

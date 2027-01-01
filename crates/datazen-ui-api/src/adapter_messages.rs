@@ -516,6 +516,14 @@ pub enum AdapterDelivery {
         id: String,
         catalog: Result<Catalog, String>,
     },
+    /// A catalog whose named deferred databases are not yet known to be empty.
+    /// Keep the initial snapshot and its coverage in the same open receipt.
+    ConnectionOpenedDeferred {
+        generation: u32,
+        id: String,
+        catalog: Catalog,
+        unloaded_databases: Vec<String>,
+    },
     /// One deferred database's catalog bound to the open workspace generation.
     DatabaseCatalogLoaded {
         connection: String,
