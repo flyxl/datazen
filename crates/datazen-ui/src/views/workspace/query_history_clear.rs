@@ -87,7 +87,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         )
         .min_width(180.0)
         .item(Item::new(t("query.clearHistory"))
-            .on_select(move |s| s.select_toolbar_history_clear_header_menu(epoch)))
+            .on_select(move |s: &mut AppState| s.select_toolbar_history_clear_header_menu(epoch)))
         .on_close(move |s| s.dismiss_toolbar_history_clear_header_menu(epoch))
         .build(kit(dark), layer);
     }
