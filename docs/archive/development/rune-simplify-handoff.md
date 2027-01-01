@@ -1,6 +1,11 @@
-# Rune 精简交接 · 第 283 轮
+# Rune 精简交接 · 第 284 轮
 
-交接日期 2027-01-01，`refactor/rune-simplify`；第282/283轮产品源码 `b3a26fbc348adaac8b7d091aafcb1e906a9dc23b` 已推送核实。Web 功能新增 Rust 成本单列；持续按用户要求统一公共 UI、Core、DTO 与按生命周期拆 Store，三件套候选已写[方案](rune-refactor/rune-plan.md)。
+第284轮产品 `a8fb8766292b54fcdf0f5495fafcb77c3dea55b4` 已推送并核对独立备份 `backup/rune-simplify-284-a8fb876`。目标分支远端新增站点迁移 `7b259ae` 和工具重整 `07d9542`，待确认合流；未强推。以下计数及验证均为明确的第284轮产品快照，不包含远端其他改动。
+
+- Core 条件构建 `d7b89b9`，修复 Transfer OR/AND 范围安全 `91ee357`：前者-159、后者+28，合计-131。真实SQLite/Core559、PG1、MySQL1；独立真实目标选择和写入验证，旧OR+range错误范围已修。
+- RelationRef `c88546a` -4；QuerySession `a283401`/`03bf2b7` -3，根 AppState 399→384（目录合流后385），回执逐字段交换30→0；Grid/Settings 导出 `4f97520` -19；统一 Catalog `e6d81b3`/`a8fb876` -10。原生同一二进制 SHA256 `8be8db7d86d9f2852bdfa8c8723978b40e3696fbcf7206ddc1e924992f18066f`：真实SQLite Migration/Browse4、Query5、Grid3、Settings4、真Oracle MySQL2，合计18/18、0跳过；Web203/203、typecheck、WASM、DDD与平台通过。以上不意味着全量E2E或视觉过。
+- 三 crate 324,466（UI219,913，API29,078，Host75,475），外围归属2,317，调整326,783，较283净减167，严格缺90,645。非Rust累计356物理行不变。raw audit排除无关外围删除，不作为减半收益。
+- 超大文件专项和历史宏审计口径补充至[方案](rune-refactor/rune-plan.md)：以可读性、维护性为目标，允许拆分增加行数；不能借宏隐藏复杂度。宏审仍进行；Dashboard真实展示复用另为独立候选。
 
 ## 第 282 轮：Backup 借用渲染与 Settings 整表导出
 
