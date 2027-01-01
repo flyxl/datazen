@@ -46,7 +46,11 @@ pub(crate) fn mount(
     };
     // At full width retain the real read-only message in the status strip.
     // Narrow views keep the wrapping message and the existing Find button.
-    let reason = live_write::reason(state);
+    // React places the same permission reason inside a selected row's
+    // Detail drawer; never mount it twice or consume the main grid height.
+    let reason = (!data_grid::query_detail::owns_result_reason(state))
+        .then(|| live_write::reason(state))
+        .flatten();
     let inline_reason = adaptive
         && state.desktop_connection.is_some()
         && state.results.selected.is_some()

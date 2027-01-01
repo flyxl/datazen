@@ -96,17 +96,50 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     !live
 }
 
-fn fields(state: &AppState, current: Owner) -> Option<Vec<OwnedField<'_>>> {
+fn selected_row(state: &AppState, current: Owner) -> Option<(&super::DataGrid, usize)> {
     current.result?;
     let grid = state.results.grid.as_ref()?;
     let (row, _) = grid.detail_row_owner()?;
-    if !matches!(
+    matches!(
         state.effective_result_view(),
         crate::types::ResultView::Table
-    ) {
+    )
+    .then_some((grid, grid.original_row(row)))
+}
+
+/// One actual selected result owns the read-only explanation. Closed or
+/// selectionless drawers leave the current grid's notice exactly as before.
+pub(crate) fn owns_result_reason(state: &AppState) -> bool {
+    owner(state)
+        .and_then(|current| selected_row(state, current))
+        .is_some()
+}
+
+fn reason_notice(state: &AppState, dark: bool) -> Option<El> {
+    if !owns_result_reason(state) {
         return None;
     }
-    let original = grid.original_row(row);
+    let reason = crate::views::result_workspace::live_write::reason(state)?;
+    let k = crate::ui::kit::kit(dark);
+    Some(
+        crate::ui::typography::styled_text(
+            crate::i18n::t(reason),
+            k.ty.text_xsmall,
+            k.c.text_muted,
+        )
+        .key("result-grid-readonly-reason")
+        .w_full()
+        .min_w(0.0)
+        .px(12.0)
+        .py(6.0)
+        .fill(k.c.layer_02)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
+        .wrap(),
+    )
+}
+
+fn fields(state: &AppState, current: Owner) -> Option<Vec<OwnedField<'_>>> {
+    let (grid, original) = selected_row(state, current)?;
     (0..grid.cols)
         .map(|raw| {
             Some(OwnedField {
@@ -139,6 +172,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let mut panel = DetailPanel::<AppState>::new(&state.results.detail.panel)
         .open(true)
         .header_action(Some(close))
+        .above_header(reason_notice(state, dark))
         .owned_read_only(fields.as_deref(), state.results.detail.epoch);
     if let Some(current) = current {
         panel = panel

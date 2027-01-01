@@ -97,13 +97,17 @@ fn result_switch_and_reset_reject_stale_search_owner() {
 fn missing_selection_or_wrong_editor_does_not_show_other_result() {
     let mut state = fixture();
     let current = owner(&state).unwrap();
+    assert!(owns_result_reason(&state));
     state.results.selected_mut().unwrap().owner_editor_tab = Some(current.editor + 100);
     assert!(owner(&state).is_none());
+    assert!(!owns_result_reason(&state));
     state.results.selected_mut().unwrap().owner_editor_tab = Some(current.editor);
     state.results.grid.as_mut().unwrap().clear_selection();
     assert!(fields(&state, current).is_none());
+    assert!(!owns_result_reason(&state));
     state.query_detail_open = false;
     assert!(owner(&state).is_none());
+    assert!(!owns_result_reason(&state));
 }
 
 #[test]

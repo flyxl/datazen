@@ -472,6 +472,7 @@ pub struct DetailPanel<'a, S> {
     columns: &'a [Column],
     row: Option<&'a Value>,
     header_action: Option<El>,
+    above_header: Option<El>,
     owned_fields: Option<Option<&'a [OwnedField<'a>]>>,
     search_epoch: Option<u64>,
     query_search_scope: Option<String>,
@@ -505,6 +506,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             columns: &[],
             row: None,
             header_action: None,
+            above_header: None,
             owned_fields: None,
             search_epoch: None,
             query_search_scope: None,
@@ -542,6 +544,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         /// Dedicated read-only Table input. None means no selected row and
         /// never falls through to the legacy missing-field-as-NULL path.
         pub(crate) header_action: Option<El>;
+        /// An actual owner's notice above the header, within the same aside.
+        pub(crate) above_header: Option<El>;
     }
 
     pub(crate) fn owned_read_only(
@@ -656,12 +660,14 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         let multi = multi_row(self.row_index, self.selected_rows);
 
         let header_action = self.header_action.take();
+        let above_header = self.above_header.take();
         let mut aside = col()
             .key("detail-panel")
             .w(ASIDE_W)
             .h_full()
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
+            .children(above_header)
             .child(self.header(&k, multi, header_action));
 
         // The mounted Table Detail is a fixed-width peer of the grid.

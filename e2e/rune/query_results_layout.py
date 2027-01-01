@@ -367,12 +367,62 @@ class QueryResultsLayoutJourney:
         opened = json.loads((self.root / "tree.0.json").read_bytes())
         self.expect_rendered(opened, key="content-view-detail")
         self.expect_rendered(opened, key="detail-panel-no-selection")
+        self.assertFalse(visible(opened, key="result-grid-readonly-reason", within="content-view-detail"))
+        self.expect_rendered(opened, key="result-grid-readonly-reason", within="result-table-view")
         self.assertFalse(any((n.get("key") or "").startswith("detail-owned-field-")
                              for n in opened["elements"] if not n.get("exiting")))
         self.assertFalse(visible(final, key="content-view-detail"))
         self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle" and n.get("focused")
                             for n in final["elements"] if not n.get("exiting")))
         self.assertEqual(self.db.read_bytes(), before)
+
+    def test_real_selected_query_reason_moves_once_between_grid_and_detail(self):
+        """The actual read-only response belongs in the open selected row's 288pt drawer."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"}, "safeMode": False,
+        }), encoding="utf-8")
+        before = self.db.read_bytes()
+        key = "result-grid-readonly-reason"
+        message = "Cannot determine where this result came from, so it is read-only."
+        for size in ("1440x900", "960x640"):
+            with self.subTest(size=size):
+                final = self.replay([
+                    *query_steps("SELECT id, customer_name FROM customers ORDER BY id;"),
+                    tap(9.4, "result-cell-0-0"),
+                    tap(10.5, "content-toolbar-detail-toggle"),
+                    tap(12.4, "content-view-detail-close"),
+                ], until=13.5, size=size, theme="light", fps=15, timeout=180,
+                    checkpoints=(10.0, 11.5))
+                closed, opened = [
+                    json.loads((self.root / f"tree.{i}.json").read_text(encoding="utf-8"))
+                    for i in range(2)
+                ]
+                for tree, drawer in ((closed, False), (opened, True), (final, False)):
+                    reasons = [n for n in tree["elements"]
+                               if n.get("key") == key and not n.get("exiting")]
+                    self.assertEqual(len(reasons), 1, reasons)
+                    self.expect_rendered(tree, key=key, text=message,
+                                         within="content-view-detail" if drawer else "result-table-view")
+                    self.assertFalse(visible(
+                        tree, key=key,
+                        within="result-table-view" if drawer else "content-view-detail"))
+                reason, panel, header = [self._settled_rect(opened, target) for target in
+                                        (key, "detail-panel", "detail-panel-header")]
+                self.assertAlmostEqual(panel[2], 288.0, delta=.5)
+                self.assertGreaterEqual(reason[0], panel[0] - .5)
+                self.assertLessEqual(reason[0] + reason[2], panel[0] + panel[2] + .5)
+                self.assertGreaterEqual(reason[1], panel[1] - .5)
+                self.assertLessEqual(reason[1] + reason[3], header[1] + .5)
+                self.expect_rendered(opened, text="fixture-ada", within="content-view-detail")
+                self.assertFalse(visible(final, key="content-view-detail"))
+                self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle"
+                                    and n.get("focused") and not n.get("exiting")
+                                    for n in final["elements"]))
+                self.assertEqual(self.db.read_bytes(), before)
 
     def _exercise_real_details_ai_order(self, panel):
         fixture(self.store, self.db)
