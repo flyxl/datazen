@@ -4101,3 +4101,64 @@ class OfflineJourneys:
         for path in (self.db, second):
             for suffix in ("-wal", "-shm", "-journal"):
                 self.assertFalse(path.with_name(path.name+suffix).exists())
+
+    def test_navigator_real_large_catalog_search_caps_after_filter_and_opens_exact_row(self):
+        """Native search over 200 actual temporary SQLite table names."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            # Deliberately reverse creation order; the mounted list must sort,
+            # and applying the display cap cannot hide a later search match.
+            for index in reversed(range(200)):
+                db.execute(f'CREATE TABLE "search_object_{index:03}" (marker TEXT)')
+            db.execute("INSERT INTO search_object_199 VALUES ('exact-large-search-row')")
+            db.execute("CREATE VIEW search_object_view AS SELECT marker FROM search_object_199")
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        protected = (self.db, self.store, settings)
+        before = tuple(path.read_bytes() for path in protected)
+        opener = "navigator-native-object-search"
+        field = "global-object-search-input"
+        modal = "global-object-search"
+        row_prefix = "native-object-search-open-"
+        row_key = lambda name: row_prefix + name.encode().hex()
+        late = row_key("search_object_199")
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.4, "tree-table-customers"),
+                 tap(5.5, opener), tap(6.5, field),
+                 {"t": 6.8, "type": "paste", "text": "search_object_"},
+                 tap(8.4, field), key(8.7, "a", cmd=True),
+                 {"t": 9.0, "type": "paste", "text": "SEARCH_OBJECT_199"},
+                 tap(10.4, late)]
+        selected = self.replay(route, until=13.2, size="1440x900", theme="light",
+                               timeout=120, checkpoints=(7.9, 9.9))
+        broad, narrow = (json.loads((self.root / f"tree.{i}.json").read_bytes())
+                         for i in range(2))
+        if self.artifacts:
+            for i, label in enumerate(("cap", "narrow")):
+                (self.artifacts / f"{self._testMethodName}-{label}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        def mounted_relations(tree):
+            rows = [node for node in tree["elements"] if not node.get("exiting")
+                    and (node.get("key") or "").startswith(row_prefix)]
+            # Not just visible labels: every actual child in the clipped
+            # scrolling result list, in physical vertical order.
+            return [node["key"] for node in sorted(rows, key=lambda node: node["rect"][1])]
+        self.expect_rendered(broad, key=modal)
+        self.assertEqual(mounted_relations(broad), [row_key(f"search_object_{i:03}") for i in range(100)])
+        self.expect_rendered(broad, key=row_key("search_object_000"))
+        self.assertFalse(visible(broad, key=late))
+        self.assertEqual(mounted_relations(narrow), [late])
+        self.expect_rendered(narrow, key=late)
+        self.assertFalse(visible(selected, key=modal))
+        self.expect_rendered(selected, text="exact-large-search-row", within="cell-0-0")
+        for tree in (broad, narrow):
+            for action in ("openData", "select", "insert", "update", "ddl"):
+                self.assertFalse(visible(tree, key=f"object-search-action-{action}"))
+            self.assertFalse(visible(tree, key="sql-editor-scroll"))
+        history = self.root / "query-history.json"
+        self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
+        self.assertEqual(tuple(path.read_bytes() for path in protected), before)
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
