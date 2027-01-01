@@ -343,6 +343,30 @@ struct AssembledStatements {
     plan: PagingPlan,
 }
 
+impl AssembledStatements {
+    /// Present the SQL the driver's target-aware execution will actually send.
+    /// Both a prospective preview and a retained page use the same rewrite;
+    /// the planner does not open another session or send any of these statements.
+    fn preview(
+        &self,
+        driver: &dyn DatabaseDriver,
+        target: SqlTarget<'_>,
+        data_sql: &str,
+    ) -> TableReadPreviewSql {
+        let qualify = |sql: &str| driver.qualified_sql(sql, target);
+        TableReadPreviewSql {
+            data_sql: qualify(data_sql),
+            count_sql: self.count_statement.as_deref().map(qualify),
+            exact_count_sql: qualify(&self.exact_count_statement),
+            count_kind: match self.count_plan {
+                CountPlan::Reuse | CountPlan::Unsupported => CountStrategy::Unsupported,
+                CountPlan::Exact => CountStrategy::Exact,
+                CountPlan::Estimated => CountStrategy::Estimated,
+            },
+        }
+    }
+}
+
 fn resolve_read_paging(
     driver: &dyn DatabaseDriver,
     dialect: &dyn SqlDialect,
@@ -895,19 +919,8 @@ pub async fn read_native_table_page_with_plan(
     )?;
     // Every statement qualifies its bare relation against the same target (F7).
     let target = SqlTarget::new(Some(database), request.context.schema.as_deref());
-    let applied_plan = retain_plan.then(|| {
-        let qualify = |sql: &str| driver.qualified_sql(sql, target);
-        TableReadPreviewSql {
-            data_sql: qualify(&assembled.select),
-            count_sql: assembled.count_statement.as_deref().map(qualify),
-            exact_count_sql: qualify(&assembled.exact_count_statement),
-            count_kind: match assembled.count_plan {
-                CountPlan::Reuse | CountPlan::Unsupported => CountStrategy::Unsupported,
-                CountPlan::Exact => CountStrategy::Exact,
-                CountPlan::Estimated => CountStrategy::Estimated,
-            },
-        }
-    });
+    let applied_plan =
+        retain_plan.then(|| assembled.preview(driver, target, &assembled.select));
     let select = assembled.select;
     let mut count_plan = assembled.count_plan;
     // The count travels in the same statement batch as the rows, so a read
@@ -1191,6 +1204,7 @@ pub async fn preview_table_read_with_projection(
         &request.context.table,
         shape,
     )?;
+    let unbounded_sql;
     let data_sql = if request.unbounded.unwrap_or(false) {
         let projected_columns;
         let columns = match projection {
@@ -1219,7 +1233,7 @@ pub async fn preview_table_read_with_projection(
             }
             None => schema.columns.as_slice(),
         };
-        build_unbounded_select_sql(
+        unbounded_sql = build_unbounded_select_sql(
             &schema.table_name,
             columns,
             request.filters,
@@ -1227,21 +1241,13 @@ pub async fn preview_table_read_with_projection(
             &dialect,
             request.filter_logic.as_deref(),
             raw_where,
-        )?
+        )?;
+        unbounded_sql.as_str()
     } else {
-        assembled.select
+        assembled.select.as_str()
     };
-    let count_kind = match assembled.count_plan {
-        CountPlan::Reuse | CountPlan::Unsupported => CountStrategy::Unsupported,
-        CountPlan::Exact => CountStrategy::Exact,
-        CountPlan::Estimated => CountStrategy::Estimated,
-    };
-    Ok(TableReadPreviewSql {
-        data_sql,
-        count_sql: assembled.count_statement,
-        exact_count_sql: assembled.exact_count_statement,
-        count_kind,
-    })
+    let target = SqlTarget::new(Some(database), request.context.schema.as_deref());
+    Ok(assembled.preview(driver, target, data_sql))
 }
 
 /// Estimate the row count of one table through a session-bound command run.

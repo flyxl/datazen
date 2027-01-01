@@ -95,7 +95,7 @@ pub(super) async fn preview_live_table(
         cursor_depth: None,
         unbounded: None,
     };
-    let mut plan = datazen::table_browsing::api::preview_table_read_with_order(
+    datazen::table_browsing::api::preview_table_read_with_order(
         driver.as_ref(),
         request,
         Counter::new(1),
@@ -104,16 +104,7 @@ pub(super) async fn preview_live_table(
         default_order,
     )
     .await
-    .map_err(|e| e.to_string())?;
-    let sql_target = datazen_driver_api::sql_target::SqlTarget::new(
-        Some(target.database.as_str()),
-        target.schema.as_deref(),
-    );
-    let qualified = |sql: &str| driver.qualified_sql(sql, sql_target);
-    plan.data_sql = qualified(&plan.data_sql);
-    plan.count_sql = plan.count_sql.as_deref().map(&qualified);
-    plan.exact_count_sql = qualified(&plan.exact_count_sql);
-    Ok(plan)
+    .map_err(|e| e.to_string())
 }
 
 /// One page of a table through the existing read use case, over the live

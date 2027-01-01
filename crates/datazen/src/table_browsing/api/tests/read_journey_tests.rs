@@ -126,3 +126,105 @@ async fn an_incomplete_context_is_rejected() {
     assert!(matches!(error, TableReadError::Validation(_)));
     assert!(error.to_string().contains("incomplete"));
 }
+
+#[tokio::test]
+async fn a_preview_uses_the_real_driver_target_rewrite_for_a_literal_dot_relation() {
+    let drivers: Vec<(Box<dyn DatabaseDriver>, &str, &str)> = vec![
+        (
+            Box::new(datazen_driver_postgres::PostgresDriver::new()),
+            "exact_schema",
+            "\"exact_schema\".\"same.name\"",
+        ),
+        (
+            Box::new(datazen_driver_mysql::MysqlDriver::new(false)),
+            "",
+            "`app`.`same.name`",
+        ),
+        (
+            Box::new(datazen_driver_sqlite::SqliteDriver::new()),
+            "main",
+            "\"same.name\"",
+        ),
+    ];
+    let mut definition = schema();
+    definition.table_name = "same.name".into();
+    let metadata = json!({"kind":"commandResult","data":{"schema":definition}});
+    for (driver, schema, expected_relation) in drivers {
+        let input = json!({
+            "context":{"connectionId":"conn-1","dbSessionId":"session-1",
+                "driverType":driver.driver_type(),"database":"app","schema":schema,
+                "table":"same.name"},
+            "page":0,"pageSize":10,"countStrategy":"exact",
+            "filters":[{"column":"name","operator":"eq","value":"literal ' dotted.name"}]
+        });
+        let runner = CapturingRunner {
+            outputs: vec![metadata.clone(), batched_query_output()],
+            queries: std::sync::Mutex::new(Vec::new()),
+        };
+        let preview = preview_table_read(
+            driver.as_ref(),
+            serde_json::from_value(input.clone()).unwrap(),
+            Counter::ZERO,
+            context(),
+            &runner,
+        )
+        .await
+        .unwrap();
+        for sql in [
+            &preview.data_sql,
+            &preview.exact_count_sql,
+            preview.count_sql.as_ref().unwrap(),
+        ] {
+            assert!(sql.contains(expected_relation), "{sql}");
+            assert!(sql.contains("dotted.name"), "{sql}");
+        }
+        assert!(runner.queries.lock().unwrap().is_empty());
+
+        let read = read_native_table_page_with_plan(
+            driver.as_ref(),
+            &serde_json::from_value(input.clone()).unwrap(),
+            Counter::ZERO,
+            context(),
+            &runner,
+            NativeTableDefaultOrder::Driver,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(read.applied_plan.unwrap(), preview);
+        let queries = runner.queries.lock().unwrap();
+        assert_eq!(queries.len(), 1);
+        let target = SqlTarget::new(Some("app"), Some(schema));
+        // The actual command's driver executes this target-aware statement.
+        let batch = driver.qualified_sql(queries[0]["sql"].as_str().unwrap(), target);
+        let mut statements = datazen_driver_api::sql_dump::split_sql_statements(&batch);
+        assert_eq!(statements.len(), 2);
+        assert_eq!(statements.pop().unwrap().trim(), preview.data_sql.trim());
+        assert_eq!(
+            statements.pop().unwrap().trim(),
+            preview.count_sql.as_deref().unwrap().trim()
+        );
+        drop(queries);
+
+        let mut export_input = input;
+        export_input["unbounded"] = true.into();
+        let projection = preview_table_read_with_projection(
+            driver.as_ref(),
+            serde_json::from_value(export_input).unwrap(),
+            Counter::ZERO,
+            context(),
+            &runner,
+            NativeTableDefaultOrder::Driver,
+            Some(&["name".into()]),
+        )
+        .await
+        .unwrap();
+        assert!(projection.data_sql.contains(expected_relation));
+        assert!(!projection.data_sql.to_ascii_uppercase().contains(" LIMIT "));
+        assert_eq!(
+            driver.qualified_sql(&projection.data_sql, target),
+            projection.data_sql
+        );
+        assert_eq!(runner.queries.lock().unwrap().len(), 1);
+    }
+}
