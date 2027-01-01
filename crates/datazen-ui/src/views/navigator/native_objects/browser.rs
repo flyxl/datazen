@@ -5,7 +5,7 @@ use crate::ui::prelude::*;
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::views::navigation::object_structure::{open_sql_draft, query_target};
 use crate::views::object_browser::{
-    self, BrowserKind, BrowserObject, ObjectBrowserAction, ObjectBrowserActionFn, ObjectBrowserVm,
+    self, ObjectBrowserAction, ObjectBrowserActionFn, ObjectBrowserVm,
 };
 use datazen_ui_api::{
     native_navigator_objects::{Attachment, ObjectTarget, Operation, Pending, Reply, SchemaObject},
@@ -13,28 +13,22 @@ use datazen_ui_api::{
 };
 use std::rc::Rc;
 
-pub(super) struct Browser {
-    pub tab: u32,
+struct Owner {
     attachment: Attachment,
     database: String,
+}
+
+pub(super) struct Browser {
+    pub tab: u32,
+    owner: Rc<Owner>,
     vm: ObjectBrowserVm,
     list: Option<Pending>,
     definition: Option<Pending>,
     definition_ready: bool,
 }
 
-fn kind(value: BrowserKind) -> SchemaKind {
-    match value {
-        BrowserKind::Function => SchemaKind::Function,
-        BrowserKind::Procedure => SchemaKind::Procedure,
-        BrowserKind::Trigger => SchemaKind::Trigger,
-        BrowserKind::Sequence => SchemaKind::Sequence,
-        BrowserKind::Type => SchemaKind::Type,
-    }
-}
-
-fn supports(attachment: &Attachment, value: BrowserKind) -> bool {
-    attachment.object_kinds.contains(&kind(value))
+fn supports(attachment: &Attachment, value: SchemaKind) -> bool {
+    attachment.object_kinds.contains(&value)
 }
 
 fn database<'a>(state: &'a AppState, attachment: &'a Attachment) -> Option<&'a str> {
@@ -57,7 +51,7 @@ pub(crate) fn available(state: &AppState) -> bool {
         .current(state)
         .is_some_and(|attachment| {
             database(state, attachment).is_some()
-                && BrowserKind::ALL
+                && object_browser::KINDS
                     .into_iter()
                     .any(|value| supports(attachment, value))
         })
@@ -70,7 +64,7 @@ pub(crate) fn open(state: &mut AppState) {
     let Some(database) = database(state, &attachment).map(str::to_owned) else {
         return;
     };
-    let kinds: Vec<_> = BrowserKind::ALL
+    let kinds: Vec<_> = object_browser::KINDS
         .into_iter()
         .filter(|value| supports(&attachment, *value))
         .collect();
@@ -79,7 +73,9 @@ pub(crate) fn open(state: &mut AppState) {
     };
     if let Some(browser) = state.navigator_objects.browser.as_ref() {
         let tab = browser.tab;
-        if browser.attachment == attachment && browser.database == database && state.select_tab(tab)
+        if browser.owner.attachment == attachment
+            && browser.owner.database == database
+            && state.select_tab(tab)
         {
             return;
         }
@@ -92,14 +88,11 @@ pub(crate) fn open(state: &mut AppState) {
     };
     state.navigator_objects.browser = Some(Browser {
         tab,
-        attachment,
-        database,
-        vm: ObjectBrowserVm {
-            kind: first,
-            visible_kinds: Some(kinds),
-            read_only: true,
-            ..Default::default()
-        },
+        owner: Rc::new(Owner {
+            attachment,
+            database,
+        }),
+        vm: ObjectBrowserVm::new(first, kinds),
         list: None,
         definition: None,
         definition_ready: false,
@@ -108,58 +101,47 @@ pub(crate) fn open(state: &mut AppState) {
     load(state, first);
 }
 
-fn load(state: &mut AppState, value: BrowserKind) {
+fn load(state: &mut AppState, value: SchemaKind) {
     let Some(browser) = state.navigator_objects.browser.as_ref() else {
         return;
     };
-    if !supports(&browser.attachment, value) {
+    if !supports(&browser.owner.attachment, value) {
         return;
     }
     let operation = Operation::List {
-        database: browser.database.clone(),
-        kind: kind(value),
+        database: browser.owner.database.clone(),
+        kind: value,
     };
     let new = begin(state, operation);
     let Some(browser) = state.navigator_objects.browser.as_mut() else {
         return;
     };
-    browser.vm.begin_kind(value);
-    browser.vm.objects.clear();
-    browser.vm.run_message.clear();
+    browser.vm.begin_load(value);
     browser.definition = None;
     browser.definition_ready = false;
     browser.list = None;
-    browser.vm.begin_load();
     match new {
         Ok(pending) => browser.list = Some(pending),
         Err(error) => browser.vm.apply_load(Err(error)),
     }
 }
 
-fn select(state: &mut AppState, object: BrowserObject) {
+fn select(state: &mut AppState, object: &SchemaObject) {
     let Some(browser) = state.navigator_objects.browser.as_ref() else {
         return;
     };
-    if !browser.vm.objects.contains(&object) {
+    if !browser.vm.objects.contains(object) {
         return;
     }
     let target = ObjectTarget {
-        database: browser.database.clone(),
-        object: SchemaObject {
-            kind: kind(object.kind),
-            name: object.name.clone(),
-            schema: object.schema.clone(),
-            signature: object.signature.clone(),
-            target_schema: object.target_schema.clone(),
-            target_name: object.target_name.clone(),
-        },
+        database: browser.owner.database.clone(),
+        object: object.clone(),
     };
     let operation = begin(state, Operation::Definition(target));
     let Some(browser) = state.navigator_objects.browser.as_mut() else {
         return;
     };
-    browser.vm.select_object(&object);
-    browser.vm.ddl = Default::default();
+    browser.vm.select_object(object);
     browser.definition = None;
     browser.definition_ready = false;
     match operation {
@@ -180,21 +162,9 @@ pub(super) fn poll(browser: &mut Browser) -> bool {
     if let Some(reply) = browser.list.as_ref().and_then(receive) {
         browser.list = None;
         let value = browser.vm.kind;
-        browser.vm.apply_load(reply.and_then(|reply| {
-            match reply {
-                Reply::Objects(items) => Ok(items
-                    .into_iter()
-                    .map(|item| BrowserObject {
-                        kind: value,
-                        name: item.name,
-                        schema: item.schema,
-                        signature: item.signature,
-                        target_schema: item.target_schema,
-                        target_name: item.target_name,
-                    })
-                    .collect()),
-                _ => Err(super::WORKER_STOPPED.into()),
-            }
+        browser.vm.apply_load(reply.and_then(|reply| match reply {
+            Reply::Objects(items) if items.iter().all(|item| item.kind == value) => Ok(items),
+            _ => Err(super::WORKER_STOPPED.into()),
         }));
         changed = true;
     }
@@ -218,13 +188,40 @@ fn edit_target(state: &AppState, browser: &Browser) -> Option<Option<NativeQuery
     }
     let owner = state.desktop.native_query_tool_target()?;
     if owner.connection_read_only
-        || owner.current.connection_id != browser.attachment.connection
-        || owner.live_generation != browser.attachment.generation
-        || state.navigator_objects.current(state) != Some(&browser.attachment)
+        || owner.current.connection_id != browser.owner.attachment.connection
+        || owner.live_generation != browser.owner.attachment.generation
+        || state.navigator_objects.current(state) != Some(&browser.owner.attachment)
     {
         return None;
     }
-    query_target(state, &browser.attachment, &browser.database)
+    query_target(state, &browser.owner.attachment, &browser.owner.database)
+}
+
+fn owns(state: &AppState, tab: u32, owner: &Rc<Owner>) -> bool {
+    state
+        .tabs
+        .selected()
+        .is_some_and(|selected| selected.id == tab)
+        && state
+            .navigator_objects
+            .browser
+            .as_ref()
+            .is_some_and(|browser| browser.tab == tab && Rc::ptr_eq(&browser.owner, owner))
+        && state.navigator_objects.current(state) == Some(&owner.attachment)
+}
+
+fn dispatch(state: &mut AppState, tab: u32, owner: &Rc<Owner>, action: ObjectBrowserAction) {
+    if !owns(state, tab, owner) {
+        return;
+    }
+    match action {
+        ObjectBrowserAction::Load(kind) => load(state, kind),
+        ObjectBrowserAction::OpenObject { objects, position } => {
+            if let Some(object) = objects.get(position) {
+                select(state, object);
+            }
+        }
+    }
 }
 
 fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
@@ -232,21 +229,22 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
     edit_target(state, browser)?;
     let tab = browser.tab;
     let selected = browser.vm.selected.clone()?;
+    let owner = Rc::clone(&browser.owner);
     let activate = move |state: &mut AppState, tx: &mut Tx, by_keys| {
+        if !owns(state, tab, &owner) {
+            return;
+        }
         let Some(browser) = state.navigator_objects.browser.as_ref() else {
             return;
         };
-        if state.tabs.selected().map(|item| item.id) != Some(tab)
-            || browser.tab != tab
-            || browser.vm.selected.as_ref() != Some(&selected)
-        {
+        if browser.vm.selected.as_ref() != Some(&selected) {
             return;
         }
         let Some(target) = edit_target(state, browser) else {
             return;
         };
-        let database = browser.database.clone();
-        let sql = browser.vm.ddl.text.clone();
+        let database = browser.owner.database.clone();
+        let sql = browser.vm.ddl.clone();
         open_sql_draft(state, &database, target, sql, by_keys, tx);
     };
     let pointer = activate.clone();
@@ -261,25 +259,13 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
 pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
     let browser = state.navigator_objects.browser.as_ref()?;
     let tab = browser.tab;
-    if state.tabs.selected()?.id != tab
-        || state.navigator_objects.current(state) != Some(&browser.attachment)
-    {
+    if !owns(state, tab, &browser.owner) {
         return None;
     }
-    let action: Option<ObjectBrowserActionFn<AppState>> = Some(Rc::new(move |state, action| {
-        if state.tabs.selected().map(|selected| selected.id) != Some(tab) {
-            return;
-        }
-        match action {
-            ObjectBrowserAction::SetKind(value)
-            | ObjectBrowserAction::Load { kind: value }
-            | ObjectBrowserAction::Refresh { kind: value } => load(state, value),
-            ObjectBrowserAction::OpenObject { object } => select(state, object),
-            _ => {}
-        }
-    }));
-    let mut views = Vec::new();
-    object_browser::build(&browser.vm, &action, dark, &mut views);
+    let owner = Rc::clone(&browser.owner);
+    let action: ObjectBrowserActionFn<AppState> =
+        Rc::new(move |state, action| dispatch(state, tab, &owner, action));
+    let content = object_browser::build(&browser.vm, &action, dark);
     let mut root = col().w_full().fit_height();
     root.push_some(edit_button(state, browser, dark), |button| {
         row()
@@ -291,5 +277,8 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
             .px(12.0)
             .child(button)
     });
-    Some(root.children(views))
+    Some(root.child(content))
 }
+
+#[cfg(test)]
+mod tests;

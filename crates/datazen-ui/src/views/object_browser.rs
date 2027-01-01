@@ -1,342 +1,177 @@
-//! Port of `windows/connection/ObjectBrowser.tsx`.
-//!
-//! React keeps five kind tabs, a loaded object list (spinner / copyable error /
-//! empty state / rows), and a DDL detail panel with an execute button and a run
-//! message. Row and editor context menus are native menus built from the two
-//! `objectBrowserContextMenu` helpers. This port keeps that shape; every
-//! command (load, DDL fetch, copy, execute, refresh) is an [`ObjectBrowserAction`]
-//! an injected host port executes — no fake IPC, timer or thread.
-//!
-//! ## Keys
-//!
-//! React `data-testid`s are kept verbatim: `object-browser`,
-//! `object-browser-{kind}` on each tab and `object-browser-item` on every row.
-//! Rune keys must be unique, so rows carry a suffixed key and the base testid
-//! is kept as a hidden marker on the first row. The remaining keys are named
-//! after the React elements (`object-browser-list`, `-editor`, `-execute`, ...).
-//!
-//! ## Local stand-ins (removal stage)
-//!
-//! The `SqlEditor` engine is a separate port; the DDL is rendered as the
-//! read-only `ddl_view` snapshot (as `database_object_view` does). Kind labels,
-//! identity keys and the two menu builders are pure ports of their React
-//! helpers. No production host mounts this view yet, so every reusable item
-//! carries a per-item `#[allow(dead_code)]` with the removal stage "drop when
-//! the connection workspace wires the object browser panel".
-
-use crate::ui::prelude::*;
-use std::rc::Rc;
-
-use rune::{PointerPress, TextEdit};
-
-use crate::icons::{ICON_PLAY, ICON_REFRESH};
-use crate::ui::bind_action as emit;
+//! The authenticated workspace Object Browser: browse the actual typed
+//! catalogue, read definitions, copy them, or explicitly open the authorized
+//! SQL editor using the enclosing Native owner. No inline execution surrogate.
+use crate::icons::ICON_REFRESH;
 use crate::ui::copyable::CopyableError;
+use crate::ui::prelude::*;
 use crate::ui::spinner::{Spinner, SpinnerSize};
-
-mod menus;
+use datazen_ui_api::{native_navigator_objects::SchemaObject, ObjectKind};
+use std::rc::Rc;
 
 pub const ROOT_KEY: &str = "object-browser";
 pub const TAB_PREFIX: &str = "object-browser-";
 pub const ITEM_KEY: &str = "object-browser-item";
 pub const LIST_KEY: &str = "object-browser-list";
 pub const EDITOR_KEY: &str = "object-browser-editor";
-pub const LIST_MENU_KEY: &str = "object-browser-list-menu";
-pub const EDITOR_MENU_KEY: &str = "object-browser-editor-menu";
 
-crate::state_macros::named_enum! {
-    /// React `DatabaseObjectKind` and the tab order from `KINDS`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub enum BrowserKind {
-        #[default]
-        Function => "function",
-        Procedure => "procedure",
-        Trigger => "trigger",
-        Sequence => "sequence",
-        Type => "type",
-    }
-    pub fn as_str;
+pub const KINDS: [ObjectKind; 5] = [
+    ObjectKind::Function,
+    ObjectKind::Procedure,
+    ObjectKind::Trigger,
+    ObjectKind::Sequence,
+    ObjectKind::Type,
+];
+
+pub fn kind_label(kind: ObjectKind) -> &'static str {
+    t(match kind {
+        ObjectKind::Function => "objects.function",
+        ObjectKind::Procedure => "objects.procedure",
+        ObjectKind::Trigger => "objects.trigger",
+        ObjectKind::Sequence => "schemaTree.sequences",
+        ObjectKind::Type => "schemaTree.types",
+    })
 }
 
-impl BrowserKind {
-    pub const ALL: [Self; 5] = [
-        Self::Function,
-        Self::Procedure,
-        Self::Trigger,
-        Self::Sequence,
-        Self::Type,
-    ];
-
-    /// The tab label React renders for each kind.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Function => t("objects.function"),
-            Self::Procedure => t("objects.procedure"),
-            Self::Trigger => t("objects.trigger"),
-            Self::Sequence => t("schemaTree.sequences"),
-            Self::Type => t("schemaTree.types"),
-        }
-    }
-}
-
-/// React `DatabaseObject` plus the optional routine/trigger identity fields the
-/// DDL command reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BrowserObject {
-    pub kind: BrowserKind,
-    pub schema: Option<String>,
-    pub name: String,
-    pub signature: Option<String>,
-    pub target_schema: Option<String>,
-    pub target_name: Option<String>,
-}
-
-fn json_string(value: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in value.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(ch),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn json_nullable(value: Option<&str>) -> String {
-    value.map_or_else(|| "null".to_owned(), json_string)
-}
-
-/// React `databaseObjectIdentityKey`: the JSON of six identity fields, so two
-/// overloaded routines with the same name stay independently selectable.
-pub fn identity_key(object: &BrowserObject) -> String {
-    format!(
-        "[{},{},{},{},{},{}]",
-        json_string(object.kind.as_str()),
-        json_nullable(object.schema.as_deref()),
-        json_string(&object.name),
-        json_nullable(object.signature.as_deref()),
-        json_nullable(object.target_schema.as_deref()),
-        json_nullable(object.target_name.as_deref()),
-    )
-}
-
-/// React `sameObjectIdentity`.
-pub fn same_object_identity(left: Option<&BrowserObject>, right: &BrowserObject) -> bool {
-    left.is_some_and(|left| identity_key(left) == identity_key(right))
-}
-
-/// React's eight `useState` values plus the two context-menu anchors.
-#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ObjectBrowserVm {
-    pub kind: BrowserKind,
-    pub visible_kinds: Option<Vec<BrowserKind>>,
-    pub read_only: bool,
-    pub objects: Vec<BrowserObject>,
+    pub kind: ObjectKind,
+    pub visible_kinds: Vec<ObjectKind>,
+    // The actual driver receipt is owned once. Row callbacks retain this
+    // immutable list/position without cloning every routine's identity.
+    pub objects: Rc<Vec<SchemaObject>>,
     pub loading: bool,
     pub error: String,
-    pub selected: Option<BrowserObject>,
-    pub ddl: TextEdit,
-    pub running: bool,
+    pub selected: Option<SchemaObject>,
+    pub ddl: String,
     pub run_message: String,
-    pub list_menu: Option<PointerPress>,
-    pub menu_object: Option<BrowserObject>,
-    pub editor_menu: Option<PointerPress>,
 }
 
 impl ObjectBrowserVm {
-    /// React `disabled={running || !ddl.trim()}` on the execute button.
-    pub fn execute_disabled(&self) -> bool {
-        self.running || self.ddl.text.trim().is_empty()
+    pub fn new(kind: ObjectKind, visible_kinds: Vec<ObjectKind>) -> Self {
+        Self {
+            kind,
+            visible_kinds,
+            objects: Rc::new(Vec::new()),
+            loading: false,
+            error: String::new(),
+            selected: None,
+            ddl: String::new(),
+            run_message: String::new(),
+        }
     }
 
-    /// React's header label: `kind · name` once selected, else `objects.pick`.
+    pub fn begin_load(&mut self, kind: ObjectKind) {
+        self.kind = kind;
+        self.selected = None;
+        self.ddl.clear();
+        self.objects = Rc::new(Vec::new());
+        self.run_message.clear();
+        self.loading = true;
+        self.error.clear();
+    }
+
+    pub fn apply_load(&mut self, result: Result<Vec<SchemaObject>, String>) {
+        self.loading = false;
+        match result {
+            Ok(objects) => {
+                self.objects = Rc::new(objects);
+                self.error.clear();
+            }
+            Err(message) => {
+                self.objects = Rc::new(Vec::new());
+                self.error = message;
+            }
+        }
+    }
+
+    pub fn select_object(&mut self, object: &SchemaObject) {
+        self.selected = Some(object.clone());
+        self.ddl.clear();
+        self.run_message.clear();
+    }
+
+    pub fn apply_ddl(&mut self, result: Result<String, String>) {
+        self.ddl = match result {
+            Ok(text) => text,
+            Err(message) => format!("-- {message}"),
+        };
+    }
+
     pub fn selection_label(&self) -> String {
         match &self.selected {
             Some(object) => format!("{} · {}", object.kind.as_str(), object.name),
             None => t("objects.pick").to_owned(),
         }
     }
-
-    /// Whether an object is still selected after a kind switch (React clears it).
-    pub fn begin_kind(&mut self, kind: BrowserKind) {
-        self.kind = kind;
-        self.selected = None;
-        self.ddl = TextEdit::new(String::new());
-    }
-
-    /// React `load` prologue.
-    pub fn begin_load(&mut self) {
-        self.loading = true;
-        self.error.clear();
-    }
-
-    /// React's `.then` / `.catch` / `finally` of `load`.
-    pub fn apply_load(&mut self, result: Result<Vec<BrowserObject>, String>) {
-        self.loading = false;
-        match result {
-            Ok(objects) => {
-                self.objects = objects;
-                self.error.clear();
-            }
-            Err(message) => {
-                self.objects.clear();
-                self.error = message;
-            }
-        }
-    }
-
-    /// React `openObject`: selects, clears the run message, then the host feeds
-    /// DDL through [`ObjectBrowserVm::apply_ddl`].
-    pub fn select_object(&mut self, object: &BrowserObject) {
-        self.selected = Some(object.clone());
-        self.run_message.clear();
-    }
-
-    /// A failed DDL fetch is shown as a SQL comment in the editor.
-    pub fn apply_ddl(&mut self, result: Result<String, String>) {
-        self.ddl = TextEdit::new(match result {
-            Ok(text) => text,
-            Err(message) => format!("-- {message}"),
-        });
-    }
-
-    /// React's execute answer: success shows `objects.executeOk`.
-    pub fn apply_execute(&mut self, result: Result<(), String>) {
-        self.running = false;
-        self.run_message = match result {
-            Ok(()) => t("objects.executeOk").to_owned(),
-            Err(message) => message,
-        };
-    }
-
-    /// Reference host reducer for the view-owned state; commands stay with the
-    /// host. Consumers: the panel host (not landed) and the observation tests.
-    pub fn reduce(&mut self, action: &ObjectBrowserAction) {
-        match action {
-            ObjectBrowserAction::SetKind(kind) => self.begin_kind(*kind),
-            ObjectBrowserAction::Load { .. } | ObjectBrowserAction::Refresh { .. } => {
-                self.begin_load()
-            }
-            ObjectBrowserAction::OpenObject { object } => self.select_object(object),
-            ObjectBrowserAction::Execute { .. } => {
-                self.running = true;
-                self.run_message.clear();
-            }
-            ObjectBrowserAction::ListContextMenu { object, press } => {
-                self.list_menu = Some(*press);
-                self.menu_object = Some(object.clone());
-            }
-            ObjectBrowserAction::EditorContextMenu { press } => self.editor_menu = Some(*press),
-            ObjectBrowserAction::CloseMenu => {
-                self.list_menu = None;
-                self.menu_object = None;
-                self.editor_menu = None;
-            }
-            ObjectBrowserAction::CopyName { .. }
-            | ObjectBrowserAction::CopyDdl { .. }
-            | ObjectBrowserAction::FormatDdl
-            | ObjectBrowserAction::ToggleComment => {}
-        }
-    }
 }
 
-/// Every interaction the view asks the host to perform.
-#[derive(Clone, Debug, PartialEq)]
 pub enum ObjectBrowserAction {
-    SetKind(BrowserKind),
-    Load {
-        kind: BrowserKind,
-    },
-    Refresh {
-        kind: BrowserKind,
-    },
+    Load(ObjectKind),
     OpenObject {
-        object: BrowserObject,
+        // Refer to the exact immutable result that rendered the row. Reloading
+        // cannot silently redirect an old callback to a different position.
+        objects: Rc<Vec<SchemaObject>>,
+        position: usize,
     },
-    CopyName {
-        name: String,
-    },
-    CopyDdl {
-        object: BrowserObject,
-    },
-    Execute {
-        sql: String,
-        schema: Option<String>,
-    },
-    FormatDdl,
-    ToggleComment,
-    ListContextMenu {
-        object: BrowserObject,
-        press: PointerPress,
-    },
-    EditorContextMenu {
-        press: PointerPress,
-    },
-    CloseMenu,
 }
 
 pub type ObjectBrowserActionFn<S> = Rc<dyn Fn(&mut S, ObjectBrowserAction) + 'static>;
 
-/// Render the browser into `layer`, including either context menu when open.
 pub fn build<S: 'static>(
     vm: &ObjectBrowserVm,
-    on_action: &Option<ObjectBrowserActionFn<S>>,
+    on_action: &ObjectBrowserActionFn<S>,
     dark: bool,
-    layer: &mut Vec<El>,
-) {
+) -> El {
     let k = kit(dark);
     let mut root = layout::full_row(ROOT_KEY).fit_height().min_w(0.0);
-
-    // ── Left column: kind tabs, count/refresh and the object list ─────
     let mut tabs = layout::flexible_row("object-browser-tabs")
         .scroll_x()
         .gap(4.0)
         .center_y()
         .px(8.0)
         .py(8.0);
-    for &kind in vm.visible_kinds.as_deref().unwrap_or(&BrowserKind::ALL) {
+    for &kind in &vm.visible_kinds {
         let active = kind == vm.kind;
-        let mut tab = crate::ui::button::action(
-            format!("{TAB_PREFIX}{}", kind.as_str()),
-            kind.label().to_owned(),
-        )
-        .h(24.0)
-        .center()
-        .radius(4.0)
-        .fill(if active {
-            k.alpha(k.c.text_accent, 0.15)
-        } else {
-            rune::Color::TRANSPARENT
-        })
-        .child(text(kind.label()).font(k.ty.text_xsmall).color(if active {
-            k.c.text_accent
-        } else {
-            k.c.text_muted
-        }));
-        tab = tab.on_press(emit(on_action, ObjectBrowserAction::SetKind(kind)));
-        tabs = tabs.child(tab);
+        let load = Rc::clone(on_action);
+        tabs = tabs.child(
+            crate::ui::button::action(
+                format!("{TAB_PREFIX}{}", kind.as_str()),
+                kind_label(kind).to_owned(),
+            )
+            .h(24.0)
+            .center()
+            .radius(4.0)
+            .fill(if active {
+                k.alpha(k.c.text_accent, 0.15)
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .child(
+                text(kind_label(kind))
+                    .font(k.ty.text_xsmall)
+                    .color(if active {
+                        k.c.text_accent
+                    } else {
+                        k.c.text_muted
+                    }),
+            )
+            .on_press(move |state: &mut S| load(state, ObjectBrowserAction::Load(kind))),
+        );
     }
 
-    let refresh = crate::ui::button::small(String::new(), ButtonVariant::Ghost)
-        .icon(&ICON_REFRESH)
-        .build_keyed(k, "object-browser-refresh")
-        .label(t("connWin.refresh"))
-        .on_press(emit(
-            on_action,
-            ObjectBrowserAction::Refresh { kind: vm.kind },
-        ));
+    let refresh = Rc::clone(on_action);
+    let kind = vm.kind;
     let count_row = layout::aligned_row("object-browser-count-row", 8.0)
         .justify_between()
         .px(8.0)
         .py(4.0)
         .child(typography::caption(k, vm.objects.len().to_string()).key("object-browser-count"))
-        .child(refresh);
-
+        .child(
+            crate::ui::button::small(String::new(), ButtonVariant::Ghost)
+                .icon(&ICON_REFRESH)
+                .build_keyed(k, "object-browser-refresh")
+                .label(t("connWin.refresh"))
+                .on_press(move |state: &mut S| refresh(state, ObjectBrowserAction::Load(kind))),
+        );
     let mut list = layout::pane(LIST_KEY)
         .min_w(0.0)
         .clip_soft(0.0)
@@ -375,15 +210,8 @@ pub fn build<S: 'static>(
         },
     );
     for (at, object) in vm.objects.iter().enumerate() {
-        list = list.child(object_row(
-            object,
-            at,
-            vm.selected.as_ref(),
-            on_action,
-            dark,
-        ));
+        list = list.child(object_row(object, at, vm, on_action, dark));
     }
-
     root = root.child(
         col()
             .key("object-browser-aside")
@@ -396,40 +224,11 @@ pub fn build<S: 'static>(
             .child(list),
     );
 
-    // ── Right column: selection, execute, DDL and the run message ─────
-    let mut execute = crate::ui::button::small(t("query.execute"), ButtonVariant::Contrast)
-        .icon(&ICON_PLAY)
-        .disabled(vm.execute_disabled())
-        .build_keyed(k, "object-browser-execute");
-    if !vm.execute_disabled() {
-        let callback = on_action.clone();
-        let sql = vm.ddl.text.clone();
-        let schema = vm
-            .selected
-            .as_ref()
-            .and_then(|object| object.schema.clone());
-        execute = execute.on_press(move |s: &mut S| {
-            if let Some(callback) = &callback {
-                callback(
-                    s,
-                    ObjectBrowserAction::Execute {
-                        sql: sql.clone(),
-                        schema: schema.clone(),
-                    },
-                );
-            }
-        });
-    }
     let mut editor = layout::pane(EDITOR_KEY).min_w(0.0);
     let mut ddl_layer = Vec::new();
-    crate::views::ddl_view::build_snapshot::<S>(&vm.ddl.text, None, dark, &mut ddl_layer);
+    crate::views::ddl_view::build_snapshot::<S>(&vm.ddl, None, dark, &mut ddl_layer);
     for element in ddl_layer {
         editor = editor.child(element);
-    }
-    if let Some(on_action) = on_action.clone().filter(|_| !vm.read_only) {
-        editor = editor.on_secondary_press(move |s, press, _tx| {
-            on_action(s, ObjectBrowserAction::EditorContextMenu { press });
-        });
     }
     let mut detail = layout::split_column("object-browser-detail")
         .min_h(0.0)
@@ -446,8 +245,7 @@ pub fn build<S: 'static>(
                         .truncate()
                         .min_w(0.0),
                 )
-                .child(row().flex_width())
-                .children((!vm.read_only).then_some(execute)),
+                .child(row().flex_width()),
         )
         .child(editor);
     if !vm.run_message.is_empty() {
@@ -456,32 +254,26 @@ pub fn build<S: 'static>(
                 .px(12.0)
                 .py(4.0)
                 .child(
-                    typography::caption(k, vm.run_message.clone())
+                    typography::caption(k, vm.run_message.as_str())
                         .key("object-browser-message-text")
                         .wrap_anywhere(),
                 ),
         );
     }
-    root = root.child(detail);
-    layer.push(root);
-
-    if let (Some(press), Some(object)) = (vm.list_menu, vm.menu_object.as_ref()) {
-        menus::build_list_menu(object, press, on_action, dark, layer);
-    }
-    if let Some(press) = vm.editor_menu {
-        menus::build_editor_menu(vm, press, on_action, dark, layer);
-    }
+    root.child(detail)
 }
 
 fn object_row<S: 'static>(
-    object: &BrowserObject,
+    object: &SchemaObject,
     at: usize,
-    selected: Option<&BrowserObject>,
-    on_action: &Option<ObjectBrowserActionFn<S>>,
+    vm: &ObjectBrowserVm,
+    on_action: &ObjectBrowserActionFn<S>,
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let active = same_object_identity(selected, object);
+    // All six object fields are part of the shared identity, including routine
+    // signature and trigger target. No JSON key reconstruction is necessary.
+    let active = vm.selected.as_ref() == Some(object);
     let mut row_el = col()
         .key(format!("{ITEM_KEY}-{at}"))
         .role("button")
@@ -510,37 +302,20 @@ fn object_row<S: 'static>(
             .truncate()
     });
     row_el.push_some(object.schema.as_deref(), |schema| {
-        typography::caption(k, schema.to_owned()).key(format!("{ITEM_KEY}-schema-{at}"))
+        typography::caption(k, schema).key(format!("{ITEM_KEY}-schema-{at}"))
     });
     if at == 0 {
-        // Keep React's exact `data-testid` observable once.
-        row_el = row_el.child(el_marker());
+        row_el = row_el.child(rune::row().key(ITEM_KEY).size(0.0, 0.0).a11y_hidden());
     }
-    if let Some(on_action) = on_action.clone() {
-        let open_callback = on_action.clone();
-        let open = object.clone();
-        row_el = row_el.on_press(move |s: &mut S| {
-            open_callback(
-                s,
-                ObjectBrowserAction::OpenObject {
-                    object: open.clone(),
-                },
-            );
-        });
-        let context = object.clone();
-        row_el = row_el.on_secondary_press(move |s, press, _tx| {
-            on_action(
-                s,
-                ObjectBrowserAction::ListContextMenu {
-                    object: context.clone(),
-                    press,
-                },
-            );
-        });
-    }
-    row_el
-}
-
-fn el_marker() -> El {
-    rune::row().key(ITEM_KEY).size(0.0, 0.0).a11y_hidden()
+    let objects = Rc::clone(&vm.objects);
+    let open = Rc::clone(on_action);
+    row_el.on_press(move |state: &mut S| {
+        open(
+            state,
+            ObjectBrowserAction::OpenObject {
+                objects: Rc::clone(&objects),
+                position: at,
+            },
+        );
+    })
 }
