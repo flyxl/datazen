@@ -522,6 +522,102 @@ class SqlSelectionJourneys:
         self.expect_rendered(reopened, text="main.customers", within="sql-completion-item-1")
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_real_native_query_secondary_menu_comment_format_and_favorite_review(self):
+        """The actual menu, not the old callback port: edit, format and exact favorite."""
+        original = self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        before = tuple(p.read_bytes() for p in (self.db, self.store, settings))
+        favorites = self.root / "favorites"
+        menu = lambda at: {"t": at, "type": "secondary-click", "key": "sql-editor-scroll"}
+        pick = lambda at, index: tap(at, f"query-document-context-item{index}")
+        route = query_steps("")[:4]
+
+        doc = "SELECT 1;\n\nSELECT 2;"
+        edited = self.replay([*route, {"t": 4.8, "type": "paste", "text": doc},
+                              menu(5.7), pick(6.5, 3), menu(7.3), pick(8.0, 8),
+                              key(9.2, "z", cmd=True)], until=10.5,
+                             checkpoints=(6.2, 8.8), timeout=120)
+        opened, commented = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(2)
+        ]
+        for index in (0, 1, 2, 3, 5, 6, 7, 8, 10):
+            self.expect_rendered(opened, key=f"query-document-context-item{index}")
+        expect_sql_document(self, commented, "-- SELECT 1;\n\n-- SELECT 2;")
+        expect_sql_document(self, edited, doc)
+        self.assertFalse(visible(edited, key="query-document-context-menu"))
+
+        # Same exact formatting oracle as the existing keyboard journey.
+        formatted = self.replay([*route, {"t": 4.8, "type": "paste", "text": "select  1;"},
+                                 menu(5.7), pick(6.5, 7)], until=8.7, timeout=120)
+        expect_sql_document(self, formatted, "SELECT\n  1;")
+
+        sql = "  SELECT 2  "
+        review = [*route, {"t": 4.8, "type": "paste", "text": sql},
+                  menu(5.7), pick(6.5, 3), menu(7.3), pick(8.0, 10)]
+        cancelled = self.replay([*review, key(9.4, "Escape")], until=10.4,
+                                checkpoints=(9.0,), timeout=120)
+        captured = json.loads((self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(captured, key="query-favorite-dialog")
+        preview, = [n for n in captured["elements"]
+                    if n.get("key") == "query-favorite-sql" and not n.get("exiting")]
+        self.assertEqual(preview["label"], sql.strip())
+        self.assertFalse(visible(cancelled, key="query-favorite-dialog"))
+        expect_sql_document(self, cancelled, sql)
+        self.assertFalse(list(favorites.glob("*.sql")), "cancel did not store SQL")
+
+        title = "Context-owned SQLite selection"
+        saved = self.replay([*review, {"t": 9.3, "type": "paste", "text": title},
+                             tap(10.0, "query-favorite-save")], until=11.3, timeout=120)
+        expect_sql_document(self, saved, sql)
+        self.assertFalse(visible(saved, key="query-favorite-dialog"))
+        paths = list(favorites.glob("*.sql"))
+        self.assertEqual(len(paths), 1)
+        text = paths[0].read_text(encoding="utf-8")
+        self.assertIn(f"-- title: {title}\n", text)
+        self.assertIn("-- connectionId: e2e-sqlite\n", text)
+        self.assertTrue(text.endswith(sql.strip() + "\n"))
+
+        for tree in (edited, formatted, cancelled, saved):
+            self.assertFalse(visible(tree, key="result-workspace"))
+        self.assertFalse((self.root / "query-history.json").exists())
+        self.assertEqual(tuple(p.read_bytes() for p in (self.db, self.store, settings)), before)
+        self.assertEqual(self.sql_customer_rows(), original)
+
+    def test_real_native_query_secondary_menu_runs_only_the_reviewed_selection(self):
+        original = self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        before = self.db.read_bytes()
+        selected = "SELECT '选中;值' AS picked"
+        sql = (selected + " UNION ALL SELECT 'unselected sibling';\n"
+               "UPDATE customers SET customer_name='unselected-write' WHERE id=1;")
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            expected = db.execute(selected).fetchone()[0]
+        actions = [*query_steps("")[:4], {"t": 4.8, "type": "paste", "text": sql},
+                   tap(6.0, "sql-find-open"), *fill(6.5, "sql-find-input", selected),
+                   tap(8.0, "sql-find-next"), key(8.5, "Escape"),
+                   {"t": 9.2, "type": "secondary-click", "key": "sql-editor-scroll"},
+                   tap(10.2, "query-document-context-item6")]
+        tree = self.replay(actions, until=13.2, checkpoints=(9.9,), timeout=120)
+        menu = json.loads((self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(menu, key="query-document-context-item6")
+        self.assertFalse(visible(menu, key="result-workspace"))
+        self.expect_rendered(tree, text=expected, within="result-workspace")
+        self.expect_result_grid_shape(tree, 1, 1)
+        self.assertFalse(visible(tree, text="unselected sibling", within="result-workspace"))
+        expect_sql_document(self, tree, sql)
+        history = json.loads((self.root / "query-history.json").read_text(encoding="utf-8"))
+        self.assertEqual([(row["success"], row["sql"]) for row in history], [(True, selected)])
+        self.assertEqual(self.sql_customer_rows(), original)
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_native_sql_editor_executes_only_exact_selection_with_literal_semicolon(self):
         original = self.sql_fixture_before()
         selected = "SELECT '选中;值' AS picked"
