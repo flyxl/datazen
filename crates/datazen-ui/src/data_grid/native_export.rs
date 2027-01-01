@@ -219,15 +219,6 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-fn select_all(state: &mut AppState) {
-    let form = &mut state.native_grid_export.form;
-    form.selected_cols = form
-        .columns
-        .iter()
-        .map(|column| column.selection_key().to_owned())
-        .collect();
-}
-
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !active(state) {
         return;
@@ -235,47 +226,17 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let form = &state.native_grid_export.form;
     DataExportDialog::new(DIALOG, form)
         .on_close_tx(close)
-        .on_scope_change(|state, scope| {
-            let form = &mut state.native_grid_export.form;
-            form.scope = scope;
-            form.scope_open = false;
-        })
-        .on_scope_open(|state| {
-            let form = &mut state.native_grid_export.form;
-            form.scope_open = !form.scope_open;
-            form.format_open = false;
-        })
+        .on_scope_change(|state, scope| state.native_grid_export.form.pick_scope(scope))
+        .on_scope_open(|state| state.native_grid_export.form.toggle_scope_menu())
         .on_scope_close(|state| state.native_grid_export.form.scope_open = false)
-        .on_format_change(|state, format| {
-            let form = &mut state.native_grid_export.form;
-            form.format = format;
-            form.format_open = false;
-        })
-        .on_format_open(|state| {
-            let form = &mut state.native_grid_export.form;
-            form.format_open = !form.format_open;
-            form.scope_open = false;
-        })
+        .on_format_change(|state, format| state.native_grid_export.form.pick_format(format))
+        .on_format_open(|state| state.native_grid_export.form.toggle_format_menu())
         .on_format_close(|state| state.native_grid_export.form.format_open = false)
-        .picker_is_selected(|state, name| {
-            state
-                .native_grid_export
-                .form
-                .selected_cols
-                .iter()
-                .any(|col| col == name)
-        })
-        .picker_on_toggle(|state, name| {
-            let selected = &mut state.native_grid_export.form.selected_cols;
-            if let Some(index) = selected.iter().position(|col| col == &name) {
-                selected.remove(index);
-            } else {
-                selected.push(name);
-            }
-        })
-        .picker_on_select_all(select_all)
+        .picker_is_selected(|state, key| state.native_grid_export.form.is_column_selected(key))
+        .picker_on_toggle(|state, key| state.native_grid_export.form.toggle_column(key))
+        .picker_on_select_all(|state| state.native_grid_export.form.select_all_columns())
         .picker_on_clear_all(|state| state.native_grid_export.form.selected_cols.clear())
-        .picker_on_reset_default(select_all)
+        .picker_on_reset_default(|state| state.native_grid_export.form.select_all_columns())
         .on_export_tx(choose_path)
         .on_cancel_export(|state| {
             let slot = &mut state.native_grid_export;

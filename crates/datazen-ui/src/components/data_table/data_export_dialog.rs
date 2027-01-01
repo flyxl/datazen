@@ -211,13 +211,51 @@ impl DataExportVm {
         self.cancelling = false;
         self.partial_deleted = false;
         self.scope = self.initial_scope.unwrap_or_default();
+        self.select_all_columns();
+        self.format_open = false;
+        self.scope_open = false;
+    }
+
+    /// Shared selector state; each real owner still owns the dialog lease
+    /// and validates the export request against the loaded data or artifact.
+    pub(crate) fn pick_scope(&mut self, scope: ExportScope) {
+        self.scope = scope;
+        self.scope_open = false;
+    }
+
+    pub(crate) fn toggle_scope_menu(&mut self) {
+        self.scope_open = !self.scope_open;
+        self.format_open = false;
+    }
+
+    pub(crate) fn pick_format(&mut self, format: DataFormat) {
+        self.format = format;
+        self.format_open = false;
+    }
+
+    pub(crate) fn toggle_format_menu(&mut self) {
+        self.format_open = !self.format_open;
+        self.scope_open = false;
+    }
+
+    pub(crate) fn is_column_selected(&self, key: &str) -> bool {
+        self.selected_cols.iter().any(|column| column == key)
+    }
+
+    pub(crate) fn toggle_column(&mut self, key: String) {
+        if let Some(index) = self.selected_cols.iter().position(|column| column == &key) {
+            self.selected_cols.remove(index);
+        } else {
+            self.selected_cols.push(key);
+        }
+    }
+
+    pub(crate) fn select_all_columns(&mut self) {
         self.selected_cols = self
             .columns
             .iter()
-            .map(|c| c.selection_key().to_owned())
+            .map(|column| column.selection_key().to_owned())
             .collect();
-        self.format_open = false;
-        self.scope_open = false;
     }
 
     /// React's `exportLocked`: the driver allows no data export at all.
@@ -286,10 +324,7 @@ impl DataExportVm {
             .iter()
             .enumerate()
             .filter_map(|(index, column)| {
-                self.selected_cols
-                    .iter()
-                    .any(|key| key == column.selection_key())
-                    .then_some(index)
+                self.is_column_selected(column.selection_key()).then_some(index)
             })
             .collect()
     }
@@ -834,3 +869,6 @@ fn footer_button<S: 'static>(
         button.build_keyed(kit, key)
     }
 }
+
+#[cfg(test)]
+mod form_actions_tests;

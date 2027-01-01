@@ -156,56 +156,19 @@ pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let id = tab.id;
     DataExportDialog::new("data-export-dialog", &state.results.export_form)
         .on_close_tx(close)
-        .on_scope_change(|state, scope| {
-            state.results.export_form.scope = scope;
-            state.results.export_form.scope_open = false;
-        })
-        .on_scope_open(|state| {
-            let form = &mut state.results.export_form;
-            form.scope_open = !form.scope_open;
-            form.format_open = false;
-        })
+        .on_scope_change(|state, scope| state.results.export_form.pick_scope(scope))
+        .on_scope_open(|state| state.results.export_form.toggle_scope_menu())
         .on_scope_close(|state| state.results.export_form.scope_open = false)
-        .on_format_change(|state, format| {
-            state.results.export_form.format = format;
-            state.results.export_form.format_open = false;
-        })
-        .on_format_open(|state| {
-            let form = &mut state.results.export_form;
-            form.format_open = !form.format_open;
-            form.scope_open = false;
-        })
+        .on_format_change(|state, format| state.results.export_form.pick_format(format))
+        .on_format_open(|state| state.results.export_form.toggle_format_menu())
         .on_format_close(|state| state.results.export_form.format_open = false)
-        .picker_is_selected(|state, name| {
-            state
-                .results
-                .export_form
-                .selected_cols
-                .iter()
-                .any(|col| col == name)
-        })
-        .picker_on_toggle(|state, name| {
-            let columns = &mut state.results.export_form.selected_cols;
-            if let Some(index) = columns.iter().position(|col| col == &name) {
-                columns.remove(index);
-            } else {
-                columns.push(name.into());
-            }
-        })
-        .picker_on_select_all(select_all_columns)
+        .picker_is_selected(|state, key| state.results.export_form.is_column_selected(key))
+        .picker_on_toggle(|state, key| state.results.export_form.toggle_column(key))
+        .picker_on_select_all(|state| state.results.export_form.select_all_columns())
         .picker_on_clear_all(|state| state.results.export_form.selected_cols.clear())
-        .picker_on_reset_default(select_all_columns)
+        .picker_on_reset_default(|state| state.results.export_form.select_all_columns())
         .on_export_tx(move |state, tx, request| choose_path(state, tx, id, request))
         .build(state, dark, layer);
-}
-
-fn select_all_columns(state: &mut AppState) {
-    let form = &mut state.results.export_form;
-    form.selected_cols = form
-        .columns
-        .iter()
-        .map(|column| column.selection_key().to_owned())
-        .collect();
 }
 
 fn close(state: &mut AppState, tx: &mut Tx) {
