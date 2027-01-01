@@ -1,4 +1,13 @@
-# Rune 精简交接 · 第 291 轮
+# Rune 精简交接 · 第 292 轮
+
+第292轮产品 `24e48b2838efec5c15c09d1d16a00143cbe41dae`（从已推a97cdae含1份前轮追加文档共23笔），已先fetch 23/0、正常push并核验远端。默认Native check1m23s、WGSL验收构建3m15s、WASM36.57s均通过，验收二进制SHA-256 `af8cadf51330aa861fcf7bef77b27ff40490aea927e7a208686e5d325e3b0f41`，前21笔3011e16实际Web219/219、typecheck及DDD/平台/测试命名门禁通过，最后两笔为Rust/UI实际布局和行键及对应测试，不改变Web TS。
+
+- 三crate321,166（UI217,969/API27,911/Host75,286）+归属外围3,148（本轮+33）=324,314，较第291严格324,405净减91，缺88,176。非Rust生产累计826物理行（本轮Web/SDK+14）单列。主要减量为Query typed及旧回退/持久假存储消重、Workflow API DTO直接保有、迁移picker、列保存少clone；真实错误详情、Chart、精确大数布局及Web授权/提交结果不确定的安全能力均为必要成本而非减量。Host live 按职责分出真实session open，纯拆分维护成本单列。
+- 292已真通过两条重要旧红：Compact正式旧测试原样1/1（33.192s，真实已保存SQLite工作流Bar点击回历史表、外部改库不污染历史、原文件不变）；重复label真实Dashboard1/1（22.851s，Same值1/2分开柱与刷新/重开后独立SQL读回、原报告存储不变）。双Chart轴锚点、键盘/全屏等仍在实际运行。
+- Web真实独立新Server与共享ProfileView：CLI 8c41c38f，6/6实际HTTP（Admin、ConnectionViewer、Auditor、JobOperator合法读取真实category、unknown缺省、disabled隐藏），既有PG create/query B/CAS rename/2 SSE/lease cleanup真实4/4；Core4+Server exact role1实际通过，DDD/平台通过。真实POST201后丢响应单次持久记录、刷新可见，不盲重试（Web219对应测试及独立loopback怀疑提交结果）。不宣称整个Server全库或Web浏览器挂载已过。
+- 292中心三crate真测试编译、真实E2E两GPU lane与CPU-only实际Renderer分组进行。优先关闭原291 HTTP saved脱敏失败句、窄状态880及冷SQL诊断等真实红，保原失败收据。291正式实库迁移3/3、Dialog12/12、连接新4/4与三crate全绿已在下段完整记录；本轮不得用旧SHA冒充新结果。
+
+## 第 291 轮
 
 第291轮产品 `cde12b34410b82904df903fdf177797528051498`（36笔）先fetch（36/0）正常push并核对远端。实际默认Native check 1m34s、WGSL验收构建5m47s、WASM36.91s通过，验收二进制SHA-256 `7b4681c8f8df1d29b1f61ed317b7f9a56f6f7bb90d4e93607f2f833e326e0646`。Web218/218、typecheck/DDD/平台/测试命名门禁在118b4cf通过（余两笔仅缺Host默认端口修正和Python E2E契约）；正式产品并不需要WGSL测试feature。编译不等于整体功能、覆盖率或视觉通过。
 
