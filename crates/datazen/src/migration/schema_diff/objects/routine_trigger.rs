@@ -3,13 +3,12 @@
 use super::super::operations::MigrationOperation;
 use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
 use super::{
-    finish_object_plan, object_label, render_object_operations, unsupported_plan,
+    catalog_pairs, finish_object_plan, object_label, render_object_operations, unsupported_plan,
     with_registered_components, SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
     validate_object_definition_with_identity, MigrationCapabilities, MigrationRenderer, ObjectKind,
 };
-use std::collections::{BTreeSet, HashMap};
 
 /// Build a reviewed migration plan for PostgreSQL/MySQL routines and
 /// triggers. The operation is intentionally same-dialect only: the source
@@ -55,8 +54,6 @@ pub fn build_routine_trigger_migration_plan_with_components(
 
     let mut requirements = Vec::new();
     let mut warnings = Vec::new();
-    let mut source_by_key = HashMap::new();
-    let mut target_by_key = HashMap::new();
     let valid_kind = |kind: ObjectKind| {
         matches!(
             kind,
@@ -112,35 +109,17 @@ pub fn build_routine_trigger_migration_plan_with_components(
         true
     };
 
-    for object in source {
-        if validate(object, &mut requirements) {
-            if source_by_key.insert(object.key(), object).is_some() {
-                requirements.push(PlanRequirement::Unsupported {
-                    operation: object.name.clone(),
-                    reason: "Source contains duplicate routine/trigger identities".into(),
-                });
-            }
-        }
-    }
-    for object in target {
-        if validate(object, &mut requirements) {
-            if target_by_key.insert(object.key(), object).is_some() {
-                requirements.push(PlanRequirement::Unsupported {
-                    operation: object.name.clone(),
-                    reason: "Target contains duplicate routine/trigger identities".into(),
-                });
-            }
-        }
-    }
-
-    let mut keys = BTreeSet::new();
-    keys.extend(source_by_key.keys().cloned());
-    keys.extend(target_by_key.keys().cloned());
+    let pairs = catalog_pairs(
+        source,
+        target,
+        "routine/trigger",
+        SchemaObjectSnapshot::key,
+        validate,
+        &mut requirements,
+    );
     let mut tables = Vec::new();
     let mut operations = Vec::new();
-    for key in keys {
-        let source_object = source_by_key.get(&key).copied();
-        let target_object = target_by_key.get(&key).copied();
+    for (source_object, target_object) in pairs.into_values() {
         let Some(object) = source_object.or(target_object) else {
             continue;
         };

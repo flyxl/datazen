@@ -3,13 +3,13 @@
 use super::super::operations::MigrationOperation;
 use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
 use super::{
-    finish_object_plan, render_object_operations, unsupported_plan, with_registered_components,
-    SchemaObjectSnapshot,
+    catalog_pairs, finish_object_plan, render_object_operations, unsupported_plan,
+    with_registered_components, SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
     validate_view_definition, MigrationCapabilities, MigrationRenderer, ObjectKind,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 /// Build a reviewed-plan-compatible migration plan for selected views.
 ///
@@ -60,70 +60,38 @@ pub fn build_view_migration_plan_with_components(
         );
     }
 
-    let mut source_by_key = HashMap::new();
-    for object in source {
+    let validate = |object: &SchemaObjectSnapshot, requirements: &mut Vec<PlanRequirement>| {
         if object.kind != ObjectKind::View {
             requirements.push(PlanRequirement::Unsupported {
                 operation: object.name.clone(),
                 reason: "Only view objects are supported by this migration slice".into(),
             });
-            continue;
+            return false;
         }
         if object.name.trim().is_empty() {
             requirements.push(PlanRequirement::Unsupported {
                 operation: "view".into(),
                 reason: "View name must not be empty".into(),
             });
-            continue;
+            return false;
         }
-        let key = (object.schema.clone(), object.name.clone());
-        if source_by_key.insert(key, object).is_some() {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: object.name.clone(),
-                reason: "Source contains duplicate view identities".into(),
-            });
-        }
-    }
-
-    let mut target_by_key = HashMap::new();
-    for object in target {
-        if object.kind != ObjectKind::View {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: object.name.clone(),
-                reason: "Only view objects are supported by this migration slice".into(),
-            });
-            continue;
-        }
-        if object.name.trim().is_empty() {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: "view".into(),
-                reason: "View name must not be empty".into(),
-            });
-            continue;
-        }
-        let key = (object.schema.clone(), object.name.clone());
-        if target_by_key.insert(key, object).is_some() {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: object.name.clone(),
-                reason: "Target contains duplicate view identities".into(),
-            });
-        }
-    }
-
+        true
+    };
+    let pairs = catalog_pairs(
+        source,
+        target,
+        "view",
+        |object| (object.schema.as_deref(), object.name.as_str()),
+        validate,
+        &mut requirements,
+    );
     let mut operations = Vec::new();
-    let mut keys = BTreeSet::new();
-    keys.extend(source_by_key.keys().cloned());
-    keys.extend(target_by_key.keys().cloned());
-    for (schema, name) in keys {
+    for ((schema, name), pair) in pairs {
         let display = schema
-            .as_deref()
             .map(|schema| format!("{schema}.{name}"))
-            .unwrap_or_else(|| name.clone());
+            .unwrap_or_else(|| name.to_owned());
         tables.insert(display);
-        match (
-            source_by_key.get(&(schema.clone(), name.clone())),
-            target_by_key.get(&(schema, name)),
-        ) {
+        match pair {
             (Some(desired), None) => operations.push(MigrationOperation::CreateView {
                 view: desired.as_migration_view(),
             }),

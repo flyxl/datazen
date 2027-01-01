@@ -981,3 +981,154 @@ fn shared_object_rendering_preserves_capability_errors_risk_and_rollback() {
         assert!(!result.requirements.is_empty());
     }
 }
+
+#[test]
+fn catalog_pairing_borrows_exact_identities_and_preserves_duplicate_precedence() {
+    let first = SchemaObjectSnapshot::routine(
+        ObjectKind::Function,
+        Some("public"),
+        "f",
+        Some("integer"),
+        "first",
+    );
+    let mut last = first.clone();
+    last.definition = "last".into();
+    let mut another_schema = first.clone();
+    another_schema.schema = Some("other".into());
+    let mut another_signature = first.clone();
+    another_signature.signature = Some("text".into());
+    let mut absent_schema = first.clone();
+    absent_schema.schema = None;
+    let mut empty_schema = absent_schema.clone();
+    empty_schema.schema = Some(String::new());
+    let trigger =
+        SchemaObjectSnapshot::trigger(Some("public"), "t", Some("public"), "orders", "trigger one");
+    let mut other_trigger = trigger.clone();
+    other_trigger.target_name = Some("invoices".into());
+    let mut invalid = first.clone();
+    invalid.definition = "invalid".into();
+    let source = [
+        first.clone(),
+        invalid.clone(),
+        another_signature,
+        last.clone(),
+        another_schema,
+        empty_schema,
+        absent_schema,
+        trigger,
+        other_trigger,
+    ];
+    let target = [first.clone(), last.clone(), invalid];
+    let mut requirements = Vec::new();
+
+    let validate = |object: &SchemaObjectSnapshot, requirements: &mut Vec<PlanRequirement>| {
+        if object.definition == "invalid" {
+            requirements.push(PlanRequirement::Unsupported {
+                operation: object.name.clone(),
+                reason: "invalid definition".into(),
+            });
+            false
+        } else {
+            true
+        }
+    };
+    let actual = catalog_pairs(
+        &source,
+        &target,
+        "routine/trigger",
+        SchemaObjectSnapshot::key,
+        validate,
+        &mut requirements,
+    );
+    assert_eq!(actual.len(), 7);
+    let pair = actual.get(&last.key()).unwrap();
+    assert!(std::ptr::eq(pair.0.unwrap(), &source[3]));
+    assert!(std::ptr::eq(pair.1.unwrap(), &target[1]));
+    let descriptions = requirements
+        .iter()
+        .map(|requirement| match requirement {
+            PlanRequirement::Unsupported { reason, .. } => reason.as_str(),
+            _ => panic!("unexpected requirement"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        descriptions,
+        [
+            "invalid definition",
+            "Source contains duplicate routine/trigger identities",
+            "Target contains duplicate routine/trigger identities",
+            "invalid definition",
+        ]
+    );
+
+    // The exact ordering and duplicate replacement behavior must match the
+    // prior owned-key map + sorted-union algorithm, including None vs Some("").
+    use std::collections::{BTreeSet, HashMap};
+    let owned_key = |o: &SchemaObjectSnapshot| {
+        (
+            o.schema.clone(),
+            o.name.clone(),
+            o.signature.clone(),
+            o.target_schema.clone(),
+            o.target_name.clone(),
+            o.kind,
+        )
+    };
+    let build = |objects: &[SchemaObjectSnapshot]| -> HashMap<_, _> {
+        objects
+            .iter()
+            .filter(|o| o.definition != "invalid")
+            .map(|o| (owned_key(o), o.definition.clone()))
+            .collect()
+    };
+    let source_map = build(&source);
+    let target_map = build(&target);
+    let keys = source_map
+        .keys()
+        .chain(target_map.keys())
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let expected = keys
+        .iter()
+        .map(|key| {
+            (
+                source_map.get(key).map(String::as_str),
+                target_map.get(key).map(String::as_str),
+            )
+        })
+        .collect::<Vec<_>>();
+    let observed = actual
+        .values()
+        .map(|(desired, current)| {
+            (
+                desired.map(|o| o.definition.as_str()),
+                current.map(|o| o.definition.as_str()),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(observed, expected);
+
+    // Views recognize only (schema,name), even if unexpected optional
+    // metadata differs. This is the existing view planner's separate key.
+    let view_a = SchemaObjectSnapshot::view(Some("public"), "v", "first");
+    let mut view_b = view_a.clone();
+    view_b.signature = Some("extraneous".into());
+    view_b.definition = "last".into();
+    let views = [view_a, view_b];
+    let mut requirements = Vec::new();
+    let pairs = catalog_pairs(
+        &views,
+        &[],
+        "view",
+        |o| (o.schema.as_deref(), o.name.as_str()),
+        |_, _| true,
+        &mut requirements,
+    );
+    assert_eq!(pairs.len(), 1);
+    assert!(std::ptr::eq(
+        pairs.values().next().unwrap().0.unwrap(),
+        &views[1]
+    ));
+    assert!(matches!(requirements.as_slice(),
+        [PlanRequirement::Unsupported { reason, .. }] if reason == "Source contains duplicate view identities"));
+}

@@ -19,6 +19,8 @@ use datazen_driver_api::{
     MigrationTrigger, MigrationType, MigrationView, MySqlViewMetadata, ObjectKind, SchemaMigration,
 };
 
+use std::collections::BTreeMap;
+
 pub use routine_trigger::{
     build_routine_trigger_migration_plan, build_routine_trigger_migration_plan_with_components,
 };
@@ -161,22 +163,22 @@ impl SchemaObjectSnapshot {
         }
     }
 
-    pub(super) fn key(
+    fn key(
         &self,
     ) -> (
-        Option<String>,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
+        Option<&str>,
+        &str,
+        Option<&str>,
+        Option<&str>,
+        Option<&str>,
         ObjectKind,
     ) {
         (
-            self.schema.clone(),
-            self.name.clone(),
-            self.signature.clone(),
-            self.target_schema.clone(),
-            self.target_name.clone(),
+            self.schema.as_deref(),
+            self.name.as_str(),
+            self.signature.as_deref(),
+            self.target_schema.as_deref(),
+            self.target_name.as_deref(),
             self.kind,
         )
     }
@@ -269,6 +271,42 @@ fn unsupported_plan(
         type_suggestions: Vec::new(),
         expected_target_schemas: Vec::new(),
     }
+}
+
+/// Pair the selected catalog entries in exact key order while borrowing identity
+/// fields from their authoritative snapshots. Visit source before target and
+/// retain the last duplicate on each side, as the original map inserts did.
+fn catalog_pairs<'a, K: Ord>(
+    source: &'a [SchemaObjectSnapshot],
+    target: &'a [SchemaObjectSnapshot],
+    object_kind: &str,
+    identity: impl Fn(&'a SchemaObjectSnapshot) -> K,
+    validate: impl Fn(&SchemaObjectSnapshot, &mut Vec<PlanRequirement>) -> bool,
+    requirements: &mut Vec<PlanRequirement>,
+) -> BTreeMap<
+    K,
+    (
+        Option<&'a SchemaObjectSnapshot>,
+        Option<&'a SchemaObjectSnapshot>,
+    ),
+> {
+    let mut pairs = BTreeMap::new();
+    for (objects, is_source, side) in [(source, true, "Source"), (target, false, "Target")] {
+        for object in objects {
+            if !validate(object, requirements) {
+                continue;
+            }
+            let (desired, current) = pairs.entry(identity(object)).or_insert((None, None));
+            let slot = if is_source { desired } else { current };
+            if slot.replace(object).is_some() {
+                requirements.push(PlanRequirement::Unsupported {
+                    operation: object.name.clone(),
+                    reason: format!("{side} contains duplicate {object_kind} identities"),
+                });
+            }
+        }
+    }
+    pairs
 }
 
 /// Resolve registered target components in the same order for every object planner.
