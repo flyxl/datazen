@@ -630,8 +630,8 @@ class DataSyncJourneys:
                              desktop=desktop_backdrop(self.root), window="data-sync-singleton", theme="light",
                              checkpoints=(8.4, 14.4))
         loaded, objects = [json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(2)]
-        self.expect_rendered(loaded, key="data-sync-profile-status")
-        self.expect_rendered(loaded, text="Exact range profile", within="data-sync-profile-select")
+        self.expect_rendered(loaded, key="data-sync-profile-status", text="Sync profile loaded; inspect will refresh the mapping")
+        self.expect_rendered(loaded, text="Exact range profile", within="data-sync-profile-select-trigger")
         self.expect_rendered(objects, key=f"{row}-status", text="Matched")
         self.expect_rendered(objects, key="data-sync-mapping-row-z_control->z_control-status", text="Disabled")
         self.expect_rendered(review, key="data-sync-table-scope-a_records")
