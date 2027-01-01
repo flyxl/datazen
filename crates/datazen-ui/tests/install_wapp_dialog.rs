@@ -6,7 +6,8 @@
 
 use datazen_ui::i18n::t;
 use datazen_ui::test_support::*;
-use datazen_ui::views::{InstallWappStep, WappManifestVm, WappPackagePreview};
+use datazen_ui::views::InstallWappStep;
+use datazen_ui_api::ReviewedWapp;
 use rune::{Key, KeyEvent, Mods};
 
 fn element(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
@@ -64,43 +65,35 @@ fn opened(size: (f32, f32)) -> Runtime<AppState> {
 }
 
 /// One inspected package, per the fields the review step renders.
-fn preview(
-    permissions: &[&str],
-    author: Option<&str>,
-    description: Option<&str>,
-) -> WappPackagePreview {
-    WappPackagePreview {
+fn preview(permissions: &[&str], author: Option<&str>, description: Option<&str>) -> ReviewedWapp {
+    ReviewedWapp {
         pick_token: "pick-7".into(),
-        package_label: "datazen.demo.zip".into(),
-        manifest: WappManifestVm {
-            name: "Demo Wapp".into(),
-            version: "1.2.3".into(),
-            author: author.map(str::to_owned),
-            description: description.map(str::to_owned),
-            permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
-        },
+        label: "datazen.demo.zip".into(),
+        name: "Demo Wapp".into(),
+        version: "1.2.3".into(),
+        author: author.map(str::to_owned),
+        description: description.map(str::to_owned),
+        permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
     }
 }
 
 /// The same package manifest used by `e2e/fixtures/sample-wapp`.
-fn sample_preview() -> WappPackagePreview {
-    WappPackagePreview {
+fn sample_preview() -> ReviewedWapp {
+    ReviewedWapp {
         pick_token: "sample-wapp-fixture".into(),
-        package_label: "sample-wapp".into(),
-        manifest: WappManifestVm {
-            name: "Sample Hello".into(),
-            version: "1.0.0".into(),
-            author: Some("DataZen E2E".into()),
-            description: Some(
-                "Static fixture wapp for Host E2E (F9): bridge round-trip demo page plus one theme contribution."
-                    .into(),
-            ),
-            permissions: vec![
-                "context:connections".into(),
-                "command:invoke".into(),
-                "storage:local".into(),
-            ],
-        },
+        label: "sample-wapp".into(),
+        name: "Sample Hello".into(),
+        version: "1.0.0".into(),
+        author: Some("DataZen E2E".into()),
+        description: Some(
+            "Static fixture wapp for Host E2E (F9): bridge round-trip demo page plus one theme contribution."
+                .into(),
+        ),
+        permissions: vec![
+            "context:connections".into(),
+            "command:invoke".into(),
+            "storage:local".into(),
+        ],
     }
 }
 

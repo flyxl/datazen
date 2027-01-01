@@ -68,32 +68,6 @@ pub enum WappPackageKind {
     Folder,
 }
 
-/// The manifest fields the review step renders — the honest projection of
-/// the host's `WappManifest` (`types/wapp.ts`; the full manifest mirror is
-/// the host contract, not this view's). The inspect seam (T073) fills it.
-#[derive(Clone, Debug)]
-pub struct WappManifestVm {
-    pub name: String,
-    pub version: String,
-    /// React renders the author only when it is a non-empty string.
-    pub author: Option<String>,
-    pub description: Option<String>,
-    /// The requested permission strings, one badge each.
-    pub permissions: Vec<String>,
-}
-
-/// The preview the inspect answers with — the projection of the host's
-/// `WappPackagePreview` (`commands/wapps.ts`): the pick token names the
-/// held package, the label is what the review shows above the name. The
-/// three travel together in React (three `useState`s set and cleared as
-/// one), so they are one `Option` here.
-#[derive(Clone, Debug)]
-pub struct WappPackagePreview {
-    pub pick_token: String,
-    pub package_label: String,
-    pub manifest: WappManifestVm,
-}
-
 fn chooser_current(state: &AppState, epoch: u64) -> bool {
     state.install_wapp_open && state.install_wapp_epoch == epoch
 }
@@ -290,7 +264,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let mut body = layout::stack("extension-install-review", 12.0);
     body = body.child(
-        text(preview.package_label.clone())
+        text(preview.label.clone())
             .key("extension-install-package-label")
             // React: `text-xs text-fg-muted`.
             .font(k.ty.text_xsmall)
@@ -299,17 +273,17 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     );
     // The identity block: the name over the version · author line
     // (`mt-0.5` = 2pt between them).
-    let version_author = match preview.manifest.author.as_deref() {
+    let version_author = match preview.author.as_deref() {
         // React's truthiness: an empty author string renders no suffix.
         Some(author) if !author.is_empty() => {
-            format!("v{} · {}", preview.manifest.version, author)
+            format!("v{} · {}", preview.version, author)
         }
-        _ => format!("v{}", preview.manifest.version),
+        _ => format!("v{}", preview.version),
     };
     body = body.child(
         layout::stack("extension-install-identity", 2.0)
             .child(
-                text(preview.manifest.name.clone())
+                text(preview.name.clone())
                     .key("extension-install-name")
                     // React: `text-sm font-semibold text-fg`.
                     .font(k.ty.body_medium)
@@ -325,7 +299,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
                     .wrap(),
             ),
     );
-    if let Some(description) = preview.manifest.description.clone() {
+    if let Some(description) = preview.description.clone() {
         // React renders the line only when the manifest carries one
         // (`leading-relaxed` ≈ 1.625 on 12pt ≈ 19.5pt line height).
         body = body.child(
@@ -346,7 +320,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     let mut badges = layout::full_row("extension-install-permissions")
         .gap(4.0)
         .flex_wrap();
-    if preview.manifest.permissions.is_empty() {
+    if preview.permissions.is_empty() {
         badges = badges.child(
             text(t("extensions.install.noPermissions"))
                 .key("extension-install-no-permissions")
@@ -357,7 +331,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
         );
     } else {
         // Preserve the wire token; expose the same description as React.
-        for perm in &preview.manifest.permissions {
+        for perm in &preview.permissions {
             badges = badges.child(
                 Badge::new(format!("extension-install-permission-{perm}"), perm.clone())
                     .build(dark)

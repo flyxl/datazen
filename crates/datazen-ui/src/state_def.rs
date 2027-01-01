@@ -11,8 +11,7 @@ use crate::views::workflow_page::{
 use crate::views::ConnectionHomeSlotVm;
 use crate::views::HistoryListItem;
 use crate::views::{
-    InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappPackagePreview,
-    WappRemoveRequest, WappSummaryVm,
+    InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappRemoveRequest, WappSummaryVm,
 };
 use crate::views::{
     WorkflowCommandDefinition, WorkflowConnectionOption, WorkflowDraft, WorkflowFormSelect,
@@ -308,10 +307,8 @@ crate::state_macros::state_with_defaults! {
         /// the review of the inspected package. The host inspect seam that
         /// advances it is the wapps management page wiring (T072).
         pub install_wapp_step: InstallWappStep = InstallWappStep::Select,
-        /// T022: the picked package's preview — the pick token, the package label
-        /// and the inspected manifest (React's three `useState`s, set and cleared
-        /// together). The inspect use case is a host seam (T072).
-        pub install_wapp_preview: Option<WappPackagePreview>,
+        /// The host's reviewed display receipt, kept with its opaque pick token.
+        pub install_wapp_preview: Option<datazen_ui_api::ReviewedWapp>,
         /// T022: the pick→inspect pass is in flight (React's `inspecting`).
         pub install_wapp_inspecting: bool,
         /// T022: the confirm→install pass is in flight (React's `installing`).

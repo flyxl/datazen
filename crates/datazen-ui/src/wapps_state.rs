@@ -3,9 +3,7 @@
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::views::{
-    InstallWappStep, WappPackageKind, WappPackagePreview, WappRemoveRequest, WappSummaryVm,
-};
+use crate::views::{InstallWappStep, WappPackageKind, WappRemoveRequest, WappSummaryVm};
 use datazen_ui_api::{
     NativeWappAction, NativeWappActionDelivery, NativeWappActionError, NativeWappActionOutcome,
     WappListDelivery, WappListError,
@@ -152,17 +150,7 @@ impl AppState {
         }
         self.install_wapp_inspecting = false;
         match answer.preview {
-            Some(p) => self.install_wapp_inspected(WappPackagePreview {
-                pick_token: p.pick_token,
-                package_label: p.label,
-                manifest: crate::views::WappManifestVm {
-                    name: p.name,
-                    version: p.version,
-                    author: p.author,
-                    description: p.description,
-                    permissions: p.permissions,
-                },
-            }),
+            Some(preview) => self.install_wapp_inspected(preview),
             None => {
                 self.install_wapp_inspect_failed(t("extensions.native.reviewFailed").to_owned())
             }
@@ -186,7 +174,7 @@ impl AppState {
     /// The inspect answer's success transition: the review step with the
     /// preview the host answered (`handlePick`'s `setPickToken`/
     /// `setPackageLabel`/`setManifest`/`setStep('review')`).
-    pub fn install_wapp_inspected(&mut self, preview: WappPackagePreview) {
+    pub fn install_wapp_inspected(&mut self, preview: datazen_ui_api::ReviewedWapp) {
         self.install_wapp_preview = Some(preview);
         self.install_wapp_step = InstallWappStep::Review;
     }
