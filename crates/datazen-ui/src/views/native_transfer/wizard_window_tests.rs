@@ -451,6 +451,9 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch, result: Ok(Response::RecoveryVerified(verified.clone())),
     });
+    // Production poll_child returns dirty for host deliveries. This test
+    // injects them directly into state, so reproduce the same repaint.
+    rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
     assert!(rt.state.native_transfer.formal_sync.comparison.is_none());
@@ -465,6 +468,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     // later successful refresh clears the existing hydration error.
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Err("hydration red".into())));
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt])));
+    rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
     assert!(rt.state.native_transfer.sync_jobs_error.is_none());
@@ -523,6 +527,7 @@ fn sync_manual_review_after_verification_unavailable_is_not_reported_as_scope_ev
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch, result: Ok(Response::RecoveryVerified(receipt.clone())),
     });
+    rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.native_transfer.sync_jobs[0], receipt);
     assert!(!rt.state.native_transfer.formal_sync.recovery_notice);
