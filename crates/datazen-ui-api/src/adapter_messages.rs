@@ -405,6 +405,22 @@ pub enum AdapterDelivery {
     },
 
     ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
+    DashboardInventory {
+        generation: u64,
+        result: Result<Vec<dashboard_types::Dashboard>, String>,
+    },
+    DashboardSnapshot {
+        generation: u64,
+        result: Result<dashboard_types::Dashboard, String>,
+    },
+    DashboardRunIndex {
+        generation: u64,
+        result: Result<Vec<dashboard_types::RunIndexEntry>, String>,
+    },
+    DashboardRecordedRun {
+        generation: u64,
+        result: Result<dashboard_types::WidgetRun, String>,
+    },
     WorkflowInventory {
         generation: u64,
         result: Result<Vec<WorkflowListItem>, String>,

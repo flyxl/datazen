@@ -2,6 +2,13 @@
 
 pub(super) fn labels(key: &str) -> Option<super::Labels> {
     Some(match key {
+        "dashboard.reloadSaved" => ("重新读取", "Reload saved data"),
+        "dashboard.recordedReadOnly" => ("仅查看已保存的看板和运行记录，不执行 SQL。", "Read-only saved dashboards and runs. No SQL is executed."),
+        "dashboard.recordedLoading" => ("正在读取已保存数据…", "Reading saved data…"),
+        "dashboard.recordedUnavailable" => ("无法确认或读取已保存数据。请重新读取。", "Could not verify or read saved data. Reload to retry."),
+        "dashboard.recordedView" => ("查看已记录结果", "View recorded result"),
+        "dashboard.recordedNotLoaded" => ("选择查看已记录结果。", "Select View recorded result to read the saved output."),
+
         "dashboard.addPendingQuery" => ("新建 SQL 报表", "New SQL report"),
         "dashboard.displayChart" => ("图表", "Chart"),
         "dashboard.displayDefault" => ("默认视图", "Default view"),

@@ -25,6 +25,7 @@ use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 #[derive(Default)]
 pub(crate) struct Selection {
     pub(super) board: Option<String>,
+    recorded: recorded::ReadState,
     pub(super) deletion: super::native_delete::DeleteState,
     pub(super) query_refresh: super::query_refresh::RefreshState,
     pub(super) workflow_widget: super::native_workflow_widget::WorkflowWidget,
@@ -39,6 +40,8 @@ pub(crate) struct Selection {
 }
 
 mod board;
+pub(in crate::views) mod recorded;
+mod tabs;
 pub(in crate::views) use board::DashboardRoute;
 mod tile;
 use tile::tile;
@@ -747,85 +750,14 @@ pub(in crate::views) fn page(
         }
     };
     let selected_id = state.native_dashboard_selection.selected_id(&boards);
-    let scroll = std::rc::Rc::new(std::cell::Cell::new(ScrollPos::default()));
-    let watch = scroll.clone();
-    let mut tabs = row()
-        .key(TAB_STRIP)
-        .flex_width()
-        .shrink()
-        .scroll_x()
-        .on_scroll_offset(move |position| watch.set(position))
-        .on_wheel(move |_: &mut AppState, wheel, tx| {
-            // The board tabs are the only target of the React-style vertical
-            // wheel redirect. Leave native horizontal gestures and Shift+wheel
-            // to Rune's normal scroll path.
-            if wheel.mods != Mods::default()
-                || !wheel.dy.is_finite()
-                || wheel.dy == 0.0
-                || wheel.dy.abs() <= wheel.dx.abs()
-            {
-                return false;
-            }
-            let position = scroll.get();
-            let delta = if position.direction.is_rtl() {
-                wheel.dy
-            } else {
-                -wheel.dy
-            };
-            let next = (position.offset[0] + delta).clamp(0.0, position.max[0]);
-            if next == position.offset[0] {
-                return false;
-            }
-            tx.live_only();
-            tx.scroll_to_x(TAB_STRIP, next);
-            true
-        })
-        .shrink();
-    for board in &boards {
-        let id = board.id.clone();
-        let selected = selected_id == Some(id.as_str());
-        let key = format!("dashboard-exact-board-{id}");
-        let activate = {
-            let id = id.clone();
-            move |state: &mut AppState| state.activate_elected_dashboard_tab(&id)
-        };
-        let mut button = crate::ui::button::action(key.clone(), board.name.clone())
-            .h(32.0)
-            .max_w(160.0)
-            .shrink()
-            .px(12.0)
-            .center_y()
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
-            .on_press(activate)
-            .child(typography::strong_caption(k, board.name.clone()).truncate());
-        if selected {
-            button = button.fill(k.c.page).child(
-                row()
-                    .h(2.0)
-                    .fill(k.c.bg_accent)
-                    .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                    .a11y_hidden(),
-            );
-        }
-        tabs = tabs.child(crate::ui::dialog::focused_enter(
-            button,
-            key,
-            move |state: &mut AppState, _| state.activate_elected_dashboard_tab(&id),
-        ));
-    }
-    let new_action = new_board_action(state, k, &boards);
     page = page
-        .child(
-            crate::ui::layout::full_row("dashboard-exact-tab-row")
-                .h(33.0)
-                .shrink()
-                .center_y()
-                .fill(k.c.layer_02)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                .child(tabs)
-                .children(new_action),
-        )
+        .child(tabs::board_tabs(
+            boards.iter().map(|board| (board.id.as_str(), board.name.as_str())),
+            selected_id,
+            new_board_action(state, k, &boards),
+            AppState::activate_elected_dashboard_tab,
+            k,
+        ))
         .children(super::native_delete::notice(state, k))
         .children(
             state
@@ -941,40 +873,12 @@ pub(in crate::views) fn page(
         }
     }
     if !readback.widgets.is_empty() || add_report.is_some() {
-        // Read the committed content width, not the window or sidebar.
-        // Narrow layouts stack tiles; wider layouts use the persisted
-        // 12-column spans that React's Dashboard grid also reads.
-        const GRID: &str = "dashboard-exact-grid";
-        const GAP: f32 = 12.0;
-        let measured_width = rune::memo::layout_with(GRID, |rect| rect[2]);
-        let (responsive_columns, _) =
-            crate::views::dashboards_workflows::dashboard_column_geometry(measured_width);
-        let grid_width = measured_width
-            .filter(|width| width.is_finite() && *width > 0.0)
-            .unwrap_or(420.0);
-        let columns = if responsive_columns <= 1 {
-            1
-        } else {
-            super::native_widget_layout::GRID_COLUMNS as usize
-        };
-        let mut grid = crate::ui::layout::flexible_column(GRID).gap(GAP);
-        for indices in super::native_widget_layout::grid_rows(&readback.widgets, columns) {
-            let mut grid_row = row().fit_width().gap(GAP);
-            for index in indices {
-                let widget = &readback.widgets[index];
-                let width =
-                    super::native_widget_layout::width_points(grid_width, widget, columns, GAP);
-                let (mut widget_tile, retained, terminal) =
+        report = report.child(super::native_widget_layout::board_grid(
+            &readback.widgets,
+            |widget| widget.layout,
+            |widget, index| {
+                let (widget_tile, retained, terminal) =
                     tile(state, &readback.board, widget, theme, dark, k);
-                widget_tile = widget_tile
-                    .min_h((widget.layout.h.clamp(2, 12) as f32) * 80.0)
-                    .child(super::native_widget_layout::controls(
-                        &readback.board.id,
-                        &readback.widgets,
-                        widget,
-                        index,
-                        k,
-                    ));
                 if matches!(
                     &state.native_dashboard_selection.expanded,
                     Some(Expansion::Retained(open)) if open.matches_tile(&readback.board.id, widget)
@@ -982,12 +886,12 @@ pub(in crate::views) fn page(
                     retained_ready = retained;
                     expanded_has_terminal = terminal;
                 }
-                grid_row = grid_row.child(widget_tile.w(width).min_w(0.0));
-            }
-            grid = grid.child(grid_row);
-        }
-        grid.extend_children(add_report);
-        report = report.child(grid);
+                widget_tile.child(super::native_widget_layout::controls(
+                    &readback.board.id, &readback.widgets, widget, index, k,
+                ))
+            },
+            add_report,
+        ));
     }
     let page = page.child(report);
     let expanded = state

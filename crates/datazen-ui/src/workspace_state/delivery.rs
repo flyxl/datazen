@@ -203,6 +203,14 @@ impl AppState {
             }
             AdapterDelivery::KvRead { request, result } => self.receive_kv(request, result),
             AdapterDelivery::ConnectionsListed(result) => self.apply_connection_list(result),
+            AdapterDelivery::DashboardInventory { generation, result } =>
+                self.finish_dashboard_inventory(generation, result),
+            AdapterDelivery::DashboardSnapshot { generation, result } =>
+                self.finish_dashboard_snapshot(generation, result),
+            AdapterDelivery::DashboardRunIndex { generation, result } =>
+                self.finish_dashboard_run_index(generation, result),
+            AdapterDelivery::DashboardRecordedRun { generation, result } =>
+                self.finish_dashboard_recorded_run(generation, result),
             AdapterDelivery::WorkflowInventory { generation, result } =>
                 self.finish_workflow_inventory(generation, result),
             AdapterDelivery::WorkflowHistory { generation, result } =>

@@ -13,20 +13,30 @@ pub(in crate::views) fn grid_rows(
     widgets: &[NativeDashboardWidgetIdentity],
     columns: usize,
 ) -> Vec<Vec<usize>> {
-    if columns <= 1 {
-        return (0..widgets.len()).map(|index| vec![index]).collect();
-    }
+    grid_rows_by(widgets.len(), columns, |index| {
+        let layout = widgets[index].layout;
+        (layout.y, layout.x)
+    })
+}
 
-    let mut order = (0..widgets.len()).collect::<Vec<_>>();
+pub(super) fn grid_rows_by(
+    len: usize,
+    columns: usize,
+    position: impl Fn(usize) -> (u32, u32),
+) -> Vec<Vec<usize>> {
+    if columns <= 1 {
+        return (0..len).map(|index| vec![index]).collect();
+    }
+    let mut order = (0..len).collect::<Vec<_>>();
     order.sort_by_key(|index| {
-        let layout = widgets[*index].layout;
-        (layout.y, layout.x, *index)
+        let (y, x) = position(*index);
+        (y, x, *index)
     });
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut row_y = None;
     for index in order {
-        let y = widgets[index].layout.y;
+        let y = position(index).0;
         if row_y.is_some_and(|current| current != y) {
             rows.push(std::mem::take(&mut row));
         }
@@ -53,9 +63,59 @@ pub(in crate::views) fn width_points(
     columns: usize,
     gap: f32,
 ) -> f32 {
-    let span = grid_width(widget, columns);
+    width_for_span(available, grid_width(widget, columns), gap)
+}
+
+pub(super) fn width_for_span(available: f32, span: u32, gap: f32) -> f32 {
     let track = (available - gap * (GRID_COLUMNS - 1) as f32).max(0.0) / GRID_COLUMNS as f32;
     (track * span as f32 + gap * span.saturating_sub(1) as f32).max(0.0)
+}
+
+/// The same saved layout and measured content box for every real Dashboard.
+pub(super) fn board_grid<T>(
+    widgets: &[T],
+    placement: impl Fn(&T) -> WidgetLayout,
+    mut tile: impl FnMut(&T, usize) -> El,
+    add: Option<El>,
+) -> El {
+    const GRID: &str = "dashboard-exact-grid";
+    const GAP: f32 = 12.0;
+    let measured_width = rune::memo::layout_with(GRID, |rect| rect[2]);
+    let (responsive_columns, _) =
+        crate::views::dashboards_workflows::dashboard_column_geometry(measured_width);
+    let grid_width = measured_width
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(420.0);
+    let columns = if responsive_columns <= 1 {
+        1
+    } else {
+        GRID_COLUMNS as usize
+    };
+    let mut grid = crate::ui::layout::flexible_column(GRID).gap(GAP);
+    for indices in grid_rows_by(widgets.len(), columns, |index| {
+        let layout = placement(&widgets[index]);
+        (layout.y, layout.x)
+    }) {
+        let mut grid_row = row().fit_width().gap(GAP);
+        for index in indices {
+            let widget = &widgets[index];
+            let layout = placement(widget);
+            let span = if columns <= 1 {
+                GRID_COLUMNS
+            } else {
+                layout.w.clamp(3, GRID_COLUMNS)
+            };
+            grid_row = grid_row.child(
+                tile(widget, index)
+                    .w(width_for_span(grid_width, span, GAP))
+                    .min_w(0.0)
+                    .min_h(layout.h.clamp(2, 12) as f32 * 80.0),
+            );
+        }
+        grid = grid.child(grid_row);
+    }
+    grid.extend_children(add);
+    grid
 }
 
 fn placements(widgets: &[NativeDashboardWidgetIdentity]) -> Vec<Placement> {

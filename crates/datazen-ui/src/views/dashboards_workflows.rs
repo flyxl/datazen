@@ -34,6 +34,9 @@ pub fn dashboards_page(
     body_overlays: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
+    if state.desktop.dashboard_read_only() {
+        return native_selected::recorded::page(state, k, dark);
+    }
     let mut page = crate::ui::layout::pane("dashboards-page").fill(k.c.page);
     let (board, snapshot) = match state.dashboard_route() {
         DashboardRoute::Exact(readback) => {
@@ -303,6 +306,10 @@ pub(super) fn report_toolbar(
     k: &rune_kit::Kit,
     dark: bool,
 ) -> El {
+    report_toolbar_layout(super::dashboard::native_rename::title(state, board, k, dark), count, k)
+}
+
+pub(super) fn report_toolbar_layout(title: El, count: usize, k: &rune_kit::Kit) -> El {
     // React's existing report toolbar is 28pt controls + 6pt vertical insets
     // + 1pt bottom edge. Keep real count/actions in that space, not filler.
     crate::ui::layout::full_row("dashboard-report-actions")
@@ -313,9 +320,7 @@ pub(super) fn report_toolbar(
         .center_y()
         .fill(k.c.page)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(super::dashboard::native_rename::title(
-            state, board, k, dark,
-        ))
+        .child(title)
         .child(
             k.muted_text(
                 t("dashboard.widgetCount").replace("{count}", &count.to_string()),

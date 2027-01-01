@@ -21,6 +21,7 @@ use super::web_query::{collect_query_chunks, INVALID_RESULT};
 use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
+mod dashboard_reads;
 mod language_preferences;
 mod tables;
 use tables::{accept_opening, display_cell, Read, TableSession, INVALID_CATALOG};
@@ -239,7 +240,7 @@ fn confirmed(reply: JsValue) -> Result<(), String> {
         .ok_or_else(|| "The server did not confirm the connection change.".into())
 }
 
-datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort, WorkflowPort);
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort, WorkflowPort, DashboardPort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
@@ -505,7 +506,7 @@ impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
         self.enqueue_value("listWorkflowInventory", JsValue::UNDEFINED, move |response| {
             Some(AdapterDelivery::WorkflowInventory {
                 generation,
-                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_inventory(&bytes)),
+                result: response.and_then(read_reply_bytes).and_then(|bytes| decode_workflow_inventory(&bytes)),
             })
         });
         true
@@ -515,7 +516,7 @@ impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
         self.enqueue_value("listWorkflowHistory", JsValue::UNDEFINED, move |response| {
             Some(AdapterDelivery::WorkflowHistory {
                 generation,
-                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_history(&bytes)),
+                result: response.and_then(read_reply_bytes).and_then(|bytes| decode_workflow_history(&bytes)),
             })
         });
         true
@@ -536,18 +537,18 @@ impl datazen_ui_api::ports::WorkflowPort for WebAdapter {
         self.enqueue_value("getWorkflowReport", argument.into(), move |response| {
             Some(AdapterDelivery::WorkflowReport {
                 generation,
-                result: response.and_then(workflow_reply_bytes).and_then(|bytes| decode_workflow_report(&bytes)),
+                result: response.and_then(read_reply_bytes).and_then(|bytes| decode_workflow_report(&bytes)),
             })
         });
         true
     }
 }
 
-fn workflow_reply_bytes(response: JsValue) -> Result<Vec<u8>, String> {
+fn read_reply_bytes(response: JsValue) -> Result<Vec<u8>, String> {
     response
         .dyn_into::<Uint8Array>()
         .map(|bytes| bytes.to_vec())
-        .map_err(|_| "The browser did not return workflow response bytes.".into())
+        .map_err(|_| "The browser did not return response bytes.".into())
 }
 
 impl datazen_ui_api::ports::TablePort for WebAdapter {

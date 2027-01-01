@@ -3,6 +3,17 @@ use super::*;
 pub trait DashboardPort {
     desktop_fallback! {
         false;
+        /// Authenticated, read-only persisted Dashboard snapshots and runs.
+        /// No mutation or execution capability is implied.
+        fn dashboard_read_only(&self) -> bool;
+        fn begin_dashboard_inventory(&mut self, _generation: u64) -> bool;
+        fn begin_dashboard_snapshot(&mut self, _generation: u64, _dashboard_id: &str) -> bool;
+        fn begin_dashboard_run_index(
+            &mut self, _generation: u64, _dashboard_id: &str, _widget_id: &str,
+        ) -> bool;
+        fn begin_dashboard_recorded_run(
+            &mut self, _generation: u64, _dashboard_id: &str, _widget_id: &str, _run_id: &str,
+        ) -> bool;
         fn supports_native_dashboard_integer_table(
             &self,
             _target: &native_dashboard_integer_table::Target,

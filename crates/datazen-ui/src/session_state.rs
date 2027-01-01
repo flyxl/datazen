@@ -45,6 +45,7 @@ impl AppState {
             self.retire_workflow_history_read();
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
+                self.retire_recorded_dashboard();
                 self.retire_dashboard_sql_drawer();
                 self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
@@ -86,7 +87,11 @@ impl AppState {
             self.ensure_desktop_connections();
         }
         if section == Section::Dashboards {
-            if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add()
+            if self.desktop.dashboard_read_only() {
+                if entering {
+                    self.load_recorded_dashboards();
+                }
+            } else if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add()
             {
                 self.refresh_visible_dashboard_reports(true);
             } else if !self.desktop.supports_native_legacy_dashboard_report() {
@@ -139,6 +144,7 @@ impl AppState {
         }
         self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
+            self.retire_recorded_dashboard();
             self.retire_dashboard_sql_drawer();
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
@@ -174,6 +180,9 @@ impl AppState {
                 .take()
                 .unwrap_or(Section::Connections);
             self.set_settings_section("general");
+            if self.active == Section::Dashboards && self.desktop.dashboard_read_only() {
+                self.load_recorded_dashboards();
+            }
             if self.active == Section::Workflows && self.desktop.workflow_read_only()
                 && self.workflow_side_tab == crate::views::page_model::WorkflowSideTab::History
             {
