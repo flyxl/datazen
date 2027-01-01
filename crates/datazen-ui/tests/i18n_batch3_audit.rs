@@ -227,13 +227,8 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/structure.rs", "structView.fieldName", 1),
     ("../views/structure.rs", "structView.nullable", 1),
     ("../views/structure.rs", "structView.type", 1),
-    ("../views/tools_ops.rs", "common.cancel", 2),
-    ("../views/tools_ops.rs", "common.confirm", 1),
+    ("../views/tools_ops.rs", "common.cancel", 1),
     ("../views/tools_ops.rs", "valueSearch.status.running", 1),
-    ("../views/tools_sync.rs", "common.preview", 1),
-    ("../views/tools_sync.rs", "filter.clear", 1),
-    ("../views/tools_sync.rs", "sync.compare", 1),
-    ("../views/tools_sync.rs", "sync.next", 2),
     ("../views/workspace.rs", "connWin.data", 1),
     ("../views/workspace.rs", "connWin.indexes", 1),
     ("../views/workspace.rs", "objectSearch.ddl", 1),
@@ -314,8 +309,8 @@ fn existing_generic_keys_are_taken_over() {
         "views/settings.rs still renders the literal Update"
     );
     assert!(
-        !source("../views/tools_sync.rs").contains("\"Select all\""),
-        "views/tools_sync.rs still renders the literal Select all"
+        !include_str!("../src/views/native_transfer/wizard_database.rs").contains("\"Select all\""),
+        "the live Transfer object selector must not render literal Select all"
     );
     assert!(
         source("../views/chrome.rs").contains("t(\"common.newQuery\")"),

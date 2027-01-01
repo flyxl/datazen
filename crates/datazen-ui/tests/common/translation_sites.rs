@@ -1,5 +1,6 @@
 //! Keep the translation guards attached to the components that now own the labels.
 pub fn check() {
+    migration_sites();
     let cards = include_str!("../../src/views/home/connection_card_list.rs");
     // The entire card opens the connection. Only the in-progress state has
     // its own label. Keep the workspace status and the card contract separate.
@@ -119,4 +120,102 @@ pub fn check() {
             );
         }
     }
+}
+
+/// The retired MemoryWorkspace tools' buttons are not the migration UI.
+///
+/// Preserve the exact localized live actions that replaced them: reviewed
+/// transfer confirmation/cancel, the real all/none selection in Transfer,
+/// per-pair inclusion (rather than a fake global clear) in Sync, and the
+/// exact real compare/preview steps. Do not require an obsolete copy of
+/// the same labels in tools_ops/tools_sync merely for this test.
+fn migration_sites() {
+    // Match the action id and translated caption together, ignoring only
+    // Rust formatting whitespace, not skipping action semantics.
+    fn compact(source: &str) -> String {
+        source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
+            .collect()
+    }
+    fn action(source: &str, id: &str, caption: &str) {
+        let expected = format!("\"{id}\",t(\"{caption}\")");
+        assert!(
+            source.contains(&expected),
+            "{id} lost localized label {caption}"
+        );
+        assert!(
+            super::ZH_CN.iter().any(|(key, _)| *key == caption),
+            "{caption} missing from locale"
+        );
+    }
+    let transfer = compact(include_str!(
+        "../../src/views/native_transfer/wizard_transfer_dialogs.rs"
+    ));
+    action(
+        &transfer,
+        "data-transfer-execute-confirm-cancel",
+        "common.cancel",
+    );
+    action(
+        &transfer,
+        "data-transfer-execute-confirm-proceed",
+        "transfer.execute",
+    );
+    let objects = compact(include_str!(
+        "../../src/views/native_transfer/wizard_database.rs"
+    ));
+    action(&objects, "data-transfer-select-all", "common.selectAll");
+    action(&objects, "data-transfer-deselect-all", "common.deselectAll");
+    assert!(
+        !objects.contains("\"Selectall\""),
+        "literal Select all in the real object selector"
+    );
+    let mapping = compact(include_str!("../../src/views/data_sync/mapping_panel.rs"));
+    assert!(mapping.contains(r#".label(t("sync.includeTable"))"#));
+    assert!(mapping.contains(r#"t("common.schemaDiff")"#));
+    assert!(mapping.contains(r#"t("common.dataTransfer")"#));
+    for key in [
+        "sync.includeTable",
+        "common.schemaDiff",
+        "common.dataTransfer",
+    ] {
+        assert!(
+            super::ZH_CN.iter().any(|(locale, _)| *locale == key),
+            "{key} missing from locale"
+        );
+    }
+
+    let wizard = compact(include_str!("../../src/views/native_transfer/wizard.rs"));
+    let navigation = compact(include_str!(
+        "../../src/views/native_transfer/wizard_navigation.rs"
+    ));
+    assert!(navigation.contains(
+        r#"Self::SyncPreview=>wizard!("data-sync","sync","common.dataSyncTitle",DataSync"#
+    ));
+    // Endpoints, Setup and Compare use the shared locale-derived next
+    // caption, Objects has the specific real compare action and same label.
+    assert!(wizard.contains(r#"letnext_caption_key=format!("{}.next",tool.wizard().domain);"#));
+    assert!(wizard.contains(r#"letnext_caption=t(&next_caption_key);"#));
+    assert!(wizard.contains(r#"(_,Endpoints|Setup)=>(next_key,next_caption,"#));
+    assert!(wizard.contains(r#"(NativeTool::SyncPreview,Compare)=>(next_key,next_caption,"#));
+    action(&wizard, "native-sync-compare", "sync.next");
+    action(&wizard, "native-schema-compare", "schemaDiff.next");
+
+    let sync = compact(include_str!(
+        "../../src/views/native_transfer/wizard_sync.rs"
+    ));
+    assert!(sync.contains(r#"label(t("sync.nativeSqlPreview"),dark)"#));
+    action(&sync, "data-sync-refresh-sql", "sync.refreshPreview");
+    action(&sync, "data-sync-execute", "sync.execute");
+    let confirm = compact(include_str!(
+        "../../src/views/native_transfer/wizard_sync/dialogs.rs"
+    ));
+    action(
+        &confirm,
+        "data-sync-execute-confirm-cancel",
+        "common.cancel",
+    );
+    action(&confirm, "data-sync-confirm-execute", "sync.execute");
 }
