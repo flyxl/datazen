@@ -13,12 +13,12 @@
 | Server → Web | Server `execution/driver_exec.rs::Sink::write` 先拿原始 typed ResultChunk，再在 `serde_json::json!({kind:"rows", rows:chunk.rows})` 首次丢变体；`publisher.rs`、Core artifact 及读端都只剩 JSON。SQLite completion 提供真实 statementColumns（含 0 行），PG 同时早期提供 statementColumns 和结束 statementMetadata；一致重复 header 可幂等，矛盾须拒绝。Rune Web `app/web_backend.rs::decode_query` 当前从 HTTP Uint8Array 原字节直接 Rust 解析（这条路径并未经过 JS Number），随后 `display_cell` 并将 `null_cells` 留空，旧 untagged 无法证明 SQL NULL 与 JSON null。缺 header 时旧路径仍编造 Column N；应拒绝非空 rows 缺/冲突 metadata，不合并“合法空列名”和“没有 header”。 |
 | 当前真实 Query 详情及后续消费者 | 新候选从当前 result/editor owner 和原始行序号读取已加载的值、NULL mask 与字段名，未认证的空值作 unavailable。不会假称还原 BLOB 或提供写权限。AI `ai_chat_state::ai_chat_snapshot` 当前也明确仍是字符串预览；Chart/Copy/Export/Quick Look 应最终复用真实原始值。 |
 
-**不能用列名、声明类型、展示字符串或旧 untagged JSON 猜测原始类型。** 历史 artifact 可继续用旧读取/导出行为，不可把歧义的值说成真实字节或授予编辑。驱动决定的 Decimal 等表示不做二次数值猜测或转换。
+**不能用列名、声明类型、展示字符串或旧 untagged JSON 猜测原始类型。** 历史 artifact 可继续用旧读取/导出行为，不可把歧义的值说成真实字节或授予编辑。驱动决定的 Decimal 等表示不做二次数值猜测或转换。真实 Web/PG 旧 artifact 已验证 MAX INT8、SQL NULL、JSON null、timestamp、text、bytea、JSON array 的 wire 形状依次为 string/null/null/string/string/array/array；其中 PG driver `crates/drivers/postgres/src/type_decode.rs::safe_integer` 已主动将超过 JS 安全范围的 i64 变为精确十进制 String，temporal/NUMERIC 也存在早期 String 表示。不能说成 Web Number 丢精度，也不能在此时加 tag 即声称恢复原型：若未来更改标准 typed producer，旧兼容转换须移到明确 legacy wire 出口，并独立验证公共 Driver 行为。真实 SQLite 的空 alias/重复 alias 和 0 行带真实 header 也已确认。
 
 ## 2. 唯一共享类型，不让 UI 依赖 Driver API
 
 API 审核已核实已有最合适的中立层是 MIT `datazen-sql`（已承载 schema、recordset、filters、transfer，并被 Driver API、UI API 共同依赖；F15/F16 依赖规则允许）。
-优先在该 crate 的 `schema` feature 之下建立 result 专域并以可选的 serde_json 依赖承载原 JSON 单元格：
+优先在该 crate 建立 result 专域，采用明确的窄 result-types feature（或经依赖审核的 schema 子 feature）开启可选 serde/serde_json 承载原 JSON 单元格；保持纯 SQL 扫描、formatter/no-default、仅 schema 调用者的既有依赖闭包，不因迁移引入额外运行时：
 
 - **迁移而非复制**现有 Driver API Value 与同形 ColumnInfo（name / data_type / nullable）定义，Driver API 旧路径 re-export 同一个 Rust 类型。ColumnInfo 的全字段支持 Eq，保留 UI API 原有 Eq；Value 含 f64，只保真实 PartialEq，不伪实现 Eq。精确保持 Driver API 原有 untagged 顺序、Default、serde 和既有公开 import。UI API 用明确命名的 CellValue 导出共享类型，标准查询从头到尾持同一类型。
 - 不替换 UI API 广泛使用的 `connection_types::Value = serde_json::Value`：MCP、配置、动态扩展、过滤参数等合法 JSON 有不同语义。也不把整个 Driver API（trait、插件、运行时依赖）引入 UI API/wasm。
