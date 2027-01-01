@@ -21,13 +21,13 @@
 //!
 //! The SqlEditor is the port's seam: the composite host below supplies a
 //! real kit text field keyed `sql-editor` (the React test's own mock key)
-//! through `.sql_editor(...)` and delivers its text via `set_hidden_sql`,
-//! exactly as the module doc prescribes. One flagged deviation is pinned
+//! through `.sql_editor(...)` and edits the single live SQL buffer the
+//! drawer's save action uses. One flagged deviation is pinned
 //! deliberately in `the_closed_triggers_show_the_matched_option_label`.
 
 use std::rc::Rc;
 
-use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::components::chart::chart_canvas::{ChartConfig, ChartType};
 use datazen_ui::i18n::t;
@@ -44,6 +44,9 @@ use datazen_ui::views::dashboard::widget_editor_drawer::{
     WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm, MIN_REFRESH_SEC,
     REFRESH_WARN_BELOW_SEC,
 };
+
+#[path = "widget_editor_drawer_audit/sql_owner.rs"]
+mod sql_owner;
 
 /// `Date.now()` for the T146 card's builds (the sibling audits' clock).
 const NOW_MS: i64 = 1_700_000_000_000;
@@ -132,7 +135,6 @@ struct AuditState {
     drawer: WidgetEditorDrawerState,
     workflows: Vec<WorkflowListItemVm>,
     /// The SQL-editor seam's editing surface (the React test's `sql-editor`).
-    sql_edit: TextEdit,
     dark: bool,
     closes: usize,
     workflow_opens: usize,
@@ -162,9 +164,6 @@ impl AuditState {
             name: "Conn 1".to_owned(),
         }]);
         Self {
-            sql_edit: TextEdit::new(
-                hidden.map_or_else(|| default_hidden_sql().sql, |h| h.sql.clone()),
-            ),
             drawer,
             workflows,
             dark: true,
@@ -192,14 +191,10 @@ fn view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let mut layer = Vec::new();
     // The seam: the host-built editing surface (React's SqlEditor), delivered
     // through the builder and painted inside the drawer's h-40 border box.
-    let editor = TextField::new("sql-editor", &s.sql_edit)
+    let editor = TextField::new("sql-editor", &s.drawer.hidden_sql_edit)
         .height(160.0)
         .w_full()
-        .on_edit(|s: &mut AuditState| &mut s.sql_edit)
-        .on_change(|s: &mut AuditState, _tx: &mut Tx| {
-            let text = s.sql_edit.text.clone();
-            s.drawer.set_hidden_sql(&text);
-        })
+        .on_edit(|s: &mut AuditState| &mut s.drawer.hidden_sql_edit)
         .build(s.dark);
     WidgetEditorDrawer::<AuditState>::new(&s.drawer, &s.workflows, NOW_MS)
         .sql_editor(editor)
@@ -371,7 +366,8 @@ fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
     // The effect's seeds: the drafts and every controlled display.
     assert_eq!(state.draft.title, "Tile");
     assert_eq!(state.title_edit.text, "Tile");
-    assert_eq!(state.hidden_sql, hidden_sql());
+    assert_eq!(state.hidden_connection_id, hidden_sql().connection_id);
+    assert_eq!(state.hidden_sql_edit.text, hidden_sql().sql);
     assert_eq!(
         state.interval_edit.text, "45",
         "secToUnitAndValue(45).value"
@@ -413,11 +409,9 @@ fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
         "DEFAULT_REFRESH is manual"
     );
     assert!(state.draft.enabled);
-    assert_eq!(
-        state.hidden_sql,
-        default_hidden_sql(),
-        "the inline default pair (connectionId '', sql 'SELECT 1 AS v')"
-    );
+    let default_sql = default_hidden_sql();
+    assert_eq!(state.hidden_connection_id, default_sql.connection_id);
+    assert_eq!(state.hidden_sql_edit.text, default_sql.sql);
 
     // The drafts survive a close; the next open re-seeds them.
     state.title_edit.replace_text("Typed".to_owned());
@@ -817,9 +811,11 @@ fn the_dirty_guard_and_the_monitor_gate_read_the_saved_widget() {
     state.title_edit.replace_text("Tile".to_owned());
     state.apply_title_text();
     assert!(!state.is_dirty(), "editing back cleans");
-    state.hidden_sql.sql = "SELECT 9 AS v".to_owned();
+    state
+        .hidden_sql_edit
+        .replace_text("SELECT 9 AS v".to_owned());
     assert!(state.is_dirty(), "the hidden pair alone dirties");
-    state.hidden_sql = hidden_sql();
+    state.hidden_sql_edit.replace_text(hidden_sql().sql);
     assert!(!state.is_dirty());
 
     // A widget-less drawer is always dirty (JSON.stringify(draft) !== 'null').
@@ -1157,7 +1153,7 @@ fn the_hidden_sql_seam_edits_and_its_guards_block_blank_saves() {
     // React test 6: the SQL edit rides the save's hiddenSql.
     let mut rt = runtime(AuditState::hidden());
     type_into(&mut rt, "sql-editor", "SELECT 2 AS v");
-    assert_eq!(rt.state.drawer.hidden_sql.sql, "SELECT 2 AS v");
+    assert_eq!(rt.state.drawer.hidden_sql_edit.text, "SELECT 2 AS v");
     press(&mut rt, "widget-editor-save");
     assert_eq!(rt.state.saves.len(), 1);
     assert_eq!(
@@ -1181,7 +1177,7 @@ fn the_hidden_sql_seam_edits_and_its_guards_block_blank_saves() {
     // Choosing a connection from the delivered list unblocks the save.
     press(&mut rt, "widget-editor-connection-select-trigger");
     press(&mut rt, "option0"); // Conn 1
-    assert_eq!(rt.state.drawer.hidden_sql.connection_id, "c1");
+    assert_eq!(rt.state.drawer.hidden_connection_id, "c1");
     press(&mut rt, "widget-editor-save");
     assert_eq!(rt.state.saves.len(), 1, "onSave(hiddenSql) now fires");
 }

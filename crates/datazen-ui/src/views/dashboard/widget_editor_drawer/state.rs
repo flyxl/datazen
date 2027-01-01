@@ -3,8 +3,8 @@
 //! React component, the open-time props the dirty guard and the T146
 //! monitor card read, the `TextEdit` editing surfaces, and the nested card
 //! state. Every transition is a method; the host polls `needs_resync`,
-//! applies `begin_open`, then delivers the connections and the SQL editor
-//! seam's text exactly where React's effect and `onChange` handlers fired.
+//! applies `begin_open` and delivers the connections as the React effect did.
+//! The host's SQL editor lens uses this drawer's live input directly.
 
 use rune::TextEdit;
 
@@ -75,9 +75,11 @@ pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
 pub fn default_hidden_sql() -> HiddenSqlVm {
     HiddenSqlVm {
         connection_id: String::new(),
-        sql: "SELECT 1 AS v".to_owned(),
+        sql: DEFAULT_HIDDEN_SQL.to_owned(),
     }
 }
+
+const DEFAULT_HIDDEN_SQL: &str = "SELECT 1 AS v";
 
 /// The slice of the connection-store entry the drawer reads (id + name; the
 /// SQL editor's `databaseType` is the host's seam-side lookup).
@@ -137,8 +139,10 @@ crate::state_macros::state_with_defaults! {
         pub dashboard_id: Option<String>,
         /// React's `draft`.
         pub draft: WidgetDraftVm = empty_draft(""),
-        /// React's `hiddenSql`.
-        pub hidden_sql: HiddenSqlVm = default_hidden_sql(),
+        /// The only live SQL and connection; the owned save payload is
+        /// derived from these fields, not another mutable draft.
+        pub hidden_connection_id: String,
+        pub hidden_sql_edit: TextEdit = TextEdit::new(DEFAULT_HIDDEN_SQL),
         /// React's `forceCustomRefresh`.
         pub force_custom_refresh: bool,
         // ---- the controlled inputs' TextEdits ----
@@ -204,7 +208,11 @@ impl WidgetEditorDrawerState {
         self.draft = widget
             .cloned()
             .unwrap_or_else(|| empty_draft(new_widget_id));
-        self.hidden_sql = hidden_sql.cloned().unwrap_or_else(default_hidden_sql);
+        let (connection, sql) = hidden_sql.map_or(("", DEFAULT_HIDDEN_SQL), |original| {
+            (original.connection_id.as_str(), original.sql.as_str())
+        });
+        self.hidden_connection_id = connection.to_owned();
+        self.hidden_sql_edit = TextEdit::new(sql);
         self.force_custom_refresh = false;
         self.open_select = None;
         self.title_edit = TextEdit::new(self.draft.title.clone());
@@ -238,13 +246,8 @@ impl WidgetEditorDrawerState {
 
     /// The connection select's `onChange` (hidden-SQL mode).
     pub fn set_hidden_connection(&mut self, id: &str) {
-        self.hidden_sql.connection_id = id.to_owned();
+        self.hidden_connection_id = id.to_owned();
         self.open_select = None;
-    }
-
-    /// The SQL editor seam's text delivery (React's `SqlEditor onChange`).
-    pub fn set_hidden_sql(&mut self, sql: &str) {
-        self.hidden_sql.sql = sql.to_owned();
     }
 
     /// The workflow select's `onChange`.
@@ -459,11 +462,13 @@ impl WidgetEditorDrawerState {
             Some(original) => &self.draft != original,
             None => true,
         };
-        let original_hidden = self
+        let (connection, sql) = self
             .original_hidden_sql
-            .clone()
-            .unwrap_or_else(default_hidden_sql);
-        widget_dirty || self.hidden_sql != original_hidden
+            .as_ref()
+            .map_or(("", DEFAULT_HIDDEN_SQL), |original| {
+                (original.connection_id.as_str(), original.sql.as_str())
+            });
+        widget_dirty || self.hidden_connection_id != connection || self.hidden_sql_edit.text != sql
     }
 
     /// `handleSave`'s payload: `None` while a guard blocks the save (a
@@ -476,7 +481,7 @@ impl WidgetEditorDrawerState {
             return None;
         }
         if self.hidden_mode()
-            && (self.hidden_sql.connection_id.is_empty() || self.hidden_sql.sql.trim().is_empty())
+            && (self.hidden_connection_id.is_empty() || self.hidden_sql_edit.text.trim().is_empty())
         {
             return None;
         }
@@ -485,7 +490,10 @@ impl WidgetEditorDrawerState {
         widget.refresh = normalize_refresh_policy(&self.draft.refresh);
         Some(WidgetSaveVm {
             widget,
-            hidden_sql: self.hidden_mode().then(|| self.hidden_sql.clone()),
+            hidden_sql: self.hidden_mode().then(|| HiddenSqlVm {
+                connection_id: self.hidden_connection_id.clone(),
+                sql: self.hidden_sql_edit.text.clone(),
+            }),
         })
     }
 

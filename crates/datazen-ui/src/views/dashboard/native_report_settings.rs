@@ -28,8 +28,6 @@ pub(super) struct Settings {
     revision: String,
     form: WidgetEditorDrawerState,
     original_sql: Option<SqlSource>,
-    original_chart: Option<datazen_ui_api::ChartConfig>,
-    sql: TextEdit,
     catalogs: BTreeMap<String, DatabaseOptions>,
     selected_databases: BTreeMap<String, String>,
     open_database: Option<String>,
@@ -66,7 +64,7 @@ impl Settings {
             title: title.to_owned(),
             workflow_id: target.workflow_id.clone(),
             view_mode,
-            chart_config: original_chart.clone(),
+            chart_config: original_chart,
             layout: Default::default(),
             refresh: details.refresh,
             enabled: details.enabled,
@@ -158,10 +156,8 @@ impl Settings {
         Self {
             target: target.clone(),
             revision: details.revision.clone(),
-            sql: TextEdit::new(hidden.map(|sql| sql.sql).unwrap_or_default()),
             form,
             original_sql,
-            original_chart,
             catalogs,
             selected_databases,
             open_database: None,
@@ -194,7 +190,7 @@ impl Settings {
 
     pub(super) fn request(&self, lease: LeaseId, retained: bool) -> Option<EditReport> {
         if self.form.title_edit.preedit().is_some()
-            || self.sql.preedit().is_some()
+            || self.form.hidden_sql_edit.preedit().is_some()
             || super::validate_title(&self.form.title_edit.text).is_err()
         {
             return None;
@@ -230,16 +226,17 @@ impl Settings {
         {
             return None;
         }
-        let chart_config =
-            payload
-                .widget
-                .chart_config
-                .map(|next| match self.original_chart.as_ref() {
-                    Some(old) => {
-                        query_result_chart::config_update(old, &next).unwrap_or_else(|| old.clone())
-                    }
-                    None => query_result_chart::new_chart_config(next),
-                });
+        let saved_chart = self
+            .form
+            .original
+            .as_ref()
+            .and_then(|widget| widget.chart_config.as_ref());
+        let chart_config = payload.widget.chart_config.map(|next| match saved_chart {
+            Some(old) => {
+                query_result_chart::config_update(old, &next).unwrap_or_else(|| old.clone())
+            }
+            None => query_result_chart::new_chart_config(next),
+        });
         Some(EditReport {
             lease,
             revision: self.revision.clone(),
@@ -347,7 +344,7 @@ pub(super) fn overlay(
         .on_monitor_authorize(move |state| change_authorization(state, serial, false))
         .on_monitor_revoke(move |state| change_authorization(state, serial, true));
     if settings.original_sql.is_some() {
-        let connection = &settings.form.hidden_sql.connection_id;
+        let connection = &settings.form.hidden_connection_id;
         let databases = settings
             .catalogs
             .get(connection)
@@ -380,7 +377,7 @@ pub(super) fn overlay(
             },
             move |state, value| {
                 if let Some(settings) = current(state, serial) {
-                    if settings.form.hidden_sql.connection_id == choose_for {
+                    if settings.form.hidden_connection_id == choose_for {
                         settings
                             .selected_databases
                             .insert(choose_for.clone(), value.to_owned());
@@ -391,7 +388,7 @@ pub(super) fn overlay(
         );
         let theme = state.sql_syntax_theme();
         let palette = SyntaxPalette::live(theme, dark);
-        let sql = CodeEditor::new(&settings.sql)
+        let sql = CodeEditor::new(&settings.form.hidden_sql_edit)
             .label(t("dashboard.sql"))
             .language("sql")
             .plain()
@@ -400,13 +397,8 @@ pub(super) fn overlay(
             .highlight_spans(move |sql| highlight_with_palette(sql, palette))
             .highlight_key((theme.id(), dark))
             .on_edit(super::widget_input(serial, |edit| {
-                Some(&mut edit.draft.as_mut()?.settings.as_mut()?.sql)
+                Some(&mut edit.draft.as_mut()?.settings.as_mut()?.form.hidden_sql_edit)
             }))
-            .on_change(move |state, _| {
-                if let Some(settings) = current(state, serial) {
-                    settings.form.set_hidden_sql(&settings.sql.text);
-                }
-            })
             .build(k)
             .key("dashboard-widget-edit-sql");
         drawer = drawer.database_field(database).sql_editor(sql);

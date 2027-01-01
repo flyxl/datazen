@@ -221,7 +221,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             self.state.connections.iter().map(|c| (&c.id, &c.name)),
         )
         .placeholder(t("common.selectConnection"));
-        let id = &self.state.hidden_sql.connection_id;
+        let id = &self.state.hidden_connection_id;
         if !id.is_empty() {
             field = field.selected(id);
         }

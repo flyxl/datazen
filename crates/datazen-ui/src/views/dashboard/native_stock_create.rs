@@ -10,14 +10,13 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::button::KeyedButton;
 use datazen_ui_api::native_dashboard_sql_add as port;
-use rune::{El, TextEdit};
+use rune::El;
 
 pub(crate) struct Draft {
     pub owner: port::Prepared,
     drawer: WidgetEditorDrawerState,
     database: Option<String>,
     database_open: bool,
-    sql: TextEdit,
     preview: Option<(String, Vec<String>)>,
     preview_failed: bool,
 }
@@ -38,8 +37,8 @@ impl Draft {
         self.preview
             .as_ref()
             .filter(|(sql, _)| {
-                sql == &self.drawer.hidden_sql.sql
-                    && self.drawer.hidden_sql.connection_id == self.owner.connection_id
+                sql == &self.drawer.hidden_sql_edit.text
+                    && self.drawer.hidden_connection_id == self.owner.connection_id
             })
             .map_or(&[], |(_, columns)| columns.as_slice())
     }
@@ -70,20 +69,22 @@ impl AppState {
             return;
         }
         let Some(d) = self.dashboard_sql_add.as_mut().filter(|d| {
-            &d.owner.lease == lease && d.drawer.hidden_sql.connection_id == d.owner.connection_id
+            &d.owner.lease == lease && d.drawer.hidden_connection_id == d.owner.connection_id
         }) else {
             return;
         };
-        let Some(database) = d.database.clone().filter(|_| d.has_preview()) else {
+        if !d.has_preview() {
+            return;
+        }
+        d.clear_preview();
+        let (Some(database), sql) = (d.database.as_deref(), &d.drawer.hidden_sql_edit.text) else {
             return;
         };
-        let sql = d.drawer.hidden_sql.sql.clone();
-        d.clear_preview();
         match self
             .desktop
-            .preview_native_dashboard_sql_add_columns(lease, &database, &sql)
+            .preview_native_dashboard_sql_add_columns(lease, database, sql)
         {
-            Ok(columns) if !columns.is_empty() => d.preview = Some((sql, columns)),
+            Ok(columns) if !columns.is_empty() => d.preview = Some((sql.clone(), columns)),
             _ => d.preview_failed = true,
         }
     }
@@ -124,14 +125,12 @@ impl AppState {
                 .map_or(owner.connection_id.as_str(), |c| c.name.as_str())
                 .to_owned(),
         }]);
-        let sql = TextEdit::new(hidden.sql);
         drawer.set_hidden_connection(&owner.connection_id);
         let database = owner.database_options.default.clone();
         self.stock_sql_prepare_failed = false;
         self.dashboard_sql_add = Some(Draft {
             owner,
             drawer,
-            sql,
             database,
             database_open: false,
             preview: None,
@@ -198,7 +197,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let k = crate::ui::kit::kit(dark);
     let theme = state.sql_syntax_theme();
     let palette = SyntaxPalette::live(theme, dark);
-    let sql = rune_kit::CodeEditor::new(&draft.sql)
+    let sql = rune_kit::CodeEditor::new(&draft.drawer.hidden_sql_edit)
         .label(crate::i18n::t("dashboard.sql"))
         .language("sql")
         .plain()
@@ -209,7 +208,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             s.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == edit_owner)
-                .map(|d| &mut d.sql)
+                .map(|d| &mut d.drawer.hidden_sql_edit)
                 .unwrap_or(&mut s.detached_input)
         })
         .on_change(move |s: &mut AppState, _| {
@@ -218,10 +217,9 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .as_mut()
                 .filter(|d| d.owner.lease == sql_owner)
             {
-                if d.drawer.hidden_sql.sql != d.sql.text {
-                    d.clear_preview();
-                    d.drawer.set_hidden_sql(&d.sql.text);
-                }
+                // CodeEditor notifies only on a committed text change, not
+                // on caret motion or an uncommitted composition.
+                d.clear_preview();
             }
         })
         .build(k)
@@ -241,7 +239,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let form_owner = close_owner.clone();
     let mut preview = rune::col().w_full().child(
         rune_kit::Button::new(crate::i18n::t("dashboard.previewSqlColumns"))
-            .disabled(draft.drawer.hidden_sql.connection_id != draft.owner.connection_id)
+            .disabled(draft.drawer.hidden_connection_id != draft.owner.connection_id)
             .on_press(move |s: &mut AppState| s.preview_stock_sql(&preview_owner))
             .build_keyed(k, "dashboard-stock-preview-columns"),
     );
