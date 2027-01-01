@@ -67,9 +67,7 @@ use crate::support::value_presentation::contracts::{
     problems_summary, ConfigValidationResult, PresentationEnvironment,
     ValuePresentationContribution,
 };
-use crate::support::value_presentation::settings::{
-    parse_stored_value_presentation_settings, StoredValuePresentationSettings,
-};
+use crate::support::value_presentation::settings::StoredValuePresentationSettings;
 use crate::support::value_presentation::temporal_math::is_valid_time_zone_name;
 use crate::support::value_presentation::timestamp_config::{
     validate_timestamp_options, FormatSerde, TimestampOptions, TimestampOptionsValidation,
@@ -108,15 +106,26 @@ pub enum EditingRule {
     Index(usize),
 }
 
+/// Equality of the synced baseline retains the former serialized comparison,
+/// also when the section itself is compared by its containing Settings state.
+#[derive(Clone)]
+struct AppliedSnapshot(Rc<StoredValuePresentationSettings>);
+
+impl PartialEq for AppliedSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+            || super::value_presentation_section_helpers::same_stored_snapshot(&self.0, &other.0)
+    }
+}
+
 /// The section's state.
 #[derive(Clone, PartialEq)]
 pub struct ValuePresentationSettingsSectionState {
     /// The store's last reported value (the is-dirty reference).
-    pub stored: StoredValuePresentationSettings,
-    /// `appliedStoredJson` — the baseline the draft last synced
-    /// from (the per-path dirty checks read it, never the live
-    /// store: the live value may be another window's fresh write).
-    applied_stored_json: String,
+    pub stored: Rc<StoredValuePresentationSettings>,
+    /// The immutable snapshot the draft last synced from. The live
+    /// value may be another window's fresh write while edits are pending.
+    applied_stored: AppliedSnapshot,
     pub draft: TimestampDisplayDraft,
     pub iana_name: TextEdit,
     /// T11: another window saved while edits were pending — prompt
@@ -135,15 +144,6 @@ pub struct ValuePresentationSettingsSectionState {
     pub open_select: Option<SectionSelect>,
 }
 
-fn stored_to_json(stored: &StoredValuePresentationSettings) -> String {
-    serde_json::to_string(stored).unwrap_or_else(|_| "{}".to_owned())
-}
-
-fn parse_stored_json(json: &str) -> StoredValuePresentationSettings {
-    serde_json::from_str(json)
-        .unwrap_or_else(|_| parse_stored_value_presentation_settings(&serde_json::Value::Null))
-}
-
 fn iana_text_of(draft: &TimestampDisplayDraft) -> String {
     match &draft.options.display_time_zone {
         TimeZoneSpec::Iana { name } => name.clone(),
@@ -153,12 +153,13 @@ fn iana_text_of(draft: &TimestampDisplayDraft) -> String {
 
 impl ValuePresentationSettingsSectionState {
     /// The mount: the store's first read initializes the draft.
-    pub fn new(stored: &StoredValuePresentationSettings) -> Self {
-        let draft = draft_from_stored(stored);
+    pub fn new(stored: Rc<StoredValuePresentationSettings>) -> Self {
+        let draft = draft_from_stored(&stored);
         let iana = iana_text_of(&draft);
+        let rule_drafts = stored.rules.clone().unwrap_or_default();
         Self {
-            stored: stored.clone(),
-            applied_stored_json: stored_to_json(stored),
+            stored: Rc::clone(&stored),
+            applied_stored: AppliedSnapshot(stored),
             draft,
             iana_name: TextEdit::new(iana),
             external_update: false,
@@ -167,7 +168,7 @@ impl ValuePresentationSettingsSectionState {
             saving: false,
             preview_interpretation: InterpretationChoice::Native,
             rules_open: false,
-            rule_drafts: stored.rules.clone().unwrap_or_default(),
+            rule_drafts,
             editing_rule: None,
             editor: ValuePresentationRuleEditorState::default(),
             open_select: None,
@@ -177,17 +178,17 @@ impl ValuePresentationSettingsSectionState {
     /// The store's answer (the T11 effect): a change with pending
     /// edits on a path only prompts; a change the draft already
     /// echoes rebuilds it and advances the baseline.
-    pub fn note_stored(&mut self, stored: &StoredValuePresentationSettings) {
-        self.stored = stored.clone();
-        let json = stored_to_json(stored);
-        if json == self.applied_stored_json {
+    pub fn note_stored(&mut self, stored: Rc<StoredValuePresentationSettings>) {
+        self.stored = Rc::clone(&stored);
+        let incoming = AppliedSnapshot(Rc::clone(&stored));
+        if incoming == self.applied_stored {
+            self.applied_stored = incoming;
             return;
         }
-        let new_draft = draft_from_stored(stored);
-        let new_rules = stored.rules.clone().unwrap_or_default();
-        let applied = parse_stored_json(&self.applied_stored_json);
-        let applied_draft = draft_from_stored(&applied);
-        let applied_rules = applied.rules.unwrap_or_default();
+        let new_draft = draft_from_stored(&stored);
+        let new_rules = stored.rules.as_deref().unwrap_or_default();
+        let applied_draft = draft_from_stored(&self.applied_stored.0);
+        let applied_rules = self.applied_stored.0.rules.as_deref().unwrap_or_default();
         let options = self.options_to_save();
         // A path is unsaved when it differs from BOTH the last
         // synced value and the new saved value (own save echoes and
@@ -195,16 +196,17 @@ impl ValuePresentationSettingsSectionState {
         let format_unsaved = (self.draft.enabled != applied_draft.enabled
             || options != applied_draft.options)
             && (self.draft.enabled != new_draft.enabled || options != new_draft.options);
-        let rules_unsaved = self.rule_drafts != applied_rules && self.rule_drafts != new_rules;
+        let rules_unsaved = self.rule_drafts.as_slice() != applied_rules
+            && self.rule_drafts.as_slice() != new_rules;
         if format_unsaved || rules_unsaved {
             self.external_update = true;
             return;
         }
-        self.applied_stored_json = json;
+        self.rule_drafts = new_rules.to_vec();
+        self.applied_stored = incoming;
         self.external_update = false;
         self.draft = new_draft;
         self.iana_name.text = iana_text_of(&self.draft);
-        self.rule_drafts = new_rules;
         self.editing_rule = None;
         self.error = None;
         self.saved = false;
@@ -251,16 +253,12 @@ impl ValuePresentationSettingsSectionState {
         draft_from_stored(&self.stored)
     }
 
-    fn saved_rules(&self) -> Vec<ValuePresentationRule> {
-        self.stored.rules.clone().unwrap_or_default()
-    }
-
     /// `isDirty` — against the CURRENT saved value.
     pub fn is_dirty(&self) -> bool {
         let saved = self.saved_draft();
         self.draft.enabled != saved.enabled
             || self.options_to_save() != saved.options
-            || self.rule_drafts != self.saved_rules()
+            || self.rule_drafts.as_slice() != self.stored.rules.as_deref().unwrap_or_default()
     }
 
     // The edits (each `setSaved(false)` where React does).
@@ -447,12 +445,11 @@ impl ValuePresentationSettingsSectionState {
         let (options, options_value) = self.validate_draft_for_save(contribution)?;
         // Compare dirty paths with the synced baseline, not a stale whole
         // document replacement. Keep the exact value already validated.
-        let applied = parse_stored_json(&self.applied_stored_json);
-        let applied_draft = draft_from_stored(&applied);
-        let applied_rules = applied.rules.unwrap_or_default();
+        let applied_draft = draft_from_stored(&self.applied_stored.0);
+        let applied_rules = self.applied_stored.0.rules.as_deref().unwrap_or_default();
         let format_dirty =
             self.draft.enabled != applied_draft.enabled || options != applied_draft.options;
-        let rules_dirty = self.rule_drafts != applied_rules;
+        let rules_dirty = self.rule_drafts.as_slice() != applied_rules;
         let mut rules = rules_dirty.then(|| Vec::with_capacity(self.rule_drafts.len()));
         // Keep the existing defensive validation, but only retain the
         // already validated JSON values for rules that this save owns.

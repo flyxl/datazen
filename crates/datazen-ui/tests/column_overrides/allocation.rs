@@ -157,3 +157,52 @@ fn saving_one_column_does_not_clone_large_untouched_settings() {
         "the actual save must not clone even once the 256KiB untouched field"
     );
 }
+
+#[test]
+fn actual_settings_receipts_and_dirty_save_do_not_copy_the_untouched_document() {
+    use datazen_ui::support::value_presentation::timestamp_config::FormatSerde;
+    use datazen_ui::views::value_presentation_settings_section::ValuePresentationSettingsSectionState;
+    use std::rc::Rc;
+
+    let mut stored =
+        datazen_ui::support::value_presentation::settings::default_value_presentation_settings();
+    stored.extra.insert(
+        "largeUntouched".into(),
+        json!({"value":"x".repeat(256 * 1024), "zero":-0.0}),
+    );
+    let stored = Rc::new(stored);
+    let equal = Rc::new(stored.as_ref().clone());
+    let mut changed = stored.as_ref().clone();
+    changed.extra.get_mut("largeUntouched").unwrap()["zero"] = json!(0.0);
+    let changed = Rc::new(changed);
+
+    let (mut section, mount_count, mount_bytes) =
+        measured(|| ValuePresentationSettingsSectionState::new(Rc::clone(&stored)));
+    assert!(Rc::ptr_eq(&section.stored, &stored));
+    section.set_format(FormatSerde::Locale);
+    let (_, equal_count, equal_bytes) = measured(|| section.note_stored(Rc::clone(&equal)));
+    assert!(Rc::ptr_eq(&section.stored, &equal));
+    assert!(!section.external_update);
+    let (_, conflict_count, conflict_bytes) = measured(|| section.note_stored(Rc::clone(&changed)));
+    assert!(Rc::ptr_eq(&section.stored, &changed));
+    assert!(section.external_update);
+    assert!(section.is_dirty());
+    let (update, save_count, save_bytes) = measured(|| section.begin_save(None));
+    let update = update.expect("actual narrow save command");
+    assert!(update.timestamp_renderer.is_some());
+    assert_eq!(update.rules, None);
+    assert_eq!(update.column_override, None);
+
+    for (phase, count, bytes) in [
+        ("mount", mount_count, mount_bytes),
+        ("equal receipt", equal_count, equal_bytes),
+        ("dirty conflicting receipt", conflict_count, conflict_bytes),
+        ("dirty save command", save_count, save_bytes),
+    ] {
+        eprintln!("settings snapshot {phase}: {count} allocations/{bytes} bytes");
+        assert!(
+            bytes < 128 * 1024,
+            "{phase} must not copy even once the 256KiB untouched document"
+        );
+    }
+}

@@ -30,9 +30,9 @@
 use serde_json::{json, Value};
 
 use crate::support::value_presentation::contracts::{
-    ConfigValidationResult, PresentationColumnContext, PresentationEnvironment,
-    PresentationPrepareInput, PresentationResult, SemanticKind, ValuePresentationContribution,
-    VersionedPresentationConfig,
+    ColumnPresentationOverride, ConfigValidationResult, PresentationColumnContext,
+    PresentationEnvironment, PresentationPrepareInput, PresentationResult, SemanticKind,
+    ValuePresentationContribution, VersionedPresentationConfig,
 };
 use crate::support::value_presentation::settings::StoredValuePresentationSettings;
 use crate::support::value_presentation::timestamp_config::{
@@ -77,6 +77,75 @@ pub fn draft_from_stored(stored: &StoredValuePresentationSettings) -> TimestampD
             TimestampOptionsValidation::Err(_) => DEFAULT_TIMESTAMP_OPTIONS,
         },
     }
+}
+
+// The section previously compared the serialized stored document to decide
+// whether a fresh receipt changed. Preserve that exact change detection for
+// opaque JSON, including signed zero and the active map iterator order, without
+// serializing the document on every receipt.
+fn same_json(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => {
+            a == b && a.as_f64().map(f64::to_bits) == b.as_f64().map(f64::to_bits)
+        }
+        (Value::Object(a), Value::Object(b)) => same_json_members(a, b),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_json(a, b))
+        }
+        _ => a == b,
+    }
+}
+
+fn same_json_members(
+    a: &serde_json::Map<String, Value>,
+    b: &serde_json::Map<String, Value>,
+) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((ak, av), (bk, bv))| ak == bk && same_json(av, bv))
+}
+
+fn same_override(a: &ColumnPresentationOverride, b: &ColumnPresentationOverride) -> bool {
+    match (a, b) {
+        (
+            ColumnPresentationOverride::Custom {
+                renderer_id: ar,
+                options: av,
+            },
+            ColumnPresentationOverride::Custom {
+                renderer_id: br,
+                options: bv,
+            },
+        ) => ar == br && same_json(av, bv),
+        _ => a == b,
+    }
+}
+
+pub(super) fn same_stored_snapshot(
+    a: &StoredValuePresentationSettings,
+    b: &StoredValuePresentationSettings,
+) -> bool {
+    a.version == b.version
+        && a.rules == b.rules
+        && a.renderers.len() == b.renderers.len()
+        && a.renderers
+            .iter()
+            .zip(&b.renderers)
+            .all(|((ak, av), (bk, bv))| {
+                ak == bk && av.enabled == bv.enabled && same_json(&av.options, &bv.options)
+            })
+        && match (&a.column_overrides, &b.column_overrides) {
+            (Some(a), Some(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|((ak, av), (bk, bv))| ak == bk && same_override(av, bv))
+            }
+            (None, None) => true,
+            _ => false,
+        }
+        && same_json_members(&a.extra, &b.extra)
 }
 
 /// One PRD §4 double-anchor sample.

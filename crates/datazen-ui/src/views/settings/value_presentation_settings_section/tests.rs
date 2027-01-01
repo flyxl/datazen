@@ -162,7 +162,7 @@ fn the_preview_walks_its_faces() {
 #[test]
 fn the_panel_edits_and_dirties() {
     let stored = stored_with_renderer(false, valid_options());
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     assert!(!state.is_dirty());
     state.note_save_ok();
     assert!(state.saved);
@@ -206,7 +206,7 @@ fn the_panel_edits_and_dirties() {
 #[test]
 fn the_save_gates_and_plan() {
     let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     // An invalid IANA name refuses before anything runs.
     state.set_time_zone_kind(TimeZoneKindChoice::Iana);
     state.iana_name.text = "Not A Zone".to_owned();
@@ -258,7 +258,7 @@ fn the_save_gates_and_plan() {
 #[test]
 fn the_rules_plan_writes_the_list() {
     let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     state.set_editing_rule(Some(EditingRule::New));
     state.save_rule_draft(sample_rule("epoch-ms"));
     let update = state.begin_save(None).expect("the actual command");
@@ -276,7 +276,7 @@ fn the_rules_plan_writes_the_list() {
 #[test]
 fn clean_and_two_dirty_paths_emit_only_the_actual_owned_command_fields() {
     let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     let clean = state.begin_save(None).expect("a defensive no-op command");
     assert_eq!(clean.timestamp_renderer, None);
     assert_eq!(clean.rules, None);
@@ -304,7 +304,7 @@ fn clean_and_two_dirty_paths_emit_only_the_actual_owned_command_fields() {
 #[test]
 fn invalid_defensive_rule_never_yields_a_command_even_if_format_is_dirty() {
     let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     state.set_enabled(true);
     let mut invalid = sample_rule("invalid");
     invalid.name.clear();
@@ -319,7 +319,7 @@ fn invalid_defensive_rule_never_yields_a_command_even_if_format_is_dirty() {
 fn the_rule_list_edits() {
     let mut stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
     stored.rules = Some(vec![sample_rule("a"), sample_rule("b"), sample_rule("c")]);
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     assert_eq!(state.rule_drafts.len(), 3);
     // A stale row can disappear while its former neighbour still exists.
     state.move_rule(3, -1);
@@ -402,7 +402,7 @@ fn the_rule_list_edits() {
 #[test]
 fn the_t11_external_update_ruling() {
     let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     // A local edit, then another window saves.
     state.set_format(FormatSerde::Locale);
     let mut other = stored.clone();
@@ -413,7 +413,7 @@ fn the_t11_external_update_ruling() {
             options: valid_options(),
         },
     );
-    state.note_stored(&other);
+    state.note_stored(Rc::new(other.clone()));
     assert!(state.external_update, "the pending edit only prompts");
     assert_eq!(
         state.draft.options.format,
@@ -440,7 +440,7 @@ fn the_t11_external_update_ruling() {
             options: valid_options(),
         },
     );
-    state.note_stored(&echoed);
+    state.note_stored(Rc::new(echoed.clone()));
     assert!(!state.external_update);
     assert!(!state.draft.enabled);
     // A pure external change (no local edits) also rebuilds.
@@ -452,7 +452,7 @@ fn the_t11_external_update_ruling() {
             options: valid_options(),
         },
     );
-    state.note_stored(&pure);
+    state.note_stored(Rc::new(pure.clone()));
     assert!(!state.external_update);
     assert!(state.draft.enabled);
     assert!(!state.is_dirty());
@@ -464,7 +464,7 @@ fn late_rule_actions_cannot_change_a_replacement_row_or_an_open_edit() {
     let old = sample_rule("old");
     let current = sample_rule("current");
     stored.rules = Some(vec![old.clone(), current.clone()]);
-    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     assert_eq!(state.rule_destination(0, -1), None);
     assert_eq!(state.rule_destination(0, 1), Some(1));
     assert_eq!(state.rule_destination(2, -1), None);
@@ -501,4 +501,158 @@ fn late_rule_actions_cannot_change_a_replacement_row_or_an_open_edit() {
     state.move_rule(usize::MAX, 1);
     assert_eq!(state.rule_drafts, rows);
     assert!(state.saved);
+}
+
+#[test]
+fn typed_snapshot_matches_the_previous_serialized_change_oracle() {
+    use crate::support::value_presentation::contracts::ColumnPresentationOverride;
+    use crate::support::value_presentation::settings::StoredRendererSettings;
+    use crate::views::settings::value_presentation_section_helpers::same_stored_snapshot;
+
+    let mut base = stored_with_renderer(true, valid_options());
+    base.renderers.insert(
+        "unknown.renderer".into(),
+        StoredRendererSettings {
+            enabled: true,
+            options: serde_json::from_str(r#"{"array":[-0.0,1,1.0,null],"ordered":{"b":2,"a":1}}"#)
+                .unwrap(),
+        },
+    );
+    base.extra
+        .insert("opaque".into(), json!({"nested":[{"negative":-0.0}]}));
+    base.column_overrides = Some(
+        [
+            ("one".into(), ColumnPresentationOverride::Raw),
+            (
+                "two".into(),
+                ColumnPresentationOverride::Custom {
+                    renderer_id: "future.renderer".into(),
+                    options: json!({"nested":[-0.0, ["x"]]}),
+                },
+            ),
+        ]
+        .into(),
+    );
+    base.rules = Some(vec![sample_rule("epoch-ms")]);
+
+    let mut variants = vec![base.clone(), base.clone()];
+    let mut changed = base.clone();
+    changed
+        .renderers
+        .get_mut("unknown.renderer")
+        .unwrap()
+        .options["array"][0] = json!(0.0);
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed
+        .renderers
+        .get_mut("unknown.renderer")
+        .unwrap()
+        .options["ordered"] = serde_json::from_str(r#"{"a":1,"b":2}"#).unwrap();
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed.extra.get_mut("opaque").unwrap()["nested"][0]["negative"] = json!(0.0);
+    variants.push(changed);
+    let mut changed = base.clone();
+    if let ColumnPresentationOverride::Custom { options, .. } = changed
+        .column_overrides
+        .as_mut()
+        .unwrap()
+        .get_mut("two")
+        .unwrap()
+    {
+        options["nested"][0] = json!(0.0);
+    }
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed.rules.as_mut().unwrap()[0].enabled = false;
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed.column_overrides.as_mut().unwrap().remove("one");
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed.column_overrides = None;
+    variants.push(changed);
+    let mut changed = base.clone();
+    changed.version = 99;
+    variants.push(changed);
+
+    for a in &variants {
+        for b in &variants {
+            assert_eq!(
+                same_stored_snapshot(a, b),
+                serde_json::to_string(a).unwrap() == serde_json::to_string(b).unwrap(),
+                "same typed snapshot must retain the exact prior serialized comparison"
+            );
+        }
+    }
+    assert!(
+        !same_stored_snapshot(&base, &variants[2]),
+        "signed zero in opaque options changes the receipt"
+    );
+}
+
+#[test]
+fn equal_receipts_share_storage_and_dirty_external_changes_keep_the_applied_snapshot() {
+    let mut old = stored_with_renderer(false, valid_options());
+    old.extra.insert(
+        "untouched".into(),
+        json!({"zero":-0.0,"large":"x".repeat(256 * 1024)}),
+    );
+    let old = Rc::new(old);
+    let mut state = ValuePresentationSettingsSectionState::new(Rc::clone(&old));
+    assert!(Rc::ptr_eq(&state.stored, &old));
+    assert!(Rc::ptr_eq(&state.applied_stored.0, &old));
+    state.set_format(FormatSerde::Locale);
+    state.note_stored(Rc::clone(&old));
+    assert!(!state.external_update, "same receipt does not prompt");
+
+    let same = Rc::new(old.as_ref().clone());
+    state.note_stored(Rc::clone(&same));
+    assert!(Rc::ptr_eq(&state.stored, &same));
+    assert!(Rc::ptr_eq(&state.applied_stored.0, &same));
+    assert!(state.is_dirty());
+
+    let mut other = same.as_ref().clone();
+    other.extra.get_mut("untouched").unwrap()["zero"] = json!(0.0);
+    let other = Rc::new(other);
+    state.note_stored(Rc::clone(&other));
+    assert!(
+        state.external_update,
+        "opaque signed zero is still a serialized change"
+    );
+    assert!(Rc::ptr_eq(&state.stored, &other));
+    assert!(Rc::ptr_eq(&state.applied_stored.0, &same));
+    assert_eq!(state.draft.options.format, FormatSerde::Locale);
+
+    let update = state.begin_save(None).unwrap();
+    assert!(update.timestamp_renderer.is_some());
+    assert_eq!(update.rules, None);
+    assert_eq!(update.column_override, None);
+    let mut echo = other.as_ref().clone();
+    let renderer = update.timestamp_renderer.unwrap();
+    echo.renderers.get_mut("datazen.timestamp").unwrap().enabled = renderer.enabled;
+    echo.renderers.get_mut("datazen.timestamp").unwrap().options = renderer.options;
+    let echo = Rc::new(echo);
+    state.note_stored(Rc::clone(&echo));
+    state.note_save_ok();
+    assert!(Rc::ptr_eq(&state.stored, &echo));
+    assert!(Rc::ptr_eq(&state.applied_stored.0, &echo));
+    assert!(!state.external_update);
+    assert!(state.shows_saved());
+}
+
+#[test]
+fn section_equality_keeps_the_previous_exact_applied_comparison() {
+    let mut stored = stored_with_renderer(false, valid_options());
+    stored.extra.insert("opaque".into(), json!(-0.0));
+    let mut first = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
+    let same = first.clone();
+    assert_eq!(first, same);
+    stored.extra.insert("opaque".into(), json!(0.0));
+    // Only the signed zero changed, with no local edit or visible draft change.
+    first.note_stored(Rc::new(stored));
+    assert!(!first.external_update);
+    assert_eq!(first.draft, same.draft);
+    assert_ne!(first, same);
 }

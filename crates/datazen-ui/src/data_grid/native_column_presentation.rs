@@ -32,7 +32,7 @@ pub(crate) struct GridColumnPresentation {
     runtime_plans: ValuePresentationHookState,
     session: ColumnPresentationSession,
     source: Option<ColumnSource>,
-    stored: Option<StoredValuePresentationSettings>,
+    stored: Option<Rc<StoredValuePresentationSettings>>,
     focus_return_to: Option<String>,
     focus_pending: bool,
 }
@@ -73,9 +73,7 @@ pub(crate) fn initialize(state: &mut AppState) {
         .desktop
         .read_native_value_presentation_settings()
         .unwrap_or_else(|_| serde_json::json!({ "version": 1, "renderers": {} }));
-    let stored = parse_stored_value_presentation_settings(&stored_json);
-    refresh_snapshots(state, &stored);
-    state.column_presentation.stored = Some(stored);
+    apply_stored(state, stored_json);
 }
 
 pub(super) fn dialog_source(state: &AppState) -> Option<ColumnSource> {
@@ -108,8 +106,7 @@ pub(super) fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<Strin
     }
 }
 
-pub(crate) fn refresh_from_stored_value(state: &mut AppState, stored_json: &serde_json::Value) {
-    let stored = parse_stored_value_presentation_settings(stored_json);
+pub(crate) fn install_stored(state: &mut AppState, stored: Rc<StoredValuePresentationSettings>) {
     refresh_snapshots(state, &stored);
     state.column_presentation.stored = Some(stored);
 }
@@ -246,7 +243,6 @@ fn open_for_column(
             return false;
         }
     };
-    let stored = parse_stored_value_presentation_settings(&stored_json);
     let column_source = source(target);
     let sample_value = sample_value(state, 0, raw);
     let mut config = ColumnPresentationDialogConfig::new(column_name.clone());
@@ -254,14 +250,13 @@ fn open_for_column(
     config.source = Some(column_source.clone());
     config.sample_value = sample_value;
     state.column_presentation.dialog.set_config(config);
-    refresh_snapshots(state, &stored);
+    apply_stored(state, stored_json);
     state
         .column_presentation
         .dialog
         .open_dialog(&state.column_presentation.snapshot);
     state.column_presentation.owner = Some(lease);
     state.column_presentation.source = Some(column_source);
-    state.column_presentation.stored = Some(stored);
     state.column_presentation.focus_return_to = Some(focus_return_to);
     state.column_presentation.focus_pending = false;
     true
@@ -318,9 +313,10 @@ pub(crate) fn retire_stale(state: &mut AppState) -> bool {
 }
 
 fn apply_stored(state: &mut AppState, stored_json: serde_json::Value) {
-    let stored = parse_stored_value_presentation_settings(&stored_json);
-    refresh_snapshots(state, &stored);
-    state.column_presentation.stored = Some(stored);
+    install_stored(
+        state,
+        Rc::new(parse_stored_value_presentation_settings(&stored_json)),
+    );
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
