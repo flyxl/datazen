@@ -174,31 +174,11 @@ pub struct StepColumn {
     pub data_type: Option<String>,
 }
 
-/// Mirror of `ColumnInfo` (`driverCommands.ts`) the way
-/// `stepToStatementResult` assembles it: the React default typing
-/// (`dataType || 'text'`) and the pinned `nullable: true`. The driver's own
-/// statement results carry real declarations and nullability instead; this
-/// assembly never lies about either, it just fills React's defaults.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnInfo {
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-}
-
-/// Mirror of `StatementResult` (`driverCommands.ts`) the way
-/// `stepToStatementResult` returns it: the executed SQL, the assembled
-/// columns and the converted rows. The contract's optional legs (`source`,
-/// `runtimeBinding`, `provenance`, `rowsAffected`, `truncated`, `pinned`)
-/// belong to the driver's own results — the step conversion never sets them,
-/// so the mirror does not carry them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StatementResult {
-    pub sql: String,
-    pub columns: Vec<ColumnInfo>,
-    pub rows: Vec<Vec<Option<Value>>>,
-    pub execution_time_ms: u64,
-}
+// The wire types `stepToStatementResult` assembles (`driverCommands.ts`):
+// the same `ColumnInfo`/`StatementResult` the aggregate exports. The step
+// conversion fills the React defaults (`dataType || 'text'`, `nullable:
+// true`) and never sets the provenance legs — they stay `None`.
+pub use datazen_ui_api::{ColumnInfo, StatementResult};
 
 /// The display-safe projection of [`StatementResult`] the panel renders:
 /// the columns re-typed the way `stepToStatementResult` assembles them, the
@@ -369,6 +349,13 @@ pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementR
             .get("execution_time_ms")
             .and_then(Value::as_u64)
             .unwrap_or(step.execution_time_ms),
+        // The driver's provenance legs never apply to a step's result.
+        source: None,
+        runtime_binding: None,
+        provenance: None,
+        rows_affected: None,
+        truncated: None,
+        pinned: None,
     })
 }
 

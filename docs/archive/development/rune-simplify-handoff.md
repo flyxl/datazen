@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 271 轮
+# Rune 精简交接 · 第 272 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（271）基线与父提交为 `a36acb241`。下一轮为 272，第 280 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（272）基线与父提交为 `c5b659a87`。下一轮为 273，第 280 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,23 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 271 轮 | 第 270 轮 | 第 269 轮 |
+| 范围 | 3ce27c4cf1 | 第 272 轮 | 第 271 轮 | 第 270 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,137 | 219,152 | 219,167 |
+| datazen-ui | 318,427 | 219,131 | 219,137 | 219,152 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,635 | 323,650 | 323,665 |
-| 加上其他 crate 的净增量 | 472,278 | 326,067 | 326,082 | 326,097 |
+| 三项合计 | 472,278 | 323,629 | 323,635 | 323,650 |
+| 加上其他 crate 的净增量 | 472,278 | 326,061 | 326,067 | 326,082 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,211 行（30.959%），还需减少 **89,929 行**。两个口径都必须不超过 236,138 行。本轮（271）指标净减 15 行（两个确认对话框挂载迁 ConfirmDialogHost）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,217 行（30.960%），还需减少 **89,923 行**。两个口径都必须不超过 236,138 行。本轮（272）指标净减 6 行（workflow 的 StatementResult/ColumnInfo 镜像并入 wire 型）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 272 轮完成的工作
+
+1. **workflow 的 `StatementResult`/`ColumnInfo` 镜像并入 wire 型**：`step_result_utils.rs` 的两个本地镜像（装配列 `ColumnInfo`——React 默认值 `dataType || 'text'`、`nullable: true` 钉死；`StatementResult`——无 provenance 腿）删除，re-export `datazen_ui_api::{ColumnInfo, StatementResult}`（T128 wire 家族，字段逐一兼容）；`step_to_statement_result` 构造时六个可选 provenance 腿全 `None`（步骤转换从不设置，原镜像的文档语义原样保留）。`StatementResult` 三镜像至此去掉一员——剩余 chart_view（闭集 `StatementCell` 语义投影，生产在用，慎动）与 content_view_drawers（生产恒空默认，271 轮记录待裁决）。
+2. **定时计划修复**：原 Cron 自动化（30 分钟间隔）卡死约 12 小时（`nextRunAt` 停在过去、`runCount` 停在 6）——删除重建（新 ID `automation-6542febc...b017f`，同标题同间隔，提示词顺带吸收磁盘纪律），并手动补跑本轮。
+3. **环境**：沙盒再次回收（rustc 1.101.0 重装）；git pull 一次网络挂起（后台任务停止后快速重试即成功）；磁盘一次写满（回收后 registry 重建 + 测试产物），清 `~/.cargo/registry/cache` 后复绿。
 
 ## 第 271 轮完成的工作
 
@@ -113,6 +119,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 272 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（workflow_step_result_utils 12、workflow_execution_panel 14、workflow_page 37——字段级断言全部原样通过）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 6 行（见上表）。
 - 第 271 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（confirm_dialog_hook_audit 14、process_list_view 9、process_list_view_audit 4、privilege_view 12）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 15 行（见上表）。
 - 第 270 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 15 行（见上表）。
 - 第 269 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 20 行（见上表）。
