@@ -120,6 +120,7 @@ mod navigator_objects;
 mod navigator_values;
 mod sql_jobs;
 mod table_filters;
+mod table_schema_receipt;
 mod toolbar_clear;
 use live_table_targets::LiveTableTargets;
 use table_filters::structured_conditions;
@@ -4688,7 +4689,7 @@ async fn read_table(
     let export_context = request.context.clone();
     let export_filters = request.filters.clone();
     let export_sorts = request.sorts.clone();
-    let (read, applied_plan, provenance) = read_native_table_page_with_plan(
+    let read = read_native_table_page_with_plan(
         driver.as_ref(),
         request,
         binding.revision,
@@ -4699,26 +4700,11 @@ async fn read_table(
     )
     .await
     .map_err(|error| error.to_string())?;
-    // N10: warm the structure cache — one schema read beside the page read,
-    // both local-file speed, so the structure pages answer from memory.
-    if let Some(owner) = bound {
-        let session = session.lock().map_err(|_| bound_structure::STALE)?;
-        if bound_structure::resolve(owner, &session).as_ref() != Some(&target) {
-            return Err(bound_structure::STALE.into());
-        }
-    } else if let Ok(schema) = driver
-        .get_table_schema(&handle, table, &target.database, target.schema.as_deref())
-        .await
-    {
-        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-        if let Some(observed) = observed_schema {
-            *observed = Some(schema.clone());
-        }
-        schemas
-            .lock()
-            .expect("the schema lock")
-            .insert(table.to_owned(), schema);
-    }
+    let reuse_schema = bound.is_none() && read.schema_matches_page;
+    // Retained time-display uses an independent catalog observation after
+    // the read as part of the stock seed, not merely a warm UI cache.
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    let reuse_schema = reuse_schema && observed_schema.is_none();
     let row_count = native_table_row_count(read.total_rows, read.total_rows_kind);
     // Native never sends a cursor. The core labels a seek-capable first
     // page "Keyset", but that initial query has no predicate and offset 0.
@@ -4730,19 +4716,47 @@ async fn read_table(
             .pagination_syntax(u64::from(read.page_size), u64::from(read.page_size))
             .clause
             .is_empty();
-    // The driver's primary-key answer (N6): the commit batch addresses rows
-    // by these names.
-    let primary_key: Vec<String> = read
+    // The driver's primary-key answer (N6): edits are addressed by name.
+    let primary_key = read
+        .schema
         .columns
         .iter()
         .filter(|column| column.is_primary_key)
         .map(|column| column.name.clone())
-        .collect();
-    let (columns, column_types): (Vec<String>, Vec<String>) = read
-        .columns
-        .into_iter()
-        .map(|column| (column.name, column.data_type))
-        .unzip();
+        .collect::<Vec<_>>();
+    let owner = datazen_ui_api::native_grid_export::Page {
+        connection: export_context.connection_id.clone(),
+        session: session_generation,
+        generation,
+        table: table.to_owned(),
+        bound: bound.cloned(),
+    };
+    let (columns, column_types): (Vec<_>, Vec<_>) = if reuse_schema {
+        let names = read.schema.columns.iter()
+            .map(|column| (column.name.clone(), column.data_type.clone()))
+            .unzip();
+        table_schema_receipt::warm(session, schemas, &admission, &owner, &target, read.schema)?;
+        names
+    } else {
+        if let Some(owner) = bound {
+            let session = session.lock().map_err(|_| bound_structure::STALE)?;
+            if bound_structure::resolve(owner, &session).as_ref() != Some(&target) {
+                return Err(bound_structure::STALE.into());
+            }
+        } else if let Ok(schema) = driver
+            .get_table_schema(&handle, table, &target.database, target.schema.as_deref())
+            .await
+        {
+            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+            if let Some(observed) = observed_schema {
+                *observed = Some(schema.clone());
+            }
+            schemas.lock().expect("the schema lock").insert(table.to_owned(), schema);
+        }
+        read.schema.columns.into_iter()
+            .map(|column| (column.name, column.data_type))
+            .unzip()
+    };
     // Keep source type provenance before the existing UI text conversion.
     let cell_copy_kinds = if keep_cell_types {
         native_cell_presentation(&read.rows, allow_binary_preview)
@@ -4753,13 +4767,7 @@ async fn read_table(
         .map(|row| row.iter().map(|cell| table_cell_text(cell.as_ref())).collect())
         .collect();
     *export_receipt = Some(grid_export::Receipt {
-        owner: datazen_ui_api::native_grid_export::Page {
-            connection: export_context.connection_id.clone(),
-            session: session_generation,
-            generation,
-            table: table.to_owned(),
-            bound: bound.cloned(),
-        },
+        owner,
         admission,
         context: export_context,
         filters: export_filters,
@@ -4767,11 +4775,11 @@ async fn read_table(
         order: default_order,
         headers: columns.clone(),
         primary_key: primary_key.first().cloned(),
-        provenance,
+        provenance: read.provenance,
         rows: read.rows,
     });
     Ok(NativeTablePage {
-        applied_plan: applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
+        applied_plan: read.applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
             data_sql: plan.data_sql,
             count_sql: plan.count_sql,
             exact_count_sql: plan.exact_count_sql,

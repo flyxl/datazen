@@ -24,11 +24,11 @@
 //! （[`preview_table_read`]）。写链路（commit/preview changes）在
 //! `table_editing`；查询历史在 `history`；均不在本模块。
 
-use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason};
+use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason, PagePagingInfo};
 use datazen_driver_api::sql_target::SqlTarget;
 use datazen_driver_api::{
-    ConnectionHandle, CountStrategy, DatabaseDriver, DriverError, LegacySqlDialect, SqlDialect,
-    TableDataResult, TableSchema, Value,
+    ColumnSchema, ConnectionHandle, CountStrategy, DatabaseDriver, DriverError, LegacySqlDialect,
+    SqlDialect, TableDataResult, TableSchema, Value,
 };
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
@@ -75,6 +75,38 @@ pub enum NativeTableDefaultOrder {
 pub enum NativeRowProvenance {
     DriverTyped,
     Unconfirmed,
+}
+
+/// Owned, in-process page receipt. The established transport response takes
+/// only the column list; a Native adapter can warm a scoped structure cache
+/// with the same schema the successful read used, without copying metadata.
+pub struct NativeTableRead {
+    pub schema: TableSchema,
+    pub rows: Vec<Vec<Option<Value>>>,
+    pub total_rows: Option<i64>,
+    pub total_rows_kind: Option<CountStrategy>,
+    pub paging: Option<PagePagingInfo>,
+    pub page: u32,
+    pub page_size: u32,
+    pub applied_plan: Option<TableReadPreviewSql>,
+    pub provenance: NativeRowProvenance,
+    /// The typed page ran on the very same path and observed the planned
+    /// relation's column names and order. This isn't a DDL lock or a grant.
+    pub schema_matches_page: bool,
+}
+
+impl NativeTableRead {
+    fn into_table_data(self) -> TableDataResult {
+        TableDataResult {
+            columns: self.schema.columns,
+            rows: self.rows,
+            total_rows: self.total_rows,
+            total_rows_kind: self.total_rows_kind,
+            page: self.page,
+            page_size: self.page_size,
+            paging: self.paging,
+        }
+    }
 }
 
 /// A table read request as it arrives over IPC (camelCase on the wire).
@@ -516,96 +548,123 @@ fn assemble_statements(
     })
 }
 
-/// Fetch the typed schema a read (or a preview) assembles against.
-///
-/// One round trip; the statement assembly is local. Shared by the page read
-/// and the DB-15 preview so the two cannot build against different schemas.
-async fn fetch_table_schema(
-    context: &RequestContext,
-    runner: &dyn TargetCommandRunner,
-    binding: &TargetBinding,
-    table: &str,
-    database: &str,
-    schema: Option<&str>,
-) -> Result<TableSchema, TableReadError> {
-    if let Some((driver, _, handle)) = inline_table_read(runner, binding) {
-        return driver
-            .get_table_schema(
-                handle, table, database, SqlTarget::new(None, schema).schema(),
-            )
-            .await
-            .map_err(inline_table_error);
-    }
-    let outputs = runner
-        .run(
-            context,
-            binding,
-            "get_table_schema",
-            // A table selected from the catalog already has its namespace. A
-            // dot in its name is not a qualified identifier separator.
-            json!({"table": table, "database": database, "schema": schema, "tableIsLiteral": true}),
-        )
-        .await?;
-    let definition = outputs
-        .into_iter()
-        .find(|output| output["kind"] == "commandResult")
-        .and_then(|mut output| output.get_mut("data")?.get_mut("schema").map(Json::take))
-        .ok_or_else(|| {
-            TableReadError::Validation("Typed table schema result unavailable".into())
-        })?;
-    serde_json::from_value(definition)
-        .map_err(|_| TableReadError::Validation("Invalid table schema result".into()))
-}
-
-fn inline_table_read<'a>(
-    runner: &'a dyn TargetCommandRunner,
-    binding: &TargetBinding,
-) -> Option<(
+type InlineTablePath<'a> = (
     &'a dyn DatabaseDriver,
     &'a dyn datazen_driver_api::browsing::InlineTableQuery,
     &'a ConnectionHandle,
-)> {
-    if binding.manual_handle.is_some() {
-        return None;
+);
+
+/// Choose one execution path before obtaining any metadata. A typed schema
+/// may be used again only with row metadata from that same borrowed handle.
+struct TableReadPath<'a> {
+    context: &'a RequestContext,
+    runner: &'a dyn TargetCommandRunner,
+    binding: &'a TargetBinding,
+    inline: Option<InlineTablePath<'a>>,
+}
+
+impl<'a> TableReadPath<'a> {
+    fn new(
+        context: &'a RequestContext,
+        runner: &'a dyn TargetCommandRunner,
+        binding: &'a TargetBinding,
+    ) -> Self {
+        let inline = if binding.manual_handle.is_none() {
+            runner.inline_table_session().and_then(|(driver, handle)| {
+                Some((driver, driver.inline_table_query()?, handle))
+            })
+        } else {
+            None
+        };
+        Self {
+            context,
+            runner,
+            binding,
+            inline,
+        }
     }
-    let (driver, handle) = runner.inline_table_session()?;
-    Some((driver, driver.inline_table_query()?, handle))
+
+    /// The one schema a read (or preview) assembles against.
+    async fn schema(
+        &self,
+        table: &str,
+        database: &str,
+        schema: Option<&str>,
+    ) -> Result<TableSchema, TableReadError> {
+        if let Some((driver, _, handle)) = self.inline {
+            return driver
+                .get_table_schema(handle, table, database, SqlTarget::new(None, schema).schema())
+                .await
+                .map_err(inline_table_error);
+        }
+        let outputs = self.runner
+            .run(
+                self.context,
+                self.binding,
+                "get_table_schema",
+                // A selected catalog relation already has its namespace;
+                // a dot in the name isn't a qualification separator.
+                json!({"table": table, "database": database, "schema": schema, "tableIsLiteral": true}),
+            )
+            .await?;
+        let definition = outputs
+            .into_iter()
+            .find(|output| output["kind"] == "commandResult")
+            .and_then(|mut output| output.get_mut("data")?.get_mut("schema").map(Json::take))
+            .ok_or_else(|| {
+                TableReadError::Validation("Typed table schema result unavailable".into())
+            })?;
+        serde_json::from_value(definition)
+            .map_err(|_| TableReadError::Validation("Invalid table schema result".into()))
+    }
+
+    /// Only an inline page with the expected observed columns can provide
+    /// a cache receipt; legacy artifacts continue to report unconfirmed types.
+    async fn rows(
+        &self,
+        sql: &str,
+        target: SqlTarget<'_>,
+        planned_page: Option<(usize, &[ColumnSchema])>,
+    ) -> Result<(StatementRows, NativeRowProvenance, bool), TableReadError> {
+        if let Some((_, query, handle)) = self.inline {
+            let result = query
+                .query_table_at(handle, sql, target)
+                .await
+                .map_err(inline_table_error)?;
+            let schema_matches_page = planned_page.is_some_and(|(index, columns)| {
+                result
+                    .results
+                    .get(index)
+                    .is_some_and(|page| page_matches_schema(page, columns))
+            });
+            let rows = result
+                .results
+                .into_iter()
+                .enumerate()
+                .map(|(index, statement)| (index as u64, statement.rows))
+                .collect();
+            return Ok((rows, NativeRowProvenance::DriverTyped, schema_matches_page));
+        }
+        let mut input = json!({ "sql": sql });
+        inject_sql_target_fields(&mut input, target.database(), target.schema());
+        let outputs = self.runner.run(self.context, self.binding, "query", input).await?;
+        let rows = statement_row_sets(outputs)?;
+        Ok((rows, NativeRowProvenance::Unconfirmed, false))
+    }
+}
+
+fn page_matches_schema(page: &datazen_driver_api::StatementResult, columns: &[ColumnSchema]) -> bool {
+    !columns.is_empty()
+        && page
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .eq(columns.iter().map(|column| column.name.as_str()))
+        && page.rows.iter().all(|row| row.len() == columns.len())
 }
 
 fn inline_table_error(error: DriverError) -> TableReadError {
     ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()).into()
-}
-
-/// Consume typed rows directly from the same driver handle as the schema.
-/// For runtime/legacy runners only, use the existing command artifact shape.
-async fn query_table_rows(
-    context: &RequestContext,
-    runner: &dyn TargetCommandRunner,
-    binding: &TargetBinding,
-    sql: &str,
-    target: SqlTarget<'_>,
-) -> Result<(StatementRows, NativeRowProvenance), TableReadError> {
-    if let Some((_, query, handle)) = inline_table_read(runner, binding) {
-        return query
-            .query_table_at(handle, sql, target)
-            .await
-            .map(|result| {
-                let rows = result
-                    .results
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, statement)| (index as u64, statement.rows))
-                    .collect();
-                (rows, NativeRowProvenance::DriverTyped)
-            })
-            .map_err(inline_table_error);
-    }
-    let mut input = json!({ "sql": sql });
-    inject_sql_target_fields(&mut input, target.database(), target.schema());
-    let rows = statement_row_sets(runner.run(context, binding, "query", input).await?)?;
-    // Untagged arrays may have decoded as Bytes, but that does not prove
-    // their original database type.
-    Ok((rows, NativeRowProvenance::Unconfirmed))
 }
 
 /// Decode the common JSON scalars without routing each cell through serde's
@@ -803,7 +862,7 @@ pub async fn read_native_table_page(
         false,
     )
     .await
-    .map(|(result, _, _)| result)
+    .map(NativeTableRead::into_table_data)
 }
 
 /// Optionally retain the plan assembled for this very native page read.
@@ -816,14 +875,7 @@ pub async fn read_native_table_page_with_plan(
     runner: &dyn TargetCommandRunner,
     native_default_order: NativeTableDefaultOrder,
     retain_plan: bool,
-) -> Result<
-    (
-        TableDataResult,
-        Option<TableReadPreviewSql>,
-        NativeRowProvenance,
-    ),
-    TableReadError,
-> {
+) -> Result<NativeTableRead, TableReadError> {
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -845,15 +897,10 @@ pub async fn read_native_table_page_with_plan(
         .database
         .as_deref()
         .ok_or_else(|| TableReadError::Validation("Table database required".into()))?;
-    let schema = fetch_table_schema(
-        &context,
-        runner,
-        &binding,
-        &request.context.table,
-        database,
-        request.context.schema.as_deref(),
-    )
-    .await?;
+    let path = TableReadPath::new(&context, runner, &binding);
+    let schema = path
+        .schema(&request.context.table, database, request.context.schema.as_deref())
+        .await?;
     // SQL construction depends on the dialect contract only; execution below
     // still goes through the driver's explicit target path.
     let dialect = LegacySqlDialect::new(driver);
@@ -908,8 +955,11 @@ pub async fn read_native_table_page_with_plan(
         }
     };
     let mut estimate_failed = false;
-    let executed = query_table_rows(&context, runner, &binding, &sql, target).await;
-    let (statements, provenance) = match executed {
+    let initial_row_index = usize::from(matches!(count_plan, CountPlan::Exact | CountPlan::Estimated));
+    let executed = path
+        .rows(&sql, target, Some((initial_row_index, &schema.columns)))
+        .await;
+    let (statements, provenance, schema_matches_page) = match executed {
         Ok(batch) => batch,
         // The estimate shares the batch with the rows, so a failed estimate
         // takes the batch down with it. The rows are then asked for on their
@@ -922,7 +972,7 @@ pub async fn read_native_table_page_with_plan(
                 "table read: the row count estimate failed; reading the rows on their own"
             );
             estimate_failed = true;
-            query_table_rows(&context, runner, &binding, &select, target).await?
+            path.rows(&select, target, Some((0, &schema.columns))).await?
         }
         Err(error) => return Err(error),
     };
@@ -970,52 +1020,45 @@ pub async fn read_native_table_page_with_plan(
     // already in hand, the table is small by construction, and the same read
     // already counts exactly whenever the driver cannot estimate at all.
     if count_plan == CountPlan::Estimated && total_rows.is_none() {
-        let counted = query_table_rows(
-            &context,
-            runner,
-            &binding,
-            &assembled.exact_count_statement,
-            target,
-        )
-        .await;
-        if let Some(count) = counted.ok().and_then(|(rows, _)| {
+        let counted = path.rows(&assembled.exact_count_statement, target, None).await;
+        if let Some(count) = counted.ok().and_then(|(rows, _, _)| {
             browsing::target_count_cell(rows.get(&0)?.first()?.first()?.as_ref()?)
         }) {
             total_rows = Some(count);
             count_plan = CountPlan::Exact;
         }
     }
-    Ok((
-        table_page_result(
-            schema.columns,
-            rows,
-            total_rows,
-            count_plan,
-            estimate_failed,
-            &assembled.plan,
-            request.page,
-            request.page_size,
-        ),
+    let paging = paging_info(
+        &assembled.plan,
+        &schema.columns,
+        &rows,
+        request.page,
+        request.page_size,
+        total_rows,
+    );
+    Ok(NativeTableRead {
+        schema_matches_page: schema_matches_page && schema.table_name == request.context.table,
+        schema,
+        rows,
+        total_rows,
+        total_rows_kind: row_count_kind(count_plan, estimate_failed, total_rows),
+        paging: Some(paging),
+        page: request.page,
+        page_size: request.page_size,
         applied_plan,
         provenance,
-    ))
+    })
 }
 
 type TableRows = Vec<Vec<Option<Value>>>;
 type StatementRows = std::collections::BTreeMap<u64, TableRows>;
 
-#[allow(clippy::too_many_arguments)]
-fn table_page_result(
-    columns: Vec<datazen_driver_api::ColumnSchema>,
-    rows: TableRows,
-    total_rows: Option<i64>,
+fn row_count_kind(
     count_plan: CountPlan,
     estimate_failed: bool,
-    plan: &PagingPlan,
-    page: u32,
-    page_size: u32,
-) -> TableDataResult {
-    let total_rows_kind = match count_plan {
+    total_rows: Option<i64>,
+) -> Option<CountStrategy> {
+    match count_plan {
         // The caller reuses the total it already has: this response says
         // nothing about the count.
         CountPlan::Reuse => None,
@@ -1027,7 +1070,22 @@ fn table_page_result(
             (false, Some(_)) => Some(CountStrategy::Estimated),
             _ => Some(CountStrategy::Unsupported),
         },
-    };
+    }
+}
+
+#[cfg(feature = "retained-table-page")]
+#[allow(clippy::too_many_arguments)]
+fn table_page_result(
+    columns: Vec<datazen_driver_api::ColumnSchema>,
+    rows: TableRows,
+    total_rows: Option<i64>,
+    count_plan: CountPlan,
+    estimate_failed: bool,
+    plan: &PagingPlan,
+    page: u32,
+    page_size: u32,
+) -> TableDataResult {
+    let total_rows_kind = row_count_kind(count_plan, estimate_failed, total_rows);
     let paging = paging_info(plan, &columns, &rows, page, page_size, total_rows);
     TableDataResult {
         columns,
@@ -1117,15 +1175,10 @@ pub async fn preview_table_read_with_projection(
         .database
         .as_deref()
         .ok_or_else(|| TableReadError::Validation("Table database required".into()))?;
-    let schema = fetch_table_schema(
-        &context,
-        runner,
-        &binding,
-        &request.context.table,
-        database,
-        request.context.schema.as_deref(),
-    )
-    .await?;
+    let path = TableReadPath::new(&context, runner, &binding);
+    let schema = path
+        .schema(&request.context.table, database, request.context.schema.as_deref())
+        .await?;
     // SQLite's table-info PRAGMA returns an empty schema, not an error,
     // when a previously loaded table was renamed or removed.
     if driver.driver_type() == "sqlite" && schema.columns.is_empty() {
@@ -1242,8 +1295,9 @@ pub async fn estimate_table_rows(
         // failure: nothing ran, so there is no statement outcome to report.
         return Ok(None);
     };
-    let (statements, _) =
-        query_table_rows(&context, runner, binding, &sql, SqlTarget::default()).await?;
+    let (statements, _, _) = TableReadPath::new(&context, runner, binding)
+        .rows(&sql, SqlTarget::default(), None)
+        .await?;
     let rows = statements
         .into_values()
         .next()

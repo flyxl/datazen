@@ -11,15 +11,13 @@ async fn legacy_artifacts_do_not_supply_sql_null_proof() {
         })],
     };
     let binding = target_binding(&table_context(), None, Counter::new(1));
-    let (statements, provenance) = query_table_rows(
-        &context(),
-        &runner,
-        &binding,
-        "SELECT 1",
-        SqlTarget::default(),
-    )
-    .await
-    .expect("legacy rows");
+    let context = context();
+    let (statements, provenance, schema_matches_page) =
+        TableReadPath::new(&context, &runner, &binding)
+            .rows("SELECT 1", SqlTarget::default(), None)
+            .await
+            .unwrap();
+    assert!(!schema_matches_page);
     assert_eq!(provenance, NativeRowProvenance::Unconfirmed);
     assert_eq!(
         statements[&0][0],
@@ -154,19 +152,35 @@ fn a_missing_statement_identity_is_a_validation_fault() {
 
 #[tokio::test]
 async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
-    struct InlineOnly<'a>(&'a dyn DatabaseDriver, &'a ConnectionHandle);
+    struct InlineOnly<'a>(
+        &'a dyn DatabaseDriver,
+        &'a ConnectionHandle,
+        std::sync::atomic::AtomicUsize,
+    );
+    use std::sync::atomic::Ordering;
 
     #[async_trait::async_trait]
     impl TargetCommandRunner for InlineOnly<'_> {
         fn inline_table_session(&self) -> Option<(&dyn DatabaseDriver, &ConnectionHandle)> {
+            self.2.fetch_add(1, Ordering::Relaxed);
             Some((self.0, self.1))
         }
 
         async fn run(
-            &self, _: &RequestContext, binding: &TargetBinding, _: &str, _: Json,
+            &self,
+            _: &RequestContext,
+            binding: &TargetBinding,
+            _: &str,
+            _: Json,
         ) -> Result<Vec<Json>, ApiError> {
-            assert!(binding.manual_handle.is_some(), "ordinary read entered the JSON port");
-            Err(ApiError::new(ApiErrorCode::ResourceBusy, "manual artifact sentinel"))
+            assert!(
+                binding.manual_handle.is_some(),
+                "ordinary read entered the JSON port"
+            );
+            Err(ApiError::new(
+                ApiErrorCode::ResourceBusy,
+                "manual artifact sentinel",
+            ))
         }
     }
 
@@ -177,18 +191,31 @@ async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
     let config = serde_json::from_value(json!({
         "id": "inline", "name": "inline", "databaseType": "sqlite",
         "database": path, "maxPoolSize": 1
-    })).unwrap();
+    }))
+    .unwrap();
     let handle = driver.connect(&config).await.unwrap();
-    driver.execute(&handle, "CREATE TABLE inline_probe (
+    driver
+        .execute(
+            &handle,
+            "CREATE TABLE inline_probe (
             id INTEGER PRIMARY KEY, sql_null TEXT, undecodable TEXT,
             empty_text TEXT, zero_num INTEGER, payload BLOB, json_text TEXT,
             nonfinite REAL, exact_integer INTEGER
-        )").await.unwrap();
-    driver.execute(&handle, r#"INSERT INTO inline_probe VALUES
+        )",
+        )
+        .await
+        .unwrap();
+    driver
+        .execute(
+            &handle,
+            r#"INSERT INTO inline_probe VALUES
             (1, NULL, CAST(X'FF' AS TEXT), '', 0, X'00FF', '[0,255]', 1e999, 9223372036854775807),
-            (2, 'sentinel', 'ok', 'different', 42, X'FE', '[]', 1.25, 42)"#).await.unwrap();
+            (2, 'sentinel', 'ok', 'different', 42, X'FE', '[]', 1.25, 42)"#,
+        )
+        .await
+        .unwrap();
 
-    let runner = InlineOnly(&driver, &handle);
+    let runner = InlineOnly(&driver, &handle, Default::default());
     let mut request = read_request();
     request.context.database = Some("main".into());
     request.context.driver_type = "sqlite".into();
@@ -201,29 +228,142 @@ async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
     }]);
     let mut manual = read_request();
     manual.context = request.context.clone();
-    let result = read_table_page(&driver, request, Counter::ZERO, context(), &runner)
-        .await.unwrap();
+    let native = read_native_table_page_with_plan(
+        &driver,
+        request,
+        Counter::ZERO,
+        context(),
+        &runner,
+        NativeTableDefaultOrder::Driver,
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        runner.2.load(Ordering::Relaxed),
+        1,
+        "schema and rows choose one typed handle"
+    );
+    assert_eq!(native.provenance, NativeRowProvenance::DriverTyped);
+    assert!(native.schema_matches_page);
+    assert_eq!(native.schema.table_name, "inline_probe");
+    assert_eq!(native.schema.primary_keys, ["id"]);
+    assert!(native.applied_plan.is_some());
+    let result = native.into_table_data();
     assert_eq!(result.total_rows, Some(1));
     assert_eq!(result.columns.len(), 9);
-    assert_eq!(result.rows, [vec![
-        Some(Value::Integer(1)),
-        Some(Value::Null),
-        None,
-        Some(Value::String(String::new())),
-        Some(Value::Integer(0)),
-        Some(Value::Bytes(vec![0, 255])),
-        Some(Value::String("[0,255]".into())),
-        None,
-        Some(Value::Integer(i64::MAX)),
-    ]]);
+    assert_eq!(
+        result.rows,
+        [vec![
+            Some(Value::Integer(1)),
+            Some(Value::Null),
+            None,
+            Some(Value::String(String::new())),
+            Some(Value::Integer(0)),
+            Some(Value::Bytes(vec![0, 255])),
+            Some(Value::String("[0,255]".into())),
+            None,
+            Some(Value::Integer(i64::MAX)),
+        ]]
+    );
 
     use crate::shared::id::{DbSessionId, RuntimeEpoch};
     manual.manual_handle = Some(SessionHandle::new(
-        DbSessionId::new("manual"), RuntimeEpoch::new("epoch"),
+        DbSessionId::new("manual"),
+        RuntimeEpoch::new("epoch"),
     ));
     let error = read_table_page(&driver, manual, Counter::ZERO, context(), &runner)
-        .await.unwrap_err();
+        .await
+        .unwrap_err();
     assert!(matches!(error, TableReadError::Runtime(error)
         if error.code == ApiErrorCode::ResourceBusy && error.message == "manual artifact sentinel"));
+    assert_eq!(
+        runner.2.load(Ordering::Relaxed),
+        1,
+        "manual read keeps the artifact route"
+    );
+
+    let mut refreshed = read_request();
+    refreshed.context = table_context();
+    refreshed.context.database = Some("main".into());
+    refreshed.context.driver_type = "sqlite".into();
+    refreshed.context.table = "inline_probe".into();
+    driver
+        .execute(&handle, "ALTER TABLE inline_probe ADD COLUMN added TEXT")
+        .await
+        .unwrap();
+    let changed = read_native_table_page_with_plan(
+        &driver,
+        refreshed,
+        Counter::ZERO,
+        context(),
+        &runner,
+        NativeTableDefaultOrder::Driver,
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(changed.schema_matches_page);
+    assert_eq!(changed.schema.columns.last().unwrap().name, "added");
+    assert_eq!(changed.rows.len(), 2);
+    assert!(changed.rows.iter().all(|row| row.len() == 10));
+
+    driver
+        .execute(&handle, "DROP TABLE inline_probe")
+        .await
+        .unwrap();
+    let mut removed = read_request();
+    removed.context.database = Some("main".into());
+    removed.context.driver_type = "sqlite".into();
+    removed.context.table = "inline_probe".into();
+    assert!(
+        read_native_table_page_with_plan(
+            &driver,
+            removed,
+            Counter::ZERO,
+            context(),
+            &runner,
+            NativeTableDefaultOrder::Driver,
+            false,
+        )
+        .await
+        .is_err(),
+        "a failed read cannot hand out a schema receipt"
+    );
     driver.disconnect(handle).await.unwrap();
+}
+
+#[test]
+fn incomplete_or_changed_page_metadata_cannot_attest_a_schema() {
+    use datazen_driver_api::{ColumnInfo, StatementResult};
+    let expected = [column("id", "integer", true), column("name", "text", false)];
+    let mut observed = StatementResult {
+        sql: String::new(),
+        columns: expected
+            .iter()
+            .map(|column| ColumnInfo {
+                name: column.name.clone(),
+                data_type: column.data_type.clone(),
+                nullable: column.nullable,
+            })
+            .collect(),
+        rows: vec![],
+        rows_affected: None,
+        execution_time_ms: 0,
+        truncated: false,
+    };
+    assert!(
+        page_matches_schema(&observed, &expected),
+        "empty pages still have their proven header"
+    );
+    assert!(!page_matches_schema(&observed, &[]));
+    observed.columns.swap(0, 1);
+    assert!(!page_matches_schema(&observed, &expected));
+    observed.columns.swap(0, 1);
+    observed.rows.push(vec![Some(Value::Integer(7))]);
+    assert!(!page_matches_schema(&observed, &expected));
+    observed.rows[0].push(Some(Value::String("valid".into())));
+    assert!(page_matches_schema(&observed, &expected));
+    observed.columns[1].name = "ddl_renamed".into();
+    assert!(!page_matches_schema(&observed, &expected));
 }
