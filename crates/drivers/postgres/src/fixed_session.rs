@@ -35,7 +35,7 @@ impl PostgresDriver {
             let mut connection = pool
                 .acquire()
                 .await
-                .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
+                .map_err(crate::connection::connect_error)?;
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *connection)
                 .await

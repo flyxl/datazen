@@ -81,6 +81,18 @@ pub(crate) fn build_pg_options(
     Ok(opts)
 }
 
+/// The actual retained connect path and the one-shot connection test
+/// share SQLSTATE classification; never parse a localized driver message.
+pub(crate) fn connect_error(error: sqlx::Error) -> DriverError {
+    match &error {
+        sqlx::Error::Database(database) if database.code().as_deref() == Some("28P01") => {
+            DriverError::AuthenticationFailed("PostgreSQL rejected the credentials.".into())
+        }
+        sqlx::Error::PoolTimedOut => DriverError::ConnectionTimeout,
+        _ => DriverError::ConnectionFailed(error.to_string()),
+    }
+}
+
 impl PostgresDriver {
     pub(crate) fn get_pool<'a>(
         pools: &'a HashMap<String, PgPool>,
@@ -131,10 +143,7 @@ impl PostgresDriver {
         if min_connections > 0 {
             builder = builder.min_connections(min_connections);
         }
-        builder
-            .connect_with(opts)
-            .await
-            .map_err(|e| DriverError::ConnectionFailed(e.to_string()))
+        builder.connect_with(opts).await.map_err(connect_error)
     }
 
     pub(crate) async fn fetch_tables_from_connection(
@@ -461,13 +470,7 @@ impl PostgresDriver {
             .acquire_timeout(timeout)
             .connect_with(opts)
             .await
-            .map_err(|error| match &error {
-                sqlx::Error::Database(database) if database.code().as_deref() == Some("28P01") => {
-                    DriverError::AuthenticationFailed("PostgreSQL rejected the credentials.".into())
-                }
-                sqlx::Error::PoolTimedOut => DriverError::ConnectionTimeout,
-                _ => DriverError::ConnectionFailed(error.to_string()),
-            })?;
+            .map_err(connect_error)?;
 
         let result = sqlx::query(Self::version_query(Some(&config.database_type)))
             .fetch_one(&pool)
@@ -509,15 +512,9 @@ impl PostgresDriver {
         let pool = Self::open_pool(opts, timeout, max, 0).await?;
 
         let acquire_result: Result<(), DriverError> = async {
-            let _c1 = pool
-                .acquire()
-                .await
-                .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
+            let _c1 = pool.acquire().await.map_err(connect_error)?;
             if max >= 2 {
-                let _c2 = pool
-                    .acquire()
-                    .await
-                    .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
+                let _c2 = pool.acquire().await.map_err(connect_error)?;
             }
             Ok(())
         }

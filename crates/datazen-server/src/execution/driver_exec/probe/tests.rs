@@ -328,26 +328,17 @@ async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
         )]
         .into(),
     );
-    // Report only the safe error category. The retained PG connection path
-    // can currently generalize an invalid password to ConnectionFailed; the
-    // test must not claim an AuthenticationFailed discriminant without proof.
-    match fx
-        .backend
-        .probe_authorized_profile(&ctx(ORG, true), input)
-        .await
-    {
-        Ok(Err(dr::ResourceError::Driver(
-            datazen_driver_api::DriverError::AuthenticationFailed(_),
-        ))) => {
-            println!("Actual invalid credentials category: AuthenticationFailed");
-        }
-        Ok(Err(dr::ResourceError::Driver(datazen_driver_api::DriverError::ConnectionFailed(
-            _,
-        )))) => {
-            println!("Actual invalid credentials category: ConnectionFailed");
-        }
-        _ => panic!("provider must reject actual invalid credentials"),
-    }
+    assert!(
+        matches!(
+            fx.backend
+                .probe_authorized_profile(&ctx(ORG, true), input)
+                .await,
+            Ok(Err(dr::ResourceError::Driver(
+                datazen_driver_api::DriverError::AuthenticationFailed(_)
+            )))
+        ),
+        "real SQLSTATE authentication rejection must survive resource acquisition"
+    );
     assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 0);
     assert!(read_rows(&fx.backend.resources).is_empty());
     fx.assert_no_saved_profile_or_secret();
