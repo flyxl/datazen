@@ -100,10 +100,18 @@ pub trait SchemaPort {
             &mut self,
             _request: native_create_table::Request,
         ) -> Result<native_create_table::Reply, String>;
+        /// Read the real driver capability/plan for a provisional create draft.
+        /// This never executes SQL. The returned exact review is required to submit.
+        fn review_native_index(
+            &mut self,
+            _target: NativeStructureTarget,
+            _change: Option<NativeIndexChange>,
+        ) -> Result<NativeIndexReviewReply, String>;
         fn start_native_index_change(
             &mut self,
             _target: NativeStructureTarget,
             _change: NativeIndexChange,
+            _reviewed: Option<NativeReviewedIndexPlan>,
         ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String>;
         fn start_native_column_change(
             &mut self,

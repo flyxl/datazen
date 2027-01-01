@@ -3,7 +3,7 @@
 //! Both are appended to the views layer as absolutely positioned scrim + layer
 //! pairs (the same shape as `ui/dialog.rs`), so they cover the table without
 //! consuming layout space. Every control emits an [`IndexesAction`] through the
-//! injected host port; the SQL strings are pure helpers from the parent module.
+//! injected host port. The create preview borrows the actual driver plan.
 
 use crate::ui::prelude::*;
 use rune::{el, icon as rune_icon, Icon, ScrollSpec};
@@ -13,9 +13,8 @@ use crate::ui::kit::solid_danger;
 use crate::ui::select::Select;
 
 use super::{
-    build_create_index_sql, build_drop_index_sql, emit, index_control, suggested_index_name,
-    supported_methods, IndexesAction, IndexesHostPort, IndexesIdentity, IndexesViewState,
-    IndexesVmFn, PressFn,
+    emit, index_control, IndexesAction, IndexesHostPort,
+    IndexesIdentity, IndexesNameEditFn, IndexesViewState, PressFn,
 };
 
 /// A small check box, shared by the column list and the unique option.
@@ -75,7 +74,7 @@ pub fn build_create<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
     host: &IndexesHostPort<S>,
-    vm_edit: Option<IndexesVmFn<S>>,
+    vm_edit: Option<IndexesNameEditFn<S>>,
     dark: bool,
     layer: &mut Vec<El>,
 ) {
@@ -98,14 +97,7 @@ pub fn build_create<S: 'static>(
     if let Some(vm_edit) = vm_edit {
         let table = identity.table_name.clone();
         field = field.on_edit(rune::edit_access(move |s: &mut S| {
-            let vm = vm_edit(s);
-            // Rune binds the accessor on mount too; only a real divergence from
-            // the auto name counts as React's `nameTouched` user edit.
-            let auto = suggested_index_name(&table, &vm.selected_cols);
-            if vm.index_name.text != auto {
-                vm.name_touched = true;
-            }
-            &mut vm.index_name
+            vm_edit(s, &table)
         }));
     } else {
         field = field.disabled(true);
@@ -182,24 +174,23 @@ pub fn build_create<S: 'static>(
         emit(&host.on_action, IndexesAction::SetUnique(!state.is_unique)),
     );
 
-    let available = supported_methods(&identity.database_type);
-    let labels: Vec<_> = available.iter().map(|method| method.label()).collect();
-    let mut select = Select::new("idx-method", &labels)
-        .current(Some(state.index_type.label()))
-        .label(t("indexes.indexType"))
-        .width(112.0)
-        .open(state.method_open)
-        .disabled(host.on_action.is_none() || state.submitting);
+    let mut select = Select::from_pairs(
+        "idx-method",
+        state.methods().map(|method| (method, state.method_label(method))),
+    )
+    .selected(&state.index_type)
+    .label(t("indexes.indexType"))
+    .width(112.0)
+    .open(state.method_open)
+    .disabled(host.on_action.is_none() || state.submitting || state.methods().next().is_none());
     if let Some(action) = host.on_action.clone() {
         let toggle = action.clone();
         let close = action.clone();
         select = select
             .on_toggle(move |state| toggle(state, IndexesAction::ToggleMethodOptions))
             .on_close(move |state| close(state, IndexesAction::CloseMethodOptions))
-            .on_choose(move |state, label, _| {
-                if let Some(method) = available.iter().find(|method| method.label() == label) {
-                    action(state, IndexesAction::SetMethod(*method));
-                }
+            .on_choose(move |state, method, _| {
+                action(state, IndexesAction::SetMethod(method.to_owned()));
             });
     }
     let mut method_layer = Vec::new();
@@ -238,36 +229,38 @@ pub fn build_create<S: 'static>(
                 .child(methods),
         );
 
+    let reviewed = state.current_review(&identity.table_name);
     if !state.selected_cols.is_empty() {
-        let sql = build_create_index_sql(
-            &identity.database_type,
-            &identity.table_name,
-            &state.effective_name(&identity.table_name),
-            &state.selected_cols,
-            state.is_unique,
-            state.index_type,
-        );
+        let preview = if let Some(reviewed) = reviewed {
+            let mut details = crate::ui::layout::stack("idx-reviewed-plan", 4.0);
+            for statement in &reviewed.plan.statements {
+                details = details.child(k.success_text(&statement.sql, k.ty.mono).key("idx-sql-text"));
+            }
+            for (index, warning) in reviewed.plan.warnings.iter().enumerate() {
+                details = details.child(k.warning_text(warning, k.ty.text_small)
+                    .key(format!("idx-sql-warning-{index}")).wrap());
+            }
+            details
+        } else if let Some(error) = state.current_review_error(&identity.table_name) {
+            k.error_text(error, k.ty.text_small).key("idx-preview-error").wrap()
+        } else if state.capabilities.is_some() && !state.valid_method() {
+            typography::secondary(k, t("structEditor.capDisabled")).key("idx-preview-unavailable")
+        } else {
+            typography::secondary(k, t("common.loading")).key("idx-preview-loading")
+        };
         card = card.child(
             crate::ui::layout::stack("idx-sql-preview", 4.0)
                 .padding(8.0)
                 .framed(k, 6.0, k.c.surface_base)
                 .child(typography::caption(k, t("common.sqlPreview")))
-                .child(k.success_text(sql, k.ty.mono).key("idx-sql-text")),
+                .child(preview),
         );
     }
 
-    let create_press = if state.selected_cols.is_empty() || state.submitting {
-        None
+    let create_press = if reviewed.is_some() && !state.submitting {
+        emit(&host.on_action, IndexesAction::CreateIndex)
     } else {
-        let sql = build_create_index_sql(
-            &identity.database_type,
-            &identity.table_name,
-            &state.effective_name(&identity.table_name),
-            &state.selected_cols,
-            state.is_unique,
-            state.index_type,
-        );
-        emit(&host.on_action, IndexesAction::CreateIndex { sql })
+        None
     };
     let mut accent = k.clone();
     accent.c.bg_icon_button_contrast = k.c.bg_accent;
@@ -338,8 +331,7 @@ pub fn build_delete<S: 'static>(
     let confirm_press = if identity.safe_mode || state.submitting {
         None
     } else {
-        let sql = build_drop_index_sql(&identity.database_type, name, &identity.table_name);
-        emit(&host.on_action, IndexesAction::DropIndex { sql })
+        emit(&host.on_action, IndexesAction::DropIndex)
     };
     let message = t("indexes.confirmDeleteMsg").replace("{name}", name);
     let card = col()

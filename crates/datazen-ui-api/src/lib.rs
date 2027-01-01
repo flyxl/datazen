@@ -501,7 +501,8 @@ pub use table_sql_actions::{
 };
 pub use table_structure::{
     ColumnDraft, ColumnSpec, ForeignKeySpec, InboundRef, IndexSpec, NativeForeignKeyActions,
-    NativeForeignKeyActionsRequest, NativeIndexChange, StructureColumnDetail, TableStructure,
+    NativeForeignKeyActionsRequest, NativeIndexChange, NativeIndexReview, NativeIndexReviewReply,
+    NativeReviewedIndexPlan, StructureColumnDetail, TableStructure,
 };
 pub use tabs::{Tab, TabKind, Tabs};
 pub use theme_editor_colors::{

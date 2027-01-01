@@ -676,7 +676,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= crate::views::hub::poll(state, tx);
     dirty |= state.tick_toolbar_history_search(now, tx);
-    dirty |= crate::views::native_indexes::poll(state);
+    dirty |= crate::views::native_indexes::poll(state, tx);
     dirty |= crate::views::structure::poll_column_submission(state);
     for delivery in state.desktop.poll_jobs() {
         crate::views::workspace::native_query_export::refocus_failed_export(state, &delivery, tx);

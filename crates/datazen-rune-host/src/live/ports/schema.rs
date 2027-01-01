@@ -248,10 +248,28 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
         })
     }
 
+    fn review_native_index(
+        &mut self,
+        target: datazen_ui_api::NativeStructureTarget,
+        change: Option<datazen_ui_api::NativeIndexChange>,
+    ) -> Result<datazen_ui_api::NativeIndexReviewReply, String> {
+        let revision = self.profiles.revision_of(&target.connection);
+        self.enqueue_sql("The index worker is unavailable.", |session, reply| {
+            HostJob::ReviewIndex {
+                session,
+                target,
+                revision,
+                change,
+                reply,
+            }
+        })
+    }
+
     fn start_native_index_change(
         &mut self,
         target: datazen_ui_api::NativeStructureTarget,
         change: datazen_ui_api::NativeIndexChange,
+        reviewed: Option<datazen_ui_api::NativeReviewedIndexPlan>,
     ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
         let revision = self.profiles.revision_of(&target.connection);
         self.enqueue_sql("The index worker is unavailable.", |session, reply| {
@@ -259,7 +277,7 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
                 session,
                 target,
                 revision,
-                change: column_change::Change::Index(change),
+                change: column_change::Change::Index(change, reviewed),
                 reply,
             }
         })

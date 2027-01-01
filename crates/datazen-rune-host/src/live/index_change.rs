@@ -3,9 +3,77 @@ use super::*;
 use datazen::execution::application::requests::{CommandCall, ExecuteAtTargetRequest};
 use datazen::execution::IdempotentOperation;
 use datazen_driver_api::{
-    StatementRisk, StructureChangeMode, StructureChangeRequest, StructureIndexDraft,
+    BackupDialect, LegacyBackupDialect, StatementRisk, StructureCapabilities,
+    StructureChangeMode, StructureChangePlan, StructureChangeRequest, StructureIndexDraft,
 };
-use datazen_ui_api::{NativeIndexChange, NativeStructureTarget};
+use datazen_ui_api::{
+    NativeIndexChange, NativeIndexReview, NativeReviewedIndexPlan, NativeStructureTarget,
+};
+
+const CHANGED: &str = "The index plan or connection changed. Review the action again.";
+const REVIEW_OWNER: &[u8] = b"datazen-native-index-review-owner-v1";
+
+/// Bind the exact draft and executable plan to the current host attachment.
+/// Length-prefixed fields preserve ordering and avoid a JSON transport roundtrip.
+fn review_proof(
+    admission: &QueuedSqlAdmission,
+    target: &NativeStructureTarget,
+    revision: u64,
+    change: &NativeIndexChange,
+    plan: &StructureChangePlan,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    fn field(digest: &mut Sha256, value: &str) {
+        digest.update((value.len() as u64).to_be_bytes());
+        digest.update(value.as_bytes());
+    }
+    let NativeIndexChange::Create { name, columns, unique, method } = change else { return None; };
+    let mut digest = Sha256::new();
+    digest.update(REVIEW_OWNER);
+    digest.update(target.session.to_be_bytes());
+    digest.update(revision.to_be_bytes());
+    for value in [&target.connection, &target.database, &target.schema, &target.table, name, method] {
+        field(&mut digest, value);
+    }
+    digest.update([u8::from(*unique)]);
+    digest.update((columns.len() as u64).to_be_bytes());
+    for column in columns {
+        field(&mut digest, column);
+    }
+    digest.update((plan.statements.len() as u64).to_be_bytes());
+    for statement in &plan.statements {
+        field(&mut digest, &statement.sql);
+        field(&mut digest, statement.risk.wire_str());
+    }
+    digest.update((plan.warnings.len() as u64).to_be_bytes());
+    for warning in &plan.warnings {
+        field(&mut digest, warning);
+    }
+    admission.attachment_digest(&digest.finalize())
+}
+
+pub(super) async fn review(
+    live: &Arc<Mutex<LiveSession>>,
+    admission: &QueuedSqlAdmission,
+    target: NativeStructureTarget,
+    revision: u64,
+    change: Option<NativeIndexChange>,
+) -> Result<NativeIndexReview, String> {
+    if matches!(&change, Some(NativeIndexChange::Drop { .. })) {
+        return Err("Only an index create draft can be previewed.".into());
+    }
+    let (_, capabilities, plan) =
+        prepare(live, admission, &target, change.clone(), false, false).await?;
+    let reviewed = match (change, plan) {
+        (None, None) => None,
+        (Some(change), Some(plan)) => {
+            let proof = review_proof(admission, &target, revision, &change, &plan).ok_or(CHANGED)?;
+            Some(NativeReviewedIndexPlan { target, revision, change, proof, plan })
+        }
+        _ => return Err(CHANGED.into()),
+    };
+    Ok(NativeIndexReview { capabilities, reviewed })
+}
 
 pub(super) async fn apply(
     live: &Arc<Mutex<LiveSession>>,
@@ -14,13 +82,50 @@ pub(super) async fn apply(
     target: &NativeStructureTarget,
     revision: u64,
     change: NativeIndexChange,
+    reviewed: Option<NativeReviewedIndexPlan>,
     safe: bool,
 ) -> Result<(), String> {
+    let dropping = matches!(&change, NativeIndexChange::Drop { .. });
+    if !dropping {
+        let proof = reviewed.as_ref().ok_or(CHANGED)?;
+        if &proof.target != target
+            || proof.revision != revision
+            || proof.change != change
+        {
+            return Err(CHANGED.into());
+        }
+    }
+    let (database, _, plan) = prepare(live, admission, target, Some(change), safe, true).await?;
+    let plan = plan.ok_or(CHANGED)?;
+    if !dropping && !reviewed.as_ref().is_some_and(|proof| {
+        plan.same_execution_as(&proof.plan)
+            && review_proof(admission, target, revision, &proof.change, &plan)
+                .as_ref() == Some(&proof.proof)
+    }) {
+        return Err(CHANGED.into());
+    }
+    let [statement] = plan.statements.as_slice() else {
+        return Err(CHANGED.into());
+    };
+    execute_plan(runtime, target, revision, database, &statement.sql).await
+}
+
+async fn prepare(
+    live: &Arc<Mutex<LiveSession>>,
+    admission: &QueuedSqlAdmission,
+    target: &NativeStructureTarget,
+    change: Option<NativeIndexChange>,
+    safe: bool,
+    submitting: bool,
+) -> Result<(String, StructureCapabilities, Option<StructureChangePlan>), String> {
     if !admission.allows(live) {
         return Err(bound_structure::STALE.into());
     }
     let (relation, driver, handle) = {
         let current = live.lock().map_err(|_| bound_structure::STALE)?;
+        if !admission.matches_session(&current) {
+            return Err(CHANGED.into());
+        }
         let relation = bound_structure::resolve(target, &current).ok_or(bound_structure::STALE)?;
         if current.read_only || bound_structure::is_view(target, &current) {
             return Err("Index changes require a writable table.".into());
@@ -47,6 +152,12 @@ pub(super) async fn apply(
         .structure_capabilities(&handle)
         .await
         .map_err(|_| "Index capabilities could not be read.")?;
+    let Some(change) = change else {
+        if !admission.allows(live) {
+            return Err(CHANGED.into());
+        }
+        return Ok((relation.database, caps, None));
+    };
     let dropping = matches!(&change, NativeIndexChange::Drop { .. });
     let (original_indexes, current_indexes) = match change {
         NativeIndexChange::Create {
@@ -76,7 +187,7 @@ pub(super) async fn apply(
                 || !valid_method
                 || name.trim().is_empty()
                 || name.chars().any(char::is_control)
-                || schema.indexes.iter().any(|index| index.name == name)
+                || (submitting && schema.indexes.iter().any(|index| index.name == name))
             {
                 return Err(
                     "The index name, columns, or method cannot be used on this table.".into(),
@@ -129,11 +240,14 @@ pub(super) async fn apply(
     } else {
         StatementRisk::Additive
     };
-    if statement.risk != expected_risk || !admission.allows(live) {
-        return Err("The index plan or connection changed. Review the action again.".into());
+    if statement.risk != expected_risk
+        || LegacyBackupDialect::new(driver.as_ref()).split_restore_sql(&statement.sql).len() != 1
+        || !admission.allows(live)
+    {
+        return Err(CHANGED.into());
     }
 
-    execute_plan(runtime, target, revision, relation.database, &statement.sql).await
+    Ok((relation.database, caps, Some(plan)))
 }
 
 pub(super) async fn execute_plan(

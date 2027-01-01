@@ -7,7 +7,7 @@ use datazen_ui_api::{ColumnDraft, NativeIndexChange, NativeStructureTarget};
 use sqlparser::{dialect::GenericDialect, parser::Parser, tokenizer::Token};
 
 pub(super) enum Change {
-    Index(NativeIndexChange),
+    Index(NativeIndexChange, Option<datazen_ui_api::NativeReviewedIndexPlan>),
     Column(Vec<ColumnDraft>),
 }
 

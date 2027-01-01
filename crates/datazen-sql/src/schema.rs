@@ -202,6 +202,18 @@ pub struct StructureChangePlan {
     pub warnings: Vec<String>,
 }
 
+impl StructureChangePlan {
+    /// The reviewed statement order, exact SQL, risks and warning text are the
+    /// execution identity. Summaries are explanatory display text only.
+    pub fn same_execution_as(&self, reviewed: &Self) -> bool {
+        self.warnings == reviewed.warnings
+            && self.statements.len() == reviewed.statements.len()
+            && self.statements.iter().zip(&reviewed.statements).all(|(fresh, shown)| {
+                fresh.sql == shown.sql && fresh.risk == shown.risk
+            })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseObject {

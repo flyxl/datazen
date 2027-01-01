@@ -498,6 +498,13 @@ enum HostJob {
         reply:
             std::sync::mpsc::Sender<Result<datazen_ui_api::native_create_table::Preview, String>>,
     },
+    ReviewIndex {
+        session: QueuedSqlAdmission,
+        target: datazen_ui_api::NativeStructureTarget,
+        revision: u64,
+        change: Option<datazen_ui_api::NativeIndexChange>,
+        reply: std::sync::mpsc::Sender<Result<datazen_ui_api::NativeIndexReview, String>>,
+    },
     ChangeStructure {
         session: QueuedSqlAdmission,
         target: datazen_ui_api::NativeStructureTarget,
@@ -2467,17 +2474,30 @@ impl LiveAdapter {
                             let _ = reply.send(result);
                             continue;
                         }
+                        HostJob::ReviewIndex { session, target, revision, change, reply } => {
+                            let result = if index_attachment_revision.as_ref()
+                                == Some(&(target.connection.clone(), target.session, revision))
+                            {
+                                runtime.block_on(index_change::review(
+                                    &worker_session, &session, target, revision, change,
+                                ))
+                            } else {
+                                Err("The connection profile changed. Reopen the table and review the action.".into())
+                            };
+                            let _ = reply.send(result);
+                            continue;
+                        }
                         HostJob::ChangeStructure { session, target, revision, change, reply } => {
                             let safe = worker_settings.lock().map_or(true, |settings| native_safe_mode(&settings));
                             let attached = index_attachment_revision.as_ref()
                                 == Some(&(target.connection.clone(), target.session, revision));
                             let refresh_index_metadata = attached
-                                && matches!(&change, column_change::Change::Index(_))
+                                && matches!(&change, column_change::Change::Index(..))
                                 && session.allows(&worker_session);
                             let result = if attached {
                                 match change {
-                                    column_change::Change::Index(change) => runtime.block_on(index_change::apply(
-                                        &worker_session, &session, &worker_runtime, &target, revision, change, safe,
+                                    column_change::Change::Index(change, reviewed) => runtime.block_on(index_change::apply(
+                                        &worker_session, &session, &worker_runtime, &target, revision, change, reviewed, safe,
                                     )),
                                     column_change::Change::Column(change) => runtime.block_on(column_change::apply(
                                         &worker_session, &session, &worker_runtime, &target, revision, change, safe,

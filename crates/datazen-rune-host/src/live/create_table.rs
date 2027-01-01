@@ -200,16 +200,7 @@ pub(super) async fn submit(
 ) -> Result<(), String> {
     let target = request.target.clone();
     let plan = preview(live, admission, request).await?;
-    // Review identity is the ordered SQL, risk and warnings. Driver summaries
-    // are explanatory text, not an executable part of the plan.
-    if plan.warnings != reviewed.warnings
-        || plan.statements.len() != reviewed.statements.len()
-        || plan
-            .statements
-            .iter()
-            .zip(&reviewed.statements)
-            .any(|(fresh, shown)| fresh.sql != shown.sql || fresh.risk != shown.risk)
-    {
+    if !plan.same_execution_as(&reviewed) {
         return Err("The table plan changed. Review the SQL again.".into());
     }
     let (driver, _) = live_target(live, admission, &target)?;

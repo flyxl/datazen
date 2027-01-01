@@ -11,8 +11,8 @@ use rune::{col, Cx, El, Env, Runtime};
 use datazen_ui::i18n::t;
 use datazen_ui::relation_metadata::{ColumnSchema, IndexInfo};
 use datazen_ui::views::indexes_view::{
-    build, IndexMethod, IndexesAction, IndexesActionFn, IndexesHostPort, IndexesIdentity,
-    IndexesViewState, IndexesVmFn, CREATE_KEY, DELETE_KEY, EMPTY_KEY, ERROR_KEY, HEADER_KEY,
+    build, IndexesAction, IndexesActionFn, IndexesHostPort, IndexesIdentity,
+    IndexesViewState, IndexesNameEditFn, CREATE_KEY, DELETE_KEY, EMPTY_KEY, ERROR_KEY, HEADER_KEY,
     LOADING_KEY, ROOT_KEY, TABLE_KEY,
 };
 
@@ -125,12 +125,8 @@ struct Scene {
 
 fn identity() -> IndexesIdentity {
     IndexesIdentity {
-        db_session_id: "session-1".to_owned(),
         table_name: "users".to_owned(),
-        database: "app_db".to_owned(),
-        database_type: "postgresql".to_owned(),
         safe_mode: false,
-        create_index_trigger: 0,
     }
 }
 
@@ -212,7 +208,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         on_action: Some(on_action),
         on_edit_structure: Some(on_edit),
     };
-    let vm_edit: IndexesVmFn<Scene> = Rc::new(|s: &mut Scene| &mut s.vm);
+    let vm_edit: IndexesNameEditFn<Scene> = Rc::new(|s: &mut Scene, table| s.vm.edit_name(table));
     build::<Scene>(&s.identity, &s.vm, &host, Some(vm_edit), s.dark, &mut layer);
     col().w_full().h_full().children(layer)
 }
@@ -397,7 +393,7 @@ fn delete_is_hidden_for_primary_indexes_and_emits_a_request() {
 }
 
 #[test]
-fn the_delete_confirm_emits_the_dialect_drop_sql() {
+fn the_delete_confirm_emits_only_the_typed_drop_intent() {
     let mut state = table_state();
     state.delete_target = Some("idx_users_email".to_owned());
     let mut rt = runtime(scene(state, false), MIN);
@@ -407,9 +403,9 @@ fn the_delete_confirm_emits_the_dialect_drop_sql() {
     assert!(
         actions.iter().any(|action| matches!(
             action,
-            IndexesAction::DropIndex { sql } if sql == "DROP INDEX \"idx_users_email\""
+            IndexesAction::DropIndex
         )),
-        "postgres drop SQL omits ON table; got {actions:?}"
+        "the host plans the exact confirmed index, not a UI-generated SQL string; got {actions:?}"
     );
 }
 
@@ -428,13 +424,15 @@ fn safe_mode_never_emits_a_drop_command() {
     assert!(
         !all_actions(&rt)
             .iter()
-            .any(|a| matches!(a, IndexesAction::DropIndex { .. })),
+            .any(|a| matches!(a, IndexesAction::DropIndex)),
         "safe mode leaves the confirm inert"
     );
 }
 
 #[test]
-fn create_dialog_previews_and_emits_the_exact_sql() {
+fn create_dialog_requires_exact_driver_review_and_emits_typed_intent() {
+    use datazen_sql::schema::{PlanStatement, StatementRisk, StructureCapabilities, StructureChangePlan};
+    use datazen_ui_api::{NativeReviewedIndexPlan, NativeStructureTarget};
     let mut rt = runtime(scene(table_state(), true), DESIGN);
     rt.frame(0.0);
     press(&mut rt, "idx-new-index");
@@ -444,43 +442,62 @@ fn create_dialog_previews_and_emits_the_exact_sql() {
         t("common.newIndex"),
         "the create title uses common.newIndex"
     );
+    // The worker supplies the real driver's capabilities; this isolated unit
+    // fixture never executes SQL. Host / PG integration covers actual planning.
+    rt.state.vm.accept_capabilities(StructureCapabilities {
+        create_index: true,
+        index_type: true,
+        index_methods: vec!["btree".into(), "hash".into(), "gin".into(), "gist".into()],
+        ..Default::default()
+    });
+    rt.invalidate();
+    rt.frame(0.0);
     press(&mut rt, "idx-col-toggle-email");
-    assert!(
-        rt.state.vm.selected_cols.iter().any(|c| c == "email"),
-        "pressing a column row toggles it into the selection"
-    );
+    assert!(rt.state.vm.selected_cols.iter().any(|c| c == "email"));
     press(&mut rt, "idx-unique-toggle");
-    assert!(
-        rt.state.vm.is_unique,
-        "pressing the unique row sets the flag"
-    );
+    assert!(rt.state.vm.is_unique);
     press(&mut rt, "idx-method-trigger");
     press(&mut rt, "option2");
-    assert_eq!(
-        rt.state.vm.index_type,
-        IndexMethod::Gin,
-        "pressing a method selects it"
-    );
-    assert_eq!(
-        text_of(&rt, "idx-sql-text"),
-        "CREATE UNIQUE INDEX \"idx_users_email\" ON \"users\" USING gin (\"email\")",
-        "the preview mirrors getCreateIndexSql for postgresql"
-    );
-    assert_eq!(
-        text_of(&rt, "idx-col-order-email"),
-        "#1",
-        "the selected column shows its selection order"
-    );
+    assert_eq!(rt.state.vm.index_type, "gin", "the driver-provided method is selected");
+    assert!(!has_key(&rt, "idx-sql-text"), "no locally fabricated preview");
+    let draft = rt.state.vm.ready_draft("users").unwrap();
+    let sql = r#"CREATE UNIQUE INDEX "idx_users_email" ON "public"."users" USING gin ("email")"#;
+    rt.state.vm.reviewed = Some(NativeReviewedIndexPlan {
+        target: NativeStructureTarget {
+            connection: "test".into(), session: 1, database: "app_db".into(),
+            schema: "public".into(), table: "users".into(),
+        },
+        revision: 2,
+        change: draft,
+        proof: "isolated-test-receipt".into(),
+        plan: StructureChangePlan {
+            statements: vec![PlanStatement { sql: sql.into(), summary: "Create index".into(), risk: StatementRisk::Additive }],
+            warnings: vec!["driver advisory".into()],
+        },
+    });
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt, "idx-sql-text"), sql, "display the actual delivered qualified plan");
+    assert_eq!(text_of(&rt, "idx-sql-warning-0"), "driver advisory");
+    assert_eq!(text_of(&rt, "idx-col-order-email"), "#1");
+
+    // An edited draft must hide the stale review and cannot submit it.
+    let worker_fixture = rt.state.vm.reviewed.clone().unwrap();
+    press(&mut rt, "idx-unique-toggle");
+    assert!(!has_key(&rt, "idx-sql-text"));
+    let action_count = all_actions(&rt).iter().filter(|a| matches!(a, IndexesAction::CreateIndex)).count();
+    if let Some((x,y)) = rt.find("idx-create-submit") {
+        rt.pointer_down(x,y); rt.pointer_up(x,y); settle(&mut rt);
+    }
+    assert_eq!(all_actions(&rt).iter().filter(|a| matches!(a, IndexesAction::CreateIndex)).count(), action_count);
+    press(&mut rt, "idx-unique-toggle");
+    assert!(!has_key(&rt, "idx-sql-text"), "reverting the field needs a real new reply");
+    rt.state.vm.reviewed = Some(worker_fixture);
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_eq!(text_of(&rt, "idx-sql-text"), sql);
     press(&mut rt, "idx-create-submit");
-    let actions = all_actions(&rt);
-    assert!(
-        actions.iter().any(|action| matches!(
-            action,
-            IndexesAction::CreateIndex { sql }
-                if sql == "CREATE UNIQUE INDEX \"idx_users_email\" ON \"users\" USING gin (\"email\")"
-        )),
-        "submit hands the previewed SQL to the host; got {actions:?}"
-    );
+    assert!(all_actions(&rt).iter().any(|action| matches!(action, IndexesAction::CreateIndex)));
 }
 
 #[test]

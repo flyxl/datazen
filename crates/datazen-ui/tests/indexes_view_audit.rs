@@ -1,75 +1,64 @@
 //! Independent audit for T448: `IndexesView` port.
 //!
-//! Fill branch coverage the coder does not drive: the builtin dialect method
-//! sets / quote chars, the pure name helpers, and the error alert role.
+//! Pin exact driver capability-driven method choices, true disabled review
+//! and the pure name helpers/error behavior. SQL comes from the live driver.
 
+use datazen_sql::schema::StructureCapabilities;
 use datazen_ui::views::indexes_view::{
-    build_create_index_sql, build_drop_index_sql, quote_char, suggested_index_name,
-    supported_methods, IndexMethod, IndexesIdentity, IndexesViewState, ERROR_KEY,
+    index_method_label, suggested_index_name, IndexesAction, IndexesViewState, ERROR_KEY,
 };
 
 #[test]
-fn builtin_dialect_method_sets_and_quote_chars_are_pinned() {
-    assert_eq!(supported_methods("postgresql"), vec![
-        IndexMethod::BTree, IndexMethod::Hash, IndexMethod::Gin, IndexMethod::Gist
-    ]);
-    assert_eq!(supported_methods("mysql"), vec![IndexMethod::BTree, IndexMethod::Hash]);
-    assert_eq!(supported_methods("mariadb"), vec![IndexMethod::BTree, IndexMethod::Hash]);
-    assert_eq!(supported_methods("sqlite"), vec![IndexMethod::BTree]);
-    assert_eq!(quote_char("mysql"), "`");
-    assert_eq!(quote_char("mariadb"), "`");
-    assert_eq!(quote_char("postgresql"), "\"");
-    assert_eq!(quote_char("sqlite"), "\"");
+fn actual_driver_capabilities_supply_the_only_method_values() {
+    let mut state = IndexesViewState::default();
+    state.accept_capabilities(StructureCapabilities {
+        create_index: true,
+        index_type: true,
+        index_methods: vec!["gin".into(), "driver_custom".into(), "btree".into(), "hash".into(), "gist".into()],
+        ..Default::default()
+    });
+    assert_eq!(state.methods().collect::<Vec<_>>(), ["gin", "driver_custom", "btree", "hash", "gist"]);
+    assert_eq!(state.index_type, "btree");
+    for (method, label) in [("btree", "B-Tree"), ("hash", "Hash"), ("gin", "GIN"), ("gist", "GiST"), ("driver_custom", "driver_custom")] {
+        assert_eq!(index_method_label(method), label);
+    }
+    state.reduce(&IndexesAction::SetMethod("driver_custom".into()), "users");
+    assert_eq!(state.index_type, "driver_custom");
+    state.reduce(&IndexesAction::SetMethod("not_offered".into()), "users");
+    assert_eq!(state.index_type, "driver_custom");
+    state.accept_capabilities(StructureCapabilities {
+        create_index: true, index_type: true, index_methods: vec!["btree".into(), "B-Tree".into()],
+        ..Default::default()
+    });
+    assert_eq!(state.method_label("btree"), "btree");
+    assert_eq!(state.method_label("B-Tree"), "B-Tree");
 }
 
 #[test]
-fn standard_index_dialects_are_complete() {
-    // React's `standardIndex(dropPattern)` (extra.ts:71-87): methods
-    // `['btree','hash']`, one create form, and a drop pattern per dialect.
-    let cols = vec!["id".to_owned()];
-    assert!(
-        !build_create_index_sql("sqlserver", "users", "idx_foo", &cols, false, IndexMethod::BTree)
-            .is_empty(),
-        "React offers Hash on SQL Server, so the dialect must build create SQL"
-    );
-    let standard = [
-        "sqlserver",
-        "clickhouse",
-        "duckdb",
-        "oracle",
-        "elasticsearch",
-        "mongodb",
-        "generic",
-    ];
-    for dialect in standard {
-        assert_eq!(
-            supported_methods(dialect),
-            vec![IndexMethod::BTree, IndexMethod::Hash],
-            "standardIndex methods on {dialect}"
-        );
-        assert_eq!(
-            build_create_index_sql(
-                dialect,
-                "users",
-                "idx_foo",
-                &cols,
-                false,
-                IndexMethod::BTree
-            ),
-            "CREATE INDEX \"idx_foo\" ON \"users\" (\"id\")",
-            "standardIndex create form on {dialect}"
-        );
-        let expected_drop = if matches!(dialect, "sqlserver" | "clickhouse") {
-            "DROP INDEX \"idx_foo\" ON \"users\""
-        } else {
-            "DROP INDEX \"idx_foo\""
-        };
-        assert_eq!(
-            build_drop_index_sql(dialect, "idx_foo", "users"),
-            expected_drop,
-            "standardIndex drop pattern on {dialect}"
-        );
+fn unsupported_or_fixed_drivers_cannot_invent_a_method_or_review() {
+    for caps in [
+        StructureCapabilities::default(),
+        StructureCapabilities { create_index: false, index_type: true, index_methods: vec!["hash".into()], ..Default::default() },
+        StructureCapabilities { create_index: true, index_type: true, index_methods: Vec::new(), ..Default::default() },
+    ] {
+        let mut state = IndexesViewState::default();
+        state.accept_capabilities(caps);
+        state.selected_cols.push("id".into());
+        assert!(state.methods().next().is_none());
+        assert!(state.ready_draft("users").is_none());
+        assert!(state.current_review("users").is_none());
     }
+    let mut state = IndexesViewState::default();
+    state.accept_capabilities(StructureCapabilities {
+        create_index: true, index_type: false, index_methods: vec!["ignored".into()], ..Default::default()
+    });
+    assert_eq!(state.methods().collect::<Vec<_>>(), ["btree"]);
+    assert_eq!(state.index_type, "btree");
+    state.selected_cols.push("id".into());
+    assert!(state.ready_draft("users").is_some());
+    // Real driver planning and exact quoting are verified in Host / database
+    // integration, not reconstructed as a second dialect implementation here.
+    assert!(state.current_review("users").is_none());
 }
 
 #[test]

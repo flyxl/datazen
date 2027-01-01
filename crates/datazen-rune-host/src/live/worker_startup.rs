@@ -245,6 +245,10 @@ fn reject_pending(
                 let _ = reply.send(Err("The structure worker could not start.".into()));
                 continue;
             }
+            HostJob::ReviewIndex { reply, .. } => {
+                let _ = reply.send(Err("The structure worker could not start.".into()));
+                continue;
+            }
             HostJob::ChangeStructure { reply, .. } => {
                 let _ = reply.send(Err("The structure worker could not start.".into()));
                 continue;

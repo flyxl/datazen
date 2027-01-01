@@ -4,9 +4,8 @@
 //! while loading, a `CopyableError` on failure, a translated empty state when
 //! there are none, and a six-column table otherwise. The two modals (create
 //! index / confirm delete) are overlays on top of that table. This port keeps
-//! the same branch order; the cached-schema lookup and the two `executeSQL`
-//! calls become injected host actions, with the answer fed back through
-//! [`IndexesViewState::apply_load`]. No fake IPC, timer or thread.
+//! the dialog shape. The live host supplies actual capabilities and the
+//! reviewed driver plan; UI requests typed operations without generating SQL.
 //!
 //! ## Keys
 //!
@@ -16,21 +15,9 @@
 //! index-name suffix because Rune keys must be unique; the base string is kept
 //! on a hidden marker in the first deletable row.
 //!
-//! ## Local stand-ins (removal stage)
-//!
-//! * `IndexesIdentity` / `IndexesViewState` mirror React props/state until the
-//!   host panel store owns them; every item has a per-item `#[allow(dead_code)]`
-//!   to be dropped when the host wires the view.
-//! * `suggestedIndexName`, the three index dialects' create/drop SQL builders
-//!   and `INDEX_METHOD_LABELS` reproduce their React counterparts. Replace them
-//!   with the shared dialect port when one lands (the host still executes SQL).
-//! * React's editable name input is a `TextEdit` bound through the optional
-//!   `vm_edit` accessor; without one the field is a read-only bound display.
-//! * No new colours: kit tokens only; the three icons used come from the shared
-//!   registry (`ICON_PLUS`, `ICON_TRASH`, `ICON_TABLE`).
-//!
-//! Not composed into the content-view slot yet: drop the per-item
-//! `#[allow(dead_code)]` annotations when the host mounts this view.
+//! The ordinary table is rendered by the connected structure view. The
+//! legacy list composition below remains only until its isolated list tests
+//! migrate to that live route; both share the actual dialog renderer.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -54,38 +41,22 @@ pub const HEAD_KEY: &str = "idx-head";
 pub const CREATE_KEY: &str = "idx-create-dialog";
 pub const DELETE_KEY: &str = "idx-delete-dialog";
 
-/// React's `INDEX_METHOD_LABELS`; the strings are authored in React, not i18n.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum IndexMethod {
-    #[default]
-    BTree,
-    Hash,
-    Gin,
-    Gist,
-}
-
-impl IndexMethod {
-    crate::ui::choice_labels! {
-        pub fn as_str;
-        fn label;
-        {
-            BTree => ("btree", "B-Tree"),
-            Hash => ("hash", "Hash"),
-            Gin => ("gin", "GIN"),
-            Gist => ("gist", "GiST"),
-        }
+/// Presentation labels for widely supported index methods. The driver owns the
+/// available values; unknown methods are displayed verbatim.
+pub fn index_method_label(method: &str) -> &str {
+    match method {
+        "btree" => "B-Tree",
+        "hash" => "Hash",
+        "gin" => "GIN",
+        "gist" => "GiST",
+        _ => method,
     }
 }
 
-/// React props, kept as a contract mirror for the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexesIdentity {
-    pub db_session_id: String,
     pub table_name: String,
-    pub database: String,
-    pub database_type: String,
     pub safe_mode: bool,
-    pub create_index_trigger: u32,
 }
 
 /// React's `useState` values plus the create dialog's local fields.
@@ -103,8 +74,11 @@ pub struct IndexesViewState {
     pub index_name: TextEdit,
     pub name_touched: bool,
     pub is_unique: bool,
-    pub index_type: IndexMethod,
+    pub index_type: String,
     pub method_open: bool,
+    pub capabilities: Option<datazen_sql::schema::StructureCapabilities>,
+    pub reviewed: Option<datazen_ui_api::NativeReviewedIndexPlan>,
+    pub review_error: Option<(datazen_ui_api::NativeIndexChange, String)>,
 }
 
 /// Every interaction the view asks the host to apply to `S`. Local UI edits
@@ -118,23 +92,19 @@ pub enum IndexesAction {
     CloseCreate,
     ToggleColumn(String),
     SetUnique(bool),
-    SetMethod(IndexMethod),
+    SetMethod(String),
     ToggleMethodOptions,
     CloseMethodOptions,
     RequestDelete(String),
     CancelDelete,
-    /// The host executes this SQL, invalidates the schema cache and reloads.
-    CreateIndex {
-        sql: String,
-    },
-    /// The host executes this SQL, invalidates the schema cache and reloads.
-    DropIndex {
-        sql: String,
-    },
+    /// The Native host consumes the currently reviewed typed create draft.
+    CreateIndex,
+    /// The Native host plans the exact confirmed index removal.
+    DropIndex,
 }
 
 pub type IndexesActionFn<S> = Rc<dyn Fn(&mut S, IndexesAction) + 'static>;
-pub type IndexesVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut IndexesViewState + 'static>;
+pub type IndexesNameEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut TextEdit + 'static>;
 type PressFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
 crate::state_macros::state_with_defaults! {
@@ -159,108 +129,6 @@ fn emit<S: 'static>(
 }
 
 pub use super::structure_index_table::suggested_index_name;
-
-/// `DB_REGISTRY[dbType]?.quoteChar || '"'`, reduced to the quote chars the
-/// supported built-in dialects use.
-pub fn quote_char(database_type: &str) -> &'static str {
-    match database_type {
-        "mysql" | "mariadb" => "`",
-        _ => "\"",
-    }
-}
-
-fn quote_ident(value: &str, q: &str) -> String {
-    if let Some(open) = value.find('(') {
-        if value.ends_with(')') && open > 0 {
-            let name = &value[..open];
-            let trimmed = name.trim().trim_matches('`').trim_matches('"');
-            return format!("{q}{trimmed}{q}{}", &value[open..]);
-        }
-    }
-    format!("{q}{value}{q}")
-}
-
-/// The built-in dialects that expose an `index` strategy in React.
-fn has_index_dialect(database_type: &str) -> bool {
-    matches!(
-        database_type,
-        "postgresql"
-            | "mysql"
-            | "mariadb"
-            | "sqlite"
-            | "duckdb"
-            | "sqlserver"
-            | "clickhouse"
-            | "oracle"
-            | "elasticsearch"
-            | "mongodb"
-            | "generic"
-    )
-}
-
-/// React `indexDialect?.supportedIndexMethods ?? ['btree']`.
-pub fn supported_methods(database_type: &str) -> Vec<IndexMethod> {
-    match database_type {
-        "postgresql" => vec![
-            IndexMethod::BTree,
-            IndexMethod::Hash,
-            IndexMethod::Gin,
-            IndexMethod::Gist,
-        ],
-        "mysql" | "mariadb" => vec![IndexMethod::BTree, IndexMethod::Hash],
-        "sqlserver" | "clickhouse" | "duckdb" | "oracle" | "elasticsearch" | "mongodb"
-        | "generic" => vec![IndexMethod::BTree, IndexMethod::Hash],
-        _ => vec![IndexMethod::BTree],
-    }
-}
-
-/// Reproduces the three built-in `getCreateIndexSql` implementations. An
-/// unknown dialect yields an empty string, just like React's guard.
-pub fn build_create_index_sql(
-    database_type: &str,
-    table_name: &str,
-    name: &str,
-    columns: &[String],
-    unique: bool,
-    method: IndexMethod,
-) -> String {
-    if !has_index_dialect(database_type) {
-        return String::new();
-    }
-    let q = quote_char(database_type);
-    let unique_kw = if unique { "UNIQUE " } else { "" };
-    let using = match (database_type, method) {
-        ("postgresql", IndexMethod::BTree) => String::new(),
-        ("postgresql", other) => format!(" USING {}", other.as_str()),
-        ("mysql" | "mariadb", IndexMethod::Hash) => " USING hash".to_owned(),
-        _ => String::new(),
-    };
-    let quoted = columns
-        .iter()
-        .map(|col| quote_ident(col, q))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "CREATE {unique_kw}INDEX {} ON {}{using} ({quoted})",
-        quote_ident(name, q),
-        quote_ident(table_name, q)
-    )
-}
-
-/// Reproduces `getDropIndexSql`; the generic fallback matches React's
-/// `DROP INDEX "name"` when no dialect is available.
-pub fn build_drop_index_sql(database_type: &str, index_name: &str, table_name: &str) -> String {
-    let q = quote_char(database_type);
-    let index = quote_ident(index_name, q);
-    if matches!(
-        database_type,
-        "mysql" | "mariadb" | "sqlserver" | "clickhouse"
-    ) {
-        format!("DROP INDEX {index} ON {}", quote_ident(table_name, q))
-    } else {
-        format!("DROP INDEX {index}")
-    }
-}
 
 impl IndexesViewState {
     /// React's `loadSchema` prologue: start the spinner, clear the old error.
@@ -304,8 +172,11 @@ impl IndexesViewState {
                 self.index_name = TextEdit::new(suggested_index_name(table_name, &[]));
                 self.name_touched = false;
                 self.is_unique = false;
-                self.index_type = IndexMethod::BTree;
+                self.index_type = String::new();
                 self.method_open = false;
+                self.capabilities = None;
+                self.reviewed = None;
+                self.review_error = None;
             }
             IndexesAction::CloseCreate => self.show_create = false,
             IndexesAction::ToggleColumn(column) => {
@@ -321,17 +192,113 @@ impl IndexesViewState {
             }
             IndexesAction::SetUnique(value) => self.is_unique = *value,
             IndexesAction::SetMethod(method) => {
-                self.index_type = *method;
+                if self.methods().any(|value| value == method) {
+                    self.index_type = method.clone();
+                }
                 self.method_open = false;
             }
             IndexesAction::ToggleMethodOptions => self.method_open = !self.method_open,
             IndexesAction::CloseMethodOptions => self.method_open = false,
             IndexesAction::RequestDelete(name) => self.delete_target = Some(name.clone()),
             IndexesAction::CancelDelete => self.delete_target = None,
-            IndexesAction::CreateIndex { .. } | IndexesAction::DropIndex { .. } => {
+            IndexesAction::CreateIndex | IndexesAction::DropIndex => {
                 self.submitting = true;
             }
         }
+        self.retire_stale_review(table_name);
+    }
+
+    pub fn methods(&self) -> impl Iterator<Item = &str> {
+        let allowed = self.capabilities.as_ref().filter(|caps| caps.create_index);
+        let fixed = allowed.filter(|caps| !caps.index_type).map(|_| "btree");
+        let declared = allowed.filter(|caps| caps.index_type)
+            .into_iter().flat_map(|caps| caps.index_methods.iter().map(String::as_str));
+        fixed.into_iter().chain(declared)
+    }
+
+    pub fn method_label<'a>(&self, method: &'a str) -> &'a str {
+        let label = index_method_label(method);
+        if label != method && self.methods().any(|other| other != method && other == label) {
+            method
+        } else {
+            label
+        }
+    }
+
+    /// Keep the actual delivered driver authority and choose only an offered
+    /// initial method. Explicit user selections must not silently change.
+    pub fn accept_capabilities(&mut self, capabilities: datazen_sql::schema::StructureCapabilities) {
+        let initial = self.capabilities.is_none();
+        self.capabilities = Some(capabilities);
+        if initial {
+            let method = self.methods()
+                .find(|method| method.eq_ignore_ascii_case("btree"))
+                .or_else(|| self.methods().next())
+                .unwrap_or_default().to_owned();
+            self.index_type = method;
+        }
+    }
+
+    pub fn edit_name(&mut self, table: &str) -> &mut TextEdit {
+        if self.index_name.text != suggested_index_name(table, &self.selected_cols) {
+            self.name_touched = true;
+        }
+        &mut self.index_name
+    }
+
+    pub fn valid_method(&self) -> bool {
+        self.methods().any(|method| method == self.index_type)
+    }
+
+    pub fn ready_draft(&self, table: &str) -> Option<datazen_ui_api::NativeIndexChange> {
+        use datazen_ui_api::NativeIndexChange;
+        if self.selected_cols.is_empty() || !self.valid_method() {
+            return None;
+        }
+        Some(NativeIndexChange::Create {
+            name: self.effective_name(table),
+            columns: self.selected_cols.clone(),
+            unique: self.is_unique,
+            method: self.index_type.clone(),
+        })
+    }
+
+    pub fn matches_draft(&self, table: &str, draft: &datazen_ui_api::NativeIndexChange) -> bool {
+        use datazen_ui_api::NativeIndexChange;
+        let NativeIndexChange::Create { name, columns, unique, method } = draft else {
+            return false;
+        };
+        let typed = self.index_name.text.trim();
+        let matches_name = if typed.is_empty() {
+            name == &suggested_index_name(table, &self.selected_cols)
+        } else {
+            name == typed
+        };
+        matches_name && columns == &self.selected_cols && *unique == self.is_unique
+            && method == &self.index_type && self.methods().any(|value| value == method)
+    }
+
+    pub fn current_review(&self, table: &str) -> Option<&datazen_ui_api::NativeReviewedIndexPlan> {
+        self.reviewed.as_ref().filter(|reviewed| self.matches_draft(table, &reviewed.change))
+    }
+
+    pub fn current_review_error(&self, table: &str) -> Option<&str> {
+        self.review_error.as_ref().filter(|(draft, _)| self.matches_draft(table, draft))
+            .map(|(_, error)| error.as_str())
+    }
+
+    /// Keep one current review/error only. A draft edit must not bring an
+    /// earlier receipt back into view when the user returns to its values.
+    pub fn retire_stale_review(&mut self, table: &str) -> bool {
+        let stale_plan = self.reviewed.is_some() && self.current_review(table).is_none();
+        let stale_error = self.review_error.is_some() && self.current_review_error(table).is_none();
+        if stale_plan {
+            self.reviewed = None;
+        }
+        if stale_error {
+            self.review_error = None;
+        }
+        stale_plan || stale_error
     }
 
     /// React's `indexName.trim() || autoName`.
@@ -444,7 +411,7 @@ pub fn build<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
     host: &IndexesHostPort<S>,
-    vm_edit: Option<IndexesVmFn<S>>,
+    vm_edit: Option<IndexesNameEditFn<S>>,
     dark: bool,
     layer: &mut Vec<El>,
 ) {

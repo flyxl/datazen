@@ -4,22 +4,25 @@ use super::indexes_view::{
 };
 use crate::support::catalog::TableMatch;
 use crate::{AppState, Section, TableView};
-use datazen_ui_api::{NativeIndexChange, NativeStructureTarget};
+use datazen_ui_api::{NativeIndexChange, NativeIndexReviewReply, NativeStructureTarget};
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Owner {
     target: NativeStructureTarget,
     tab: u32,
-    engine: String,
 }
 
 #[derive(Default)]
 pub(crate) struct IndexDialog {
     owner: Option<Owner>,
+    instance: Rc<()>,
     vm: IndexesViewState,
     pending: Option<Receiver<Result<(), String>>>,
+    review_job: Option<NativeIndexReviewReply>,
+    review_draft: Option<NativeIndexChange>,
+    retired_name_edit: rune::TextEdit,
     reloading: bool,
 }
 
@@ -50,7 +53,7 @@ pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
     if state.selected_bound_table().is_some() {
         return None;
     }
-    let engine = &state.current_desktop_profile()?.engine;
+    state.current_desktop_profile()?;
     let target = state.catalog_table_target(title, TableMatch::OneTable)?;
     state
         .desktop
@@ -58,7 +61,6 @@ pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
         .then(|| Owner {
             target,
             tab: tab.id,
-            engine: engine.clone(),
         })
 }
 
@@ -82,8 +84,7 @@ pub(super) fn control(
             state.native_index_dialog = IndexDialog {
                 owner: Some(expected.clone()),
                 vm,
-                pending: None,
-                reloading: false,
+                ..Default::default()
             };
         }
     })
@@ -145,9 +146,10 @@ pub(super) fn retry(state: &mut AppState, table: &str) {
     state.begin_structure_read(table);
 }
 
-fn reduce(state: &mut AppState, expected: &Owner, action: IndexesAction) {
+fn reduce(state: &mut AppState, expected: &Owner, instance: &Rc<()>, action: IndexesAction) {
     if !owner_is_current(state, expected)
         || state.native_index_dialog.owner.as_ref() != Some(expected)
+        || !Rc::ptr_eq(&state.native_index_dialog.instance, instance)
         || state.native_index_dialog.pending.is_some()
         || state.native_index_dialog.reloading
         || !state.native_index_dialog.vm.error.is_empty()
@@ -155,18 +157,19 @@ fn reduce(state: &mut AppState, expected: &Owner, action: IndexesAction) {
         return;
     }
     let vm = &mut state.native_index_dialog.vm;
-    let change = match action {
-        IndexesAction::CreateIndex { .. } => NativeIndexChange::Create {
-            name: vm.effective_name(&expected.target.table),
-            columns: vm.selected_cols.clone(),
-            unique: vm.is_unique,
-            method: vm.index_type.as_str().into(),
-        },
-        IndexesAction::DropIndex { .. } => {
+    let (change, reviewed) = match action {
+        IndexesAction::CreateIndex => {
+            let Some(proof) = vm.current_review(&expected.target.table)
+                .filter(|proof| proof.target == expected.target).cloned() else {
+                return;
+            };
+            (proof.change.clone(), Some(proof))
+        }
+        IndexesAction::DropIndex => {
             let Some(name) = vm.delete_target.clone() else {
                 return;
             };
-            NativeIndexChange::Drop { name }
+            (NativeIndexChange::Drop { name }, None)
         }
         IndexesAction::CloseCreate | IndexesAction::CancelDelete => {
             state.native_index_dialog = Default::default();
@@ -179,7 +182,7 @@ fn reduce(state: &mut AppState, expected: &Owner, action: IndexesAction) {
     };
     match state
         .desktop
-        .start_native_index_change(expected.target.clone(), change)
+        .start_native_index_change(expected.target.clone(), change, reviewed)
     {
         Ok(reply) => {
             vm.error.clear();
@@ -203,42 +206,112 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
         return;
     };
     let identity = IndexesIdentity {
-        db_session_id: expected.target.session.to_string(),
         table_name: expected.target.table.clone(),
-        database: expected.target.database.clone(),
-        database_type: expected.engine.clone(),
         safe_mode: state.desktop.read_native_safe_mode() != Ok(false),
-        create_index_trigger: 0,
     };
-    let expected = expected.clone();
+    let action_owner = expected.clone();
+    let instance = Rc::clone(&dialog.instance);
+    let action_instance = Rc::clone(&instance);
     let host = IndexesHostPort {
         on_action: Some(Rc::new(move |state, action| {
-            reduce(state, &expected, action)
+            reduce(state, &action_owner, &action_instance, action)
         })),
         on_edit_structure: None,
     };
     if dialog.vm.show_create {
-        dialogs::build_create(
-            &identity,
-            &dialog.vm,
-            &host,
-            Some(Rc::new(|state: &mut AppState| {
-                &mut state.native_index_dialog.vm
-            })),
-            dark,
-            layer,
-        );
+        let owner = expected.clone();
+        let edit: super::indexes_view::IndexesNameEditFn<AppState> =
+            Rc::new(move |state: &mut AppState, table| {
+                if owner_is_current(state, &owner)
+                    && Rc::ptr_eq(&state.native_index_dialog.instance, &instance)
+                    && state.native_index_dialog.pending.is_none()
+                {
+                    state.native_index_dialog.vm.edit_name(table)
+                } else {
+                    &mut state.native_index_dialog.retired_name_edit
+                }
+            });
+        dialogs::build_create(&identity, &dialog.vm, &host, Some(edit), dark, layer);
     } else if let Some(name) = dialog.vm.delete_target.as_deref() {
         dialogs::build_delete(&identity, &dialog.vm, &host, name, dark, layer);
     }
 }
 
-pub(crate) fn poll(state: &mut AppState) -> bool {
+fn poll_review(state: &mut AppState, expected: &Owner, tx: &mut rune::Tx) -> bool {
+    let dialog = &mut state.native_index_dialog;
+    if !dialog.vm.show_create || !dialog.vm.error.is_empty() {
+        return false;
+    }
+    let table = &expected.target.table;
+    let mut changed = false;
+    if let Some(result) = crate::worker_reply::structure(&mut dialog.review_job, tx) {
+        let requested = dialog.review_draft.take();
+        changed = true;
+        // A reply to a previous edited draft may not change today's preview.
+        if requested.as_ref().is_none_or(|draft| dialog.vm.matches_draft(table, draft)) {
+            let result = result.and_then(|answer| {
+                let matches = match (&requested, &answer.reviewed) {
+                    (None, None) => true,
+                    (Some(draft), Some(proof)) => proof.target == expected.target && &proof.change == draft,
+                    _ => false,
+                };
+                if matches { Ok(answer) } else { Err("The index review is not for this draft.".into()) }
+            });
+            match result {
+                Ok(answer) => {
+                    dialog.vm.accept_capabilities(answer.capabilities);
+                    dialog.vm.reviewed = answer.reviewed;
+                    dialog.vm.review_error = None;
+                }
+                Err(error) => {
+                    if let Some(draft) = requested {
+                        dialog.vm.review_error = Some((draft, error));
+                    } else {
+                        dialog.vm.error = error;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    if dialog.review_job.is_some() {
+        return changed;
+    }
+
+    // Text edits bypass the action reducer, so retire stale receipts here too.
+    changed |= dialog.vm.retire_stale_review(table);
+    let request = if dialog.vm.capabilities.is_none() {
+        None
+    } else {
+        if dialog.vm.current_review(table).is_some() || dialog.vm.current_review_error(table).is_some() {
+            return changed;
+        }
+        let Some(draft) = dialog.vm.ready_draft(table) else { return changed; };
+        Some(draft)
+    };
+    match state.desktop.review_native_index(expected.target.clone(), request.clone()) {
+        Ok(reply) => {
+            dialog.review_job = Some(reply);
+            dialog.review_draft = request;
+            tx.wake_after(std::time::Duration::from_millis(25));
+        }
+        Err(error) => {
+            if let Some(draft) = request {
+                dialog.vm.review_error = Some((draft, error));
+            } else {
+                dialog.vm.error = error;
+            }
+        }
+    }
+    true
+}
+
+pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
     let Some(expected) = state.native_index_dialog.owner.clone() else {
         return false;
     };
     let current = owner_is_current(state, &expected);
-    let Some(pending) = state.native_index_dialog.pending.as_ref() else {
+    if state.native_index_dialog.pending.is_none() {
         if !current {
             state.native_index_dialog = Default::default();
             return true;
@@ -267,15 +340,18 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
                 }
                 return true;
             }
+            return false;
         }
+        return poll_review(state, &expected, tx);
+    }
+    let Some(result) = crate::worker_reply::take(
+        &mut state.native_index_dialog.pending,
+        tx,
+        std::time::Duration::from_millis(25),
+        "The index worker did not return a result.",
+    ) else {
         return false;
     };
-    let result = match pending.try_recv() {
-        Ok(result) => result,
-        Err(TryRecvError::Empty) => return false,
-        Err(TryRecvError::Disconnected) => Err("The index worker did not return a result.".into()),
-    };
-    state.native_index_dialog.pending = None;
     match result {
         Ok(()) => {
             state.native_index_dialog = Default::default();

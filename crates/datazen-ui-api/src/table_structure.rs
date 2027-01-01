@@ -67,6 +67,28 @@ pub enum NativeIndexChange {
     },
 }
 
+/// A Native read-only preview receipt. No connection credentials or actual
+/// driver-handle identifiers are exposed; the proof is bound to this exact
+/// owner, revision, draft and reviewed execution plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeReviewedIndexPlan {
+    pub target: NativeStructureTarget,
+    pub revision: u64,
+    pub change: NativeIndexChange,
+    pub proof: String,
+    pub plan: datazen_sql::schema::StructureChangePlan,
+}
+
+/// The current driver capability contract and an optional exact reviewed plan.
+/// Opening the dialog requests capabilities only; a create draft requests SQL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeIndexReview {
+    pub capabilities: datazen_sql::schema::StructureCapabilities,
+    pub reviewed: Option<NativeReviewedIndexPlan>,
+}
+
+pub type NativeIndexReviewReply = std::sync::mpsc::Receiver<Result<NativeIndexReview, String>>;
+
 /// One pending column change: add a column, or retype one. Drafts only —
 /// nothing touches the table until the port applies the SQL.
 #[derive(Clone, Debug, PartialEq, Eq)]
