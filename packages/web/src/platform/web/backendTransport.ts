@@ -17,6 +17,7 @@
  * - 合计对照 §4 总账的「HTTP 服务 42」+ WR-F6 补键后的 uploads 端点：**43/43**
  *   （42 call + subscribeEvents；
  *   `createEventSubscription` 是流水线的登记步，无 `MethodMap` 键）。
+ * - 登录绑定的语言偏好另有专用 GET/PATCH（§6.1），不进入通用 call 分发表。
  *
  * HTTP 约定（契约 §3 + web-server-host §3–§9）：
  *
@@ -45,6 +46,10 @@
 import {
   ApiError,
   deserializeApiError,
+  isLanguagePreferenceReceipt,
+  type LanguageLogin,
+  type LanguagePreferencePort,
+  type LanguagePreferenceUpdate,
   type BackendTransport,
   type ConnectionEvent,
   type EventEnvelope,
@@ -61,7 +66,6 @@ import {
 } from './httpRoutes';
 import { createEventStreamIterable, type EventSourceFactory } from './eventStreamSource';
 import { buildWebUnsupportedMethods } from './webUnsupportedMethods';
-import type { LanguageLogin, LanguagePreferencePort } from '../../rune-language-preference';
 
 /** `backendId` 标签：装配在 facade 上，永不作为业务参数（桌面同款约定）。 */
 export const WEB_BACKEND_ID = 'web';
@@ -241,10 +245,8 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         const reply = await successBodyOf(response, 'languagePreference');
         requireCurrentLogin();
         if (
-          typeof reply !== 'object' || reply === null ||
-          !('organizationId' in reply) || reply.organizationId !== organizationId ||
-          !('principalId' in reply) || reply.principalId !== principalId ||
-          !('language' in reply) || typeof reply.language !== 'string'
+          !isLanguagePreferenceReceipt(reply) ||
+          reply.organizationId !== organizationId || reply.principalId !== principalId
         ) {
           throw new ApiError('ContextConflict', 'The server did not confirm the observed language preference.');
         }
@@ -253,7 +255,8 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       return {
         read: () => request('GET'),
         write: async (expected, language) => {
-          const confirmed = await request('PATCH', JSON.stringify({ organizationId, principalId, expected, language }));
+          const update: LanguagePreferenceUpdate = { organizationId, principalId, expected, language };
+          const confirmed = await request('PATCH', JSON.stringify(update));
           if (confirmed !== language) {
             throw new ApiError('ContextConflict', 'The server did not confirm the selected language.');
           }

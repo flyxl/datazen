@@ -4,6 +4,11 @@
 //! | --- | --- | --- | --- | --- |
 //! | `getSettings` | `GET /api/v1/settings` | — | 200 | — → `SharedSettings` |
 //! | `saveSettings` | `PUT /api/v1/settings` | — | 200 | `{ settings }` → `SharedSettings` |
+//! | `LanguagePreferencePort.read` | `GET /api/v1/settings/language` | — | 200 | — → `LanguagePreferenceReceipt` |
+//! | `LanguagePreferencePort.write` | `PATCH /api/v1/settings/language` | — | 200 | `LanguagePreferenceUpdate` → `LanguagePreferenceReceipt` |
+//!
+//! 前两者保留通用整档合同；后两者仅服务真实登录绑定端口（§6.1），
+//! PATCH 原子 CAS 单叶并继续通过真实认证/CSRF，旧 MethodMap 无新增键。
 //!
 //! 域裁决（契约 §6.1 全文逐字对照）：
 //!
@@ -61,7 +66,7 @@ impl SettingsState {
     }
 }
 
-/// settings 域 Router 片段：`GET/PUT /api/v1/settings`。主线把它 merge 进
+/// settings 域 Router：整档读取/保存与登录绑定的语言子路由。主线把它 merge 进
 /// `build_router_with_auth` 的认证链（L2–L6 之内）。
 pub fn settings_router(state: SettingsState) -> Router {
     Router::new()

@@ -68,8 +68,11 @@ export { createBackendGuard } from './guard';
 export type { DomainClients } from './clients';
 export { createClients } from './clients';
 
-export type { SettingsMethodMap, SettingsClient } from './settingsClient';
-export { createSettingsMethods } from './settingsClient';
+export type {
+  SettingsMethodMap, SettingsClient, LanguageLogin, BuiltinLanguagePreference,
+  LanguagePreferenceUpdate, LanguagePreferenceReceipt, LanguagePreferencePort,
+} from './settingsClient';
+export { createSettingsMethods, isLanguagePreferenceReceipt } from './settingsClient';
 
 export type { IdentityMethodMap, IdentityClient } from './identityClient';
 export { createIdentityMethods } from './identityClient';

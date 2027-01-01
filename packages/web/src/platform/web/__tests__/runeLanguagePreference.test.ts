@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createWebBackendTransport } from '../backendTransport';
+import { HTTP_ROUTES } from '../httpRoutes';
 import { withRuneLanguagePreference } from '../../../rune-language-preference';
 
 const identity = { organizationId: 'fixture-org', principalId: 'fixture-user' };
@@ -57,6 +58,18 @@ describe('Rune language preference authenticated transport', () => {
     finish(response('zh-CN'));
     await expect(pending).rejects.toMatchObject({ code: 'PermissionDenied' });
     await expect(transport.bindLanguagePreference(identity).read()).rejects.toMatchObject({ code: 'ContextConflict' });
+  });
+
+  it('validates the shared bound receipt and never exposes the language route through generic call', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ...identity, language: 42 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ organizationId: identity.organizationId, language: 'en' })));
+    const transport = createWebBackendTransport({ fetchImpl, csrfTokenProvider: () => 'fixture-login' });
+    const preference = transport.bindLanguagePreference(identity);
+    await expect(preference.read()).rejects.toMatchObject({ code: 'ContextConflict' });
+    await expect(preference.read()).rejects.toMatchObject({ code: 'ContextConflict' });
+    expect(Object.values(HTTP_ROUTES).some(route => route.pathTemplate === '/settings/language')).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('does not accept a different value, or rewrite a stale conflict as a success', async () => {

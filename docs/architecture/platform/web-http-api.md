@@ -14,12 +14,12 @@
 
 ## 2. 裁决：镜像域客户端面，不镜像 IPC 命令面
 
-**HTTP 面与 `packages/backend-client` 的域客户端面逐方法一一对应。**
+**通用 HTTP 面与 `packages/backend-client` 的 `MethodMap` 域客户端面逐方法一一对应；必须绑定真实登录实例的专用域客户端端口单独在账（§6.1）。**
 
-- 契约来源是 `MethodMap`（`packages/backend-client/src/transport.ts` 聚合的十个域切片），不是 `src/commands/*` 的 IPC 命令簇（legacy rail，约 200 个 snake_case 命令）。IPC 簇里混着平台服务（dialog/window/clipboard/updater），它们不属于后端。
-- 每个域客户端方法必须有且只有一个 HTTP 端点；**多余端点为零**（验收口径，§9）。服务自举路由（§5）与过渡例外（§6.5 的 uploads、§6.9 的 driverGateway）单独列出，不混入域面。
+- 通用契约来源是 `MethodMap`（`packages/backend-client/src/transport.ts` 聚合的十个域切片），不是 `src/commands/*` 的 IPC 命令簇（legacy rail，约 200 个 snake_case 命令）。IPC 簇里混着平台服务（dialog/window/clipboard/updater），它们不属于后端。
+- 每个通用域客户端方法必须有且只有一个 HTTP 端点；**多余端点为零**（验收口径，§9）。服务自举路由（§5）、过渡例外（§6.5 的 uploads、§6.9 的 driverGateway）及登录实例绑定的专用端口（§6.1）单独列出，不混入通用 `MethodMap` 计数。
 - 同一用例、两种薄绑定：桌面 Tauri command 与 server HTTP handler 都只做「取 repository → 组 request → 调 modules application 用例」。HTTP 面镜像用例，因此 command 薄壳化（WR-A2）完成到哪个域，HTTP 面就能开到哪个域——两者共享同一条编排收敛线。
-- 新能力的增长规则：**先在 backend-client 落域客户端方法，再在此表登记镜像端点**。反向（先开端点后补方法）只允许出现在已立项的服务自举路由上（§6.5 的 uploads 是唯一在账者）。
+- 新能力的增长规则：**在 backend-client 定义域客户端方法或明确的登录绑定专用端口，再在此表登记对应端点**。专用端口不能通过通用 `call` 绕过原登录授权。服务自举路由及 §6.5 的 uploads 历史例外仍按各自合同。
 
 ## 3. 通用约定（引用权威文档，不重述）
 
@@ -39,11 +39,11 @@
 
 ## 4. 契约面总账
 
-十五个域、112 个域客户端方法（§6.16 dataSync 执行面九方法随 W8 刀3e-4b 入账；三域 web 半边已随 #223 于 2026-11-08 收口）：
+十五个域、115 个通用域客户端方法（§6.16 dataSync 执行面九方法随 W8 刀3e-4b 入账；三域 web 半边已随 #223 于 2026-11-08 收口，后续连接域三方法已入账），另有 §6.1 两个登录绑定的设置专用方法：
 
 | 域 | 方法数 | HTTP 服务 | 排除 | 备注 |
 | --- | --- | --- | --- | --- |
-| settings | 2 | 2 | 0 | |
+| settings | 2 | 2 | 0 | 通用整档读取/保存；登录绑定的语言端口另计 2/2（§6.1） |
 | identity | 2 | 2 | 0 | |
 | connection | 7 | 7 | 0 | 含实际直连驱动目录、测试连接及单连接读取；PATCH 一条路由双服务 update/disable（§6.3） |
 | session | 6 | 6 | 0 | |
@@ -60,7 +60,7 @@
 | dataSync | 22 | 22 | 0 | §6.16（W8 刀3e-3 + 刀3e-4b 全域收口：资产与读面十三 + 执行面九） |
 | **合计** | **115** | **111** | **4** | |
 
-分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用），另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）与已立项待补方法的 1 条（§6.5）。
+通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 专用 GET/PATCH 不在通用分发表：另 2 个专用方法、2 条唯一 HTTP 路由；合计域面 117 方法、113 服务、111 个唯一 HTTP 路由、4 排除。另外有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）与已立项待补方法的 1 条（§6.5）。
 
 ## 5. 服务自举路由（非域面）
 
@@ -84,7 +84,19 @@
 | `getSettings` | `GET /api/v1/settings` | — | 200 | — → `SharedSettings` |
 | `saveSettings` | `PUT /api/v1/settings` | — | 200 | `{ settings }` → `SharedSettings` |
 
-Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsing / editor / behavior）；桌面专属分节（updater 等）不出现在 HTTP 面，差异由 `WEB_CAPABILITIES` 静态表声明（§7）。设置写入不要求幂等令牌：它是整体覆盖写（last-write-wins），没有「重复提交产生两个副作用」的风险面。
+Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsing / editor / behavior）；桌面专属分节（updater 等）不出现在 HTTP 面，差异由 `WEB_CAPABILITIES` 静态表声明（§7）。以上通用整档写仍是不要求幂等令牌的 last-write-wins，原合同不改变。
+
+**登录绑定的语言偏好（独立于通用 `MethodMap`）**：共享定义在 `packages/backend-client/src/settingsClient.ts` 的 `LanguagePreferencePort`、`LanguagePreferenceUpdate`、`LanguagePreferenceReceipt`。
+
+| 受绑定的域客户端方法 | 路由 | 幂等令牌 | 成功 | 请求 → 响应 |
+| --- | --- | --- | --- | --- |
+| `LanguagePreferencePort.read` | `GET /api/v1/settings/language` | — | 200 | — → `LanguagePreferenceReceipt` |
+| `LanguagePreferencePort.write` | `PATCH /api/v1/settings/language` | — | 200 | `LanguagePreferenceUpdate` → `LanguagePreferenceReceipt` |
+
+- `language` 是组织既有共享偏好 `preferences.language`；读取保留原始字符串（包括自订或未来语言），缺省为 `en`，不物化设置行。回执含实际认证组织/主体，`Cache-Control: no-store`。
+- 修改只接受 `en` / `zh-CN`，`expected` 为原始读取的当前值；Server 在实际认证组织内原子比较并写单叶，保留其他字段/分节。相同值为无写 no-op；冲突返回 409 `contextConflict`，非法选择 400 `invalidArgument`。请求中的组织/主体是断言，不决定持久作用域；不符 403 `permissionDenied`。
+- 浏览器端口固定挂载时实际登录的 CSRF token，提交继续经过 Server 的真实会话绑定 CSRF 校验；cookie 登录切换（即使同一主体）拒绝旧端口请求/回执，必须重新挂载。GET 同样经过真实认证；读/写回执验证身份，写回执还必须与显式选择值一致。通用 `call` 不可访问此专用写面，避免旧页面用新登录 token 静默提交。无 token 或非确认结果不得更新 Rune UI 已提交语言。
+- 这两条已入账、各有专用域客户端方法背书，不是额外无合同的路由，也不改变旧整档 GET/PUT 的并发语义。
 
 ### 6.2 identity
 
@@ -526,8 +538,8 @@ apply / execute / SQL 预览 / 冲突检查 / 恢复核验）。
 
 ## 9. 验收核对（WR-C2 门槛）
 
-1. **一一对应**：十个域 43 个方法，42 个有端点（§4 总账），逐方法可在 §6 表中点到路由；反向每条域面路由可点到方法。
-2. **多余端点为零**：域面 41 条路由全部有方法背书；唯一无方法端点（`artifacts/uploads`）为已立项在账项，带收口动作（§6.5）。
+1. **一一对应**：§4 通用面 115 方法、111 服务/109 唯一路由、4 排除；登录绑定的语言端口另有 2 个域客户端方法与 2 个唯一路由（§6.1）。逐方法可在 §6 表中点到路由，反向每条域面路由均有通用或专用合同。
+2. **多余端点为零**：域面合计 113 服务/111 唯一路由均有方法背书；专用语言写面不得注册在通用 `HTTP_ROUTES`，登录绑定必须实际生效。
 3. **`WEB_CAPABILITIES` 不含桌面专属项**：updater `false`、settings 分节收窄（§7）；桌面专属能力零 HTTP 路由（§8）。
 
 WR-D 落地时的机器核对（WR-C3 接管）：同用例双传输测试逐方法断言 IPC 与 HTTP 的请求/响应形状同源；CI 契约断言扫描本表路由与 axum router 逐条对齐。

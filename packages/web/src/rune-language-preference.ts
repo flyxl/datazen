@@ -1,17 +1,7 @@
 /** The one admitted Rune language preference. Session credentials remain
  * in the authenticated transport, never in WASM or a preference DTO. */
-import { ApiError } from '@datazen/backend-client';
+import { ApiError, type LanguagePreferencePort } from '@datazen/backend-client';
 import type { RuneDispatch } from './rune-backend';
-
-export interface LanguageLogin {
-  organizationId: string;
-  principalId: string;
-}
-
-export interface LanguagePreferencePort {
-  read(): Promise<string>;
-  write(expected: string, language: 'en' | 'zh-CN'): Promise<string>;
-}
 
 /** Deliver the server-confirmed raw language directly through the WASM boundary. */
 export function withRuneLanguagePreference(
