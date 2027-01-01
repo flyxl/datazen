@@ -138,6 +138,30 @@ impl SyncSourceAdapter for PgSyncAdapter {
             || native == "bpchar"
     }
 
+    fn sync_key_seek_value(
+        &self,
+        value: &Value,
+        contract: &datazen_driver_api::SyncKeyContract,
+    ) -> Result<Value, String> {
+        use datazen_driver_api::{SyncKeyKind, SyncKeyValue};
+        if matches!(contract.kind, SyncKeyKind::Integer { .. }) {
+            // PostgreSQL decodes integers outside JavaScript's safe range as
+            // exact decimal strings. Keep the seek binding's binary type
+            // stable across ordinary and large keys (including cached SQL).
+            return match self.normalize_sync_key(&Some(value.clone()), contract)? {
+                SyncKeyValue::Integer(integer) => {
+                    i64::try_from(integer).map(Value::Integer).map_err(|_| {
+                        "integer sync key is outside PostgreSQL's signed 64-bit range".into()
+                    })
+                }
+                _ => Err("PostgreSQL integer seek key has an incompatible contract".into()),
+            };
+        }
+        // Decimal and timestamp values retain their exact representation;
+        // the driver's typed placeholder handles their native SQL casts.
+        Ok(value.clone())
+    }
+
     fn sync_key_order_expression(
         &self,
         quoted_column: &str,
@@ -707,6 +731,56 @@ mod tests {
                 .unwrap(),
             datazen_driver_api::SyncKeyValue::Timestamp("2025-12-31 16:00:00Z".into())
         );
+    }
+
+    #[test]
+    fn pg_integer_seek_uses_exact_stable_binary_type_across_wire_boundary() {
+        let adapter = PgSyncAdapter;
+        let integer = adapter.sync_key_contract(&col("id", "bigint")).unwrap();
+        for (input, expected) in [
+            (Value::Integer(1), 1),
+            (
+                Value::String("9007199254740993".into()),
+                9_007_199_254_740_993,
+            ),
+            (
+                Value::String("-9007199254740993".into()),
+                -9_007_199_254_740_993,
+            ),
+            (Value::String(i64::MAX.to_string()), i64::MAX),
+            (Value::String(i64::MIN.to_string()), i64::MIN),
+        ] {
+            assert_eq!(
+                adapter.sync_key_seek_value(&input, &integer).unwrap(),
+                Value::Integer(expected)
+            );
+        }
+        for invalid in [
+            Value::Null,
+            Value::Float(1.0),
+            Value::String("1.5".into()),
+            Value::String("9223372036854775808".into()),
+            Value::String("-9223372036854775809".into()),
+        ] {
+            assert!(adapter.sync_key_seek_value(&invalid, &integer).is_err());
+        }
+        for (native, value) in [
+            (
+                "numeric(30,6)",
+                Value::String("9007199254740993.000001".into()),
+            ),
+            (
+                "timestamp with time zone",
+                Value::String("2026-01-01T00:00:00.001+00:00".into()),
+            ),
+            ("text", Value::String("0001".into())),
+        ] {
+            let contract = adapter.sync_key_contract(&col("key", native)).unwrap();
+            assert_eq!(
+                adapter.sync_key_seek_value(&value, &contract).unwrap(),
+                value
+            );
+        }
     }
 
     #[test]

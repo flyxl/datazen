@@ -15,13 +15,14 @@ use datazen_driver_api::SyncSourceAdapter;
 use datazen_driver_api::Value;
 
 use super::{
-    build_keyset_select_sql_with_order_filter_and_pagination, keyset_seek_parameter_count,
+    keyset_seek_parameter_count,
     compare::extract_key, quote_ident_sql, sql::qualify_relation_sql, DataSyncError, Row,
     RowPageSource, SyncSourceFilter,
 };
 use datazen_driver_api::{
     ConnectionHandle, DatabaseDriver, LegacySqlDialect, SqlDialect, SqlTarget,
 };
+use super::keyset::build_keyset_select_sql_with_typed_seek;
 
 pub struct DriverKeysetSource {
     driver: Arc<dyn DatabaseDriver>,
@@ -116,6 +117,15 @@ impl DriverKeysetSource {
             .collect()
     }
 
+    /// Verified source column metadata supplies the existing driver's typed
+    /// placeholder contract; older callers without types retain its default.
+    fn seek_column_type(&self, key_index: usize) -> Option<&str> {
+        self.pk_columns
+            .get(key_index)
+            .and_then(|column| self.column_types.get(column))
+            .map(String::as_str)
+    }
+
     /// Read the exact key in the current snapshot, without applying its row filter.
     /// The key comparison uses the same expressions and bound values as paging.
     pub async fn read_key(&self, key: &[Value]) -> Result<Option<Row>, DataSyncError> {
@@ -126,7 +136,7 @@ impl DriverKeysetSource {
         let dialect = LegacySqlDialect::new(self.driver.as_ref());
         let predicate = self.key_order_expressions.iter().enumerate().map(|(index, expression)| {
             dialect
-                .parameter_placeholder(index + 1, None)
+                .parameter_placeholder(index + 1, self.seek_column_type(index))
                 .map(|placeholder| format!("{expression} = {placeholder}"))
                 .map_err(|error| DataSyncError::validation(error.to_string()))
         }).collect::<Result<Vec<_>, _>>()?.join(" AND ");
@@ -218,7 +228,7 @@ impl RowPageSource for DriverKeysetSource {
                 "driver does not provide a Data Sync keyset pagination clause",
             ));
         }
-        let (sql, params) = build_keyset_select_sql_with_order_filter_and_pagination(
+        let (sql, params) = build_keyset_select_sql_with_typed_seek(
             &self.table,
             self.database.as_deref(),
             self.schema.as_deref(),
@@ -229,9 +239,9 @@ impl RowPageSource for DriverKeysetSource {
             seek_key.as_deref(),
             &pagination_clause,
             quote,
-            |i| {
+            |i, key_index| {
                 dialect
-                    .parameter_placeholder(i, None)
+                    .parameter_placeholder(i, self.seek_column_type(key_index))
                     .map_err(|error| DataSyncError::validation(error.to_string()))
             },
             filter_sql
@@ -293,3 +303,7 @@ impl RowPageSource for DriverKeysetSource {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "keyset_source/typed_seek_tests.rs"]
+mod typed_seek_tests;

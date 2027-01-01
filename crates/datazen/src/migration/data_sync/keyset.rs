@@ -135,6 +135,41 @@ pub fn build_keyset_select_sql_with_order_filter_and_pagination<P>(
 where
     P: Fn(usize) -> Result<String, DataSyncError>,
 {
+    build_keyset_select_sql_with_typed_seek(
+        table,
+        database,
+        schema,
+        family,
+        columns,
+        pk_columns,
+        key_order_expressions,
+        after_key,
+        pagination_clause,
+        quote,
+        |index, _| placeholder(index),
+        filter,
+    )
+}
+
+/// The seek predicate owns the lexicographic parameter order, so its internal
+/// callback also identifies the exact key column for each repeated binding.
+pub(super) fn build_keyset_select_sql_with_typed_seek<P>(
+    table: &str,
+    database: Option<&str>,
+    schema: Option<&str>,
+    family: &str,
+    columns: &[String],
+    pk_columns: &[String],
+    key_order_expressions: &[String],
+    after_key: Option<&[Value]>,
+    pagination_clause: &str,
+    quote: char,
+    placeholder: P,
+    filter: Option<(&str, &[Value])>,
+) -> Result<(String, Vec<Value>), DataSyncError>
+where
+    P: Fn(usize, usize) -> Result<String, DataSyncError>,
+{
     if pk_columns.is_empty() {
         return Err(DataSyncError::validation(
             "keyset paging requires at least one primary key column",
@@ -189,12 +224,12 @@ where
         for index in 0..key.len() {
             let mut terms = Vec::with_capacity(index + 1);
             for equal_index in 0..index {
-                let ph = placeholder(next_parameter)?;
+                let ph = placeholder(next_parameter, equal_index)?;
                 next_parameter += 1;
                 terms.push(format!("{} = {ph}", key_order_expressions[equal_index]));
                 params.push(key[equal_index].clone());
             }
-            let ph = placeholder(next_parameter)?;
+            let ph = placeholder(next_parameter, index)?;
             next_parameter += 1;
             terms.push(format!("{} > {ph}", key_order_expressions[index]));
             params.push(key[index].clone());

@@ -381,3 +381,70 @@ fn driver_order_expression_is_used_for_seek_and_order() {
     assert!(sql.contains(r#"WHERE ("id" COLLATE "C" > $1)"#));
     assert!(sql.contains(r#"ORDER BY "id" COLLATE "C" ASC"#));
 }
+
+#[test]
+fn typed_seek_callback_uses_the_exact_repeated_composite_key_ordinals() {
+    let keys = vec!["tenant".into(), "amount".into(), "event_at".into()];
+    let expressions = keys
+        .iter()
+        .map(|column| format!("\"{column}\""))
+        .collect::<Vec<_>>();
+    let key = vec![
+        Value::Integer(1),
+        Value::String("1.000001".into()),
+        Value::Timestamp("2026-01-01T00:00:00Z".into()),
+    ];
+    let calls = std::cell::RefCell::new(Vec::new());
+    let (sql, params) = build_keyset_select_sql_with_typed_seek(
+        "fixture",
+        None,
+        Some("public"),
+        "postgresql",
+        &keys,
+        &keys,
+        &expressions,
+        Some(&key),
+        "LIMIT 5",
+        '"',
+        |index, column_index| {
+            calls.borrow_mut().push((index, column_index));
+            Ok(format!("${index}"))
+        },
+        Some(("WHERE \"tenant\" >= $7", &[Value::Integer(1)])),
+    )
+    .unwrap();
+    assert_eq!(
+        *calls.borrow(),
+        [(1, 0), (2, 0), (3, 1), (4, 0), (5, 1), (6, 2)]
+    );
+    assert_eq!(
+        params,
+        [
+            key[0].clone(),
+            key[0].clone(),
+            key[1].clone(),
+            key[0].clone(),
+            key[1].clone(),
+            key[2].clone(),
+            Value::Integer(1)
+        ]
+    );
+    assert_eq!(
+        (sql, params),
+        build_keyset_select_sql_with_order_filter_and_pagination(
+            "fixture",
+            None,
+            Some("public"),
+            "postgresql",
+            &keys,
+            &keys,
+            &expressions,
+            Some(&key),
+            "LIMIT 5",
+            '"',
+            |index| Ok(format!("${index}")),
+            Some(("WHERE \"tenant\" >= $7", &[Value::Integer(1)])),
+        )
+        .unwrap()
+    );
+}
