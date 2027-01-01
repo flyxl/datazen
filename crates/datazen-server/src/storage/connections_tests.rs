@@ -285,3 +285,62 @@ async fn save_replaces_the_form_and_rotates_the_sealed_material() {
         .expect("versions");
     assert_eq!(revisions, 2, "同一 secret_ref 下版本递增，不覆盖");
 }
+
+#[tokio::test]
+async fn aborted_catalog_write_rolls_back_vault_version_and_executable_config() {
+    let (repo, store) = rig();
+    repo.save(
+        &scope("org-1"),
+        config("c1", Some("original-fixture"), None),
+    )
+    .await
+    .expect("original");
+    {
+        let conn = store.lock_for_adapter().expect("conn");
+        conn.execute_batch("CREATE TRIGGER reject_fixture_catalog BEFORE UPDATE ON connection_catalog BEGIN SELECT RAISE(ABORT, 'fixture transaction rejected'); END;")
+            .expect("fixture trigger");
+    }
+    let mut changed = config("c1", Some("new-fixture"), None);
+    changed.name = "Uncommitted".into();
+    assert!(repo.save(&scope("org-1"), changed).await.is_err());
+    let got = repo
+        .get(&scope("org-1"), "c1")
+        .await
+        .expect("get")
+        .expect("original");
+    assert_eq!(got.name, "Connection c1");
+    assert_eq!(got.password.as_deref(), Some("original-fixture"));
+    let conn = store.lock_for_adapter().expect("conn");
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM stored_secret_version", [], |r| {
+            r.get(0)
+        })
+        .expect("versions");
+    assert_eq!(
+        count, 1,
+        "failed catalog write must not advance or orphan vault material"
+    );
+}
+
+#[tokio::test]
+async fn passwordless_catalog_remains_updateable_without_creating_a_secret() {
+    let (repo, store) = rig();
+    repo.save(&scope("org-1"), config("c1", None, None))
+        .await
+        .expect("original");
+    let mut changed = config("c1", None, None);
+    changed.name = "Renamed".into();
+    repo.save(&scope("org-1"), changed).await.expect("rename");
+    let got = repo
+        .get(&scope("org-1"), "c1")
+        .await
+        .expect("get")
+        .expect("row");
+    assert_eq!(got.name, "Renamed");
+    assert!(got.password.is_none());
+    let conn = store.lock_for_adapter().expect("conn");
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM stored_secret", [], |r| r.get(0))
+        .expect("count");
+    assert_eq!(count, 0);
+}

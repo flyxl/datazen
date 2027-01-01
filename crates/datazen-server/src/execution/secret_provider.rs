@@ -334,11 +334,24 @@ impl ServerSecretVault {
         secret_ref: &SecretRef,
         material: &[u8],
     ) -> Result<CredentialRevision, PortError> {
-        let sealed = self.seal(material)?;
-        let at = now_string();
         let mut conn = lock(&self.store)?;
         let tx = conn.transaction().map_err(backend)?;
+        let revision = self.store_material_in(&tx, organization_id, secret_ref, material)?;
+        tx.commit().map_err(backend)?;
+        Ok(revision)
+    }
 
+    /// Store using the caller's existing admin transaction. No nested lock or
+    /// separate commit: a failed aggregate write must roll back this material.
+    pub(crate) fn store_material_in(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        organization_id: &str,
+        secret_ref: &SecretRef,
+        material: &[u8],
+    ) -> Result<CredentialRevision, PortError> {
+        let sealed = self.seal(material)?;
+        let at = now_string();
         let next: u64 = tx
             .query_row(
                 "SELECT current_revision FROM stored_secret
@@ -385,7 +398,6 @@ impl ServerSecretVault {
             ],
         )
         .map_err(backend)?;
-        tx.commit().map_err(backend)?;
         Ok(CredentialRevision::new(next))
     }
 
@@ -397,6 +409,15 @@ impl ServerSecretVault {
     ) -> Result<(), PortError> {
         let mut conn = lock(&self.store)?;
         let tx = conn.transaction().map_err(backend)?;
+        Self::purge_in(&tx, organization_id, secret_ref)?;
+        tx.commit().map_err(backend)
+    }
+
+    pub(crate) fn purge_in(
+        tx: &rusqlite::Transaction<'_>,
+        organization_id: &str,
+        secret_ref: &SecretRef,
+    ) -> Result<(), PortError> {
         // 版本行先删（子表），引用行随后；CASCADE 亦兜底。
         tx.execute(
             "DELETE FROM stored_secret_version WHERE organization_id = ?1 AND secret_ref = ?2",
@@ -408,7 +429,6 @@ impl ServerSecretVault {
             params![organization_id, secret_ref.as_str()],
         )
         .map_err(backend)?;
-        tx.commit().map_err(backend)?;
         Ok(())
     }
 

@@ -223,6 +223,23 @@ impl ServerConnections {
         organization_id: &str,
         config: ConnectionConfig,
     ) -> Result<(), ConnectionRepositoryError> {
+        let mut conn = self
+            .store
+            .lock_for_adapter()
+            .map_err(|error| ConnectionRepositoryError::BackendUnavailable(error.to_string()))?;
+        let tx = conn.transaction().map_err(backend)?;
+        self.save_catalog_in(&tx, organization_id, config)?;
+        tx.commit().map_err(backend)
+    }
+
+    /// Write the executable catalog and sealed material inside an existing
+    /// aggregate transaction. Returns the same opaque reference for the profile.
+    pub(crate) fn save_catalog_in(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        organization_id: &str,
+        config: ConnectionConfig,
+    ) -> Result<Option<datazen::shared::id::SecretRef>, ConnectionRepositoryError> {
         let connection_id = config.id.clone();
         // 表单词汇 → 值树；摘走敏感子树后剩余投影才是可落库形状。
         let mut value = serde_json::to_value(&config).map_err(|error| {
@@ -252,30 +269,26 @@ impl ServerConnections {
                 ))
             })?;
             self.vault
-                .sync_store_material(organization_id, &secret_ref, &material)
+                .store_material_in(tx, organization_id, &secret_ref, &material)
                 .map_err(|error| {
                     ConnectionRepositoryError::BackendUnavailable(error.to_string())
                 })?;
-            Some(secret_ref.as_str().to_string())
+            Some(secret_ref)
         } else {
             None
         };
 
-        let mut conn = self
-            .store
-            .lock_for_adapter()
-            .map_err(|error| ConnectionRepositoryError::BackendUnavailable(error.to_string()))?;
-        let tx = conn.transaction().map_err(backend)?;
         // 旧行的 secret_ref：换新/清空时清掉孤儿材料。
         let old_ref: Option<String> = tx
             .query_row(
                 "SELECT secret_ref FROM connection_catalog
                  WHERE organization_id = ?1 AND connection_id = ?2",
                 params![organization_id, connection_id],
-                |row| row.get(0),
+                |row| row.get::<_, Option<String>>(0),
             )
             .optional()
-            .map_err(backend)?;
+            .map_err(backend)?
+            .flatten();
         let at = now_string();
         tx.execute(
             "INSERT INTO connection_catalog
@@ -299,26 +312,23 @@ impl ServerConnections {
                 config.name,
                 group_name,
                 tunnel_id,
-                secret_ref,
+                secret_ref.as_ref().map(|reference| reference.as_str()),
                 config_json,
                 at,
             ],
         )
         .map_err(backend)?;
         let stale_ref = old_ref.filter(|referenced| {
-            !referenced.is_empty() && Some(referenced.as_str()) != secret_ref.as_deref()
+            !referenced.is_empty()
+                && Some(referenced.as_str())
+                    != secret_ref.as_ref().map(|reference| reference.as_str())
         });
-        tx.commit().map_err(backend)?;
-        drop(conn);
-        // 锁外清孤儿材料（vault 与本仓储共锁同一把连接）。
         if let Some(old_ref) = stale_ref {
-            self.vault
-                .sync_purge(organization_id, &ref_of(&old_ref))
-                .map_err(|error| {
-                    ConnectionRepositoryError::BackendUnavailable(error.to_string())
-                })?;
+            ServerSecretVault::purge_in(tx, organization_id, &ref_of(&old_ref)).map_err(
+                |error| ConnectionRepositoryError::BackendUnavailable(error.to_string()),
+            )?;
         }
-        Ok(())
+        Ok(secret_ref)
     }
 
     fn sync_delete(
