@@ -230,7 +230,7 @@ async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
     manual.context = request.context.clone();
     let native = read_native_table_page_with_plan(
         &driver,
-        request,
+        &request,
         Counter::ZERO,
         context(),
         &runner,
@@ -294,7 +294,7 @@ async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
         .unwrap();
     let changed = read_native_table_page_with_plan(
         &driver,
-        refreshed,
+        &refreshed,
         Counter::ZERO,
         context(),
         &runner,
@@ -319,7 +319,7 @@ async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
     assert!(
         read_native_table_page_with_plan(
             &driver,
-            removed,
+            &removed,
             Counter::ZERO,
             context(),
             &runner,

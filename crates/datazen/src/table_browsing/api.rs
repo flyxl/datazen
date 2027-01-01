@@ -854,7 +854,7 @@ pub async fn read_native_table_page(
 ) -> Result<TableDataResult, TableReadError> {
     read_native_table_page_with_plan(
         driver,
-        request,
+        &request,
         revision,
         context,
         runner,
@@ -867,9 +867,10 @@ pub async fn read_native_table_page(
 
 /// Optionally retain the plan assembled for this very native page read.
 /// Opening a UI preview subsequently performs no metadata or query work.
+/// The caller can move the accepted request into its export receipt after the read.
 pub async fn read_native_table_page_with_plan(
     driver: &dyn DatabaseDriver,
-    request: TableReadRequest,
+    request: &TableReadRequest,
     revision: Counter,
     context: RequestContext,
     runner: &dyn TargetCommandRunner,
@@ -914,7 +915,7 @@ pub async fn read_native_table_page_with_plan(
         database,
         request.context.schema.as_deref(),
         &request.context.table,
-        ReadQueryShape::for_page(&request, native_default_order, raw_where),
+        ReadQueryShape::for_page(request, native_default_order, raw_where),
     )?;
     // Every statement qualifies its bare relation against the same target (F7).
     let target = SqlTarget::new(Some(database), request.context.schema.as_deref());

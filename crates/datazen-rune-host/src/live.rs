@@ -3527,12 +3527,9 @@ async fn read_table(
         require_keyset: None,
         cursor_depth: None,
     };
-    let export_context = request.context.clone();
-    let export_filters = request.filters.clone();
-    let export_sorts = request.sorts.clone();
     let read = read_native_table_page_with_plan(
         driver.as_ref(),
-        request,
+        &request,
         binding.revision,
         context,
         runner,
@@ -3566,7 +3563,7 @@ async fn read_table(
         .map(|column| column.name.clone())
         .collect::<Vec<_>>();
     let owner = datazen_ui_api::native_grid_export::Page {
-        connection: export_context.connection_id.clone(),
+        connection: request.context.connection_id.clone(),
         session: session_generation,
         generation,
         table: table.to_owned(),
@@ -3610,9 +3607,9 @@ async fn read_table(
     *export_receipt = Some(grid_export::Receipt {
         owner,
         admission,
-        context: export_context,
-        filters: export_filters,
-        sorts: export_sorts,
+        context: request.context,
+        filters: request.filters,
+        sorts: request.sorts,
         order: default_order,
         headers: columns.clone(),
         primary_key: primary_key.first().cloned(),
