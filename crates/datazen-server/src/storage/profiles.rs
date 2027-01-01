@@ -27,7 +27,7 @@ use datazen::shared::id::{
     NetworkRouteRevision, OrganizationId, SecretRef, Timestamp,
 };
 
-use super::AdminStore;
+use super::{AdminStore, ServerConnections};
 
 /// 敏感词标记：出现在 `public_options` 键里即拒绝（与桌面 `DesktopProfiles`
 /// 同一份词表——公开选项不得夹带凭据，凭据只走 `credentials` → `SecretRef`）。
@@ -50,12 +50,26 @@ const PROFILE_COLUMNS: &str = "organization_id, connection_id, name, driver_id, 
 #[derive(Clone)]
 pub struct ServerProfiles {
     store: Arc<AdminStore>,
+    runtime_catalog: Option<Arc<ServerConnections>>,
 }
 
 impl ServerProfiles {
     /// 在已迁移的管理库上构造。调用方负责先跑 `AdminStore::migrate`。
     pub fn new(store: Arc<AdminStore>) -> Self {
-        Self { store }
+        Self {
+            store,
+            runtime_catalog: None,
+        }
+    }
+
+    /// Production writes the authorization projection and runtime catalog as
+    /// one aggregate. The metadata-only constructor remains for legacy seed
+    /// fixtures that explicitly populate their separately supplied catalog.
+    pub fn with_runtime_catalog(store: Arc<AdminStore>, catalog: Arc<ServerConnections>) -> Self {
+        Self {
+            store,
+            runtime_catalog: Some(catalog),
+        }
     }
 
     fn backend(source: impl std::fmt::Display) -> PortError {
@@ -134,10 +148,11 @@ impl ServerProfiles {
         Self::reject_sensitive_options(&draft.public_options)?;
         let creation_key = format!("{principal_id}:{}", idem.as_str());
 
-        let conn = lock(&self.store)?;
+        let mut conn = lock(&self.store)?;
+        let tx = conn.transaction().map_err(Self::backend)?;
 
         // 幂等重放：同键返回既有行（与桌面 platform_creation 同语义）。
-        let replayed: Option<String> = conn
+        let replayed: Option<String> = tx
             .query_row(
                 "SELECT connection_id FROM connection_profile
                  WHERE organization_id = ?1 AND creation_key = ?2",
@@ -147,7 +162,18 @@ impl ServerProfiles {
             .optional()
             .map_err(Self::backend)?;
         if let Some(existing) = replayed {
-            return conn
+            if self.runtime_catalog.is_some() {
+                let usable: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM connection_catalog WHERE organization_id=?1 AND connection_id=?2)",
+                    params![organization_id, existing], |row| row.get(0),
+                ).map_err(Self::backend)?;
+                if !usable {
+                    return Err(PortError::BackendUnavailable(
+                        "previous creation has no executable catalog".into(),
+                    ));
+                }
+            }
+            return tx
                 .query_row(
                     &format!(
                         "SELECT {PROFILE_COLUMNS} FROM connection_profile
@@ -165,14 +191,30 @@ impl ServerProfiles {
             .map_err(|_| PortError::BackendUnavailable("namespace serialization failed".into()))?;
         let options_json = serde_json::to_string(&draft.public_options)
             .map_err(|_| PortError::BackendUnavailable("options serialization failed".into()))?;
-        // 凭据明文不落库：行里只有 SecretRef 引用（解析归 WR-D4）。
-        let secret_ref = if draft.has_credentials() {
+        // The runtime form and original vault are written before the profile
+        // receipt, in this same transaction. Failure rolls back all three.
+        let secret_ref = if let Some(catalog) = &self.runtime_catalog {
+            let config = datazen::connection::application::network_profile::direct_network_config(
+                &draft,
+                connection_id.clone(),
+            )
+            .map_err(|_| {
+                PortError::BackendUnavailable("invalid executable connection draft".into())
+            })?;
+            catalog
+                .save_catalog_in(&tx, organization_id, config)
+                .map_err(|_| {
+                    PortError::BackendUnavailable("could not persist executable connection".into())
+                })?
+                .map(|reference| reference.as_str().to_owned())
+        } else if draft.has_credentials() {
+            // Legacy metadata-only seed path, not the production HTTP writer.
             Some(format!("server-credential:{connection_id}:1"))
         } else {
             None
         };
 
-        conn.execute(
+        tx.execute(
             "INSERT INTO connection_profile (
                organization_id, connection_id, name, driver_id, config_revision,
                credential_revision, network_route_revision, initial_namespace_json,
@@ -193,15 +235,18 @@ impl ServerProfiles {
         )
         .map_err(Self::backend)?;
 
-        conn.query_row(
-            &format!(
-                "SELECT {PROFILE_COLUMNS} FROM connection_profile
+        let created = tx
+            .query_row(
+                &format!(
+                    "SELECT {PROFILE_COLUMNS} FROM connection_profile
                  WHERE organization_id = ?1 AND connection_id = ?2"
-            ),
-            params![organization_id, connection_id],
-            record_from_row,
-        )
-        .map_err(Self::backend)
+                ),
+                params![organization_id, connection_id],
+                record_from_row,
+            )
+            .map_err(Self::backend)?;
+        tx.commit().map_err(Self::backend)?;
+        Ok(created)
     }
 
     fn sync_compare_and_set(
@@ -215,10 +260,22 @@ impl ServerProfiles {
             Self::reject_sensitive_options(options)?;
         }
         let touches_credentials = patch.touches_credentials();
+        // Never report a runtime configuration change until its complete
+        // executable projection (including credential-scope checks) is wired.
+        if self.runtime_catalog.is_some()
+            && (touches_credentials
+                || patch.initial_namespace.is_some()
+                || patch.public_options.is_some())
+        {
+            return Err(PortError::BackendUnavailable(
+                "runtime profile reconfiguration is not yet supported".into(),
+            ));
+        }
 
-        let conn = lock(&self.store)?;
+        let mut conn = lock(&self.store)?;
+        let tx = conn.transaction().map_err(Self::backend)?;
 
-        let existing = conn
+        let existing = tx
             .query_row(
                 "SELECT config_revision, credential_revision, initial_namespace_json,
                         driver_options_json, secret_ref
@@ -275,7 +332,7 @@ impl ServerProfiles {
         let new_config_revision = Self::next_revision(config_revision as u64)?;
         let at = Self::now();
 
-        let updated = conn
+        let updated = tx
             .execute(
                 "UPDATE connection_profile SET
                    name = COALESCE(?3, name),
@@ -308,15 +365,30 @@ impl ServerProfiles {
             });
         }
 
-        conn.query_row(
-            &format!(
-                "SELECT {PROFILE_COLUMNS} FROM connection_profile
+        if let (Some(_), Some(name)) = (&self.runtime_catalog, &patch.name) {
+            let updated = tx.execute(
+                "UPDATE connection_catalog SET name=?3, config_json=json_set(config_json, '$.name', ?3), updated_at=?4
+                 WHERE organization_id=?1 AND connection_id=?2",
+                params![organization_id, id, name, at],
+            ).map_err(Self::backend)?;
+            if updated != 1 {
+                return Err(PortError::BackendUnavailable(
+                    "no executable connection to rename".into(),
+                ));
+            }
+        }
+        let result = tx
+            .query_row(
+                &format!(
+                    "SELECT {PROFILE_COLUMNS} FROM connection_profile
                  WHERE organization_id = ?1 AND connection_id = ?2"
-            ),
-            params![organization_id, id],
-            record_from_row,
-        )
-        .map_err(Self::backend)
+                ),
+                params![organization_id, id],
+                record_from_row,
+            )
+            .map_err(Self::backend)?;
+        tx.commit().map_err(Self::backend)?;
+        Ok(result)
     }
 
     fn sync_disable(&self, organization_id: &str, id: &str) -> Result<ProfileRecord, PortError> {

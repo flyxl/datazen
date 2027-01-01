@@ -300,7 +300,10 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         store.clone(),
         vault.clone(),
     ));
-    let profiles_repo = std::sync::Arc::new(crate::storage::ServerProfiles::new(store.clone()));
+    let profiles_repo = std::sync::Arc::new(crate::storage::ServerProfiles::with_runtime_catalog(
+        store.clone(),
+        connections_repo.clone(),
+    ));
     // 出站白名单：config 注入（空表 = 全拒，fail-closed）。
     let network = std::sync::Arc::new(
         crate::execution::network_provider::ServerNetworkProvider::new(
@@ -705,6 +708,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
             crate::http::domains::connections::ConnectionsState {
                 profiles: profiles_repo.clone(),
                 issuer: issuer.clone(),
+                registry: driver_registry.clone(),
             },
         ),
         crate::http::domains::sessions::sessions_router(

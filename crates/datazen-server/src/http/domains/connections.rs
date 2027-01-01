@@ -66,6 +66,8 @@ pub struct ConnectionsState {
     /// 幂等令牌签发/校验面——与 `router.rs` `DomainState.issuer` **同一
     /// 实例**（`handler_issue_token` 签出的令牌在这里核验）。
     pub issuer: Arc<dyn SubmissionTokenIssuer>,
+    /// The same linked registry that executes the provisioned profile.
+    pub registry: Arc<datazen::execution::runtime::driver_registry::DriverRegistry>,
 }
 
 /// connections 域 Router 片段。主线把它 merge 进 `build_router_with_auth`
@@ -239,8 +241,28 @@ async fn handler_create_connection(
     // 反序列化处被忽略（信封与载荷同体，§6.3 的 `& SubmitRequest` 形状）。
     let draft: ProfileDraft = match serde_json::from_value(body) {
         Ok(draft) => draft,
-        Err(source) => return invalid_argument(format!("draft: {source}")),
+        Err(_) => return invalid_argument("Invalid profile draft."),
     };
+    if let Err(error) =
+        datazen::connection::application::network_profile::validate_direct_network_draft(&draft)
+    {
+        return api_error_response(error);
+    }
+    let driver = state.registry.get(&draft.driver_id).await;
+    if !driver.is_some_and(|driver| {
+        !driver.database_names_location()
+            && (driver.default_host().is_some() || driver.default_port().is_some())
+    }) || state
+        .registry
+        .resource_provider(&draft.driver_id)
+        .await
+        .is_err()
+    {
+        return api_error_response(ApiError::new(
+            ApiErrorCode::CapabilityUnsupported,
+            "This deployment does not offer direct network provisioning for this driver.",
+        ));
+    }
     match state
         .profiles
         .create(&identity.ctx, draft, &verified.idempotency_key)
@@ -317,10 +339,19 @@ async fn update(
     let patch: ProfilePatch = match body.get("patch").cloned() {
         Some(patch) => match serde_json::from_value(patch) {
             Ok(patch) => patch,
-            Err(source) => return invalid_argument(format!("patch: {source}")),
+            Err(_) => return invalid_argument("Invalid profile patch."),
         },
         None => return invalid_argument("patch is required."),
     };
+    if patch.credentials.is_some()
+        || patch.initial_namespace.is_some()
+        || patch.public_options.is_some()
+    {
+        return api_error_response(ApiError::new(
+            ApiErrorCode::CapabilityUnsupported,
+            "Runtime target and credential changes are not yet supported by this form.",
+        ));
+    }
     match state
         .profiles
         .compare_and_set(&ctx, connection_id, ConfigRevision::new(expected), patch)

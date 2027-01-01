@@ -340,3 +340,141 @@ async fn unknown_profile_reads_are_none_not_errors() {
         other => panic!("expected NotFound, got {other:?}"),
     }
 }
+
+fn production_profile_store(
+    store: &Arc<AdminStore>,
+) -> (ServerProfiles, Arc<super::ServerConnections>) {
+    let vault = Arc::new(
+        crate::execution::secret_provider::ServerSecretVault::new(
+            store.clone(),
+            b"local-profile-fixture-key".to_vec(),
+        )
+        .expect("vault"),
+    );
+    let catalog = Arc::new(super::ServerConnections::new(store.clone(), vault));
+    (
+        ServerProfiles::with_runtime_catalog(store.clone(), catalog.clone()),
+        catalog,
+    )
+}
+
+fn executable_draft() -> ProfileDraft {
+    let mut input = ProfileDraft::new("Executable fixture", "postgresql")
+        .with_initial_namespace(datazen::connection::NamespaceTarget::database("fixture"))
+        .with_public_option("host", serde_json::json!("127.0.0.1"))
+        .with_public_option("port", serde_json::json!(5432))
+        .with_public_option("username", serde_json::json!("fixture"));
+    input.credentials = Some([("password".into(), "synthetic-only".into())].into());
+    input
+}
+
+#[tokio::test]
+async fn provisioned_profile_and_catalog_share_one_id_secret_and_idempotent_receipt() {
+    use datazen::connection::{
+        ConnectionRepository as _, ConnectionScope, ProfilePatch, ProfileView,
+    };
+    use datazen::shared::id::ConfigRevision;
+    let store = migrated_store();
+    let (profiles, catalog) = production_profile_store(&store);
+    let context = ctx("org-a", "user-1");
+    let idem = IdempotencyKey::new("create-once");
+    let profile = profiles
+        .create(&context, executable_draft(), &idem)
+        .await
+        .expect("created");
+    let replay = profiles
+        .create(&context, executable_draft(), &idem)
+        .await
+        .expect("replayed");
+    assert_eq!(replay.connection_id, profile.connection_id);
+    assert!(profile.credential_configured());
+    assert!(!serde_json::to_string(&ProfileView::from_record(&profile))
+        .expect("public view")
+        .contains("synthetic-only"));
+    let scope = ConnectionScope::new("org-a");
+    let id = profile.connection_id.as_str();
+    let config = catalog
+        .get(&scope, id)
+        .await
+        .expect("get")
+        .expect("runtime catalog");
+    assert_eq!(config.password.as_deref(), Some("synthetic-only"));
+    assert_eq!(config.database.as_deref(), Some("fixture"));
+    assert_eq!(config.port, Some(5432));
+    assert!(catalog
+        .get(&ConnectionScope::new("org-b"), id)
+        .await
+        .expect("scope")
+        .is_none());
+    {
+        let conn = store.lock_for_adapter().expect("conn");
+        let rows: (String, String, String, i64) = conn.query_row(
+            "SELECT p.secret_ref,c.secret_ref,c.config_json,(SELECT COUNT(*) FROM stored_secret_version) FROM connection_profile p JOIN connection_catalog c ON p.organization_id=c.organization_id AND p.connection_id=c.connection_id WHERE p.connection_id=?1",
+            [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+        ).expect("one aggregate");
+        assert_eq!(rows.0, rows.1);
+        assert!(!rows.2.contains("synthetic-only"));
+        assert_eq!(rows.3, 1, "replay must not rewrite vault");
+    }
+    let patch = ProfilePatch {
+        name: Some("New name".into()),
+        ..Default::default()
+    };
+    let renamed = profiles
+        .compare_and_set(
+            &context,
+            profile.connection_id.clone(),
+            profile.config_revision.clone(),
+            patch.clone(),
+        )
+        .await
+        .expect("rename");
+    assert_eq!(renamed.config_revision.counter().get(), 2);
+    assert_eq!(renamed.credential_revision, profile.credential_revision);
+    assert!(profiles
+        .compare_and_set(
+            &context,
+            profile.connection_id.clone(),
+            ConfigRevision::new(1),
+            patch
+        )
+        .await
+        .is_err());
+    let got = catalog
+        .get(&scope, id)
+        .await
+        .expect("get")
+        .expect("renamed runtime");
+    assert_eq!(got.name, "New name");
+    assert_eq!(got.password.as_deref(), Some("synthetic-only"));
+}
+
+#[tokio::test]
+async fn rejection_of_profile_insert_does_not_leave_catalog_or_secret_rows() {
+    let store = migrated_store();
+    let (profiles, _catalog) = production_profile_store(&store);
+    {
+        let conn = store.lock_for_adapter().expect("conn");
+        conn.execute_batch("CREATE TRIGGER reject_profile BEFORE INSERT ON connection_profile BEGIN SELECT RAISE(ABORT, 'fixture reject'); END;").expect("trigger");
+    }
+    assert!(profiles
+        .create(
+            &ctx("org-a", "user-1"),
+            executable_draft(),
+            &IdempotencyKey::new("failed-create")
+        )
+        .await
+        .is_err());
+    let conn = store.lock_for_adapter().expect("conn");
+    for name in [
+        "connection_profile",
+        "connection_catalog",
+        "stored_secret",
+        "stored_secret_version",
+    ] {
+        let count: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {name}"), [], |r| r.get(0))
+            .expect("count");
+        assert_eq!(count, 0, "all aggregate writes must roll back");
+    }
+}
