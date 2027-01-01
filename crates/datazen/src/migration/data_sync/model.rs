@@ -375,67 +375,30 @@ impl TableResult {
         reason: impl Into<String>,
     ) -> Self {
         Self {
-            source_table: source_table.into(),
-            target_table: target_table.into(),
             status: TableMappingStatus::Incompatible,
             incompatible_reason: Some(reason.into()),
-            rows: Vec::new(),
-            warnings: Vec::new(),
-            columns: Vec::new(),
-            column_types: Vec::new(),
-            primary_keys: Vec::new(),
-            unchanged_count: 0,
-            source_filter: None,
+            ..Self::matched(source_table, target_table, Vec::new())
         }
     }
 
     pub fn disabled(source_table: impl Into<String>, target_table: impl Into<String>) -> Self {
         Self {
-            source_table: source_table.into(),
-            target_table: target_table.into(),
             status: TableMappingStatus::Disabled,
-            incompatible_reason: None,
-            rows: Vec::new(),
-            warnings: Vec::new(),
-            columns: Vec::new(),
-            column_types: Vec::new(),
-            primary_keys: Vec::new(),
-            unchanged_count: 0,
-            source_filter: None,
+            ..Self::matched(source_table, target_table, Vec::new())
         }
     }
 
     pub fn unmapped_source(source_table: impl Into<String>) -> Self {
-        let name = source_table.into();
         Self {
-            source_table: name,
-            target_table: String::new(),
             status: TableMappingStatus::UnmappedSource,
-            incompatible_reason: None,
-            rows: Vec::new(),
-            warnings: Vec::new(),
-            columns: Vec::new(),
-            column_types: Vec::new(),
-            primary_keys: Vec::new(),
-            unchanged_count: 0,
-            source_filter: None,
+            ..Self::matched(source_table, "", Vec::new())
         }
     }
 
     pub fn unmapped_target(target_table: impl Into<String>) -> Self {
-        let name = target_table.into();
         Self {
-            source_table: String::new(),
-            target_table: name,
             status: TableMappingStatus::UnmappedTarget,
-            incompatible_reason: None,
-            rows: Vec::new(),
-            warnings: Vec::new(),
-            columns: Vec::new(),
-            column_types: Vec::new(),
-            primary_keys: Vec::new(),
-            unchanged_count: 0,
-            source_filter: None,
+            ..Self::matched("", target_table, Vec::new())
         }
     }
 

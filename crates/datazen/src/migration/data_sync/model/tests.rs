@@ -302,3 +302,20 @@ fn all_mapping_statuses_keep_original_wire_and_discriminants() {
     }
     assert!(serde_json::from_str::<TableMappingStatus>("\"UNKNOWN\"").is_err());
 }
+
+#[test]
+fn all_non_matched_rows_keep_their_original_empty_result_contract() {
+    for (row, source, target, status, reason) in [
+        (TableResult::incompatible("s", "t", "why"), "s", "t", "INCOMPATIBLE", Some("why")),
+        (TableResult::disabled("s", "t"), "s", "t", "DISABLED", None),
+        (TableResult::unmapped_source("s"), "s", "", "UNMAPPED_SOURCE", None),
+        (TableResult::unmapped_target("t"), "", "t", "UNMAPPED_TARGET", None),
+    ] {
+        let actual = serde_json::to_value(&row).unwrap();
+        assert_eq!(actual, serde_json::json!({
+            "sourceTable": source, "targetTable": target, "status": status,
+            "incompatibleReason": reason, "columns": [], "columnTypes": [],
+            "primaryKeys": [], "unchangedCount": 0, "rows": [], "warnings": [],
+        }));
+    }
+}
