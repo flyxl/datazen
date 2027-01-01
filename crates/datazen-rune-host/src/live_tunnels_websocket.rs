@@ -1,6 +1,39 @@
 //! Redacted WebSocket editor and atomic saved relay updates.
 use super::*;
-use datazen_ui_api::{NativeWebSocketDefinition, WebSocketTunnelConfig};
+use datazen_driver_api::WebSocketTunnelConfig as CoreRelay;
+use datazen_ui_api::{NativeWebSocketDefinition, WebSocketMode, WebSocketTunnelConfig};
+
+// Only the editor's public DTO crosses this boundary. The original driver
+// config has already been validated; never relax the UI's closed mode decoder.
+fn redacted_relay(core: CoreRelay) -> Result<(WebSocketTunnelConfig, bool), Error> {
+    let CoreRelay {
+        enabled,
+        url,
+        auth_token,
+        headers: _,
+        connect_timeout_secs,
+        ping_interval_secs,
+        mode,
+    } = core;
+    let mode = match mode.as_str() {
+        "datazen_v1" => WebSocketMode::DatazenV1,
+        "raw_binary" => WebSocketMode::RawBinary,
+        // The previous UI serde decoder refused unknown and noncanonical case.
+        _ => return Err(Error::Unreadable),
+    };
+    Ok((
+        WebSocketTunnelConfig {
+            enabled,
+            url,
+            auth_token: None,
+            headers: None,
+            connect_timeout_secs: Some(connect_timeout_secs),
+            ping_interval_secs: Some(ping_interval_secs),
+            mode: Some(mode),
+        },
+        auth_token.is_some_and(|value| !value.is_empty()),
+    ))
+}
 
 impl NativeTunnelFile {
     pub(crate) fn websocket(&self, id: &str) -> Result<NativeWebSocketDefinition, Error> {
@@ -10,15 +43,7 @@ impl NativeTunnelFile {
             .find(|row| row.get("id").and_then(Value::as_str) == Some(id))
             .ok_or(Error::MissingOrUnsupported)?;
         let public = summary(row)?;
-        let mut relay = read_websocket(row)?;
-        let token_configured = relay
-            .auth_token
-            .take()
-            .is_some_and(|value| !value.is_empty());
-        relay.headers = None;
-        let relay =
-            serde_json::from_value(serde_json::to_value(relay).map_err(|_| Error::Unreadable)?)
-                .map_err(|_| Error::Unreadable)?;
+        let (relay, token_configured) = redacted_relay(read_websocket(row)?)?;
         Ok(NativeWebSocketDefinition {
             id: public.id,
             name: public.name,
@@ -47,8 +72,7 @@ impl NativeTunnelFile {
             return Err(Error::InvalidDefinition);
         }
         let value = serde_json::to_value(relay).map_err(|_| Error::InvalidDefinition)?;
-        let configured: datazen_driver_api::WebSocketTunnelConfig =
-            serde_json::from_value(value.clone()).map_err(|_| Error::InvalidDefinition)?;
+        let configured = CoreRelay::deserialize(&value).map_err(|_| Error::InvalidDefinition)?;
         datazen::tunnel::validate_websocket_config(&configured)
             .map_err(|_| Error::InvalidDefinition)?;
 

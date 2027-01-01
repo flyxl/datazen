@@ -579,7 +579,7 @@ fn read_websocket(row: &Value) -> Result<datazen_driver_api::WebSocketTunnelConf
     }
     let relay: datazen_driver_api::WebSocketTunnelConfig = row
         .get("websocket")
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .and_then(|value| datazen_driver_api::WebSocketTunnelConfig::deserialize(value).ok())
         .ok_or(Error::Unreadable)?;
     datazen::tunnel::validate_websocket_config(&relay).map_err(|_| Error::InvalidDefinition)?;
     Ok(relay)
