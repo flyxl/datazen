@@ -47,17 +47,12 @@ pub(super) fn sheet(
     } else {
         grid_header_height(grid, slot)
     };
-    let classic = slot != GridSlot::SyncPreview;
     // Measure the unpadded area, not the viewport inset by the bar itself.
     // Table Data follows the actual layout; fixed result grids keep their
     // existing height and only invalidate when the measured width changes.
-    let frame = classic
-        .then(|| {
-            rune::memo::layout_with(&scrollbars::area_key(&scroll_key), move |rect| {
-                [rect[2], fixed_height.unwrap_or(rect[3])]
-            })
-        })
-        .flatten();
+    let frame = rune::memo::layout_with(&scrollbars::area_key(&scroll_key), move |rect| {
+        [rect[2], fixed_height.unwrap_or(rect[3])]
+    });
     let query_empty = slot == GridSlot::Result && grid.rows == 0;
     let table_empty = slot == GridSlot::Table && grid.has_page() && grid.rows == 0;
     let body_h = if query_empty {
@@ -243,17 +238,13 @@ pub(super) fn sheet(
             }
         })
         .child(sheet);
-    if classic {
-        let k = crate::ui::kit::kit(paint.dark);
-        scrollbars::attach::<crate::AppState>(
-            viewport,
-            gutters,
-            well,
-            k.c.border_strong,
-            k.c.text_faint,
-            paint.auto_hide_scrollbars,
-        )
-    } else {
-        viewport
-    }
+    let k = crate::ui::kit::kit(paint.dark);
+    scrollbars::attach::<crate::AppState>(
+        viewport,
+        gutters,
+        well,
+        k.c.border_strong,
+        k.c.text_faint,
+        paint.auto_hide_scrollbars,
+    )
 }

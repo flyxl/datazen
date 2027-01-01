@@ -406,15 +406,15 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
             }),
         });
 
-    // Tools page, the search tab.
+    // An adapter with a live session but no migration port still supplies
+    // the genuine ValueSearch surface, never the memory migration tools.
     runtime.state.select(datazen_ui::types::Section::Tools);
     runtime.invalidate();
     runtime.frame(1.0);
-    let (x, y) = runtime.find("tool-search").expect("the search tab");
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
     assert!(runtime.find("value-search-tool").is_some());
+    assert!(runtime.find("migration-host-unavailable").is_some());
+    assert!(runtime.find("sync-tool").is_none());
+    assert!(runtime.find("transfer-tool").is_none());
 
     // No value: the honest refusal.
     let (x, y) = runtime.find("value-search-start").unwrap();

@@ -3,7 +3,7 @@
 use crate::components::ai::{AiChatPanelState, AiPendingDraft, AiWriteProposalHostState};
 use crate::data_grid::DataGrid;
 use crate::sql_editor::SqlEditor;
-use crate::types::{QuerySidebarPanel, Section, TableView, Tool};
+use crate::types::{QuerySidebarPanel, Section, TableView};
 use crate::views::workflow_page::{
     WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowListItem,
     WorkflowPanel, WorkflowSideTab, WorkflowStepOrder,
@@ -479,28 +479,7 @@ crate::state_macros::state_with_defaults! {
         pub backup_job: Option<u64>,
         pub backup_snapshot: Option<ProgressSnapshot>,
         pub backup_error: Option<String>,
-        /// The tools page's active tool.
-        pub tool: Tool = Tool::Sync,
-        /// The sync wizard: endpoints, tables, options, preview, run.
-        pub sync_step: u32,
-        pub sync_source: String = "local".into(),
-        pub sync_target: String = "replica".into(),
-        pub sync_tables: std::collections::BTreeSet<String>,
-        pub sync_options: [bool; 3] = [false, false, true],
-        pub sync_error: Option<String>,
-        /// The sync preview grid (read-only, the B8 sheet).
-        pub sync_preview_grid: Option<DataGrid>,
-        /// The sync run job and its last snapshot.
-        pub sync_job: Option<u64>,
-        pub sync_snapshot: Option<ProgressSnapshot>,
-        /// The compare tool's endpoints.
-        pub compare_source: String = "local".into(),
-        pub compare_target: String = "replica".into(),
-        /// The compare plan's apply job and its last snapshot.
-        pub compare_job: Option<u64>,
-        pub compare_snapshot: Option<ProgressSnapshot>,
-        pub compare_error: Option<String>,
-        /// The transfer tool's tables, pairing chips and the pairs themselves.
+        /// The host-backed migration wizard.
         pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) native_app_handle: Option<rune::AppHandle<AppState>>,
@@ -519,16 +498,6 @@ crate::state_macros::state_with_defaults! {
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) restore_window: Option<crate::app::native_backup_window::OpenWindow>,
         pub(crate) native_tools_backup_open: bool,
-        pub transfer_left: String = "customers".into(),
-        pub transfer_right: String = "orders".into(),
-        pub transfer_pair_left: String = "id".into(),
-        pub transfer_pair_right: String = "id".into(),
-        pub transfer_pairs: Vec<(String, String)>,
-        pub transfer_error: Option<String>,
-        /// The transfer's confirmation step and its job.
-        pub transfer_confirming: bool,
-        pub transfer_job: Option<u64>,
-        pub transfer_snapshot: Option<ProgressSnapshot>,
         /// The widget form's fields and its last rejected save.
         pub widget_title: TextEdit = TextEdit::new(String::new()),
         pub widget_query: TextEdit = TextEdit::new(String::new()),

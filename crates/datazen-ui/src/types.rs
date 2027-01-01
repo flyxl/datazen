@@ -73,16 +73,6 @@ impl Section {
     }
 }
 
-/// Which data tool the tools page shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tool {
-    #[default]
-    Sync,
-    Compare,
-    Transfer,
-    ValueSearch,
-}
-
 crate::state_macros::named_enum! {
     /// A3: the panel shown in the query workspace's sidebar.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -549,7 +549,6 @@ fn cell(
                 pending_text.is_none()
                     && grid.is_result_null(grid.original_row(row_index), col_index)
             }
-            GridSlot::SyncPreview => false,
         };
         let raw = pending_text.unwrap_or_else(|| grid.cell(row_index, col_index));
         let number_ink = if slot == GridSlot::Result {

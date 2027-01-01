@@ -94,7 +94,7 @@ pub use constants::{
     SIDEBAR_RAIL_WIDTH_KEY,
 };
 pub use state_def::AppState;
-pub use types::{Section, TableView, Tool};
+pub use types::{Section, TableView};
 // T049 (`@datazen/frontend/app` barrel): the shared-app launch surface,
 // kept apart from the light port/contract surface like the React barrel.
 #[cfg(not(target_arch = "wasm32"))]

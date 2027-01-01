@@ -40,16 +40,13 @@ const TABLE_SORT_MIN_LABEL: f32 = 36.0;
 pub enum GridSlot {
     Table,
     Result,
-    /// The sync wizard's preview: the same look and keys as a result page; the
-    /// tools page and the workspace never mount at once.
-    SyncPreview,
 }
 
 impl GridSlot {
     fn key(self, base: &str) -> String {
         match self {
             Self::Table => base.to_owned(),
-            Self::Result | Self::SyncPreview => format!("result-{base}"),
+            Self::Result => format!("result-{base}"),
         }
     }
 }
@@ -62,10 +59,6 @@ pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
             .grid
             .as_ref()
             .expect("the result grid is mounted"),
-        GridSlot::SyncPreview => state
-            .sync_preview_grid
-            .as_ref()
-            .expect("the sync preview grid is mounted"),
     }
 }
 
@@ -92,24 +85,16 @@ struct CellPaint {
 
 impl CellPaint {
     fn for_slot(state: &crate::AppState, slot: GridSlot, dark: bool) -> Self {
-        // Settings applies to the two user-facing data grids, not Sync's
-        // independent comparison preview.
-        let shared = slot != GridSlot::SyncPreview;
-        let row_height = match slot {
-            GridSlot::SyncPreview => ROW_H,
-            GridSlot::Table | GridSlot::Result => {
-                let base = if slot == GridSlot::Result {
-                    32
-                } else {
-                    ROW_H as i64
-                };
-                let density = state
-                    .desktop
-                    .read_native_grid_density()
-                    .unwrap_or(DEFAULT_GRID_DENSITY);
-                row_height_for_density(base, density) as f32
-            }
+        let base = if slot == GridSlot::Result {
+            32
+        } else {
+            ROW_H as i64
         };
+        let density = state
+            .desktop
+            .read_native_grid_density()
+            .unwrap_or(DEFAULT_GRID_DENSITY);
+        let row_height = row_height_for_density(base, density) as f32;
         // The host's currently opened profile, not a name from a row or
         // the fallback demo connection. Other drivers have their own type hints.
         let file_table = slot == GridSlot::Table && state.has_file_table_profile();
@@ -146,21 +131,18 @@ impl CellPaint {
             },
             table_viewport_width: None,
             time_display_current: slot == GridSlot::Table && state.time_display_paint_is_current(),
-            alternating_rows: !shared
-                || state
-                    .desktop
-                    .read_native_grid_alternating_rows()
-                    .unwrap_or(true),
-            show_row_numbers: !shared
-                || state
-                    .desktop
-                    .read_native_grid_row_numbers()
-                    .unwrap_or(DEFAULT_GRID_ROW_NUMBERS),
-            auto_hide_scrollbars: shared
-                && state
-                    .desktop
-                    .read_native_grid_auto_hide_scrollbar()
-                    .unwrap_or(DEFAULT_GRID_AUTO_HIDE_SCROLLBAR),
+            alternating_rows: state
+                .desktop
+                .read_native_grid_alternating_rows()
+                .unwrap_or(true),
+            show_row_numbers: state
+                .desktop
+                .read_native_grid_row_numbers()
+                .unwrap_or(DEFAULT_GRID_ROW_NUMBERS),
+            auto_hide_scrollbars: state
+                .desktop
+                .read_native_grid_auto_hide_scrollbar()
+                .unwrap_or(DEFAULT_GRID_AUTO_HIDE_SCROLLBAR),
             last_column_extra: 0.0,
             row_height,
         }
@@ -270,7 +252,6 @@ fn grid_column_type(grid: &DataGrid, slot: GridSlot, column: u32) -> Option<&str
         GridSlot::Result => grid
             .query_column_type(column)
             .filter(|ty| !ty.trim().eq_ignore_ascii_case("NULL")),
-        GridSlot::SyncPreview => None,
     }
 }
 

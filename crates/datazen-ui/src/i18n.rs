@@ -297,6 +297,10 @@ fn local_labels(key: &str) -> Option<Labels> {
         "query.nativeGotoLine.label" => ("跳转到行", "Go to line"),
         "query.nativeGotoLine.prompt" => ("跳转到行：", "Go to line:"),
         "query.nativeGotoLine.submit" => ("跳转", "go"),
+        "migration.hostUnavailable" => (
+            "当前宿主未提供数据库迁移能力。",
+            "Database migration is unavailable in this host.",
+        ),
         "runeWeb.toolTab.unavailable" => (
             "此工具已在独立的 Rune Web 标签页打开。当前 Web 宿主仅支持连接列表和只读查询；数据库迁移操作尚未接入。父标签页的会话不会传递到此标签页。",
             "This tool opened in an isolated Rune Web tab. The current Web host supports connection lists and read-only queries only; database migration operations are not connected. The parent tab's session is not shared with this tab.",

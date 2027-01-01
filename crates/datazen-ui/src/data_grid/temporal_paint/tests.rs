@@ -1293,7 +1293,6 @@ fn native_sqlite_time_display_stays_raw_off_pending_stale_and_mismatched() {
     }
     let mut state = fixture();
     assert!(current_receipt(&state, &state.grid, GridSlot::Result).is_none());
-    assert!(current_receipt(&state, &state.grid, GridSlot::SyncPreview).is_none());
     let fixture = state.grid.temporal_paint_fixture.take().unwrap();
     state.grid.load_page(&page(25).page);
     state.grid.temporal_paint_fixture = Some(fixture);

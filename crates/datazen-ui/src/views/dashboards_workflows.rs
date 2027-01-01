@@ -6,7 +6,7 @@ use crate::ui::prelude::*;
 use crate::icons::{ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
 use crate::state_def::{AppState, WidgetBarsState};
 use crate::types::Section;
-use datazen_ui_api::{DashboardWidget, MemoryWorkspace, WorkspaceApi};
+use datazen_ui_api::{DashboardWidget, WorkspaceApi};
 use rune::tok::{self, type_};
 use rune::Color;
 
@@ -766,15 +766,4 @@ pub fn workflow_yaml(name: &str, steps: &[String]) -> String {
         out.push_str(&format!("  - {step}\n"));
     }
     out
-}
-pub fn next_connection(workspace: &MemoryWorkspace, current: &str) -> String {
-    let ids: Vec<String> = workspace
-        .connections()
-        .iter()
-        .map(|profile| profile.id.clone())
-        .collect();
-    match ids.iter().position(|id| id == current) {
-        Some(index) => ids[(index + 1) % ids.len()].clone(),
-        None => ids.first().cloned().unwrap_or_else(|| current.to_owned()),
-    }
 }
