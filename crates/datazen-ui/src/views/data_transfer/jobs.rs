@@ -3,41 +3,11 @@ use crate::components::migration::{
     migration_job_verdict_panel::{
         CancelDisposition, CommitBoundary, MigrationJobVerdict, UncertaintyReason, VerdictSeverity,
     },
-    progress::{decimal, Progress},
+    progress::Progress,
 };
 use datazen_ui_api::JobState;
 
-/// The two runtime forms a progress bucket can arrive in. React types the
-/// bucket `Counter` (a decimal string on the wire — the Rust counter
-/// serializes with `collect_str`) but `readJobCounter` also accepts a JSON
-/// number, so the value keeps the forms distinct instead of stringifying up
-/// front.
-#[derive(Clone, Debug, PartialEq)]
-pub enum JobCounter {
-    /// A JSON number.
-    Number(f64),
-    /// A decimal string — the encoding Rust actually emits.
-    Text(String),
-}
-
-pub type JobProgress = Progress<JobCounter>;
-
-pub fn read_job_counter(value: Option<&JobCounter>) -> Option<u64> {
-    match value? {
-        JobCounter::Number(n) => (n.is_finite() && *n >= 0.0).then(|| n.trunc() as u64),
-        JobCounter::Text(text) => {
-            decimal(text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}'))
-        }
-    }
-}
-
-pub fn job_counter_or_zero(value: Option<&JobCounter>) -> u64 {
-    read_job_counter(value).unwrap_or(0)
-}
-
-pub fn progress_counts_text(progress: &JobProgress) -> String {
-    progress.counts(|value| job_counter_or_zero(value.as_ref()))
-}
+pub type JobProgress = Progress;
 
 /// React `isMigrationJobInFlight` (`lib/migrationJobVerdict.ts:151-153`):
 /// true while the Job is still queued or running.

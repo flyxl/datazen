@@ -1,6 +1,6 @@
 //! T148 independent audit (tester): fresh vectors the coder suite does not
 //! cover — the partial banner matrix, the empty-string hydration error,
-//! the `Number()` edge spellings (`+8`, `-0`), the NaN counter printing in
+//! exact native counters beyond 2^53 and absent versus zero in
 //! the mounted row, the raw wire-state label table, the row's
 //! justify-between geometry (order of the parts by x position), and the
 //! light theme.
@@ -9,9 +9,9 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
-    committed_result, durable_job_state_label, js_number, js_number_to_string,
+    committed_result, durable_job_state_label,
     DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DomainCounter,
-    DurableJobView, JobCounter, JobProgress, JobRecoveryVerdict, JobState,
+    DurableJobView, JobProgress, JobRecoveryVerdict, JobState,
 };
 
 fn env(dark: bool) -> Env {
@@ -29,7 +29,7 @@ fn details(job_id: &str, state: JobState, verdict: Option<JobRecoveryVerdict>) -
             state,
             cancel_requested: false,
             progress: JobProgress {
-                committed: Some(JobCounter::Text("3".to_owned())),
+                committed: Some(3),
                 ..JobProgress::default()
             },
         },
@@ -122,34 +122,53 @@ fn an_empty_hydration_error_string_is_falsy_and_renders_nothing() {
     );
 }
 
-// ---- Number() edge spellings ----
+// ---- exact typed receipt counts at the actual display boundary ----
 
 #[test]
-fn js_number_sign_spellings_parse() {
-    assert_eq!(js_number(&JobCounter::Text("+8".to_owned())), 8.0);
-    assert_eq!(js_number(&JobCounter::Text("-0".to_owned())), 0.0);
-    assert_eq!(js_number(&JobCounter::Text("  +0X1f  ".to_owned())), 31.0);
+fn large_domain_and_progress_counts_render_without_float_rounding() {
+    let precise = 9_007_199_254_740_993u64;
+    let mut domain = details("j-domain", JobState::Succeeded, None);
+    domain.domain_counters.push(DomainCounter { code: "committed".to_owned(), value: precise });
+    let mut progress = details("j-progress", JobState::Running, Some(JobRecoveryVerdict::PendingVerification));
+    progress.job.progress.committed = Some(u64::MAX);
+    assert_eq!(committed_result(&domain), Some(precise));
+    assert_eq!(committed_result(&progress), Some(u64::MAX));
+    for (w, h) in [(880.0, 600.0), (960.0, 640.0)] {
+        let rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
+            durable_jobs: vec![domain.clone(), progress.clone()],
+            ..Default::default()
+        }), (w, h));
+        for (id, expected) in [("j-domain", precise), ("j-progress", u64::MAX)] {
+            assert_eq!(text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
+                format!("{}: {expected}", t("migration.verdict.committedRows")));
+        }
+        let base = "data-sync-durable-job-j-progress";
+        let committed = rect_of(&rt, &format!("{base}-committed"));
+        let verify = rect_of(&rt, "data-sync-verify-recovery-j-progress");
+        let cancel = rect_of(&rt, "data-sync-cancel-job-j-progress");
+        assert!(committed[0] + committed[2] <= verify[0] + 0.5,
+            "exact count must not overlap the recovery button: {committed:?}, {verify:?}");
+        assert!(verify[0] + verify[2] <= cancel[0] + 0.5 && cancel[0] + cancel[2] <= w + 0.5,
+            "both actions remain visible: {verify:?}, {cancel:?}");
+    }
 }
 
 #[test]
-fn a_nan_counter_prints_nan_in_the_row() {
-    let d = DataSyncJobDetailsVm {
-        domain_counters: vec![DomainCounter {
-            code: "committed".to_owned(),
-            value: JobCounter::Text("n/a".to_owned()),
-        }],
-        ..details("j-nan", JobState::Succeeded, None)
-    };
-    assert!(committed_result(&d).is_nan());
-    let vm = DataSyncJobStatusPanelVm {
-        durable_jobs: vec![d],
-        ..DataSyncJobStatusPanelVm::default()
-    };
-    let rt = mount(Scene::with_vm(vm), (960.0, 640.0));
-    assert_eq!(
-        text_of(&rt, "data-sync-durable-job-j-nan-committed"),
-        format!("{}: NaN", t("migration.verdict.committedRows"))
-    );
+fn missing_committed_count_is_not_displayed_as_a_known_zero() {
+    let mut absent = details("j-absent", JobState::Queued, None);
+    absent.job.progress.committed = None;
+    let mut zero = details("j-zero", JobState::Succeeded, None);
+    zero.job.progress.committed = Some(0);
+    assert_eq!(committed_result(&absent), None);
+    assert_eq!(committed_result(&zero), Some(0));
+    let rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
+        durable_jobs: vec![absent, zero],
+        ..Default::default()
+    }), (960.0, 640.0));
+    for (id, expected) in [("j-absent", "—"), ("j-zero", "0")] {
+        assert_eq!(text_of(&rt, &format!("data-sync-durable-job-{id}-committed")),
+            format!("{}: {expected}", t("migration.verdict.committedRows")));
+    }
 }
 
 // ---- the raw wire-state label table ----
@@ -165,7 +184,7 @@ fn the_five_wire_states_print_verbatim_without_a_receipt() {
     ] {
         let d = details("j", state, None);
         assert_eq!(durable_job_state_label(&d), wire);
-        assert_eq!(js_number_to_string(committed_result(&d)), "3");
+        assert_eq!(committed_result(&d), Some(3));
     }
 }
 

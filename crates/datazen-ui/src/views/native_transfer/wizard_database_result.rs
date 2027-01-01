@@ -139,13 +139,7 @@ fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
     let progress = &applied.progress;
     VerdictPanelVm {
         verdict,
-        progress: Some(JobProgress {
-            read: Some(progress.read.to_string()),
-            converted: Some(progress.converted.to_string()),
-            attempted: Some(progress.attempted.to_string()),
-            committed: Some(progress.committed.to_string()),
-            unknown: Some(progress.unknown.to_string()),
-        }),
+        progress: Some(JobProgress::from(progress)),
         commit_boundaries,
         artifact_ids: Vec::new(),
         cancel_requested: applied.cancelled,
@@ -190,13 +184,7 @@ fn job_verdict_panel_vm(
     });
     VerdictPanelVm {
         verdict,
-        progress: Some(JobProgress {
-            read: Some(progress.read.to_string()),
-            converted: Some(progress.converted.to_string()),
-            attempted: Some(progress.attempted.to_string()),
-            committed: Some(progress.committed.to_string()),
-            unknown: Some(progress.unknown.to_string()),
-        }),
+        progress: Some(JobProgress::from(progress)),
         commit_boundaries,
         artifact_ids: job.artifact_ids.clone(),
         cancel_requested: job.cancel_requested,

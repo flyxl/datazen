@@ -178,20 +178,7 @@ pub struct MigrationJobVerdict {
     pub requires_reconcile: bool,
 }
 
-pub type JobProgress = super::progress::Progress<String>;
-
-pub fn read_job_counter(value: &Option<String>) -> Option<u64> {
-    super::progress::decimal(value.as_deref()?.trim())
-}
-
-/// Mirror of React `sumJobCounters`: `None` when *any* bucket is unreadable.
-pub fn sum_job_counters(values: &[Option<String>]) -> Option<u64> {
-    let mut total = 0u64;
-    for value in values {
-        total = total.checked_add(read_job_counter(value)?)?;
-    }
-    Some(total)
-}
+pub type JobProgress = super::progress::Progress;
 
 /// One React `CommitBoundary`. `evidence` is the proof that makes the boundary
 /// "verified"; an empty list is shown as unverified, never as committed.
@@ -326,7 +313,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             let counts = format!(
                 "{}: {}",
                 t("migration.progress.counts"),
-                progress.counts(|value| read_job_counter(value).unwrap_or(0)),
+                progress.counts(),
             );
             root = root.child(
                 k.base_text(counts, crate::ui::typography::BODY)
@@ -339,11 +326,12 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         let committed_rows = vm
             .progress
             .as_ref()
-            .and_then(|p| read_job_counter(&p.committed));
-        let rows_line = match committed_rows {
-            Some(count) => format!("{}: {}", t("migration.verdict.committedRows"), count),
-            None => format!("{}: ", t("migration.verdict.committedRows")),
-        };
+            .and_then(|progress| progress.committed);
+        let rows_line = format!(
+            "{}: {}",
+            t("migration.verdict.committedRows"),
+            super::progress::CounterLabel(committed_rows),
+        );
         root = root.child(
             k.base_text(rows_line, crate::ui::typography::BODY)
                 .key(format!("{prefix}-rows")),

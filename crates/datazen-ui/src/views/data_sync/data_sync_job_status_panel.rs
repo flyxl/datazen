@@ -56,18 +56,9 @@
 //!   scroll viewport.** React's `overflow-auto` is two-axes, but the list's
 //!   content can only grow vertically, so a y-only viewport is the same
 //!   rendered behaviour.
-//! * **`Number()` is mirrored, not `readJobCounter`.** React's inline
-//!   `Number(...)` conversions (the two committed readings) are loose: empty
-//!   strings become 0, hexadecimal and `Infinity` spellings parse, anything
-//!   else becomes `NaN`, which then prints as `NaN`. That is what
-//!   [`js_number`] implements. It is deliberately different from the strict
-//!   [`read_job_counter`] gate the migration verdict panel uses — the two
-//!   call sites have different React sources.
-//! * **Out of model for `Number(string)`:** JS accepts spellings Rust's
-//!   `str::parse::<f64>` rejects (`"5."`, `"0b101"`); the real wire counter
-//!   is always a plain decimal string, so those branches stay unreachable
-//!   and fall to `NaN`. `String(Number)` prints `Infinity` / `NaN`, which
-//!   [`js_number_to_string`] reproduces (Rust would print `inf`).
+//! * Receipt counters keep their exact native `u64` values; an absent count is
+//!   rendered as a dash, distinct from a confirmed zero. No JavaScript-number
+//!   conversion is needed in the native receipt path.
 //! * **A disabled button carries no press handler at all**, per the
 //!   `El::disabled` contract (same as T073): while the press stays off, the
 //!   guard is the disabled flag itself.
@@ -90,7 +81,8 @@ use std::rc::Rc;
 use crate::ui::prelude::*;
 use rune::ScrollSpec;
 
-use crate::views::{JobCounter, JobProgress, JobState};
+use crate::components::migration::progress::CounterLabel;
+use crate::views::{JobProgress, JobState};
 
 crate::state_macros::named_enum! {
     /// React `JobRecoveryVerdict` (`backend-client/types/jobs.ts:135-140`):
@@ -118,7 +110,7 @@ crate::state_macros::named_enum! {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DomainCounter {
     pub code: String,
-    pub value: JobCounter,
+    pub value: u64,
 }
 
 /// The fields of `JobView` this panel reads, plus the recovery verdict and
@@ -148,62 +140,6 @@ pub struct DurableJobView {
     pub progress: JobProgress,
 }
 
-/// JS `Number(value)` on the two runtime counter forms: the number branch
-/// is the value itself, the string branch trims JS whitespace, maps `''`
-/// to 0, accepts hexadecimal and `Infinity` spellings, and is `NaN` for
-/// anything else. This is the loose inline conversion of the React source,
-/// **not** the strict `readJobCounter` gate of `lib/migrationJobVerdict.ts`.
-pub fn js_number(value: &JobCounter) -> f64 {
-    match value {
-        JobCounter::Number(value) => *value,
-        JobCounter::Text(text) => js_number_of_text(text),
-    }
-}
-
-/// The string branch of [`js_number`].
-fn js_number_of_text(s: &str) -> f64 {
-    // JS `String.prototype.trim` (U+FEFF included, same set as
-    // `read_job_counter`).
-    let trimmed = s.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}');
-    if trimmed.is_empty() {
-        return 0.0;
-    }
-    // Hexadecimal literals: `0x…` and `+0x…` parse, `-0x…` does not.
-    let hex = trimmed
-        .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-        .or_else(|| trimmed.strip_prefix("+0x"))
-        .or_else(|| trimmed.strip_prefix("+0X"));
-    if let Some(hex) = hex {
-        if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return u64::from_str_radix(hex, 16)
-                .map(|v| v as f64)
-                .unwrap_or(f64::NAN);
-        }
-        return f64::NAN;
-    }
-    match trimmed {
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ => trimmed.parse::<f64>().unwrap_or(f64::NAN),
-    }
-}
-
-/// JS `String(number)`: `NaN` / `Infinity` / `-Infinity` print their JS
-/// spellings (Rust's `Display` for `f64` would print `NaN` / `inf` / `-inf`),
-/// everything else prints the same compact decimal.
-pub fn js_number_to_string(value: f64) -> String {
-    if value.is_nan() {
-        "NaN".to_owned()
-    } else if value == f64::INFINITY {
-        "Infinity".to_owned()
-    } else if value == f64::NEG_INFINITY {
-        "-Infinity".to_owned()
-    } else {
-        format!("{value}")
-    }
-}
-
 /// The per-row state label: the recovery verdict wins over the raw job
 /// state for the two verdicts React names, everything else (including no
 /// receipt) falls through to the wire state spelling.
@@ -217,26 +153,15 @@ pub fn durable_job_state_label(details: &DataSyncJobDetailsVm) -> String {
     }
 }
 
-/// The committed reading of one durable job: the first flattened domain
-/// counter with `code === 'committed'` wins; only a missing entry falls back
-/// to `Number(job.progress.committed)` — the `??` fires on `undefined`
-/// (no counter found) only, never to rescue a `NaN` the counter itself
-/// produced. A missing progress bucket is `Number(undefined)` = `NaN`,
-/// mirroring the Option this model carries.
-pub fn committed_result(details: &DataSyncJobDetailsVm) -> f64 {
-    let fallback = details
-        .job
-        .progress
-        .committed
-        .as_ref()
-        .map(js_number)
-        .unwrap_or(f64::NAN);
+/// The first committed domain counter wins; otherwise read the authoritative
+/// progress bucket. No receipt is distinct from a reported zero.
+pub fn committed_result(details: &DataSyncJobDetailsVm) -> Option<u64> {
     details
         .domain_counters
         .iter()
         .find(|counter| counter.code == "committed")
-        .map(|counter| js_number(&counter.value))
-        .unwrap_or(fallback)
+        .map(|counter| counter.value)
+        .or(details.job.progress.committed)
 }
 
 /// The controlled state of the panel. Fields mirror the React props one to
@@ -358,7 +283,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                     format!(
                         "{}: {}",
                         t("migration.verdict.committedRows"),
-                        js_number_to_string(committed_result(details))
+                        CounterLabel(committed_result(details))
                     ),
                     crate::ui::typography::SMALL,
                 )

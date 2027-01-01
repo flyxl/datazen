@@ -10,7 +10,7 @@
 use rune::{clipboard, col, row, Cx, El, Env, Runtime, Tx};
 
 use datazen_ui::components::migration::migration_job_verdict_panel::{
-    read_job_counter, sum_job_counters, CancelDisposition, CommitBoundary, JobProgress,
+    CancelDisposition, CommitBoundary, JobProgress,
     MigrationJobVerdict, MigrationJobVerdictPanel, PlanInfo, UncertaintyReason, VerdictPanelVm,
     VerdictSeverity,
 };
@@ -152,11 +152,11 @@ fn loaded_vm() -> VerdictPanelVm {
             requires_reconcile: true,
         },
         progress: Some(JobProgress {
-            read: Some("11".into()),
-            converted: Some("10".into()),
-            attempted: Some("9".into()),
-            committed: Some("8".into()),
-            unknown: Some("2".into()),
+            read: Some(11),
+            converted: Some(10),
+            attempted: Some(9),
+            committed: Some(8),
+            unknown: Some(2),
         }),
         commit_boundaries: vec![
             CommitBoundary {
@@ -342,42 +342,21 @@ fn cancel_dispositions_render_exact_keys_and_unknown_job_is_conditional() {
 }
 
 #[test]
-fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
-    // readJobCounter: decimal string only, safe integer, non-negative.
-    assert_eq!(read_job_counter(&Some("42".into())), Some(42));
-    assert_eq!(read_job_counter(&Some(" 7 ".into())), Some(7));
-    assert_eq!(read_job_counter(&None), None);
-    assert_eq!(read_job_counter(&Some("abc".into())), None);
-    assert_eq!(read_job_counter(&Some("-1".into())), None);
-    assert_eq!(
-        read_job_counter(&Some("9007199254740992".into())),
-        None,
-        "above Number.MAX_SAFE_INTEGER"
-    );
-    assert_eq!(
-        sum_job_counters(&[Some("6".into()), Some("7".into())]),
-        Some(13)
-    );
-    assert_eq!(
-        sum_job_counters(&[Some("bad".into()), Some("7".into())]),
-        None,
-        "one unreadable bucket fails the sum"
-    );
-
+fn exact_typed_row_counts_keep_order_and_distinguish_missing_from_zero() {
     let mut p = Probe::default();
     p.vm.progress = Some(JobProgress {
-        read: Some("3".into()),
-        converted: Some("4".into()),
-        attempted: Some("5".into()),
-        committed: Some("6".into()),
-        unknown: Some("7".into()),
+        read: Some(3),
+        converted: Some(4),
+        attempted: Some(5),
+        committed: Some(6),
+        unknown: Some(7),
     });
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert_eq!(
         element(&rt, &format!("{PREFIX}-progress")).text.as_deref(),
         Some(format!("{}: 3 / 4 / 5 / 6 / 7", t("migration.progress.counts")).as_str()),
-        "five buckets in React order with decimal-string values"
+        "five buckets in React order with exact native integers"
     );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
@@ -385,31 +364,29 @@ fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
         "only committed rows are confirmed"
     );
 
-    // Unreadable counters fall back to 0 on the progress line; an unreadable
-    // committed bucket leaves the rows count blank (React renders null).
+    // Missing evidence is distinct from a confirmed zero.
     let mut p = Probe::default();
     p.vm.progress = Some(JobProgress {
-        read: Some("oops".into()),
-        converted: Some("-2".into()),
+        read: Some(0),
+        converted: None,
         attempted: None,
-        committed: Some("bad".into()),
-        unknown: Some("7".into()),
+        committed: None,
+        unknown: Some(7),
     });
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert_eq!(
         element(&rt, &format!("{PREFIX}-progress")).text.as_deref(),
-        Some(format!("{}: 0 / 0 / 0 / 0 / 7", t("migration.progress.counts")).as_str()),
-        "invalid/absent buckets read as zero"
+        Some(format!("{}: 0 / — / — / — / 7", t("migration.progress.counts")).as_str()),
+        "only the known zero reads as zero"
     );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
-        Some(format!("{}: ", t("migration.verdict.committedRows")).as_str()),
-        "unreadable committed bucket leaves the count blank"
+        Some(format!("{}: —", t("migration.verdict.committedRows")).as_str()),
+        "missing committed bucket remains unknown"
     );
 
-    // Without a progress prop there is no progress line; React's
-    // readJobCounter(undefined) is null, so the count is blank.
+    // Without a receipt there is no progress line and the count is unknown.
     let mut rt = Runtime::new(Probe::default(), view, (960.0, 640.0), env());
     rt.frame(0.0);
     assert!(
@@ -418,9 +395,30 @@ fn counter_reader_and_row_counts_obey_the_react_wire_rules() {
     );
     assert_eq!(
         element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
-        Some(format!("{}: ", t("migration.verdict.committedRows")).as_str()),
-        "an absent committed counter renders a blank count, matching React"
+        Some(format!("{}: —", t("migration.verdict.committedRows")).as_str()),
+        "an absent committed counter stays unknown"
     );
+}
+
+#[test]
+fn verdict_panel_preserves_all_large_typed_counts_and_confirmed_rows() {
+    for (w, h) in [(880.0, 600.0), (960.0, 640.0)] {
+        let mut p = Probe::default();
+        p.vm.progress = Some(JobProgress {
+            read: Some(u64::MAX),
+            converted: Some(9_007_199_254_740_995),
+            attempted: Some(9_007_199_254_740_994),
+            committed: Some(9_007_199_254_740_993),
+            unknown: Some(0),
+        });
+        let mut rt = Runtime::new(p, view, (w, h), env());
+        rt.frame(0.0);
+        assert_eq!(element(&rt, &format!("{PREFIX}-progress")).text.as_deref(),
+            Some(format!("{}: 18446744073709551615 / 9007199254740995 / 9007199254740994 / 9007199254740993 / 0", t("migration.progress.counts")).as_str()));
+        assert_eq!(element(&rt, &format!("{PREFIX}-rows")).text.as_deref(),
+            Some(format!("{}: 9007199254740993", t("migration.verdict.committedRows")).as_str()));
+        assert_in_window(&rt, w, h, "exact counts");
+    }
 }
 
 #[test]

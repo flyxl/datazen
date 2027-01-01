@@ -242,11 +242,11 @@ fn long_unbroken_content_stays_inside_window_at_both_sizes_in_both_themes() {
                     ..Default::default()
                 },
                 progress: Some(JobProgress {
-                    read: Some("11".into()),
+                    read: Some(11),
                     converted: None,
-                    attempted: Some("9".into()),
-                    committed: Some("8".into()),
-                    unknown: Some("2".into()),
+                    attempted: Some(9),
+                    committed: Some(8),
+                    unknown: Some(2),
                 }),
                 commit_boundaries: vec![CommitBoundary {
                     stage_id: "stage".into(),

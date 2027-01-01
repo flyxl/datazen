@@ -1,7 +1,6 @@
 //! Sync edits preserve whitespace and the selected ordering of existing tuple bounds.
-use crate::components::migration::{
-    progress::decimal,
-    recordset::{self, BoundName, TransferRecordset, TransferRecordsetTupleBound},
+use crate::components::migration::recordset::{
+    self, BoundName, TransferRecordset, TransferRecordsetTupleBound,
 };
 
 pub fn default_order(primary_keys: &[String]) -> String {
@@ -131,6 +130,16 @@ pub fn set_tuple_component(
                 inclusive: current.is_none_or(|b| b.inclusive),
             });
     update_tuple(primary_keys, recordset, name, bound)
+}
+
+/// The legacy editable range limit is represented as f64; keep its exact integer bound.
+fn decimal(text: &str) -> Option<u64> {
+    const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let value = text.parse::<u64>().ok()?;
+    (value <= MAX_SAFE_INTEGER).then_some(value)
 }
 
 pub fn set_limit(recordset: Option<&TransferRecordset>, value: &str) -> (TransferRecordset, bool) {

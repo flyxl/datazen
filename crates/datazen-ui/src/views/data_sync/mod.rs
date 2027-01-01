@@ -16,7 +16,7 @@ pub use data_sync_compare_step::{
 };
 
 pub use data_sync_job_status_panel::{
-    committed_result, durable_job_state_label, js_number, js_number_to_string,
+    committed_result, durable_job_state_label,
     DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DomainCounter,
     DurableJobView, JobRecoveryVerdict,
 };

@@ -316,7 +316,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
         data_sync::{
             DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DurableJobView,
         },
-        JobCounter, JobProgress,
+        JobProgress,
     };
     let native = &state.native_transfer;
     if native.tool != super::NativeTool::SyncPreview {
@@ -339,7 +339,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
                 state: receipt.state,
                 cancel_requested: receipt.cancel_requested,
                 progress: JobProgress {
-                    committed: Some(JobCounter::Text(receipt.committed.to_string())),
+                    committed: Some(receipt.committed),
                     ..Default::default()
                 },
             },

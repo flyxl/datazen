@@ -11,8 +11,7 @@ pub mod transfer_mapping_view;
 pub use column_mapping_editor::{ColumnMappingEditor, ColumnMappingEditorState};
 pub use datazen_ui_api::JobState;
 pub use jobs::{
-    derive_migration_job_verdict, is_migration_job_in_flight, job_counter_or_zero,
-    progress_counts_text, read_job_counter, JobCounter, JobProgress, MigrationJobVerdictInput,
+    derive_migration_job_verdict, is_migration_job_in_flight, JobProgress, MigrationJobVerdictInput,
 };
 // the mapping editors (T023 shell + T336) are the production consumers
 pub use source_filter_editor::{

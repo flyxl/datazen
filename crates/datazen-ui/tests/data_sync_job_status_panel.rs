@@ -1,5 +1,5 @@
-//! T148: `windows/data-sync/DataSyncJobStatusPanel.tsx` port — the loose
-//! `Number()` semantics, the recovery-verdict label branches, the committed
+//! T148: `windows/data-sync/DataSyncJobStatusPanel.tsx` port — the exact
+//! native-counter semantics, the recovery-verdict label branches, the committed
 //! fallback chain, the conditional banners / history list, the button
 //! mounts + disabled logic + callbacks, and window-width geometry.
 
@@ -7,9 +7,9 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
-    committed_result, durable_job_state_label, js_number, js_number_to_string,
+    committed_result, durable_job_state_label,
     DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DomainCounter,
-    DurableJobView, JobCounter, JobProgress, JobRecoveryVerdict, JobState,
+    DurableJobView, JobProgress, JobRecoveryVerdict, JobState,
 };
 
 const PREFIX: &str = "data-sync";
@@ -22,9 +22,9 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn progress(committed: &str) -> JobProgress {
+fn progress(committed: u64) -> JobProgress {
     JobProgress {
-        committed: Some(JobCounter::Text(committed.to_owned())),
+        committed: Some(committed),
         ..JobProgress::default()
     }
 }
@@ -33,7 +33,7 @@ fn details(
     job_id: &str,
     state: JobState,
     verdict: Option<JobRecoveryVerdict>,
-    domain_committed: Option<&str>,
+    domain_committed: Option<u64>,
 ) -> DataSyncJobDetailsVm {
     DataSyncJobDetailsVm {
         job: DurableJobView {
@@ -41,14 +41,14 @@ fn details(
             kind: "dataSyncApply".to_owned(),
             state,
             cancel_requested: false,
-            progress: progress("7"),
+            progress: progress(7),
         },
         recovery_verdict: verdict,
         domain_counters: domain_committed
             .map(|value| {
                 vec![DomainCounter {
                     code: "committed".to_owned(),
-                    value: JobCounter::Text(value.to_owned()),
+                    value,
                 }]
             })
             .unwrap_or_default(),
@@ -148,75 +148,6 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
     );
 }
 
-// ---- pure helpers: the loose Number() semantics ----
-
-#[test]
-fn js_number_passes_numbers_through_without_truncation() {
-    // `Number(number)` is the identity — no `Math.trunc`, unlike
-    // `readJobCounter`.
-    assert_eq!(js_number(&JobCounter::Number(8.9)), 8.9);
-    assert_eq!(js_number(&JobCounter::Number(-3.0)), -3.0);
-    assert!(js_number(&JobCounter::Number(f64::NAN)).is_nan());
-    assert_eq!(js_number(&JobCounter::Number(9_007_199_254_740_993.0)), 9_007_199_254_740_993.0);
-}
-
-#[test]
-fn js_number_reads_decimal_strings() {
-    assert_eq!(js_number(&JobCounter::Text("42".to_owned())), 42.0);
-    assert_eq!(js_number(&JobCounter::Text("8.5".to_owned())), 8.5);
-    assert_eq!(js_number(&JobCounter::Text("1e3".to_owned())), 1000.0);
-    assert_eq!(
-        js_number(&JobCounter::Text("9007199254740993".to_owned())),
-        9_007_199_254_740_993.0,
-        "no safe-integer gate on the loose branch"
-    );
-}
-
-#[test]
-fn js_number_trims_js_whitespace_and_blanks_to_zero() {
-    assert_eq!(js_number(&JobCounter::Text("  8\t".to_owned())), 8.0);
-    assert_eq!(js_number(&JobCounter::Text("\u{FEFF}8".to_owned())), 8.0);
-    assert_eq!(js_number(&JobCounter::Text(String::new())), 0.0);
-    assert_eq!(js_number(&JobCounter::Text("  ".to_owned())), 0.0);
-}
-
-#[test]
-fn js_number_parses_hex_and_infinity_spellings_like_js() {
-    assert_eq!(js_number(&JobCounter::Text("0x10".to_owned())), 16.0);
-    assert_eq!(js_number(&JobCounter::Text("+0x1F".to_owned())), 31.0);
-    assert!(js_number(&JobCounter::Text("-0x10".to_owned())).is_nan());
-    assert!(js_number(&JobCounter::Text("0x".to_owned())).is_nan());
-    assert!(js_number(&JobCounter::Text("0xg".to_owned())).is_nan());
-    assert_eq!(
-        js_number(&JobCounter::Text("Infinity".to_owned())),
-        f64::INFINITY
-    );
-    assert_eq!(
-        js_number(&JobCounter::Text("+Infinity".to_owned())),
-        f64::INFINITY
-    );
-    assert_eq!(
-        js_number(&JobCounter::Text("-Infinity".to_owned())),
-        f64::NEG_INFINITY
-    );
-}
-
-#[test]
-fn js_number_is_nan_for_the_rest() {
-    assert!(js_number(&JobCounter::Text("abc".to_owned())).is_nan());
-    assert!(js_number(&JobCounter::Text("12,5".to_owned())).is_nan());
-}
-
-#[test]
-fn js_number_to_string_prints_the_js_spellings() {
-    assert_eq!(js_number_to_string(42.0), "42");
-    assert_eq!(js_number_to_string(8.5), "8.5");
-    assert_eq!(js_number_to_string(0.0), "0");
-    assert_eq!(js_number_to_string(f64::NAN), "NaN");
-    assert_eq!(js_number_to_string(f64::INFINITY), "Infinity");
-    assert_eq!(js_number_to_string(f64::NEG_INFINITY), "-Infinity");
-}
-
 #[test]
 fn recovery_verdict_round_trips_the_wire_spellings() {
     for verdict in [
@@ -266,44 +197,43 @@ fn state_label_falls_through_for_the_other_verdicts() {
 
 #[test]
 fn committed_prefers_the_domain_counter_over_the_progress_bucket() {
-    let d = details(JOB_ID, JobState::Succeeded, None, Some("42"));
-    assert_eq!(committed_result(&d), 42.0);
+    let d = details(JOB_ID, JobState::Succeeded, None, Some(42));
+    assert_eq!(committed_result(&d), Some(42));
 }
 
 #[test]
 fn committed_falls_back_to_the_progress_bucket_when_no_counter_matches() {
     let d = details(JOB_ID, JobState::Succeeded, None, None);
-    assert_eq!(committed_result(&d), 7.0);
+    assert_eq!(committed_result(&d), Some(7));
     // A counter with a different code is not a match.
     let d = DataSyncJobDetailsVm {
         domain_counters: vec![DomainCounter {
             code: "read".to_owned(),
-            value: JobCounter::Text("99".to_owned()),
+            value: 99,
         }],
         ..details(JOB_ID, JobState::Succeeded, None, None)
     };
-    assert_eq!(committed_result(&d), 7.0);
+    assert_eq!(committed_result(&d), Some(7));
 }
 
 #[test]
-fn committed_is_nan_when_both_readings_are_missing() {
+fn committed_is_absent_when_both_readings_are_missing() {
     let mut d = details(JOB_ID, JobState::Succeeded, None, None);
     d.job.progress.committed = None;
-    assert!(committed_result(&d).is_nan());
+    assert_eq!(committed_result(&d), None);
 }
 
 #[test]
-fn committed_keeps_a_nan_counter_reading_never_rescues_it() {
-    // `??` fires on undefined only: a counter that reads as NaN stays NaN
-    // even though the progress bucket holds a good number.
+fn committed_keeps_the_reported_zero_over_the_progress_bucket() {
+    // A confirmed zero domain count is not absent.
     let d = DataSyncJobDetailsVm {
         domain_counters: vec![DomainCounter {
             code: "committed".to_owned(),
-            value: JobCounter::Text("n/a".to_owned()),
+            value: 0,
         }],
         ..details(JOB_ID, JobState::Succeeded, None, None)
     };
-    assert!(committed_result(&d).is_nan());
+    assert_eq!(committed_result(&d), Some(0));
 }
 
 #[test]
@@ -312,16 +242,16 @@ fn committed_takes_the_first_matching_counter() {
         domain_counters: vec![
             DomainCounter {
                 code: "committed".to_owned(),
-                value: JobCounter::Text("10".to_owned()),
+                value: 10,
             },
             DomainCounter {
                 code: "committed".to_owned(),
-                value: JobCounter::Text("20".to_owned()),
+                value: 20,
             },
         ],
         ..details(JOB_ID, JobState::Succeeded, None, None)
     };
-    assert_eq!(committed_result(&d), 10.0);
+    assert_eq!(committed_result(&d), Some(10));
 }
 
 // ---- mounted rendering ----
@@ -378,7 +308,7 @@ fn history_mounts_only_with_durable_jobs_and_caps_at_five() {
 #[test]
 fn row_renders_kind_state_and_committed_count() {
     let vm = DataSyncJobStatusPanelVm {
-        durable_jobs: vec![details(JOB_ID, JobState::Succeeded, None, Some("42"))],
+        durable_jobs: vec![details(JOB_ID, JobState::Succeeded, None, Some(42))],
         ..DataSyncJobStatusPanelVm::default()
     };
     let rt = mount(Scene::with(vm), (960.0, 640.0));
@@ -451,7 +381,7 @@ fn cancel_button_mounts_only_while_queued_or_running() {
 #[test]
 fn verify_recovery_press_carries_the_whole_details() {
     let vm = DataSyncJobStatusPanelVm {
-        durable_jobs: vec![details(JOB_ID, JobState::Succeeded, Some(JobRecoveryVerdict::PendingVerification), Some("42"))],
+        durable_jobs: vec![details(JOB_ID, JobState::Succeeded, Some(JobRecoveryVerdict::PendingVerification), Some(42))],
         ..DataSyncJobStatusPanelVm::default()
     };
     let mut rt = mount(Scene::with(vm), (960.0, 640.0));
@@ -464,7 +394,7 @@ fn verify_recovery_press_carries_the_whole_details() {
     );
     assert_eq!(
         committed_result(&rt.state.verify[0]),
-        42.0,
+        Some(42),
         "the payload keeps the domain counters"
     );
 }
@@ -590,7 +520,7 @@ fn five_full_rows_fit_the_window_without_horizontal_overflow() {
                 &format!("job-{i}"),
                 JobState::Running,
                 Some(JobRecoveryVerdict::PendingVerification),
-                Some("123456"),
+                Some(123456),
             )
         })
         .collect();
