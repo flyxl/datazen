@@ -722,6 +722,12 @@ mod tests {
             ]
         );
         assert!(page.page.read_only.is_some() && page.bounded_offset);
+        assert!(!page.primitive_identity_proven);
+        // An untrusted wire claim cannot upgrade a read-only Web page into
+        // the Native driver's retained typed edit authority.
+        let claimed = payload.replace("\"columns\":", "\"primitiveIdentityProven\":true,\"columns\":");
+        let unproven = read(1).decode(&claimed).expect("otherwise valid wire page");
+        assert!(unproven.page.read_only.is_some() && !unproven.primitive_identity_proven);
         assert!(read(1)
             .decode(&payload.replace("[null]", "[null, true]"))
             .is_err());
