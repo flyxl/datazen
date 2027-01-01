@@ -70,11 +70,12 @@ pub use chart::{StepUi, StepUiChange};
 /// How many preview rows the table shows (React `rows.slice(0, 20)`).
 const PREVIEW_ROWS: usize = 20;
 
-type StepUiWrite<S> = Rc<dyn Fn(&mut S, usize, StepUiChange)>;
+type StepUiWrite<S> = Rc<dyn Fn(&mut S, usize, StepUiChange) -> bool>;
 
 /// The report owner supplies state for positions in that immutable report.
 pub struct StepUiSlots<S: 'static> {
     pub read: fn(&S, usize) -> Option<&StepUi>,
+    /// False for a retired or mismatched report, whose focus must not escape.
     pub change: StepUiWrite<S>,
 }
 
@@ -324,7 +325,9 @@ fn step_row<S: 'static>(
                 .key(ctx.step(index, "-time"))
                 .shrink(),
         )
-        .on_press(move |s: &mut S| change(s, index, StepUiChange::ToggleStep));
+        .on_press(move |s: &mut S| {
+            change(s, index, StepUiChange::ToggleStep);
+        });
 
     let mut wrapper = layout::full_column(ctx.step(index, ""))
         .shrink()
@@ -513,7 +516,9 @@ fn view_toggle<S: 'static>(
                 entry = entry.hover(k.c.hover);
             }
             let change = Rc::clone(&slots.change);
-            entry.on_press(move |s: &mut S| change(s, index, StepUiChange::ShowChart(chart)))
+            entry.on_press(move |s: &mut S| {
+                change(s, index, StepUiChange::ShowChart(chart));
+            })
         };
     row()
         .key(ctx.step(index, "-view-toggle"))

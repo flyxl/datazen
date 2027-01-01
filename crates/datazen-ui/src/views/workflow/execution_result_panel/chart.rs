@@ -4,7 +4,9 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use crate::components::chart::{
-    axis_configurator::AxisConfigurator, chart_canvas::ChartConfig, chart_view::ChartView,
+    axis_configurator::AxisConfigurator,
+    chart_canvas::ChartConfig,
+    chart_view::{ChartView, OVERLAY_KEY},
     renderers::NativeChartRenderers,
 };
 use crate::icons::ICON_ALERT_TRIANGLE;
@@ -26,7 +28,7 @@ pub struct StepUi {
     renderers: OnceCell<NativeChartRenderers>,
     split: bool,
     full_screen: bool,
-    axes_collapsed: bool,
+    axes_collapsed: Option<bool>,
     axis_open: Option<String>,
 }
 
@@ -53,7 +55,10 @@ impl StepUi {
                 self.full_screen = full;
                 self.axis_open = None;
             }
-            StepUiChange::AxesCollapsed(collapsed) => self.axes_collapsed = collapsed,
+            StepUiChange::AxesCollapsed(collapsed) => {
+                self.axes_collapsed = Some(collapsed);
+                self.axis_open = None;
+            }
             StepUiChange::AxisOpen(open) => self.axis_open = open,
         }
         if !self.expanded || !self.chart_mode {
@@ -117,9 +122,19 @@ pub(super) fn frame<S: 'static>(
         .renderers
         .get_or_init(NativeChartRenderers::default)
         .clone();
-    let dispatch = Rc::clone(&slots.change);
-    let change = move |state: &mut S, action| dispatch(state, index, action);
-    let axes_collapsed = ui.axes_collapsed;
+    let axis_change = Rc::clone(&slots.change);
+    let dispatch = Rc::clone(&axis_change);
+    let change = move |state: &mut S, action| {
+        dispatch(state, index, action);
+    };
+    // The shared 208pt axis panel leaves no drawable plot in the default
+    // sidebar. Only the inline history chart starts with its axes folded.
+    let axes_collapsed = ui.axes_collapsed.unwrap_or(!ui.full_screen);
+    let axis_scope = if ui.full_screen {
+        OVERLAY_KEY.to_owned()
+    } else {
+        ctx.step(index, "-chart")
+    };
     let axis_open = ui
         .axis_open
         .clone()
@@ -158,12 +173,22 @@ pub(super) fn frame<S: 'static>(
             move |s, _| change(s, StepUiChange::ShowChart(false))
         })
         .axis_configurator(move |slot| {
-            let collapsed = change.clone();
+            let axis_scope = axis_scope.clone();
+            let axis_change = Rc::clone(&axis_change);
             let open = change.clone();
             let mut axes =
                 AxisConfigurator::<S>::new(slot.fields, slot.config, recommendation.as_ref())
                     .collapsed(axes_collapsed)
-                    .on_collapsed(move |s, value| collapsed(s, StepUiChange::AxesCollapsed(value)))
+                    .on_collapsed_tx(move |s, value, tx| {
+                        if axis_change(s, index, StepUiChange::AxesCollapsed(value)) {
+                            let next = if value {
+                                "chart-axis-config-toggle"
+                            } else {
+                                "chart-axis-config-collapse"
+                            };
+                            tx.focus_in(axis_scope.clone(), next, tx.by_keys());
+                        }
+                    })
                     .on_select_open(axis_open.clone(), move |s, key, value| {
                         open(s, StepUiChange::AxisOpen(value.then(|| key.to_owned())))
                     });

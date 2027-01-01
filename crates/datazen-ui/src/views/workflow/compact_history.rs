@@ -82,10 +82,12 @@ impl HistoryDetail {
         Self { report, steps: BTreeMap::new(), lease: Rc::new(()) }
     }
 
-    fn change(&mut self, lease: &Rc<()>, index: usize, action: super::StepUiChange) {
-        if Rc::ptr_eq(&self.lease, lease) && index < self.report.steps.len() {
-            self.steps.entry(index).or_default().apply(action);
+    fn change(&mut self, lease: &Rc<()>, index: usize, action: super::StepUiChange) -> bool {
+        if !Rc::ptr_eq(&self.lease, lease) || index >= self.report.steps.len() {
+            return false;
         }
+        self.steps.entry(index).or_default().apply(action);
+        true
     }
 }
 
@@ -395,12 +397,17 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             read: |state: &AppState, index| state.ai_workflow_history.detail.as_ref()?.steps.get(&index),
             change: Rc::new(move |state: &mut AppState, index, action| {
                 let panel = &state.ai_workflow_history;
-                if !is_mounted(state) || !panel.show_history || panel.connection != state.desktop_connection {
-                    return;
+                if !is_mounted(state)
+                    || !panel.show_history
+                    || panel.connection != state.desktop_connection
+                {
+                    return false;
                 }
-                if let Some(detail) = state.ai_workflow_history.detail.as_mut() {
-                    detail.change(&lease, index, action);
-                }
+                state
+                    .ai_workflow_history
+                    .detail
+                    .as_mut()
+                    .is_some_and(|detail| detail.change(&lease, index, action))
             }),
         };
         (&detail.report, slots)

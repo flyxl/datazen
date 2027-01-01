@@ -49,6 +49,7 @@ fn tab_view(state: &HistoryState, _cx: &mut Cx<HistoryState>) -> El {
             read: |state: &HistoryState, index| state.steps.get(&index),
             change: Rc::new(|state: &mut HistoryState, index, action| {
                 state.steps.entry(index).or_default().apply(action);
+                true
             }),
         })
     });
