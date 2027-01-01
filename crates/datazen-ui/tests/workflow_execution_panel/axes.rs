@@ -48,6 +48,35 @@ fn the_narrow_chart_starts_hittable_and_keeps_axis_focus_and_fullscreen() {
     assert!(has_key(&rt, "chart-axis-config-toggle"));
     assert!(element(&rt, "bar-chart-hit-0").visible[2] > 15.0);
 
+    let [left, top, width, height] = element(&rt, "chart-toolbar").rect;
+    for action in [
+        "chart-type-bar",
+        "chart-type-line",
+        "chart-type-pie",
+        "chart-type-scatter",
+        "chart-type-area",
+        "chart-toolbar-legend",
+        "chart-toolbar-grid",
+        "chart-toolbar-values",
+        "chart-toolbar-expand",
+    ] {
+        let control = element(&rt, action);
+        let [x, y, w, h] = control.rect;
+        assert!(w > 0.0 && h > 0.0, "{action} has a hit box");
+        assert!(
+            x >= left - 1.0
+                && x + w <= left + width + 1.0
+                && y >= top - 1.0
+                && y + h <= top + height + 1.0,
+            "{action} remains within the visible toolbar: {:?}",
+            control.rect
+        );
+        assert!(
+            control.visible[2] >= w - 1.0 && control.visible[3] >= h - 1.0,
+            "{action} must not be clipped by the sidebar"
+        );
+    }
+
     click(&mut rt, "chart-toolbar-expand");
     assert!(has_key(&rt, "chart-view-expand"));
     assert!(has_key(

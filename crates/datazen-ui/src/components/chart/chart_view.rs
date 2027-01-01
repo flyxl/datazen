@@ -379,6 +379,7 @@ pub struct ChartView<'a, S: 'static> {
     palette_epoch: u32,
     export_open: bool,
     show_export: bool,
+    wrap_toolbar: bool,
     overlay_status: Option<(&'static str, String)>,
     on_export: Option<ExportFn<S>>,
     on_data_point_click: Option<DataPointClickFn<S>>,
@@ -424,6 +425,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             palette_epoch: 0,
             export_open: false,
             show_export: true,
+            wrap_toolbar: false,
             overlay_status: None,
             callbacks: Default::default(),
             on_export: None,
@@ -447,6 +449,8 @@ impl<'a, S: 'static> ChartView<'a, S> {
         /// per the T059 immediate-mode split).
         pub export_open: bool;
         pub(crate) show_export: bool;
+        /// Keep every action reachable when the chart is embedded in a narrow pane.
+        pub(crate) wrap_toolbar: bool;
     }
 
     /// The export request — React's `exportChartAsPng/Svg(el, filename)` on
@@ -582,7 +586,12 @@ impl<'a, S: 'static> ChartView<'a, S> {
         if let Some(on_export) = self.on_export.clone() {
             toolbar = toolbar.on_export_tx(move |s: &mut S, tx, format| on_export(s, tx, format));
         }
-        toolbar.build(dark, layer)
+        let toolbar = toolbar.build(dark, layer);
+        if self.wrap_toolbar {
+            toolbar.flex_wrap()
+        } else {
+            toolbar
+        }
     }
 
     /// React's `flex flex-1 min-h-0` row: the axis panel beside the chart

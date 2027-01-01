@@ -149,6 +149,7 @@ pub(super) fn frame<S: 'static>(
         .renderer_factory(move |kind| renderers.renderer(kind))
         // This read-only history surface doesn't offer a destination picker.
         .show_export(false)
+        .wrap_toolbar(true)
         .split_view(ui.split)
         .expanded(ui.full_screen)
         .modal_expansion(true)
