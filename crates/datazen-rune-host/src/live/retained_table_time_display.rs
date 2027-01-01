@@ -3,16 +3,17 @@
 //! publication on the mounted UI's exact acknowledgement.
 
 use super::{
-    file_close_owner, ApiError, ApiErrorCode, Cell, ConnectionHandle, ConnectionId, Counter,
+    file_close_owner, ApiError, Cell, ConnectionHandle, ConnectionId, Counter,
     DatabaseDriver, ExecutionTarget, LiveSession, NativeTableDefaultOrder, RequestContext,
-    RowChangeTableContext, TableReadRequest, TargetBinding,
+    RowChangeTableContext,
 };
 use crate::store::saved_delete::SavedDeleteTicket;
 use crate::FileConnectionRepository;
 use datazen::connection::domain::NamespaceTarget;
+use datazen::shared::error::ApiErrorCode;
 use datazen::table_browsing::api::{
     can_read_retained_page, read_retained_page, RetainedTablePage, RetainedTablePlan,
-    RetainedTableReader, RetainedTableRows,
+    RetainedTableReader, RetainedTableRows, TableReadRequest, TargetBinding,
 };
 use datazen_driver_api::{CountStrategy, QueryResult, TableSchema};
 use datazen_driver_bundle::file as local_db;

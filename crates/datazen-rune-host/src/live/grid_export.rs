@@ -8,6 +8,7 @@ use std::{
 use datazen::export::{self, ExportError, TableDataSource, TableExportInput};
 use datazen::jobs::CancelToken;
 use datazen::table_browsing::api::NativeRowProvenance;
+use datazen_driver_api::filters::SortCondition;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::{
     native_batch_export::{DataFormat, Job, Outcome, Progress},
@@ -15,11 +16,11 @@ use datazen_ui_api::{
 };
 
 use super::{
-    bound_structure,
+    bound_structure, table_command_runner::SessionRunner,
     live_table_targets::TableTarget,
     table_export::{core_format, Source},
     Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
-    RowChangeTableContext, SessionRunner, SortCondition,
+    RowChangeTableContext,
 };
 
 const STALE: &str = "The displayed table page is no longer available.";
