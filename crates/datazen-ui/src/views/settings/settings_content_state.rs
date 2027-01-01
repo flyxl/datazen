@@ -1,44 +1,10 @@
-//! Port of the state half of
-//! `packages/frontend/src/windows/settings/SettingsContent.tsx` (T390,
-//! split — the view half is `settings_content.rs`).
-//!
-//! The settings page's own state: the active section (the nav's
-//! selection plus the `initialSection` deep-link sync), the local
-//! settings mirror (the `localSettings` optimistic copy of the store's
-//! `AppSettings`), the two host reads the page kicks off on mount
-//! (the app version and the default log path), and which of the
-//! page's selects holds its listbox open.
-//!
-//! ## What maps where
-//!
-//! - `useState<SettingsSection>` + the `initialSection` effect are
-//!   [`SettingsContentState::active_section`] with
-//!   [`SettingsContentState::set_initial_section`]: a known id selects
-//!   that section, an unknown (or absent) one falls back to `general`
-//!   exactly as `parseSettingsSection` rules. The mount-time
-//!   initializer and the prop-change effect are the same call.
-//! - `settingsSectionsForBackend(capabilities?.settingsSections ??
-//!   ALL_SETTINGS_SECTIONS)` is [`available_sections`]: the section
-//!   table filtered by the caller's set — `None` capabilities keeps
-//!   the desktop-shaped full set (the F4→F5 window's contract).
-//! - `localSettings` (the `useState` mirror of the store) is
-//!   [`SettingsMirror`], synced by
-//!   [`SettingsContentState::sync_from_store`] (the
-//!   `useEffect(setLocalSettings, [storeSettings])` line) and edited
-//!   optimistically by [`SettingsContentState::apply_field`] (the
-//!   `updateField` optimistic half; the store write is the host's
-//!   `on_update_field` slot).
-//! - `getAppVersion` / `getLogPath` (the two `.catch(() => {})`
-//!   reads) are [`SettingsContentState::note_app_version`] /
-//!   [`SettingsContentState::note_default_log_path`] — a rejected
-//!   read simply never lands, the About line stays hidden and the
-//!   placeholder falls back.
-//! - The shared keymap API supplies preset bindings, normalization and display.
-//! - The keymap input's `isMac` display branch (`Cmd` vs `Ctrl`) is
-//!   the host's platform fact: [`format_shortcut_for_display`]
-//!   takes it as a parameter.
+//! Settings navigation, transient editing drafts and the shared shell's
+//! local fields. Live Data Browsing, Editor and driver preferences read
+//! and write their typed host ports; they do not maintain an AppSettings
+//! mirror.
 
 use rune::TextEdit;
+use datazen_ui_api::{format_shortcut_for_display, KeymapAction, NativeKeymapSettings, KEYMAP_ACTIONS};
 
 use crate::platform::capabilities::PlatformCapabilities;
 pub use crate::settings_catalog::parse_settings_section;
@@ -62,51 +28,6 @@ pub const KEYMAP_PRESET_OPTIONS: [(&str, &str); 3] = [
     ("dbeaver", "settings.keymap.preset.dbeaver"),
     ("navicat", "settings.keymap.preset.navicat"),
 ];
-
-/// String ids used by the settings mirror, in the editor's binding order.
-pub const KEYMAP_ACTIONS: [(&str, &str); 6] = {
-    let mut rows = [("", ""); 6];
-    let mut i = 0;
-    while i < rows.len() {
-        let (action, label) = datazen_ui_api::KEYMAP_ACTIONS[i];
-        rows[i] = (action.as_str(), label);
-        i += 1;
-    }
-    rows
-};
-
-pub const KEYMAP_PRESET_SHORTCUTS: [(&str, [&str; 6]); 3] = {
-    let presets = datazen_ui_api::KEYMAP_PRESETS;
-    let mut rows = [("", [""; 6]); 3];
-    let mut i = 0;
-    while i < rows.len() {
-        rows[i].0 = presets[i].0;
-        let mut j = 0;
-        while j < KEYMAP_ACTIONS.len() {
-            rows[i].1[j] = presets[i].1[j].1;
-            j += 1;
-        }
-        i += 1;
-    }
-    rows
-};
-
-pub use datazen_ui_api::{format_shortcut_for_display, normalize_shortcut_input};
-
-/// Imported settings may contain unknown action ids or duplicate entries.
-/// Preserve the first custom value for an id, including unknown actions.
-pub fn get_action_shortcut(action: &str, preset: &str, custom: &[(String, String)]) -> String {
-    if let Some((_, value)) = custom.iter().find(|(id, _)| id == action) {
-        if !value.is_empty() {
-            return value.clone();
-        }
-    }
-    datazen_ui_api::KEYMAP_ACTIONS
-        .iter()
-        .find(|(id, _)| id.as_str() == action)
-        .map(|(id, _)| id.preset_binding(preset).to_owned())
-        .unwrap_or_default()
-}
 
 /// Which of the page's selects holds its listbox open (the kit select
 /// takes the open flag from state; one at a time, the section
@@ -145,130 +66,30 @@ pub enum SettingsSelect {
     LogLevel,
 }
 
-/// `updateField(key, value)` — one edit of the settings draft. The
-/// shell's controls emit these; the host applies the optimistic
-/// mirror ([`SettingsContentState::apply_field`]) and persists.
+/// One General, Behavior or Logging edit. The live host owns persistence.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingsField {
     Language(String),
-    DefaultPageSize(u32),
-    ConnectionPoolSize(u32),
-    LimitSelectResults(bool),
-    QueryResultLimit(u32),
-    AutoChartOnQuery(bool),
-    /// `true` = `asc` (the select's two arms).
-    WorkflowStepResultOrderAsc(bool),
-    EditorFontSize(f64),
-    EditorFontFamily(String),
-    SqlSyntaxTheme(String),
-    CompletionQuotePolicy(String),
-    CompletionIncludeTablePrefix(bool),
-    EnableFkPrediction(bool),
-    KeymapPreset(String),
-    /// The whole custom map (the reset emits the empty one).
-    CustomKeymap(Vec<(String, String)>),
-    /// One keymap input's committed edit: the raw typed text —
-    /// [`SettingsContentState::apply_field`] normalizes it and merges
-    /// it into the custom map (the React `newCustom` spread).
-    CustomKeymapEdit {
-        action: &'static str,
-        input: String,
-    },
     ConfirmOnDelete(bool),
     AutoCommit(bool),
     SafeMode(bool),
     ConfirmDangerousExecution(bool),
     LogLevel(String),
     LogPath(String),
-    /// `updateExtensionSetting(extensionId, key, value)` — the
-    /// contribution write, the value the item's control produced.
-    ExtensionSetting {
-        extension_id: String,
-        key: String,
-        value: String,
-    },
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The `localSettings` mirror — the `AppSettings` fields the page
-    /// itself renders. Defaults are `DEFAULT_SETTINGS` (the store's).
+    /// Local fields used by the shared General, Behavior and Logging shell.
     #[derive(Clone, Debug, PartialEq)]
     pub struct SettingsMirror {
         pub language: String = "en".to_owned(),
-        pub default_page_size: u32 = 50,
-        pub connection_pool_size: u32 = 10,
-        pub limit_select_results: bool,
-        pub query_result_limit: u32 = datazen_ui_api::DEFAULT_QUERY_RESULT_LIMIT as u32,
-        pub auto_chart_on_query: bool,
-        /// `None` = `desc` is not the value (the select's fallback arm).
-        pub workflow_step_result_order_asc: bool,
-        pub editor_font_size: f64 = 13.0,
-        pub editor_font_family: String,
-        /// The raw preset id (the select's fallback is `default`).
-        pub sql_syntax_theme: String = "default".to_owned(),
-        /// The raw policy (fallback `unquoted`).
-        pub editor_completion_quote_policy: String = "unquoted".to_owned(),
-        pub editor_completion_include_table_prefix: bool = true,
-        pub enable_fk_prediction: bool,
-        /// The raw preset (fallback `default`).
-        pub keymap_preset: String = "default".to_owned(),
-        pub custom_keymap: Vec<(String, String)>,
         pub confirm_on_delete: bool = true,
         pub auto_commit: bool = true,
         pub safe_mode: bool = true,
         pub confirm_dangerous_execution: bool = true,
         pub log_level: String = "info".to_owned(),
         pub log_path: String,
-        /// `driverSettings[extensionId][key]` — the contribution values.
-        pub driver_settings: Vec<(String, Vec<(String, String)>)>,
     }
-}
-
-/// Imported settings preserve insertion order. An edit replaces only the
-/// first matching key, even if a file supplied duplicate entries.
-fn setting_entry<'a, T: Default>(entries: &'a mut Vec<(String, T)>, key: &str) -> &'a mut T {
-    let index = entries
-        .iter()
-        .position(|(id, _)| id == key)
-        .unwrap_or_else(|| {
-            entries.push((key.to_owned(), T::default()));
-            entries.len() - 1
-        });
-    &mut entries[index].1
-}
-
-impl SettingsMirror {
-    /// `driverSettings[extensionId]` — the extension's current values
-    /// (an absent extension answers the empty map).
-    pub fn extension_values(&self, extension_id: &str) -> &[(String, String)] {
-        self.driver_settings
-            .iter()
-            .find(|(id, _)| id == extension_id)
-            .map(|(_, values)| values.as_slice())
-            .unwrap_or(&[])
-    }
-
-    /// `updateExtensionSetting`'s optimistic half: the next
-    /// `driverSettings` with `extensionId`'s `key` set to `value`.
-    pub fn with_extension_setting(&self, extension_id: &str, key: &str, value: &str) -> Self {
-        let mut next = self.clone();
-        next.set_extension_setting(extension_id, key, value);
-        next
-    }
-
-    fn set_extension_setting(&mut self, extension_id: &str, key: &str, value: &str) {
-        let values = setting_entry(&mut self.driver_settings, extension_id);
-        value.clone_into(setting_entry(values, key));
-    }
-}
-
-/// One contribution text/number input's `TextEdit`, keyed by its
-/// `(extensionId, item key)`.
-#[derive(Clone, PartialEq)]
-pub struct ContributionEdit {
-    pub extension_id: String,
-    pub key: String,
-    pub edit: TextEdit,
 }
 
 crate::state_macros::state_with_defaults! {
@@ -296,18 +117,15 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_log_path_error: Option<()>,
         pub(crate) native_log_directory_error: Option<()>,
 
-        /// The local mirror of the store's settings.
+        /// Local fields used by the shared shell.
         pub mirror: SettingsMirror,
         /// Which select holds its listbox open.
         pub open_select: Option<SettingsSelect>,
         /// Validation/write error scoped to the currently disclosed numeric draft.
         pub(crate) custom_number_error: Option<String>,
-        /// Which contribution select is open (the `settings-contrib-*`
-        /// selects are many; the id disambiguates — the page's own
-        /// selects are the [`SettingsSelect`] enum).
+        /// The actual driver preference listbox, keyed by driver/setting id.
         pub open_contribution_select: Option<String>,
-        /// The connection pool size input (`value={connectionPoolSize ?? 10}`
-        /// — controlled; [`sync_edits_from_mirror`] reseeds it).
+        /// The pool-size draft, seeded from the live port when opened.
         pub pool_size_edit: TextEdit,
         pub(crate) native_time_display: super::native_time_display_live::Panel,
         /// Settings read by the mounted Rune port of React's table-data section.
@@ -321,23 +139,13 @@ crate::state_macros::state_with_defaults! {
         >,
         pub(crate) pool_default_at_open: Option<u32>,
         pub(crate) pool_default_route: Result<Option<u32>, String> = Ok(None),
-        /// The editor font family input.
-        pub font_family_edit: TextEdit,
         /// The log path input.
         pub log_path_edit: TextEdit,
-        /// The keymap customize inputs, seeded one per `KEYMAP_ACTIONS`
-        /// entry (the controlled `formatShortcutForDisplay(currentVal)`
-        /// values — [`sync_edits_from_mirror`] reseeds them).
-        pub keymap_edits: Vec<(&'static str, TextEdit)> = KEYMAP_ACTIONS
+        /// The six keymap text drafts, seeded from the current typed host settings.
+        keymap_edits: Vec<(KeymapAction, TextEdit)> = KEYMAP_ACTIONS
             .iter()
             .map(|(id, _)| (*id, TextEdit::default()))
             .collect(),
-        /// The contribution items' text/number inputs, keyed
-        /// `(extensionId, key)`.
-        pub contribution_edits: Vec<ContributionEdit>,
-        /// The lens fallback for a control that is not rendering (never
-        /// read; the closed-form arm convention).
-        pub scratch_edit: TextEdit,
     }
 }
 
@@ -360,12 +168,6 @@ impl SettingsContentState {
         self.active_section = parse_settings_section(section);
     }
 
-    /// The store→mirror sync effect
-    /// (`useEffect(() => setLocalSettings(storeSettings), [storeSettings])`).
-    pub fn sync_from_store(&mut self, mirror: SettingsMirror) {
-        self.mirror = mirror;
-    }
-
     /// `getAppVersion().then(setAppVersion)`.
     pub fn note_app_version(&mut self, version: &str) {
         self.app_version = Some(version.to_owned());
@@ -376,39 +178,11 @@ impl SettingsContentState {
         self.default_log_path = Some(path.to_owned());
     }
 
-    /// `updateField`'s optimistic half — apply one field to the
-    /// mirror (the store write is the host's). Returns `false` when
-    /// the field is not the page's own (the host still persists it).
+    /// Apply a shared shell field after the host accepts its write.
     pub fn apply_field(&mut self, field: &SettingsField) -> bool {
         let mirror = &mut self.mirror;
         match field {
             SettingsField::Language(value) => mirror.language = value.clone(),
-            SettingsField::DefaultPageSize(value) => mirror.default_page_size = *value,
-            SettingsField::ConnectionPoolSize(value) => {
-                // The number input clamps to 1..=100 and rounds.
-                mirror.connection_pool_size = (*value).clamp(1, 100);
-            }
-            SettingsField::LimitSelectResults(value) => mirror.limit_select_results = *value,
-            SettingsField::QueryResultLimit(value) => mirror.query_result_limit = *value,
-            SettingsField::AutoChartOnQuery(value) => mirror.auto_chart_on_query = *value,
-            SettingsField::WorkflowStepResultOrderAsc(value) => {
-                mirror.workflow_step_result_order_asc = *value;
-            }
-            SettingsField::EditorFontSize(value) => mirror.editor_font_size = *value,
-            SettingsField::EditorFontFamily(value) => mirror.editor_font_family = value.clone(),
-            SettingsField::SqlSyntaxTheme(value) => mirror.sql_syntax_theme = value.clone(),
-            SettingsField::CompletionQuotePolicy(value) => {
-                mirror.editor_completion_quote_policy = value.clone();
-            }
-            SettingsField::CompletionIncludeTablePrefix(value) => {
-                mirror.editor_completion_include_table_prefix = *value;
-            }
-            SettingsField::EnableFkPrediction(value) => mirror.enable_fk_prediction = *value,
-            SettingsField::KeymapPreset(value) => mirror.keymap_preset = value.clone(),
-            SettingsField::CustomKeymap(value) => mirror.custom_keymap = value.clone(),
-            SettingsField::CustomKeymapEdit { action, input } => {
-                *setting_entry(&mut mirror.custom_keymap, action) = normalize_shortcut_input(input);
-            }
             SettingsField::ConfirmOnDelete(value) => mirror.confirm_on_delete = *value,
             SettingsField::AutoCommit(value) => mirror.auto_commit = *value,
             SettingsField::SafeMode(value) => mirror.safe_mode = *value,
@@ -417,13 +191,6 @@ impl SettingsContentState {
             }
             SettingsField::LogLevel(value) => mirror.log_level = value.clone(),
             SettingsField::LogPath(value) => mirror.log_path = value.clone(),
-            SettingsField::ExtensionSetting {
-                extension_id,
-                key,
-                value,
-            } => {
-                mirror.set_extension_setting(extension_id, key, value);
-            }
         }
         true
     }
@@ -440,73 +207,21 @@ impl SettingsContentState {
         self.open_contribution_select = None;
     }
 
-    /// The keymap input for one action (seeded per `KEYMAP_ACTIONS`;
-    /// an unknown action answers the scratch edit — it never renders).
-    pub fn keymap_edit(&self, action: &str) -> &TextEdit {
-        self.keymap_edits
-            .iter()
-            .find(|(id, _)| *id == action)
-            .map(|(_, edit)| edit)
-            .unwrap_or(&self.scratch_edit)
+    pub fn keymap_edit(&self, action: KeymapAction) -> &TextEdit {
+        &self.keymap_edits.iter().find(|(id, _)| *id == action)
+            .expect("all keymap actions have a text draft").1
     }
 
-    pub fn keymap_edit_mut(&mut self, action: &str) -> &mut TextEdit {
-        match self.keymap_edits.iter_mut().find(|(id, _)| *id == action) {
-            Some((_, edit)) => edit,
-            None => &mut self.scratch_edit,
-        }
+    pub fn keymap_edit_mut(&mut self, action: KeymapAction) -> &mut TextEdit {
+        &mut self.keymap_edits.iter_mut().find(|(id, _)| *id == action)
+            .expect("all keymap actions have a text draft").1
     }
 
-    /// Seed the contribution input for `(extensionId, key)` if it is
-    /// absent (the host calls this while mounting contributions).
-    pub fn note_contribution(&mut self, extension_id: &str, key: &str) {
-        if !self
-            .contribution_edits
-            .iter()
-            .any(|edit| edit.extension_id == extension_id && edit.key == key)
-        {
-            self.contribution_edits.push(ContributionEdit {
-                extension_id: extension_id.to_owned(),
-                key: key.to_owned(),
-                edit: TextEdit::default(),
-            });
-        }
-    }
-
-    pub fn contribution_edit(&self, extension_id: &str, key: &str) -> &TextEdit {
-        self.contribution_edits
-            .iter()
-            .find(|edit| edit.extension_id == extension_id && edit.key == key)
-            .map(|edit| &edit.edit)
-            .unwrap_or(&self.scratch_edit)
-    }
-
-    pub fn contribution_edit_mut(&mut self, extension_id: &str, key: &str) -> &mut TextEdit {
-        match self
-            .contribution_edits
-            .iter_mut()
-            .find(|edit| edit.extension_id == extension_id && edit.key == key)
-        {
-            Some(edit) => &mut edit.edit,
-            None => &mut self.scratch_edit,
-        }
-    }
-
-    /// The controlled inputs' reseed: the pool input shows the
-    /// clamped number, the font/log inputs their strings, and each
-    /// keymap input `formatShortcutForDisplay(currentVal)` (the
-    /// React controlled `value=` of each input).
-    pub fn sync_edits_from_mirror(&mut self, is_mac: bool) {
-        self.pool_size_edit = TextEdit::new(self.mirror.connection_pool_size.to_string());
-        self.font_family_edit = TextEdit::new(self.mirror.editor_font_family.clone());
-        self.log_path_edit = TextEdit::new(self.mirror.log_path.clone());
-        for (action, edit) in self.keymap_edits.iter_mut() {
-            let current = get_action_shortcut(
-                action,
-                &self.mirror.keymap_preset,
-                &self.mirror.custom_keymap,
-            );
-            *edit = TextEdit::new(format_shortcut_for_display(&current, is_mac));
+    /// No second persistent keymap or settings projection. Re-seed only the
+    /// editor drafts from the same typed settings returned by the live port.
+    pub fn sync_keymap_edits(&mut self, settings: &NativeKeymapSettings, is_mac: bool) {
+        for (action, edit) in &mut self.keymap_edits {
+            *edit = TextEdit::new(format_shortcut_for_display(&settings.binding(*action), is_mac));
         }
     }
 

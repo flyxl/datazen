@@ -6,7 +6,7 @@
 
 use crate::ui::prelude::*;
 use datazen_ui_api::{
-    format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, KeymapAction,
+    format_shortcut_for_display, normalize_shortcut_input, KeymapAction,
     KeymapPreset, KEYMAP_ACTIONS,
 };
 
@@ -38,10 +38,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
             let result = state.desktop.write_native_keymap_preset(preset);
             state.settings_error = result.err();
             if state.settings_error.is_none() {
-                state.settings_content.mirror.keymap_preset = preset.as_str().to_owned();
-                state
-                    .settings_content
-                    .sync_edits_from_mirror(cfg!(target_os = "macos"));
+                state.refresh_keymap_drafts();
             }
         },
     );
@@ -65,10 +62,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                     }
                     state.settings_error = state.desktop.reset_native_custom_shortcuts().err();
                     if state.settings_error.is_none() {
-                        state.settings_content.mirror.custom_keymap.clear();
-                        state
-                            .settings_content
-                            .sync_edits_from_mirror(cfg!(target_os = "macos"));
+                        state.refresh_keymap_drafts();
                     }
                 })
                 .build_keyed(kit, "settings-keymap-reset"),
@@ -77,17 +71,17 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
 
     let mut rows = shortcut_card_rows();
     for (action, label_key) in KEYMAP_ACTIONS {
-        let current = get_action_shortcut(action, settings.preset.as_str(), &settings.custom);
+        let current = settings.binding(action);
         let display = format_shortcut_for_display(&current, cfg!(target_os = "macos"));
         let label = t(label_key);
-        let edit = state.settings_content.keymap_edit(action.as_str());
+        let edit = state.settings_content.keymap_edit(action);
         let action_id = action.as_str();
         let field = TextField::standard(format!("settings-keymap-input-{action_id}"), edit)
             .label(label)
             .width(128.0)
             .text_style(KEYMAP_INPUT_TEXT)
             .placeholder("e.g. Mod-Enter")
-            .on_edit::<AppState>(move |state| state.settings_content.keymap_edit_mut(action_id))
+            .on_edit::<AppState>(move |state| state.settings_content.keymap_edit_mut(action))
             .on_key::<AppState>(move |state, event, _tx| {
                 if event.key != rune::Key::Escape {
                     return false;
@@ -96,7 +90,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                     .desktop
                     .native_keymap_binding(action)
                     .unwrap_or_else(|| action_default(action).to_owned());
-                *state.settings_content.keymap_edit_mut(action_id) = rune::TextEdit::new(
+                *state.settings_content.keymap_edit_mut(action) = rune::TextEdit::new(
                     format_shortcut_for_display(&current, cfg!(target_os = "macos")),
                 );
                 state.settings_error = None;
@@ -106,14 +100,14 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                 if !state.in_settings_section("editor") {
                     return;
                 }
-                let input = state.settings_content.keymap_edit(action_id).text.clone();
+                let input = state.settings_content.keymap_edit(action).text.clone();
                 let normalized = normalize_shortcut_input(&input);
                 let current = state
                     .desktop
                     .native_keymap_binding(action)
                     .unwrap_or_else(|| action_default(action).to_owned());
                 if normalized == normalize_shortcut_input(&current) {
-                    *state.settings_content.keymap_edit_mut(action_id) = rune::TextEdit::new(
+                    *state.settings_content.keymap_edit_mut(action) = rune::TextEdit::new(
                         format_shortcut_for_display(&current, cfg!(target_os = "macos")),
                     );
                     state.settings_error = None;
@@ -125,21 +119,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                     .write_native_keymap_override(action, value)
                     .err();
                 if state.settings_error.is_none() {
-                    state
-                        .settings_content
-                        .mirror
-                        .custom_keymap
-                        .retain(|(id, _)| id != action_id);
-                    if let Some(value) = value {
-                        state
-                            .settings_content
-                            .mirror
-                            .custom_keymap
-                            .push((action_id.to_owned(), value.to_owned()));
-                    }
-                    state
-                        .settings_content
-                        .sync_edits_from_mirror(cfg!(target_os = "macos"));
+                    state.refresh_keymap_drafts();
                 }
             })
             .build(kit.dark);

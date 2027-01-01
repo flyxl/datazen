@@ -10,14 +10,14 @@ use rune::{col, El, Env, Runtime, TextEdit};
 use datazen_ui::views::settings_content::SettingsContent;
 use datazen_ui::{AppState, Section, view as app_view};
 use datazen_ui_api::{
-    ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, NativeFkPrediction,
+    format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input,
+    ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, KeymapAction, NativeFkPrediction,
     NativeKeymapSettings, NativeSelectLimit, TablePage, DESKTOP_NOT_IMPLEMENTED,
 };
 use datazen_ui_api::types::{DefaultTableSort, GridDensity, RowCountMode};
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 use datazen_ui::views::settings_content_state::{
-    format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, SettingsContentState,
-    SettingsField, SettingsSelect,
+    SettingsContentState, SettingsField, SettingsSelect,
 };
 
 /// The lenses as fn items (closure literals break HRTB inference).
@@ -76,7 +76,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         .on_update_field(|s, field| {
             s.fields.push(field.clone());
             s.content.apply_field(&field);
-            s.content.sync_edits_from_mirror(false);
         })
         .on_select_toggle(|s, which| s.content.toggle_select(which))
         .on_select_close(|s| s.content.close_select())
@@ -136,6 +135,9 @@ struct LivePreferences {
     limit: Rc<Cell<bool>>,
     limit_writes: Rc<Cell<usize>>,
     reset_writes: Rc<Cell<usize>>,
+    keymap_writes: Rc<Cell<usize>>,
+    pool: Rc<Cell<Option<u32>>>,
+    pool_writes: Rc<Cell<usize>>,
 }
 
 datazen_ui_api::default_desktop_ports!(LivePreferences, except PreferencesPort);
@@ -161,6 +163,17 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
         Ok(())
     }
 
+    fn write_native_keymap_override(&mut self, action: KeymapAction, binding: Option<&str>) -> Result<(), String> {
+        self.keymap_writes.set(self.keymap_writes.get() + 1);
+        let mut settings = self.keymap.borrow_mut();
+        if let Some(binding) = binding {
+            settings.custom.insert(action.as_str().to_owned(), binding.to_owned());
+        } else {
+            settings.custom.remove(action.as_str());
+        }
+        Ok(())
+    }
+
     fn native_fk_prediction(&self) -> Option<NativeFkPrediction> {
         Some(NativeFkPrediction { enabled: false, revision: 1 })
     }
@@ -183,7 +196,15 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
     }
 
     fn read_native_new_profile_pool_default(&self) -> Result<Option<u32>, String> {
-        Ok(Some(10))
+        Ok(Some(self.pool.get().unwrap_or(10)))
+    }
+
+    fn write_native_new_profile_pool_default(&mut self, expected: u32, size: u32) -> Result<(), String> {
+        assert_eq!(expected, self.pool.get().unwrap_or(10));
+        assert!((1..=100).contains(&size));
+        self.pool_writes.set(self.pool_writes.get() + 1);
+        self.pool.set(Some(size));
+        Ok(())
     }
 
     fn read_native_row_count_mode(&self) -> Result<RowCountMode, String> {
@@ -596,7 +617,7 @@ fn the_keymap_seam_resolves_and_formats() {
     // The pure rules are the state module's unit tests; the shell
     // reads them through the same functions, so pin the wiring: the
     // kbd chip text is the display format of the resolved shortcut.
-    let current = get_action_shortcut("execute", "default", &[]);
+    let current = get_action_shortcut(KeymapAction::Execute, "default", &BTreeMap::new());
     assert_eq!(format_shortcut_for_display(&current, false), "Ctrl+Enter");
     let normalized = normalize_shortcut_input("cmd + enter");
     assert_eq!(normalized, "Mod-Enter");
@@ -616,96 +637,75 @@ fn the_deep_link_normalizes_and_re_syncs() {
 }
 
 #[test]
-fn the_store_sync_replaces_the_mirror() {
+fn the_controlled_inputs_reseed_from_the_typed_host_snapshot() {
     let mut state = SettingsContentState::new();
-    let mut mirror = state.mirror.clone();
-    mirror.language = "zh-CN".to_owned();
-    mirror.default_page_size = 100;
-    state.sync_from_store(mirror.clone());
-    assert_eq!(state.mirror, mirror);
+    let mut settings = NativeKeymapSettings::default();
+    settings.custom.insert("execute".to_owned(), "Ctrl-t".to_owned());
+    state.sync_keymap_edits(&settings, false);
+    assert_eq!(state.keymap_edit(KeymapAction::Execute).text, "Ctrl+T");
+    assert_eq!(state.keymap_edit(KeymapAction::NewQuery).text, "Ctrl+N");
 }
 
-#[test]
-fn the_controlled_inputs_reseed_from_the_mirror() {
-    let mut state = SettingsContentState::new();
-    state.apply_field(&SettingsField::EditorFontFamily("JetBrains Mono".to_owned()));
-    state.apply_field(&SettingsField::CustomKeymapEdit {
-        action: "execute",
-        input: "Ctrl-t".to_owned(),
-    });
-    state.sync_edits_from_mirror(false);
-    assert_eq!(state.font_family_edit.text, "JetBrains Mono");
-    assert_eq!(state.pool_size_edit.text, "10");
-    // The custom entry wins the resolution and displays in the
-    // platform format.
-    assert_eq!(state.keymap_edit("execute").text, "Ctrl+T");
-    assert_eq!(state.keymap_edit("newQuery").text, "Ctrl+N", "the preset default");
+fn enter_text(rt: &mut Runtime<AppState>, input: &str) {
+    rt.key(rune::KeyEvent { key: rune::Key::Command('a'), mods: Default::default() });
+    rt.paste(input);
+    rt.frame(1.0 / 60.0);
 }
 
 #[test]
 fn the_keymap_edit_merges_into_the_custom_map() {
-    let mut state = SettingsContentState::new();
-    state.apply_field(&SettingsField::CustomKeymapEdit {
-        action: "saveQuery",
-        input: "  cmd + s ".to_owned(),
-    });
-    assert_eq!(
-        state.mirror.custom_keymap,
-        vec![("saveQuery".to_owned(), "Mod-s".to_owned())]
-    );
-    // A second edit of the same action replaces, not appends.
-    state.apply_field(&SettingsField::CustomKeymapEdit {
-        action: "saveQuery",
-        input: "ctrl+F3".to_owned(),
-    });
-    assert_eq!(
-        state.mirror.custom_keymap,
-        vec![("saveQuery".to_owned(), "Ctrl-F3".to_owned())]
-    );
-    // The custom value wins the resolution.
-    assert_eq!(get_action_shortcut("saveQuery", "default", &state.mirror.custom_keymap), "Ctrl-F3");
+    let host = LivePreferences::default();
+    let mut rt = live(host.clone(), "editor");
+    // A peer updates another action after this page opened. The live save
+    // must use the current typed source rather than an old UI mirror.
+    host.keymap.borrow_mut().custom.insert("newQuery".to_owned(), "Ctrl-F8".to_owned());
+    host.keymap.borrow_mut().custom.insert("futureAction".to_owned(), "F9".to_owned());
+    for (input, expected) in [("  cmd + s ", "Mod-s"), ("ctrl+F3", "Ctrl-F3")] {
+        press(&mut rt, "settings-keymap-input-saveQuery");
+        enter_text(&mut rt, input);
+        rt.key(rune::KeyEvent { key: rune::Key::Enter, mods: Default::default() });
+        settle(&mut rt);
+        // First input equals the inherited binding; no write is necessary.
+        assert_eq!(host.keymap.borrow().binding(KeymapAction::SaveQuery), expected);
+        assert_eq!(host.keymap.borrow().custom["newQuery"], "Ctrl-F8");
+        assert_eq!(host.keymap.borrow().custom["futureAction"], "F9");
+    }
+    assert_eq!(host.keymap_writes.get(), 1);
+    assert_eq!(host.keymap.borrow().custom.len(), 3);
+    let edited = rt.elements();
+    assert!(edited.iter().any(|element| !element.exiting
+        && element.path.contains("settings-keymap-kbd-newQuery")
+        && element.text.as_deref() == Some("Ctrl+F8")));
+    assert!(edited.iter().any(|element| !element.exiting
+        && element.path.contains("settings-keymap-input-newQuery")
+        && element.text.as_deref() == Some("Ctrl+F8")));
+
 }
 
 #[test]
-fn the_pool_input_clamps_on_write() {
-    let mut state = SettingsContentState::new();
-    state.apply_field(&SettingsField::ConnectionPoolSize(999));
-    assert_eq!(state.mirror.connection_pool_size, 100);
-    state.apply_field(&SettingsField::ConnectionPoolSize(0));
-    assert_eq!(state.mirror.connection_pool_size, 1);
-    state.apply_field(&SettingsField::ConnectionPoolSize(42));
-    assert_eq!(state.mirror.connection_pool_size, 42);
+fn the_pool_input_rejects_out_of_range_and_writes_only_valid_values() {
+    let host = LivePreferences::default();
+    let mut rt = live(host.clone(), "dataBrowsing");
+    press(&mut rt, "settings-new-profile-pool-trigger");
+    assert!(has(&rt, "settings-new-profile-pool-editor"));
+    for input in ["999", "0"] {
+        press(&mut rt, "settings-new-profile-pool-input");
+        enter_text(&mut rt, input);
+        press(&mut rt, "settings-new-profile-pool-set");
+        assert!(has(&rt, "settings-new-profile-pool-editor-error"));
+        assert_eq!(host.pool.get(), None);
+        assert_eq!(host.pool_writes.get(), 0);
+    }
+    press(&mut rt, "settings-new-profile-pool-input");
+    enter_text(&mut rt, "42");
+    press(&mut rt, "settings-new-profile-pool-set");
+    assert!(!has(&rt, "settings-new-profile-pool-editor"));
+    assert_eq!(host.pool.get(), Some(42));
+    assert_eq!(host.pool_writes.get(), 1);
 }
 
-#[test]
-fn the_extension_settings_merge_by_extension_and_key() {
-    let mut state = SettingsContentState::new();
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext-a".to_owned(),
-        key: "k1".to_owned(),
-        value: "v1".to_owned(),
-    });
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext-a".to_owned(),
-        key: "k2".to_owned(),
-        value: "v2".to_owned(),
-    });
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext-b".to_owned(),
-        key: "k1".to_owned(),
-        value: "other".to_owned(),
-    });
-    assert_eq!(
-        state.mirror.extension_values("ext-a"),
-        &[("k1".to_owned(), "v1".to_owned()), ("k2".to_owned(), "v2".to_owned())]
-    );
-    assert_eq!(
-        state.mirror.extension_values("ext-b"),
-        &[("k1".to_owned(), "other".to_owned())]
-    );
-    assert!(state.mirror.extension_values("ext-c").is_empty());
-}
-
+// Driver settings key isolation is exercised by the actual admitted
+// contribution persistence tests in the host, not a mock optimistic map.
 
 #[test]
 fn general_language_opens_with_return_without_writing() {

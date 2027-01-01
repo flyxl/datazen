@@ -1,4 +1,6 @@
 use super::*;
+use datazen_ui_api::{get_action_shortcut, normalize_shortcut_input, KeymapPreset};
+use std::collections::BTreeMap;
 
 #[test]
 fn unknown_initial_sections_fall_back_to_general() {
@@ -65,29 +67,21 @@ fn the_language_options_dedup_by_value() {
 
 #[test]
 fn keymap_shortcuts_resolve_custom_first() {
-    assert_eq!(get_action_shortcut("execute", "default", &[]), "Mod-Enter");
-    assert_eq!(get_action_shortcut("executeAll", "dbeaver", &[]), "Alt-x");
-    assert_eq!(get_action_shortcut("newQuery", "navicat", &[]), "Mod-q");
+    let empty = BTreeMap::new();
+    assert_eq!(get_action_shortcut(KeymapAction::Execute, "default", &empty), "Mod-Enter");
+    assert_eq!(get_action_shortcut(KeymapAction::ExecuteAll, "dbeaver", &empty), "Alt-x");
+    assert_eq!(get_action_shortcut(KeymapAction::NewQuery, "navicat", &empty), "Mod-q");
     assert_eq!(
-        get_action_shortcut(
-            "newQuery",
-            "navicat",
-            &[("newQuery".to_owned(), "Ctrl-t".to_owned())]
-        ),
+        get_action_shortcut(KeymapAction::NewQuery, "navicat", &BTreeMap::from([
+            ("newQuery".to_owned(), "Ctrl-t".to_owned())])),
         "Ctrl-t"
     );
-    // An empty custom value does not shadow (React's `custom[action]`
-    // truthiness check).
     assert_eq!(
-        get_action_shortcut(
-            "newQuery",
-            "navicat",
-            &[("newQuery".to_owned(), String::new())]
-        ),
+        get_action_shortcut(KeymapAction::NewQuery, "navicat", &BTreeMap::from([
+            ("newQuery".to_owned(), String::new())])),
         "Mod-q"
     );
-    // An unknown preset falls back to the default table.
-    assert_eq!(get_action_shortcut("closeTab", "nope", &[]), "Mod-w");
+    assert_eq!(get_action_shortcut(KeymapAction::CloseTab, "nope", &empty), "Mod-w");
 }
 
 #[test]
@@ -119,58 +113,37 @@ fn shortcut_display_and_normalize_round_trip() {
 #[test]
 fn apply_field_updates_the_mirror() {
     let mut state = SettingsContentState::new();
-    assert!(state.apply_field(&SettingsField::DefaultPageSize(200)));
-    assert_eq!(state.mirror.default_page_size, 200);
-    // The pool input clamps to the 1..=100 range.
-    state.apply_field(&SettingsField::ConnectionPoolSize(999));
-    assert_eq!(state.mirror.connection_pool_size, 100);
-    state.apply_field(&SettingsField::ConnectionPoolSize(0));
-    assert_eq!(state.mirror.connection_pool_size, 1);
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext-a".to_owned(),
-        key: "k".to_owned(),
-        value: "v".to_owned(),
-    });
-    assert_eq!(
-        state.mirror.extension_values("ext-a"),
-        &[("k".to_owned(), "v".to_owned())]
-    );
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext-a".to_owned(),
-        key: "k2".to_owned(),
-        value: "v2".to_owned(),
-    });
-    assert_eq!(state.mirror.extension_values("ext-a").len(), 2);
+    assert!(state.apply_field(&SettingsField::Language("zh-CN".to_owned())));
+    assert!(state.apply_field(&SettingsField::ConfirmOnDelete(false)));
+    assert!(state.apply_field(&SettingsField::LogPath("/isolated/logs".to_owned())));
+    assert_eq!(state.mirror.language, "zh-CN");
+    assert!(!state.mirror.confirm_on_delete);
+    assert_eq!(state.mirror.log_path, "/isolated/logs");
 }
 
 #[test]
-fn editing_duplicate_settings_replaces_only_the_first_value_and_keeps_order() {
+fn keymap_drafts_read_typed_settings_without_mutating_other_drafts_or_the_source() {
     let mut state = SettingsContentState::new();
-    let pair = |value: &str| ("execute".to_owned(), value.to_owned());
-    state.mirror.custom_keymap = vec![pair("first"), pair("second")];
-    state.mirror.driver_settings = vec![("ext".into(), state.mirror.custom_keymap.clone())];
-    let original = state.mirror.clone();
-    state.apply_field(&SettingsField::CustomKeymapEdit {
-        action: "execute",
-        input: " ".into(),
-    });
-    state.apply_field(&SettingsField::ExtensionSetting {
-        extension_id: "ext".into(),
-        key: "execute".into(),
-        value: "updated".into(),
-    });
-    assert_eq!(state.mirror.custom_keymap, [pair(""), pair("second")]);
-    assert_eq!(
-        state.mirror.extension_values("ext"),
-        &[pair("updated"), pair("second")]
-    );
-    assert_eq!(
-        original
-            .with_extension_setting("ext", "execute", "updated")
-            .driver_settings,
-        state.mirror.driver_settings
-    );
-    assert_eq!(original.extension_values("ext")[0], pair("first"));
+    state.pool_size_edit = TextEdit::new("17");
+    state.log_path_edit = TextEdit::new("/pending/path");
+    let settings = NativeKeymapSettings {
+        preset: KeymapPreset::Navicat,
+        custom: BTreeMap::from([
+            ("execute".to_owned(), "Ctrl-t".to_owned()),
+            ("newQuery".to_owned(), String::new()),
+            ("futureAction".to_owned(), "F8".to_owned()),
+        ]),
+    };
+    let original = settings.clone();
+    state.sync_keymap_edits(&settings, false);
+    assert_eq!(state.keymap_edit(KeymapAction::Execute).text, "Ctrl+T");
+    assert_eq!(state.keymap_edit(KeymapAction::NewQuery).text, "Ctrl+Q");
+    assert_eq!(state.pool_size_edit.text, "17");
+    assert_eq!(state.log_path_edit.text, "/pending/path");
+    assert_eq!(settings, original);
+    state.sync_keymap_edits(&settings, true);
+    assert_eq!(state.keymap_edit(KeymapAction::NewQuery).text, "Cmd+Q");
+    assert_eq!(settings, original);
 }
 
 #[test]

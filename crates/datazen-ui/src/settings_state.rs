@@ -60,6 +60,12 @@ impl AppState {
         self.active == crate::types::Section::Settings && self.settings_section() == section
     }
 
+    pub(crate) fn refresh_keymap_drafts(&mut self) {
+        if let Some(settings) = self.desktop.native_keymap_settings() {
+            self.settings_content.sync_keymap_edits(&settings, cfg!(target_os = "macos"));
+        }
+    }
+
     /// Select a settings section by key (A6). Accepts deep-link ids such as
     /// `appearance` or `mcpServer`; invalid ids fall back to `general`.
     pub fn set_settings_section(&mut self, section: &str) {
@@ -71,12 +77,7 @@ impl AppState {
         self.retire_native_startup_diagnostics();
         crate::views::native_time_display_live::retire(self);
         if section == "editor" {
-            if let Some(keymap) = self.desktop.native_keymap_settings() {
-                self.settings_content.mirror.keymap_preset = keymap.preset.as_str().to_owned();
-                self.settings_content.mirror.custom_keymap = keymap.custom.into_iter().collect();
-                self.settings_content
-                    .sync_edits_from_mirror(cfg!(target_os = "macos"));
-            }
+            self.refresh_keymap_drafts();
         }
         if section == "dataBrowsing" {
             self.desktop.refresh_native_time_display_settings();
