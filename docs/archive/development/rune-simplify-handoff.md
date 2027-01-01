@@ -1,6 +1,20 @@
-# Rune 精简交接 · 第 278 轮
+# Rune 精简交接 · 第 280 轮
 
-交接日期为 2027-01-01。分支 `refactor/rune-simplify`；第 277/278 轮基线 `c67c4cb3`，统一 DTO 和 Web Rune-only 见[实施方案](rune-refactor/rune-plan.md)。第 275 轮 Tauri 0.3.0 对照经用户同意延期，未标通过；下一视觉节点 280，不能因图形故障冒充截图。第 277/278 轮合批只构建一次 Native，分开验收。下一轮依验收切片编号，严格减半目标继续。
+交接日期 2027-01-01，分支 `refactor/rune-simplify`，第279/280轮基线 `be0a8c4`，实际产品源码 `7245435db9cbefa62fd507de925164715e9721ee` 已推送并核对远端。用户明确要求 Web/Native 共用 Rune UI、Core 与中立 DTO，Web 仅实现服务端鉴权/HTTP/SSE/浏览器适配。已将大 Store 按生命周期拆分专项、验收标准写入[方案](rune-refactor/rune-plan.md)。第275及280轮 Tauri 视觉延期未标通过，严格减半目标继续。
+
+## 第 279 轮：Sync/Transfer Recordset DTO 共用
+
+- 独立 `4790143` 合流 `33e8f7a`，四个同形 Recordset/Bound/TupleRange/TupleBound 定义统一到 Core `migration/common/recordset.rs`，保留原域公共名（别名导出）、原 serde 字段/缺省/None 省略/未知字段拒绝、旧 profile 与错误语义；保留两域独立 SQL/权限/校验，未改 Host/UI/Wire。消除重复 owned filter payload。Core切片净减35行。
+- `data_sync,data_transfer,workflow` 组合 feature Core 迁移全集555/555（含真实临时 SQLite、相邻 BIGINT >2^53、精确读中间一条且源表不改；实际 Transfer 成功/取消、旧JSON），裸 common check PASS；裸 Transfer/Sync 在基线及候选均实测 E0433（既有 connection/impact.rs 无条件引用 workflow），不算通过或本轮回归。对 SQLite INTEGER 的32位分类限制，基线相同未改源码、候选原样拒绝，未宣称基线DB单独重跑。DDD、平台、Server closure通过。
+- 合批 Native 实际构建2m41s，SHA-256 `2dff30052c9f080dacc9409520f3a3b15085733d9770e6721256d2f97af76cf8`，真实 SQLite 迁移 E2E 3/3（确认迁移/持久历史、精确非默认目标、NULL及安全约束）。
+
+## 第 280 轮：标准表筛选 DTO 共用
+
+- 独立 `d3ac9a8d` 合流 `7245435`。在已有纯 Rust SQL schema leaf 统一22种算子、连接词和参数个数，旧UI/Driver导出保留；Host 按值交付列/枚举，仅保留兼容的原 JSON operand 解码。既有 Web HTTP/SSE 与持久化字段形状不改。UI API使用允许的纯 SQL leaf，无新增三方依赖。
+- 直接生产 adapter 兼容4/4（22×3连接态、整数极值、既有u64数字/精确字符串、十进制、NULL/缺省、日期/数组/业务JSON/BLOB、未知词汇拒绝、quick filter 优先级），UI API13/13、Driver API7/7、WASM leaf、DDD/平台/Server closure通过。合批同版二进制真实SQLite筛选3/3（字段、隐藏列、跨标签作用域、普通过滤/清空/源文件不变、quick filter），164.266秒。合流 WASM `cargo check` 与两架构门禁通过。
+- 第280原生视觉重查：实际同官方0.3.0 Linux deb（SHA256 `dc4d39a7e69d591aefea3f0697aa8c1df1f9759e3db952e9620aa473a26b8e5e`）独立HOME/XDG启动 exit101，GTK初始化失败；DISPLAY/Wayland均缺失，AF_UNIX 创建仍 errno1 EPERM。沿用用户275视觉延期决定，不伪称截图或阻塞开发，每五轮继续检查。
+- 正式计数三 crate 323,697→323,651（UI219,172/UIAPI29,063/Host75,416）；筛选三crate净减46、归属外围净减19；Recordset外部净减35。调整累计外围2,397→2,343，合批归属净减 **100 行**，调整 `326,094→325,994`，严格目标缺口 **89,856**。原 audit 279,905 包含非归属历史删除，不采用。见[预算](rune-refactor/rune-budget.html)。
+- 下一批独立候选：Web 首段目录/读表及真PG/SQLite metadata lease、独立 Rune-only 构建图完全排除React；仍保留旧Web默认到功能替代齐备。UI 迁移向导共用 SourceFilterEditor binder 已定向54/54及WASM、净减14，待合流实库。大 Store 专项现仍398个顶层字段、逐交换15字段，先独立审计领域生命周期，避免与Web QueryPort并发冲突并保留旧UI。Native整表导出先真实 SQLite/MySQL字节oracle，安全目标/无覆盖、编码语义明确后下沉Core，不复制Native业务至Web。
 
 ## 第 277 轮：Dashboard 无矩阵验据
 
