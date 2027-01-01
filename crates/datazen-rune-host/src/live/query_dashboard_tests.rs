@@ -10,6 +10,100 @@ use datazen_ui_api::{
 };
 
 #[test]
+fn dashboard_validation_keeps_no_preview_cells_but_checks_the_whole_sqlite_artifact() {
+    const ROWS: usize = 200;
+    const COLS: usize = 20;
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = opened_sqlite_adapter(dir.path(), "readonly.sqlite", true);
+    let database = dir.path().join("readonly.sqlite");
+    let before = std::fs::read(&database).unwrap();
+    let mut fields = vec!["n AS c0".to_owned()];
+    fields.extend((1..COLS).map(|i| format!("printf('row-%03d-col-%02d',n,{i}) AS c{i}")));
+    let sql = format!("WITH RECURSIVE seq(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM seq WHERE n<{}) SELECT {} FROM seq ORDER BY n", ROWS - 1, fields.join(","));
+    assert!(adapter.begin_job(AdapterJob::RunQuery { generation: 2, sql }));
+    let artifact = (0..300)
+        .find_map(|_| {
+            let reply = adapter
+                .poll_jobs()
+                .into_iter()
+                .find_map(|delivery| match delivery {
+                    AdapterDelivery::QueryPage {
+                        generation: 2,
+                        page: Ok(_),
+                        artifact,
+                        ..
+                    } => artifact,
+                    _ => None,
+                });
+            if reply.is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            reply
+        })
+        .expect("real SQLite query publishes a complete artifact");
+    assert_eq!(artifact.row_count as usize, ROWS);
+    let history = dir.path().join("query-history.json");
+    let history_before = std::fs::read(&history).ok();
+    let preview = adapter
+        .sync_runtime
+        .block_on(live_query_export::retained_table(
+            &adapter.runtime,
+            &artifact,
+            1000,
+        ))
+        .unwrap();
+    let verified = adapter
+        .sync_runtime
+        .block_on(live_query_export::retained_table(
+            &adapter.runtime,
+            &artifact,
+            0,
+        ))
+        .unwrap();
+    assert_eq!(preview.columns, verified.columns);
+    assert_eq!(preview.rows.len(), ROWS);
+    assert_eq!(preview.rows[ROWS - 1].len(), COLS);
+    assert!(verified.rows.is_empty());
+    assert!(adapter
+        .verify_retained_dashboard_view_artifact(&artifact)
+        .is_some());
+
+    let mut wrong_count = artifact.clone();
+    wrong_count.row_count += 1;
+    assert!(adapter
+        .verify_retained_dashboard_view_artifact(&wrong_count)
+        .is_none());
+    let mut wrong_header = artifact;
+    wrong_header.columns[COLS - 1] = "wrong ordinal".into();
+    assert!(adapter
+        .verify_retained_dashboard_view_artifact(&wrong_header)
+        .is_none());
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+    assert_eq!(std::fs::read(history).ok(), history_before);
+
+    // Actual owned projection buffers, not total process memory: this fixture
+    // is just strings and integers, with the original artifact still retained.
+    let row_bytes = |rows: &Vec<Vec<serde_json::Value>>| {
+        rows.capacity() * std::mem::size_of::<Vec<serde_json::Value>>()
+            + rows
+                .iter()
+                .map(|row| {
+                    row.capacity() * std::mem::size_of::<serde_json::Value>()
+                        + row
+                            .iter()
+                            .map(|value| match value {
+                                serde_json::Value::String(s) => s.capacity(),
+                                _ => 0,
+                            })
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    };
+    assert_eq!(row_bytes(&verified.rows), 0);
+    eprintln!("actual retained SQLite Dashboard {ROWS}x{COLS}: projection {}->0 cells, owned row buffers {}->0 bytes (not RSS)", ROWS * COLS, row_bytes(&preview.rows));
+}
+
+#[test]
 fn native_query_dashboard_binds_exact_retained_artifact_and_reopens_without_execution() {
     let dir = tempfile::tempdir().unwrap();
     let mut adapter = opened_sqlite_adapter(dir.path(), "readonly.sqlite", true);

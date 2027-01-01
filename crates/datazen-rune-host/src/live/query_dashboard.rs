@@ -141,11 +141,7 @@ impl LiveAdapter {
         let database = provenance.requested_target.namespace.database;
         let binding = refresh_binding(&profile, database.as_deref(), &sql);
         self.sync_runtime
-            .block_on(live_query_export::retained_table(
-                &self.runtime,
-                source,
-                CHART_ROWS,
-            ))
+            .block_on(live_query_export::retained_table(&self.runtime, source, 0))
             .map_err(|_| Error::CaptureUnavailable)?;
         self.dashboard_store.bind_query_chart(
             &self.workflows,
@@ -200,11 +196,12 @@ impl LiveAdapter {
             .block_on(live_query_export::retained_table(
                 &self.runtime,
                 &source.artifact,
-                CHART_ROWS,
+                0,
             ))
             .ok()?;
-        if table.rows.is_empty()
-            || table.truncated
+        // A zero cap still verifies the complete artifact's original count.
+        if source.artifact.row_count == 0
+            || source.artifact.row_count as usize > CHART_ROWS
             || table.columns.iter().map(|c| c.name.as_str()).ne(source
                 .artifact
                 .columns
@@ -222,11 +219,7 @@ impl LiveAdapter {
     ) -> Option<()> {
         let table = self
             .sync_runtime
-            .block_on(live_query_export::retained_table(
-                &self.runtime,
-                source,
-                CHART_ROWS,
-            ))
+            .block_on(live_query_export::retained_table(&self.runtime, source, 0))
             .ok()?;
         // The existing chart route may display bounded or empty artifacts;
         // confirm exact column lineage without widening either behavior.
