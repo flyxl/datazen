@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 
-from scenarios import desktop_backdrop, tap, visible, open_tool_steps
+from scenarios import desktop_backdrop, tap, visible, open_tool_steps, type_text
 
 THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
 if THEME not in {"light", "dark"}:
@@ -754,3 +754,95 @@ class SchemaDiffJourney:
             "requireRollback": False,
         })
         self.assertEqual([self.db.read_bytes(), target.read_bytes()], originals)
+
+
+    def test_sqlite_regenerated_required_transaction_overrides_old_optional_setting(self):
+        """A reviewed SQLite rebuild forces the actual transaction even if an
+        earlier additive review had allowed turning that option off."""
+        target = self.root / "schema-required-tx.sqlite"
+        self.seed_customers_plan(
+            target,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT, orphan_col TEXT);"
+            "INSERT INTO customers VALUES (1, 'keep', 'old');"
+            "INSERT INTO customers VALUES (2, 'keep2', 'old2');",
+        )
+        source_before, target_before = self.db.read_bytes(), target.read_bytes()
+        window = self.schema_plan_window()
+        # First plan has one additive statement, with the destructive column
+        # skipped. Turn off its optional transaction, return to Plan, opt in
+        # to the destructive rewrite, and prepare a fresh required plan.
+        actions = [
+            *self.schema_plan_steps(),
+            tap(15.0, "schema-diff-next"),
+            tap(16.5, "schema-diff-use-transaction"),
+            tap(19.0, "schema-diff-back"),
+            tap(20.5, "schema-diff-allow-destructive"),
+            tap(21.8, "schema-diff-regenerate-plan"),
+            tap(26.0, "schema-diff-next"),
+            tap(28.0, "schema-diff-confirm-text"), type_text(28.3, "DEPLOY"),
+        ]
+        ready = self.replay(actions, until=30.0, timeout=240, fps=15,
+                            checkpoints=(14.2, 18.1, 25.1), **window)
+        additive, optional_off, required = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(3)
+        ]
+
+        def element(tree, key):
+            matches = [node for node in tree["elements"]
+                       if node.get("key") == key and not node.get("exiting")
+                       and min(node.get("rect", [0, 0, 0, 0])[2:]) > 0]
+            self.assertEqual(len(matches), 1, key)
+            return matches[0]
+
+        def transaction_mark(tree):
+            return any((node.get("path") or "").endswith(
+                "/schema-diff-use-transaction/control/mark")
+                and not node.get("exiting") and node.get("opacity", 0) > .95
+                for node in tree["elements"])
+
+        self.assertEqual(self.plan_statement_sql(additive),
+                         ['ALTER TABLE "customers" ADD COLUMN "note" TEXT'])
+        self.expect_rendered(additive, text="Skipped destructive operation column:customers.orphan_col")
+        self.expect_rendered(optional_off, key="schema-diff-deploy-panel")
+        self.assertTrue(element(optional_off, "schema-diff-use-transaction")["focusable"])
+        self.assertFalse(transaction_mark(optional_off), "the earlier optional setting really was off")
+        self.assertTrue(element(optional_off, "schema-diff-execute")["focusable"])
+        self.assertEqual(self.plan_statement_sql(required), [
+            "PRAGMA defer_foreign_keys = ON",
+            'CREATE TABLE "__datazen_rebuild_customers" ("id" INTEGER, "label" TEXT, '
+            '"note" TEXT, PRIMARY KEY ("id"))',
+            'INSERT INTO "__datazen_rebuild_customers" ("id", "label") '
+            'SELECT "id", "label" FROM "customers"',
+            'DROP TABLE "customers"',
+            'ALTER TABLE "__datazen_rebuild_customers" RENAME TO "customers"',
+        ])
+        self.assertEqual(self.plan_risk_chips(required), ["DESTRUCTIVE"] * 5)
+        self.expect_rendered(ready, key="schema-diff-deploy-panel")
+        self.expect_rendered(ready, text="DEPLOY", within="schema-diff-confirm-text")
+        self.assertFalse(element(ready, "schema-diff-use-transaction")["focusable"])
+        self.assertTrue(transaction_mark(ready), "new reviewed plan visibly forces the transaction on")
+        # Review, including typed confirmation, must never write either DB.
+        self.assertEqual(self.db.read_bytes(), source_before)
+        self.assertEqual(target.read_bytes(), target_before)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT id,label,orphan_col FROM customers ORDER BY id").fetchall(),
+                             [(1, "keep", "old"), (2, "keep2", "old2")])
+        if self.artifacts:
+            (self.artifacts / "schema-required-transaction-ready.tree.json").write_text(
+                json.dumps(ready, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.assertTrue(element(ready, "schema-diff-execute")["focusable"],
+                        "a reviewed required transaction must override the earlier optional-off setting")
+
+        committed = self.replay([*actions, tap(32.0, "schema-diff-execute")],
+                                until=37.0, timeout=240, fps=15, **window)
+        self.expect_rendered(committed, text="Deploy status: committed", within="schema-diff-deploy-result")
+        self.expect_rendered(committed, text="5/5 executed", within="schema-diff-deploy-result")
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT name FROM pragma_table_info('customers')").fetchall(),
+                             [("id",), ("label",), ("note",)])
+            self.assertEqual(db.execute("SELECT id,label,note FROM customers ORDER BY id").fetchall(),
+                             [(1, "keep", None), (2, "keep2", None)])
+        self.assertEqual(self.db.read_bytes(), source_before)
+        history, = self.root.rglob("migration-runs.json")
+        records = json.loads(history.read_bytes())
+        self.assertEqual({(run["outcome"], run["committedCount"]) for run in records}, {("success", 5)})
