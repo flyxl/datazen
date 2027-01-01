@@ -62,4 +62,6 @@ fn crate_root_surface_is_reexported() {
     let _ = crate::import_file_password_policy;
     let _ = crate::import_file_display_name;
     let _: Option<crate::ImportPasswordPolicy> = None;
+    let _: Option<crate::ImportedConnectionSpec> = None::<ImportedConnectionSpec>;
+    let _: Option<crate::ImportPreview> = None::<ImportPreview>;
 }

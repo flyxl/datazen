@@ -400,7 +400,8 @@ pub use grid_clipboard::{
     ClipboardFormat as SerializeFormat, SerializeCellsOptions,
 };
 pub use import_connection_file::{
-    import_file_display_name, import_file_password_policy, ImportPasswordPolicy,
+    import_file_display_name, import_file_password_policy, ImportPasswordPolicy, ImportPreview,
+    ImportedConnectionSpec,
 };
 pub use import_data::{
     decode_import_base64, decode_import_text, dedupe_columns, detect_csv_delimiter,
@@ -667,28 +668,6 @@ pub struct FavoriteSpec {
     pub connection: String,
     pub title: String,
     pub sql: String,
-}
-
-/// One parsed connection from an import file (T7), as the preview list shows
-/// it. The full config stays in the host — the preview carries what the user
-/// reads before confirming.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImportedConnectionSpec {
-    pub name: String,
-    pub engine: String,
-    pub address: String,
-}
-
-/// A parsed import file (T7): the format it was detected as, the connections
-/// it carries, what it skipped, and the handle the host stashed the parsed
-/// configs under — the confirm asks by handle, so nothing is lost between
-/// the preview and the save.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImportPreview {
-    pub handle: u64,
-    pub format: String,
-    pub connections: Vec<ImportedConnectionSpec>,
-    pub skipped: Vec<String>,
 }
 
 /// One index of a table: its name, its columns in index order, uniqueness.
