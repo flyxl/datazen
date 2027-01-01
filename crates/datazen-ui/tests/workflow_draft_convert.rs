@@ -1,21 +1,10 @@
-//! Workflow panel guards, execution results and clock labels.
+//! Real Workflow panel variants, execution results and clock labels.
 
+use datazen_ui::i18n::t;
 use datazen_ui::views::workflow_page::{
-    WorkflowHistoryPanel, WorkflowPanel, WorkflowRunPanel,
-};
-use datazen_ui::views::workflow_panel_guards::{
-    is_ai_create_panel, is_edit_panel, is_history_detail_panel, is_workflow_run_panel,
-    panel_execution_result, panel_tab_label, tab_clock, PanelTabLabels,
+    panel_tab_label, WorkflowHistoryPanel, WorkflowPanel, WorkflowRunPanel,
 };
 use datazen_ui::views::WorkflowExecutionResult;
-
-fn labels() -> PanelTabLabels {
-    PanelTabLabels {
-        ai_create: "AI Create".to_owned(),
-        edit: "Edit".to_owned(),
-        create: "Create".to_owned(),
-    }
-}
 
 fn result() -> WorkflowExecutionResult {
     WorkflowExecutionResult {
@@ -30,7 +19,7 @@ fn result() -> WorkflowExecutionResult {
 // ---- The guards (React 36-58) ---------------------------------------------------
 
 #[test]
-fn the_panel_guards_narrow_the_union_and_the_result_read() {
+fn the_panel_variants_own_the_execution_result() {
     let run = WorkflowPanel::Run(WorkflowRunPanel::new(
         "wf-1".to_owned(),
         "etl".to_owned(),
@@ -61,45 +50,54 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         id: "ai-1".to_owned(),
     };
 
-    // The four guards, one true arm each.
-    assert!(is_workflow_run_panel(&run) && !is_workflow_run_panel(edit));
-    assert!(is_history_detail_panel(&history) && !is_history_detail_panel(&run));
-    assert!(is_edit_panel(edit) && !is_edit_panel(&history));
-    assert!(is_ai_create_panel(&ai_create) && !is_ai_create_panel(edit));
+    // The four real variants, one true arm each.
+    assert!(matches!(&run, WorkflowPanel::Run(_)) && !matches!(edit, WorkflowPanel::Run(_)));
+    assert!(
+        matches!(&history, WorkflowPanel::History(_)) && !matches!(&run, WorkflowPanel::History(_))
+    );
+    assert!(matches!(edit, WorkflowPanel::Edit(_)) && !matches!(&history, WorkflowPanel::Edit(_)));
+    assert!(
+        matches!(&ai_create, WorkflowPanel::AiCreate { .. })
+            && !matches!(edit, WorkflowPanel::AiCreate { .. })
+    );
 
     // panelExecutionResult: the run's answer (null while in flight), the
     // history record; edit and ai-create carry none.
-    assert!(panel_execution_result(&run).is_some());
-    assert!(panel_execution_result(&run_pending).is_none());
-    let read = panel_execution_result(&history).unwrap();
+    assert!(run.execution_result().is_some());
+    assert!(run_pending.execution_result().is_none());
+    let read = history.execution_result().unwrap();
     assert_eq!(read.final_output, "done");
-    assert!(panel_execution_result(edit).is_none());
-    assert!(panel_execution_result(&ai_create).is_none());
+    assert!(edit.execution_result().is_none());
+    assert!(ai_create.execution_result().is_none());
 }
 
 // ---- panelTabLabel (React 60-75) ---------------------------------------------------
 
 #[test]
-fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
-    let labels = labels();
-
+fn the_tab_label_reads_the_current_locale_draft_name_and_clocks() {
     // The ai-create arm.
     let ai = WorkflowPanel::AiCreate {
         id: "ai-1".to_owned(),
     };
-    assert_eq!(panel_tab_label(&ai, &labels), "AI Create");
+    assert_eq!(panel_tab_label(&ai), t("workflows.aiCreate.title"));
 
     // The edit arms: the editing tab reads the draft's name, the empty name
     // falls back to the edit label, the create tab is the create label.
     let mut state = datazen_ui::AppState::default();
     state.open_workflow_edit_panel(Some("etl"));
     state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
-    assert_eq!(panel_tab_label(&state.workflow_panels[0], &labels), "nightly");
+    assert_eq!(panel_tab_label(&state.workflow_panels[0]), "nightly");
     state.workflow_draft_mut().name = rune::TextEdit::new("");
-    assert_eq!(panel_tab_label(&state.workflow_panels[0], &labels), "Edit");
+    assert_eq!(
+        panel_tab_label(&state.workflow_panels[0]),
+        t("workflows.edit")
+    );
     state.open_workflow_edit_panel(None);
     state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
-    assert_eq!(panel_tab_label(&state.workflow_panels[1], &labels), "Create");
+    assert_eq!(
+        panel_tab_label(&state.workflow_panels[1]),
+        t("workflows.create")
+    );
 
     // The run/history arms: the name and the clock read.
     let run = WorkflowPanel::Run(WorkflowRunPanel::new(
@@ -110,7 +108,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         None,
         Vec::new(),
     ));
-    let label = panel_tab_label(&run, &labels);
+    let label = panel_tab_label(&run);
     assert!(label.starts_with("nightly-etl "), "{label}");
     let clock = label.trim_start_matches("nightly-etl ");
     assert!(
@@ -130,11 +128,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         None,
         Vec::new(),
     ));
-    assert_eq!(
-        panel_tab_label(&run_odd, &labels),
-        "nightly-etl not-a-clock"
-    );
-    assert_eq!(tab_clock("not-a-clock"), "not-a-clock");
+    assert_eq!(panel_tab_label(&run_odd), "nightly-etl not-a-clock");
 
     // The history arm reads its own clock field.
     let history = WorkflowPanel::History(WorkflowHistoryPanel {
@@ -144,8 +138,5 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         created_at: "not-a-clock-either".to_owned(),
         result: result().into(),
     });
-    assert_eq!(
-        panel_tab_label(&history, &labels),
-        "nightly-etl not-a-clock-either"
-    );
+    assert_eq!(panel_tab_label(&history), "nightly-etl not-a-clock-either");
 }

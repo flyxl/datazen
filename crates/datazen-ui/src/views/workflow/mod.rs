@@ -15,9 +15,8 @@
 //! - `workflow_form.rs` — `WorkflowForm.tsx` (the visual workflow editor
 //!   form: the draft model, field/variable/step editors, the command-input
 //!   schema editor and the two footer variants).
-//! - `workflow_panel_guards.rs` — `workflowPanelGuards.ts` (T223) — the panel
-//!   guards, `panelExecutionResult` and `panelTabLabel` with its labels bag
-//!   and clock reads.
+//! - `WorkflowPanel` owns the panel variants and execution result. The tab
+//!   strip formats the selected label and clock directly.
 //! - `yaml_lint.rs` — `yamlLint.ts` (T244) — the parameter-reference pairing
 //!   pass the yaml editor mounts as its lint.
 //! - `workflow_page.rs` — `WorkflowPage.tsx` (T145; the ledger's older
@@ -44,9 +43,6 @@ pub(crate) mod page_model;
 pub(crate) mod query_format;
 pub mod workflow_form;
 pub mod workflow_page;
-// T223: the panel guards file's own surface — the guards, the result read
-// and the tab label (the page's tab strip and the enum's method delegate).
-pub mod workflow_panel_guards;
 // T244: the yaml lint pass — the yaml editor (T200) mounts its gutter over
 // these diagnostics.
 pub mod yaml_lint;

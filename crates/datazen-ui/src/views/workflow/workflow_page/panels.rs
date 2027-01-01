@@ -2,6 +2,7 @@ use crate::icons::{
     ICON_HISTORY, ICON_PENCIL, ICON_PLAY, ICON_SPARKLES, ICON_WAND_SPARKLES, ICON_X,
 };
 use crate::state_def::AppState;
+use crate::support::formatters::parse_zoned_instant;
 use crate::ui::prelude::*;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::workflow::page_model::{
@@ -16,14 +17,26 @@ const VARIABLES_GAP: f32 = 12.0;
 /// React's `h-7` variable input.
 const VARIABLE_INPUT_H: f32 = 28.0;
 
-/// Localize the fixed labels while each panel supplies its own content.
+/// Borrow the selected label until the tab takes ownership for display.
 pub fn panel_tab_label(panel: &WorkflowPanel) -> String {
-    let labels = super::super::workflow_panel_guards::PanelTabLabels {
-        ai_create: t("workflows.aiCreate.title").to_owned(),
-        edit: t("workflows.edit").to_owned(),
-        create: t("workflows.create").to_owned(),
-    };
-    super::super::workflow_panel_guards::panel_tab_label(panel, &labels)
+    match panel {
+        WorkflowPanel::AiCreate { .. } => t("workflows.aiCreate.title"),
+        WorkflowPanel::Edit(edit) if edit.editing_id().is_none() => t("workflows.create"),
+        WorkflowPanel::Edit(edit) if edit.document.draft.name.text.is_empty() => t("workflows.edit"),
+        WorkflowPanel::Edit(edit) => &edit.document.draft.name.text,
+        WorkflowPanel::Run(run) => return timed_tab_label(&run.workflow_name, &run.started_at),
+        WorkflowPanel::History(history) => {
+            return timed_tab_label(&history.workflow_name, &history.created_at);
+        }
+    }
+    .to_owned()
+}
+
+fn timed_tab_label(name: &str, iso: &str) -> String {
+    match parse_zoned_instant(iso).and_then(chrono::DateTime::from_timestamp_millis) {
+        Some(instant) => format!("{name} {}", instant.with_timezone(&chrono::Local).format("%H:%M")),
+        None => format!("{name} {iso}"),
+    }
 }
 
 /// The panel tab bar — one tab per open panel (the kind's glyph, the label,

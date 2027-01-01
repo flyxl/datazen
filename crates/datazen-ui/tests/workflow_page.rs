@@ -380,6 +380,10 @@ fn the_history_side_tab_mounts_the_family_list() {
         rt.find("workflow-tab-hist-1").is_some(),
         "the history panel"
     );
+    let history_tab = element(&rt, "workflow-tab-hist-1");
+    let history_text = element(&rt, "workflow-tab-hist-1-label");
+    assert_eq!(history_tab.label, history_text.text);
+    assert!(history_tab.label.is_some());
     // The lean entry carries no steps, so the run status reads the entry's
     // own failure and the steps bar stays empty.
     assert!(rt.find("workflow-run-status").is_some());
@@ -1041,6 +1045,14 @@ fn the_open_dir_arm_the_ai_create_press_and_the_side_tab_switch() {
         rt.find("workflow-tab-ai-1").is_some(),
         "the ai-create panel's tab"
     );
+    assert_eq!(
+        element(&rt, "workflow-tab-ai-1").label.as_deref(),
+        Some(t("workflows.aiCreate.title"))
+    );
+    assert_eq!(
+        element(&rt, "workflow-tab-ai-1-label").text.as_deref(),
+        Some(t("workflows.aiCreate.title"))
+    );
     assert!(
         rt.find("workflow-ai-create-panel").is_some(),
         "the pane mounts (React's testid)"
@@ -1244,6 +1256,12 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
     assert!(
         label.starts_with("audit "),
         "the label reads the workflow name: {label}"
+    );
+    assert_eq!(element(&rt, "workflow-tab-wf-1").label.as_deref(), Some(label.as_str()));
+    assert_eq!(element(&rt, "workflow-tab-edit-3").label.as_deref(), Some("audit"));
+    assert_eq!(
+        element(&rt, "workflow-tab-edit-4").label.as_deref(),
+        Some(t("workflows.create"))
     );
     let clock: String = label.trim_start_matches("audit ").to_owned();
     assert!(
