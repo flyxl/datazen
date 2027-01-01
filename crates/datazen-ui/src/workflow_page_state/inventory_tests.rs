@@ -5,7 +5,11 @@ use std::cell::RefCell;
 
 struct ReadOnlyInventory(Rc<RefCell<Vec<u64>>>);
 datazen_ui_api::default_desktop_ports!(ReadOnlyInventory, except WorkflowPort);
-impl datazen_ui_api::ports::ConnectionPort for ReadOnlyInventory {}
+impl datazen_ui_api::ports::ConnectionPort for ReadOnlyInventory {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
 impl datazen_ui_api::ports::TablePort for ReadOnlyInventory {}
 impl datazen_ui_api::ports::WorkflowPort for ReadOnlyInventory {
     fn workflow_read_only(&self) -> bool {
@@ -119,7 +123,11 @@ enum HistoryCall {
 
 struct ReadOnlyHistory(Rc<RefCell<Vec<HistoryCall>>>);
 datazen_ui_api::default_desktop_ports!(ReadOnlyHistory, except WorkflowPort);
-impl datazen_ui_api::ports::ConnectionPort for ReadOnlyHistory {}
+impl datazen_ui_api::ports::ConnectionPort for ReadOnlyHistory {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
 impl datazen_ui_api::ports::TablePort for ReadOnlyHistory {}
 impl datazen_ui_api::ports::WorkflowPort for ReadOnlyHistory {
     fn workflow_read_only(&self) -> bool { true }
