@@ -23,9 +23,7 @@ use datazen::shared::context::RequestContext;
 use datazen::shared::error::ApiError;
 use datazen::shared::id::{ConnectionId, Counter};
 use datazen::table_browsing::api::NativeTableDefaultOrder;
-use datazen::table_editing::change_set::{
-    CommitPendingChangesRequest, PendingRowChange, RowChangeTableContext,
-};
+use datazen::table_editing::change_set::{CommitPendingChangesRequest, RowChangeTableContext};
 use datazen::table_editing::ports::ArtifactChunkReader;
 use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, TableColumnSource};
 use datazen::workflow::application::registry::WorkflowRegistry;
@@ -123,6 +121,7 @@ mod sql_catalog;
 mod sql_jobs;
 mod structure_view;
 mod table_command_runner;
+mod table_edit_projection;
 mod table_filters;
 mod table_read;
 mod table_schema_receipt;
@@ -2581,7 +2580,7 @@ impl LiveAdapter {
                         HostJob::PreviewCells { nonce, session, batch } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(preview_edit_batch(
-                                    &worker_profiles, &worker_session, &session, &batch,
+                                    &worker_profiles, &worker_session, &session, batch,
                                 ))
                             } else {
                                 Err("The SQL connection changed before the changes could be previewed.".into())
@@ -3678,7 +3677,8 @@ type NativeEditPlan = datazen::table_editing::change_set::RowChangePlan;
 async fn build_edit_plan(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
-    batch: &datazen_ui_api::CellEditBatch,
+    table: &str,
+    rows: Vec<datazen_ui_api::RowEdit>,
 ) -> Result<
     (
         Arc<dyn DatabaseDriver>,
@@ -3696,7 +3696,7 @@ async fn build_edit_plan(
         (
             session.driver.clone().expect("checked"),
             session.connection.clone().unwrap_or_default(),
-            session.table_targets.resolve(&batch.table)?,
+            session.table_targets.resolve(table)?,
             session.read_only,
         )
     };
@@ -3707,7 +3707,7 @@ async fn build_edit_plan(
         driver_type,
         database: Some(target.database),
         schema: target.schema,
-        table: batch.table.clone(),
+        table: table.to_owned(),
     };
     let facts = ConnectionFacts {
         database_type: driver.driver_type(),
@@ -3719,87 +3719,10 @@ async fn build_edit_plan(
     let columns = SessionColumns {
         session: Arc::clone(session),
     };
-    if batch.rows.iter().any(|row| {
-        row.delete_originals.as_ref().is_some_and(|originals| {
-            originals.is_empty() || !row.changes.is_empty() || !row.binary_changes.is_empty()
-        })
-    }) {
-        return Err(
-            "A staged deletion requires original values and cannot include column writes.".into(),
-        );
-    }
-    if batch.rows.iter().any(|row| {
-        row.binary_changes.iter().any(|change| {
-            change.replacement.len() > datazen_ui_api::NATIVE_BINARY_CELL_FILE_BYTES
-                || row
-                    .changes
-                    .iter()
-                    .any(|(column, _, _)| column == &change.column)
-        })
-    }) {
-        return Err("Invalid staged binary replacement.".into());
-    }
-    let changes: Vec<PendingRowChange> = batch
-        .rows
-        .iter()
-        .map(|row| PendingRowChange {
-            row_identity: row
-                .identity
-                .iter()
-                .map(|(column, value)| (column.clone(), Some(Cell::String(value.clone()))))
-                .collect(),
-            original_values: match &row.delete_originals {
-                Some(originals) => originals
-                    .iter()
-                    .map(|(column, value)| (column.clone(), value.clone().map(Cell::String)))
-                    .collect(),
-                None => row
-                    .changes
-                    .iter()
-                    .map(|(column, original, _)| {
-                        (column.clone(), original.clone().map(Cell::String))
-                    })
-                    .chain(row.binary_changes.iter().filter_map(|change| {
-                        let value = match &change.original {
-                            datazen_ui_api::BinaryCellOriginal::Null => None,
-                            datazen_ui_api::BinaryCellOriginal::Bytes(bytes) => {
-                                Some(Cell::Bytes(bytes.to_vec()))
-                            }
-                            datazen_ui_api::BinaryCellOriginal::Unavailable => return None,
-                        };
-                        Some((change.column.clone(), value))
-                    }))
-                    .collect(),
-            },
-            current_values: row
-                .changes
-                .iter()
-                .map(|(column, _, value)| (column.clone(), value.clone().map(Cell::String)))
-                .chain(row.binary_changes.iter().map(|change| {
-                    (
-                        change.column.clone(),
-                        Some(Cell::Bytes(change.replacement.to_vec())),
-                    )
-                }))
-                .collect(),
-            changed_columns: row
-                .changes
-                .iter()
-                .map(|(column, _, _)| column.clone())
-                .chain(
-                    row.binary_changes
-                        .iter()
-                        .map(|change| change.column.clone()),
-                )
-                .collect(),
-            delete_marked: row.delete_originals.is_some(),
-            insert_marked: false,
-            expression_values: Default::default(),
-        })
-        .collect();
+    let changes = table_edit_projection::pending_changes(rows)?;
     let plan = preview_changes(
         driver.as_ref(),
-        context.clone(),
+        context,
         &changes,
         &columns,
         facts.config_revision,
@@ -3813,10 +3736,11 @@ async fn preview_edit_batch(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     owner: &QueuedSqlAdmission,
-    batch: &datazen_ui_api::CellEditBatch,
+    batch: datazen_ui_api::CellEditBatch,
 ) -> Result<datazen_ui_api::CellEditPreview, String> {
     let prefix = owner.edit_review_prefix()?;
-    let (_, facts, _, plan) = build_edit_plan(profiles, session, batch).await?;
+    let (_, facts, _, plan) =
+        build_edit_plan(profiles, session, &batch.table, batch.rows).await?;
     Ok(datazen_ui_api::CellEditPreview {
         review: datazen_ui_api::CellEditReview {
             fingerprint: format!("{prefix}{}", plan.fingerprint),
@@ -3865,7 +3789,8 @@ async fn commit_edits(
         }
         None => None,
     };
-    let (driver, facts, columns, plan) = build_edit_plan(profiles, session, &batch).await?;
+    let (driver, facts, columns, plan) =
+        build_edit_plan(profiles, session, &batch.table, batch.rows).await?;
     if checked.is_some_and(|(fingerprint, revision)| {
         fingerprint != plan.fingerprint.as_str() || revision != facts.config_revision
     }) {
