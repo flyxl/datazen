@@ -1,7 +1,7 @@
 //! Retry a failed Native query only while its editor and database context stay current.
-use datazen_ui_api::{
-    build_retry_action, QueryDiagnosisContextLike, RetryActionDescriptor, RetryValidationInput,
-};
+use datazen_ui_api::NativeQueryDatabase;
+
+use super::query_error_diagnosis::FailedQueryOwner;
 use rune::Tx;
 
 use crate::{types::Section, AppState};
@@ -14,30 +14,14 @@ pub(crate) struct State {
 
 struct Pending {
     result_id: u32,
-    action: RetryActionDescriptor,
+    editor_tab: u32,
+    target: NativeQueryDatabase,
+    database_type: String,
+    sql: String,
 }
 
 impl AppState {
-    fn retry_input(&self, result_id: u32) -> Option<(RetryActionDescriptor, RetryValidationInput)> {
-        let context = self.query_error_diagnosis_context(result_id)?;
-        let action = build_retry_action(&QueryDiagnosisContextLike::from(context), None);
-        if !action.enabled {
-            return None;
-        }
-        let request = action.request.as_ref()?;
-        let sql = self
-            .sql
-            .query_execution_text(|source| self.desktop.editor_statement_ranges(source))
-            .ok()??;
-        let input = RetryValidationInput {
-            sql,
-            context_fingerprint: Some(request.context_fingerprint.clone()),
-            ..RetryValidationInput::default()
-        };
-        Some((action, input))
-    }
-
-    fn query_error_retry_available(&self, result_id: u32) -> Option<RetryActionDescriptor> {
+    fn query_error_retry_available(&self, result_id: u32) -> Option<FailedQueryOwner<'_>> {
         if self.active != Section::Workspace
             || self.connect_loading.is_some()
             || self.query_loading.is_some()
@@ -52,8 +36,15 @@ impl AppState {
         {
             return None;
         }
-        let (action, input) = self.retry_input(result_id)?;
-        action.validate(&input).is_ok().then_some(action)
+        let owner = self.query_error_owner(result_id)?;
+        if !owner.can_diagnose() {
+            return None;
+        }
+        let sql = self
+            .sql
+            .query_execution_text(|source| self.desktop.editor_statement_ranges(source))
+            .ok()??;
+        (sql == owner.sql).then_some(owner)
     }
 
     pub(crate) fn can_retry_query_error(&self, result_id: u32) -> bool {
@@ -61,10 +52,19 @@ impl AppState {
     }
 
     pub(crate) fn open_query_error_retry(&mut self, result_id: u32) {
-        let Some(action) = self.query_error_retry_available(result_id) else {
+        let Some(owner) = self.query_error_retry_available(result_id) else {
             return;
         };
-        self.query_error_retry.pending = Some(Pending { result_id, action });
+        // Capture the exact original owner/statement only on opening the
+        // confirmation, rather than constructing a hypothetical session ID
+        // and a JSON fingerprint on every render.
+        self.query_error_retry.pending = Some(Pending {
+            result_id,
+            editor_tab: owner.editor_tab,
+            target: owner.target.clone(),
+            database_type: owner.database_type.trim().to_owned(),
+            sql: owner.sql.to_owned(),
+        });
         self.query_error_retry.confirm_open = true;
     }
 
@@ -72,11 +72,7 @@ impl AppState {
         let Some(pending) = self.query_error_retry.pending.as_ref() else {
             return false;
         };
-        let Some((_, input)) = self.retry_input(pending.result_id) else {
-            return false;
-        };
-        self.query_error_retry_available(pending.result_id)
-            .is_some_and(|_| pending.action.validate(&input).is_ok())
+        self.query_error_retry_confirmation_valid_for(pending)
     }
 
     pub(crate) fn query_error_retry_confirmation_open(&self) -> bool {
@@ -102,11 +98,13 @@ impl AppState {
     }
 
     fn query_error_retry_confirmation_valid_for(&self, pending: &Pending) -> bool {
-        let Some((_, input)) = self.retry_input(pending.result_id) else {
-            return false;
-        };
         self.query_error_retry_available(pending.result_id)
-            .is_some_and(|_| pending.action.validate(&input).is_ok())
+            .is_some_and(|owner| {
+                owner.editor_tab == pending.editor_tab
+                    && owner.target == &pending.target
+                    && owner.database_type.trim() == pending.database_type
+                    && owner.sql == pending.sql
+            })
     }
 
     pub(crate) fn cancel_query_error_retry(&mut self, tx: &mut Tx) {
@@ -151,7 +149,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_ui_api::{ConnectionProfile, DesktopAdapter, NativeQueryDatabase};
+    use datazen_ui_api::{ConnectionProfile, DesktopAdapter};
 
     struct NativeAdapter;
 
@@ -239,6 +237,50 @@ mod tests {
         state.open_query_error_retry(result);
         state.results.selected = None;
         assert!(state.sync_query_error_retry());
+        assert!(!state.query_error_retry_confirmation_open());
+    }
+
+    #[test]
+    fn retry_confirmation_rejects_rebound_result_target_even_with_the_same_sql() {
+        let (mut state, result) = failed_query();
+        state.open_query_error_retry(result);
+        assert!(state.query_error_retry_confirmation_open());
+        let tab = state
+            .results
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == result)
+            .unwrap();
+        let editor = tab.owner_editor_tab.unwrap();
+        let mut replacement = tab.owner_target.clone().unwrap();
+        replacement.database = "other_database".into();
+        tab.owner_target = Some(replacement.clone());
+        state.query_database_targets.insert(editor, replacement);
+        // The owner is current again, and the statement is unchanged, but
+        // the previous confirmation was not granted for this database.
+        assert!(state.can_retry_query_error(result));
+        assert!(state.sync_query_error_retry());
+        assert!(!state.query_error_retry_confirmation_open());
+    }
+
+    #[test]
+    fn retry_confirmation_rejects_changed_engine_and_empty_error() {
+        let (mut state, result) = failed_query();
+        state.open_query_error_retry(result);
+        assert!(state.query_error_retry_confirmation_open());
+        state.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
+        assert!(state.can_retry_query_error(result));
+        assert!(state.sync_query_error_retry());
+        assert!(!state.query_error_retry_confirmation_open());
+        state
+            .results
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == result)
+            .unwrap()
+            .error_message = Some("  ".into());
+        assert!(!state.can_retry_query_error(result));
+        state.open_query_error_retry(result);
         assert!(!state.query_error_retry_confirmation_open());
     }
 }

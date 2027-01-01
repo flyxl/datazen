@@ -21,13 +21,28 @@ pub(crate) struct State {
     target: Option<NativeQueryDatabase>,
 }
 
-struct Owner {
-    editor_tab: u32,
-    target: NativeQueryDatabase,
-    sql: String,
-    error: String,
-    database_type: String,
-    connection_name: String,
+/// One borrowed authority for the failed result, its editor and live target.
+pub(crate) struct FailedQueryOwner<'a> {
+    pub(crate) editor_tab: u32,
+    pub(crate) target: &'a NativeQueryDatabase,
+    pub(crate) sql: &'a str,
+    pub(crate) error: &'a str,
+    pub(crate) database_type: &'a str,
+    connection_name: &'a str,
+}
+
+impl FailedQueryOwner<'_> {
+    pub(crate) fn can_diagnose(&self) -> bool {
+        [
+            self.sql,
+            self.error,
+            &self.target.connection_id,
+            self.database_type,
+            &self.target.database,
+        ]
+        .iter()
+        .all(|field| !field.trim().is_empty())
+    }
 }
 
 impl AppState {
@@ -61,12 +76,14 @@ impl AppState {
         let Some(owner) = self.query_error_owner(result_id) else {
             return;
         };
+        let editor_tab = owner.editor_tab;
+        let target = owner.target.clone();
         if self.query_error_diagnosis.visible_for != Some(result_id) {
             self.close_query_error_diagnosis();
             self.query_error_diagnosis.visible_for = Some(result_id);
         }
-        self.query_error_diagnosis.owner_editor_tab = Some(owner.editor_tab);
-        self.query_error_diagnosis.target = Some(owner.target);
+        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
+        self.query_error_diagnosis.target = Some(target);
         self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
         if !self.query_error_diagnosis.panel.is_configured {
             return;
@@ -84,8 +101,10 @@ impl AppState {
             self.close_query_error_diagnosis();
             return;
         };
-        self.query_error_diagnosis.owner_editor_tab = Some(owner.editor_tab);
-        self.query_error_diagnosis.target = Some(owner.target.clone());
+        let editor_tab = owner.editor_tab;
+        let target = owner.target.clone();
+        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
+        self.query_error_diagnosis.target = Some(target.clone());
         let Some(context) = self.query_error_diagnosis_context(result_id) else {
             self.query_error_diagnosis.panel.diagnosis_error =
                 Some(t("ai.nativeChatFailed").to_owned());
@@ -109,7 +128,7 @@ impl AppState {
         self.query_error_diagnosis.visible_for = Some(result_id);
         let request = NativeQueryDiagnosisRequest {
             language: self.builtin_language(),
-            target: owner.target.clone(),
+            target,
             sql,
             error_message,
         };
@@ -152,7 +171,7 @@ impl AppState {
         };
         let still_owned = self.query_error_owner(result_id).is_some_and(|owner| {
             Some(owner.editor_tab) == self.query_error_diagnosis.owner_editor_tab
-                && Some(owner.target) == self.query_error_diagnosis.target
+                && Some(owner.target) == self.query_error_diagnosis.target.as_ref()
         });
         if !still_owned {
             self.close_query_error_diagnosis();
@@ -187,7 +206,7 @@ impl AppState {
         changed
     }
 
-    fn query_error_owner(&self, result_id: u32) -> Option<Owner> {
+    pub(crate) fn query_error_owner(&self, result_id: u32) -> Option<FailedQueryOwner<'_>> {
         let result = self
             .results
             .tabs
@@ -204,28 +223,27 @@ impl AppState {
         {
             return None;
         }
-        let target = result.owner_target.clone()?;
+        let target = result.owner_target.as_ref()?;
         let current_target = self
             .query_database_target()
             .or_else(|| self.desktop.native_from_catalog_target());
         if self.desktop_connection.as_deref() != Some(target.connection_id.as_str())
-            || current_target.as_ref() != Some(&target)
+            || current_target.as_ref() != Some(target)
         {
             return None;
         }
         let profile = self.desktop_profile(&target.connection_id)?;
-        let error_key = result.error_key?;
         let error = result
             .error_message
-            .clone()
-            .unwrap_or_else(|| t(error_key).to_owned());
-        Some(Owner {
+            .as_deref()
+            .or_else(|| result.error_key.map(t))?;
+        Some(FailedQueryOwner {
             editor_tab,
             target,
-            sql: result.executed_sql.clone(),
+            sql: &result.executed_sql,
             error,
-            database_type: profile.engine.clone(),
-            connection_name: profile.name.clone(),
+            database_type: &profile.engine,
+            connection_name: &profile.name,
         })
     }
 }

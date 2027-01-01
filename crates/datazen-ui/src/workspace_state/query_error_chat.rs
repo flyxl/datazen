@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use datazen_ui_api::build_native_query_error_chat_prompt;
 
-use crate::{components::ai::AiPendingDraft, i18n::t, types::Section, AppState};
+use crate::{components::ai::AiPendingDraft, AppState};
 
 static NEXT_QUERY_ERROR_DRAFT: AtomicU64 = AtomicU64::new(1);
 
 impl AppState {
     pub(crate) fn has_query_error_chat_context(&self, result_id: u32) -> bool {
-        self.query_error_chat_context(result_id).is_some()
+        self.query_error_owner(result_id).is_some()
     }
 
     pub(crate) fn open_query_error_chat_draft(&mut self, result_id: u32) -> bool {
@@ -24,41 +24,12 @@ impl AppState {
     }
 
     fn query_error_chat_context(&self, result_id: u32) -> Option<String> {
-        let result = self
-            .results
-            .tabs
-            .iter()
-            .find(|tab| tab.id == result_id && tab.error_key.is_some())?;
-        if self.results.selected != Some(result_id) || self.active != Section::Workspace {
-            return None;
-        }
-        let editor_tab = result.owner_editor_tab?;
-        if !self
-            .tabs
-            .selected_query()
-            .is_some_and(|tab| tab.id == editor_tab)
-        {
-            return None;
-        }
-        let target = result.owner_target.as_ref()?;
-        let current_target = self
-            .query_database_target()
-            .or_else(|| self.desktop.native_from_catalog_target());
-        if self.desktop_connection.as_deref() != Some(target.connection_id.as_str())
-            || current_target.as_ref() != Some(target)
-        {
-            return None;
-        }
-        let profile = self.desktop_profile(&target.connection_id)?;
-        let error = result
-            .error_message
-            .as_deref()
-            .or_else(|| result.error_key.map(t))?;
+        let owner = self.query_error_owner(result_id)?;
         Some(build_native_query_error_chat_prompt(
-            &result.executed_sql,
-            &error,
-            &profile.engine,
-            &target.database,
+            owner.sql,
+            owner.error,
+            owner.database_type,
+            &owner.target.database,
             None,
         ))
     }
@@ -67,6 +38,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{i18n::t, types::Section};
     use datazen_ui_api::{ConnectionProfile, NativeQueryDatabase};
 
     fn failed_query() -> (AppState, u32, u32) {
