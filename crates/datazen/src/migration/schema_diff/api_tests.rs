@@ -6,9 +6,11 @@
 //! 的公开测试替身（桌面 `crate::testing::mock_driver` 即其再导出）。
 
 use super::*;
+use super::super::{objects::SchemaObjectSnapshot, types::{PlanRequirement, SchemaDiffPlan}};
+use std::collections::HashMap;
 use datazen_driver_api::mock_driver::{MockDriver, MockDriverOptions};
 use datazen_driver_api::{
-    ColumnSchema, ForeignKeyDeferrability, ForeignKeyInfo, TableInfo, TableType,
+    ColumnSchema, DatabaseObject, ForeignKeyDeferrability, ForeignKeyInfo, TableInfo, TableSchema, TableType,
 };
 
 fn pg_fk(name: &str) -> ForeignKeyInfo {
