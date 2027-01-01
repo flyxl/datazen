@@ -568,7 +568,8 @@ class GridDragJourney:
 
         table_off = self.replay([*OPEN, tap(4.8, "cell-1-1")], until=5.8)
         self.expect_rendered(table_off, key="data-grid-status",
-                             text="2×2 · window at column 0 · selection r1c1..r1c1 · 0 dirty")
+                             text="2 rows · 2 columns · R2C2")
+        self.assertFalse(visible(table_off, key="pending-changes-bar"))
         self.assertEqual(a11y_node(table_off, "data-grid-scroll").get("activeDescendant"), "cell-1-1")
         table_without_gutter = check_grid(table_off, "", False)
         result_off = self.replay([*query, tap(10.9, "result-cell-1-1")], until=11.8)
@@ -581,7 +582,15 @@ class GridDragJourney:
             self.assertEqual(previous.keys(), current.keys())
             for cell, rect in previous.items():
                 self.assertAlmostEqual(rect[0] - current[cell][0], 40, delta=.25)
-                self.assertEqual(rect[1:], current[cell][1:])
+                self.assertEqual(rect[1], current[cell][1])
+                self.assertEqual(rect[3], current[cell][3])
+                # The actual grid stretches only its last displayed column to
+                # fill the same viewport; hiding the gutter frees exactly 40px.
+                if cell.endswith(f"-{len(expected[0]) - 1}"):
+                    self.assertAlmostEqual(current[cell][2] - rect[2], 40, delta=.25)
+                    self.assertAlmostEqual(rect[0] + rect[2], current[cell][0] + current[cell][2], delta=.25)
+                else:
+                    self.assertEqual(rect[2], current[cell][2])
 
         # Real clicks and a real pointer drag select the same TSV source values
         # with the gutter gone. The host integration test exercises Cmd+C itself.
@@ -592,7 +601,8 @@ class GridDragJourney:
             {"t": 6.3, "type": "up", "key": "cell-1-1"},
         ], until=7.0)
         self.expect_rendered(selection, key="data-grid-status",
-                             text="2×2 · window at column 0 · selection r0c0..r1c1 · 0 dirty")
+                             text="2 rows · 2 columns · 4 cells selected")
+        self.assertFalse(visible(selection, key="pending-changes-bar"))
         check_grid(selection, "", False)
 
         self.assertEqual(json.loads(settings.read_bytes()), persisted)
