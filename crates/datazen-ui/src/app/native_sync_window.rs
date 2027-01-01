@@ -210,13 +210,13 @@ fn open_tool(
         fonts: APP_FONTS,
         families: APP_FONT_FAMILIES,
         poll: Some(poll_child),
-        ..AppSpec::new(title, size, AppState::default, view)
+        ..AppSpec::without_init(title, size, view)
     })
     .titlebar(Titlebar::new(wizard::TITLEBAR_HEIGHT))
     .init(move || {
         // Keep the lifetime in the child AppState, so startup cancellation
         // and native teardown are visible even if on_close has no chance to run.
-        let mut state = AppState::default();
+        let mut state = AppState::without_demo_data();
         state.native_sync_child_lifetime = Some(guard);
         state.desktop = port;
         state.active = Section::Tools;
