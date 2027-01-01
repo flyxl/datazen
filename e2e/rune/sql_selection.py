@@ -255,6 +255,51 @@ class SqlSelectionJourneys:
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name+suffix).exists())
 
+    def test_actual_hub_filter_selects_original_second_snippet_without_execution(self):
+        original_rows = self.sql_fixture_before()
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"}}), encoding="utf-8")
+        wanted = "SELECT '${1:literal} needle 中文';"
+        first = {"name": "first_unrelated", "sql": "SELECT 'not the selection';"}
+        second = {"name": "second_target", "sql": wanted}
+        store = self.root / "snippets.json"
+        store.write_text(json.dumps([first, second], ensure_ascii=False), encoding="utf-8")
+        before = store.read_bytes(), store.stat().st_mtime_ns
+        db_before = self.db.read_bytes()
+        editor = "-- untouched draft\n"
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"),
+                 tap(4.0, "sql-editor-scroll"), key(4.25,"a",cmd=True),
+                 {"t":4.55,"type":"paste","text":editor}, tap(5.35,"sql-search")]
+        for source, choice in (("recent", "hub-snippet-0"), ("snippets", "snippet-insert-0")):
+            start = [*route]
+            if source == "snippets":
+                start.append(tap(6.05,"library-snippets"))
+            steps = [*start, *fill(7.2,"hub-search","not found 123"),
+                     *fill(9.7,"hub-search","  NEEDLE  "), tap(12.2,choice)]
+            final = self.replay(steps, until=13.5, timeout=120, theme="light", size="1440x900",
+                                checkpoints=(9.3,11.8))
+            absent, hit = [json.loads((self.root/f"tree.{i}.json").read_bytes()) for i in range(2)]
+            if self.artifacts:
+                for i, label in enumerate(("absent","hit")):
+                    (self.artifacts/f"hub-snippet-{source}-{label}.tree.json").write_bytes(
+                        (self.root/f"tree.{i}.json").read_bytes())
+            self.assertFalse(visible(absent,key=choice), "no ghost row on a nonmatch")
+            self.expect_rendered(hit,text=second["name"],within=choice)
+            self.assertFalse(visible(hit,text=first["name"],within="navigator-sql-search"))
+            self.assertFalse(visible(hit,key=choice[:-1]+"1"))
+            self.assertFalse(visible(final,key="navigator-sql-search"))
+            self.assertEqual(sql_document(final),editor+wanted)
+            self.assertFalse(visible(final,key="result-workspace"))
+            self.assertFalse((self.root/"query-history.json").exists())
+            self.assertEqual((store.read_bytes(),store.stat().st_mtime_ns),before)
+            self.assertEqual(self.sql_customer_rows(),original_rows)
+            self.assertEqual(self.db.read_bytes(),db_before)
+            for suffix in ("-wal","-shm","-journal"):
+                self.assertFalse(self.db.with_name(self.db.name+suffix).exists())
+
     def test_native_sql_physically_typed_space_preserves_draft_and_read_history(self):
         original = self.sql_fixture_before()
         store = json.loads(self.store.read_text(encoding="utf-8"))
