@@ -201,7 +201,7 @@ fn actual_bundled_inherit_preview_matches_rule_after_removing_only_its_override(
         custom(native()),
     );
     let ValuePresentationRuleValidation::Ok(rule) = validate_value_presentation_rule(&json!({
-        "name":"epoch rule", "enabled":true, "match":{"column":{"kind":"exact","value":"epoch"}},
+        "name":"epoch-rule", "enabled":true, "match":{"column":{"kind":"exact","value":"epoch"}},
         "options":milliseconds(),
     })) else {
         panic!("valid stored rule fixture")
@@ -243,12 +243,18 @@ fn actual_bundled_inherit_preview_matches_rule_after_removing_only_its_override(
         &registry,
     );
     let canonical = &plans[0];
-    assert_eq!(current.matched_rule_name(), Some("epoch rule"));
+    assert_eq!(current.matched_rule_name(), Some("epoch-rule"));
     assert_eq!(canonical.matched_rule_name(), current.matched_rule_name());
     assert_eq!(canonical.status(), current.status());
     assert_eq!(canonical.renderer_id(), current.renderer_id());
     assert_eq!(canonical.reason(), current.reason());
+    assert_eq!(canonical.status(), ColumnPresentationStatus::Ready);
     assert_eq!(canonical.present(&sample), current.present(&sample));
+    assert!(matches!(
+        canonical.present(&sample),
+        crate::support::value_presentation::contracts::PresentationResult::Text { text, .. }
+        if text == "2024-01-15T19:00:00+08:00"
+    ));
     assert_eq!(enabled.overrides.len(), 2);
     assert_eq!(stripped.overrides.len(), 1);
 }
