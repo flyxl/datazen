@@ -323,6 +323,8 @@ fn audit_snapshot_sync_empty_preview_has_no_content() {
         result_preview: Some(AiChatResultPreview {
             columns: Vec::new(),
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
     };
     panel.sync_auto_context(Some(&empty_preview));
@@ -335,6 +337,8 @@ fn audit_snapshot_sync_empty_preview_has_no_content() {
         result_preview: Some(AiChatResultPreview {
             columns: vec!["id".to_string()],
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
         ..Default::default()
     };

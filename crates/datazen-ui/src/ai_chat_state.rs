@@ -42,7 +42,7 @@
 
 use datazen_ui_api::{
     AiMemoryCreateInput, AiMemoryKind, AiMemoryScopeKind, AiMemorySensitivity, AiMemorySource,
-    AiMemoryStatus,
+    AiMemoryStatus, AiPreviewCell,
 };
 use rune::Tx;
 
@@ -52,7 +52,6 @@ use crate::components::ai::{
 };
 use crate::sql_editor::SqlEditor;
 use crate::{query_selected, Section};
-use serde_json::Value;
 
 /// React's auto-context caps (`ContentViewDrawers.tsx:186–224`):
 /// 20 columns, 5 rows, 20 cells per row, 500 characters per cell.
@@ -344,19 +343,24 @@ impl crate::AppState {
             let columns: Vec<String> = (0..grid.cols.min(SNAPSHOT_MAX_COLUMNS))
                 .map(|col| grid.column_name(col).unwrap_or("").to_string())
                 .collect();
-            let rows: Vec<Vec<Value>> = (0..grid.rows.min(SNAPSHOT_MAX_ROWS))
+            let rows: Vec<Vec<AiPreviewCell>> = (0..grid.rows.min(SNAPSHOT_MAX_ROWS))
                 .map(|row| {
                     (0..grid.cols.min(SNAPSHOT_MAX_COLUMNS))
                         .map(|col| {
                             let cell = grid.cell(row, col);
                             let truncated: String =
                                 cell.chars().take(SNAPSHOT_MAX_CELL_CHARS).collect();
-                            Value::String(truncated)
+                            AiPreviewCell::String(truncated)
                         })
                         .collect()
                 })
                 .collect();
-            Some(AiChatResultPreview { columns, rows })
+            Some(AiChatResultPreview {
+                columns,
+                rows,
+                row_count: None,
+                elapsed_ms: None,
+            })
         });
         let snapshot = AiChatContextSnapshot {
             editor_sql,

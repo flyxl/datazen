@@ -295,20 +295,12 @@ fn audit_snapshot_truncates_to_react_caps() {
     assert_eq!(preview.columns[19], "c19", "the 20th column kept");
     assert_eq!(preview.rows.len(), 5, "rows cap at 5");
     assert_eq!(preview.rows[0].len(), 20, "cells per row cap at 20");
-    assert_eq!(
-        preview.rows[2][19].as_str().unwrap().len(),
-        500,
-        "the 600-char cell truncates to 500 chars"
-    );
-    assert!(
-        preview.rows[2][19]
-            .as_str()
-            .unwrap()
-            .chars()
-            .all(|c| c == 'x'),
-        "truncation keeps the head of the cell"
-    );
-    assert_eq!(preview.rows[4][0], serde_json::Value::String("r4c0".into()));
+    let datazen_ui_api::AiPreviewCell::String(truncated) = &preview.rows[2][19] else {
+        panic!("legacy delivered text remains a string")
+    };
+    assert_eq!(truncated.len(), 500, "the 600-char cell truncates to 500 chars");
+    assert!(truncated.chars().all(|c| c == 'x'), "truncation keeps the head of the cell");
+    assert_eq!(preview.rows[4][0], datazen_ui_api::AiPreviewCell::String("r4c0".into()));
 }
 
 #[test]

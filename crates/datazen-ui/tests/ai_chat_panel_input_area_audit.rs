@@ -165,6 +165,8 @@ fn full_snapshot() -> AiChatContextSnapshot {
         result_preview: Some(AiChatResultPreview {
             columns: vec!["a".to_string()],
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
     }
 }
@@ -433,7 +435,9 @@ fn audit_auto_context_result_preview_rows_only_still_shows() {
         last_error: None,
         result_preview: Some(AiChatResultPreview {
             columns: Vec::new(),
-            rows: vec![vec![serde_json::json!(1)]],
+            rows: vec![vec![datazen_ui_api::AiPreviewCell::Number(1.into())]],
+            row_count: None,
+            elapsed_ms: None,
         }),
     }));
     let rt = runtime(p, 960.0, 640.0);
@@ -450,6 +454,8 @@ fn audit_auto_context_empty_result_preview_hides_row() {
         result_preview: Some(AiChatResultPreview {
             columns: Vec::new(),
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
     }));
     let rt = runtime(p, 960.0, 640.0);
@@ -893,6 +899,8 @@ fn audit_remove_empty_result_preview_nulls_the_snapshot() {
         result_preview: Some(AiChatResultPreview {
             columns: Vec::new(),
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
     }));
     assert!(

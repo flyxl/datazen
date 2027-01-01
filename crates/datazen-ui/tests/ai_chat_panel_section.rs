@@ -15,7 +15,6 @@ use datazen_ui::data_grid::DataGrid;
 use datazen_ui::sql_editor::SqlEditor;
 use datazen_ui::test_support::*;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
-use serde_json::Value;
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
@@ -543,8 +542,8 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
         .expect("the result grid seeds a preview");
     assert_eq!(preview.columns, ["id", "name"]);
     assert_eq!(preview.rows.len(), 2, "the preview keeps the head rows");
-    assert_eq!(preview.rows[0][0], Value::String("1".into()));
-    assert_eq!(preview.rows[1][1], Value::String("Bob".into()));
+    assert_eq!(preview.rows[0][0], datazen_ui_api::AiPreviewCell::String("1".into()));
+    assert_eq!(preview.rows[1][1], datazen_ui_api::AiPreviewCell::String("Bob".into()));
 
     // Leaving the query tab clears the host snapshot (React passes
     // `undefined` when no query panel is active).

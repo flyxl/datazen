@@ -136,6 +136,8 @@ fn full_snapshot() -> AiChatContextSnapshot {
         result_preview: Some(AiChatResultPreview {
             columns: vec!["a".to_string()],
             rows: Vec::new(),
+            row_count: None,
+            elapsed_ms: None,
         }),
     }
 }

@@ -80,7 +80,6 @@ use std::rc::Rc;
 
 use rune::{Color, TextEdit};
 use rune_kit::{IconButton, IconButtonVariant};
-use serde_json::Value;
 
 use crate::icons::{ICON_SEND, ICON_X};
 
@@ -98,26 +97,9 @@ pub fn format_mcp_tool_display_name(qualified_name: &str) -> String {
     }
 }
 
-/// React's `AiChatResultPreview` (`types/ai.ts:270`): the frozen result head
-/// of an auto-context snapshot. Only the lengths matter to
-/// [`has_snapshot_content`]; the rows are kept whole so a later slice can
-/// show them without re-fetching.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct AiChatResultPreview {
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
-}
-
-/// React's `AiChatContextSnapshot` (`types/ai.ts:278`): the editor / result
-/// facts the panel freezes on send. All fields are optional; a missing field
-/// is a field the user removed or the host never supplied.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct AiChatContextSnapshot {
-    pub editor_sql: Option<String>,
-    pub selection: Option<String>,
-    pub last_error: Option<String>,
-    pub result_preview: Option<AiChatResultPreview>,
-}
+// Keep the existing UI path, but share the actual API DTO without a second
+// serde_json cell model or a conversion adapter.
+pub use datazen_ui_api::{AiChatContextSnapshot, AiChatResultPreview};
 
 /// React's `hasSnapshotContent` (951–962): any field non-empty after trimming
 /// counts, and a result preview counts when it has columns or rows.

@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 
 use rune::{col, Color, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
-use serde_json::json;
 
 use datazen_ui::components::ai::{
     format_mcp_tool_display_name, has_snapshot_content, AiChatContextSnapshot, AiChatResultPreview,
@@ -204,7 +203,12 @@ fn an_empty_or_missing_snapshot_has_no_content() {
         "whitespace-only fields do not count"
     );
     let mut preview_only = snapshot();
-    preview_only.result_preview = Some(AiChatResultPreview::default());
+    preview_only.result_preview = Some(AiChatResultPreview {
+        columns: Vec::new(),
+        rows: Vec::new(),
+        row_count: None,
+        elapsed_ms: None,
+    });
     assert!(
         !has_snapshot_content(Some(&preview_only)),
         "a preview with no columns or rows does not count"
@@ -229,13 +233,17 @@ fn any_non_empty_snapshot_field_counts() {
     columns.result_preview = Some(AiChatResultPreview {
         columns: vec!["id".to_string()],
         rows: vec![],
+        row_count: None,
+        elapsed_ms: None,
     });
     assert!(has_snapshot_content(Some(&columns)));
 
     let mut rows = snapshot();
     rows.result_preview = Some(AiChatResultPreview {
         columns: vec![],
-        rows: vec![vec![json!(1)]],
+        rows: vec![vec![datazen_ui_api::AiPreviewCell::Number(1.into())]],
+        row_count: None,
+        elapsed_ms: None,
     });
     assert!(has_snapshot_content(Some(&rows)));
 }

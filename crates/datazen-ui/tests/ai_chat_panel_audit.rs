@@ -45,7 +45,6 @@
 use datazen_ui::test_support::*;
 
 use rune::{col, Color, Cx, El, Key, KeyEvent, Mods, Runtime};
-use serde_json::json;
 
 use datazen_ui::components::ai::{
     format_mcp_tool_display_name, has_snapshot_content, AiChatContextSnapshot, AiChatResultPreview,
@@ -279,13 +278,20 @@ fn audit_snapshot_content_counts_trimmed_fields_and_preview_lengths() {
     cols.result_preview = Some(AiChatResultPreview {
         columns: vec!["a".to_string(), "b".to_string()],
         rows: vec![],
+        row_count: None,
+        elapsed_ms: None,
     });
     assert!(has_snapshot_content(Some(&cols)));
 
     let mut rows = snapshot();
     rows.result_preview = Some(AiChatResultPreview {
         columns: vec![],
-        rows: vec![vec![json!("v")], vec![json!(2)]],
+        rows: vec![
+            vec![datazen_ui_api::AiPreviewCell::String("v".into())],
+            vec![datazen_ui_api::AiPreviewCell::Number(2.into())],
+        ],
+        row_count: None,
+        elapsed_ms: None,
     });
     assert!(has_snapshot_content(Some(&rows)));
 
