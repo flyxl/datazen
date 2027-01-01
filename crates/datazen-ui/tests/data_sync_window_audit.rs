@@ -5,7 +5,7 @@ use rune::{Env, Runtime};
 fn the_job_status_strip_mounts_from_its_vm() {
     let vm = DataSyncJobStatusPanelVm {
         pending_verification_count: 2,
-        hydration_error: Some("恢复失败".to_owned()),
+        hydration_error: Some("恢复失败"),
         ..Default::default()
     };
     let mut rt = Runtime::new(
