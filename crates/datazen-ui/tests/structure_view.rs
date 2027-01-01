@@ -10,59 +10,106 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::structure_view::{
-    build, StructureViewAction, StructureViewVm, StructColumnVm, StructIndexVm, TableSchemaVm,
+    build, unique_columns, unique_index_count, StructureViewAction, StructureViewVm,
     EDIT_KEY, ERROR_KEY, LOADING_KEY, SUMMARY_KEY, TABLE_KEY,
 };
+
+use datazen_ui_api::{ColumnSpec, IndexSpec, StructureColumnDetail, TableStructure};
 
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
 struct Scene {
-    vm: StructureViewVm,
+    vm: TestView,
     actions: Rc<RefCell<Vec<StructureViewAction>>>,
     dark: bool,
 }
 
-fn column(name: &str, data_type: &str, nullable: bool) -> StructColumnVm {
-    StructColumnVm {
-        name: name.to_owned(),
-        data_type: data_type.to_owned(),
-        nullable,
-        ..StructColumnVm::default()
+/// Test-owned fixture only. The actual renderer receives a borrowed view
+/// of the real delivered TableStructure, not the migration-era mirror.
+#[derive(Clone, Default)]
+struct TestView {
+    table_name: String,
+    target_column: Option<String>,
+    highlighted_col: Option<String>,
+    can_edit: bool,
+    loading: bool,
+    error: String,
+    schema: Option<TableStructure>,
+}
+
+impl TestView {
+    fn borrow(&self) -> StructureViewVm<'_> {
+        StructureViewVm {
+            table_name: &self.table_name,
+            target_column: self.target_column.as_deref(),
+            highlighted_col: self.highlighted_col.as_deref(),
+            can_edit: self.can_edit,
+            loading: self.loading,
+            error: &self.error,
+            schema: self.schema.as_ref(),
+        }
     }
 }
 
-fn schema() -> TableSchemaVm {
-    TableSchemaVm {
-        table_name: "er_customers".to_owned(),
+fn column(name: &str, data_type: &str, nullable: bool) -> ColumnSpec {
+    ColumnSpec {
+        name: name.to_owned(),
+        sql_type: data_type.to_owned(),
+        nullable,
+    }
+}
+
+fn schema() -> TableStructure {
+    TableStructure {
         columns: vec![
             column("id", "integer", false),
             column("order_no", "varchar(64)", false),
             column("city", "text", true),
         ],
+        column_details: vec![StructureColumnDetail {
+            name: "id".into(),
+            default_value: None,
+            comment: None,
+            auto_increment: false,
+        }],
         primary_keys: vec!["id".to_owned()],
         indexes: vec![
-            StructIndexVm { is_unique: true, is_primary: false, columns: vec!["order_no".to_owned()] },
-            StructIndexVm { is_unique: true, is_primary: true, columns: vec!["id".to_owned()] },
+            IndexSpec {
+                name: "uq_order".into(),
+                unique: true,
+                primary: Some(false),
+                columns: vec!["order_no".to_owned()],
+                index_type: None,
+            },
+            IndexSpec {
+                name: "pk_id".into(),
+                unique: true,
+                primary: Some(true),
+                columns: vec!["id".to_owned()],
+                index_type: None,
+            },
         ],
-        foreign_keys: Vec::new(),
+        ..TableStructure::default()
     }
 }
 
-fn ready() -> StructureViewVm {
-    StructureViewVm {
-        db_session_id: "sess-1".to_owned(),
+fn ready() -> TestView {
+    TestView {
         table_name: "er_customers".to_owned(),
-        database: "appdb".to_owned(),
         can_edit: true,
         schema: Some(schema()),
-        ..StructureViewVm::default()
+        ..TestView::default()
     }
 }
 
-fn scene(vm: StructureViewVm, dark: bool) -> Scene {
-    Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
+fn scene(vm: TestView, dark: bool) -> Scene {
+    Scene {
+        vm,
+        actions: Rc::new(RefCell::new(Vec::new())),
+        dark,
+    }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
@@ -75,7 +122,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         }
         actions.borrow_mut().push(action);
     });
-    col().w_full().h_full().child(build(&s.vm, Some(callback), s.dark))
+    col().w_full().h_full().child(build(&s.vm.borrow(), Some(callback), s.dark))
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
@@ -118,32 +165,85 @@ fn assert_inside(rt: &Runtime<Scene>, size: (f32, f32), label: &str) {
 #[test]
 fn unique_columns_exclude_primary_index() {
     let schema = schema();
-    assert_eq!(schema.unique_columns(), vec!["order_no".to_owned()]);
-    assert_eq!(schema.unique_index_count(), 1);
+    assert_eq!(unique_columns(&schema).collect::<Vec<_>>(), vec!["order_no"]);
+    assert_eq!(unique_index_count(&schema), 1);
+}
+
+#[test]
+fn delivered_primary_names_and_first_exact_detail_are_authoritative() {
+    let mut vm = ready();
+    let schema = vm.schema.as_mut().unwrap();
+    // An old host may mark primary identity by name rather than the optional
+    // per-index flag. Never infer primary from uniqueness or emit UQ for it.
+    schema.indexes[0].primary = None;
+    schema
+        .primary_index_names
+        .push(schema.indexes[0].name.clone());
+    schema.indexes.push(IndexSpec {
+        name: "uq_city_pair".into(),
+        unique: true,
+        primary: Some(false),
+        columns: vec!["city".into(), "order_no".into()],
+        index_type: None,
+    });
+    schema.indexes.push(IndexSpec {
+        name: "uq_order_2".into(),
+        unique: true,
+        primary: Some(false),
+        columns: vec!["order_no".into()],
+        index_type: None,
+    });
+    let unique = unique_columns(schema).collect::<Vec<_>>();
+    assert_eq!(unique, ["city", "order_no", "order_no"]);
+    assert_eq!(unique_index_count(schema), 2);
+    assert!(std::ptr::eq(
+        unique[0],
+        schema.indexes[2].columns[0].as_str()
+    ));
+
+    schema.column_details[0].default_value = Some("first default".into());
+    schema.column_details[0].comment = Some("first comment".into());
+    schema.column_details.push(StructureColumnDetail {
+        name: "id".into(),
+        default_value: Some("duplicate detail".into()),
+        comment: Some("duplicate comment".into()),
+        auto_increment: true,
+    });
+    let rt = runtime(scene(vm, true), DESIGN);
+    let rendered = texts(&rt);
+    assert!(rendered.iter().any(|text| text == "first default"));
+    assert!(rendered.iter().any(|text| text == "first comment"));
+    assert!(!rendered
+        .iter()
+        .any(|text| text == "duplicate detail" || text == "duplicate comment"));
+    assert!(
+        !has_key(&rt, "struct-col-ai"),
+        "first exact-name detail wins"
+    );
 }
 
 #[test]
 fn target_column_matches_case_insensitively() {
     let mut vm = ready();
     vm.target_column = Some("ORDER_NO".to_owned());
-    assert_eq!(vm.matched_column(), Some("order_no"));
+    assert_eq!(vm.borrow().matched_column(), Some("order_no"));
     // targetColumn only seeds the host highlight; once the host leaves it
     // unset, effective_highlight is None (it is not re-derived from the target).
-    assert_eq!(vm.effective_highlight().as_deref(), None);
+    assert_eq!(vm.borrow().effective_highlight(), None);
     vm.target_column = Some("missing".to_owned());
-    assert_eq!(vm.matched_column(), None);
+    assert_eq!(vm.borrow().matched_column(), None);
     vm.highlighted_col = Some("city".to_owned());
-    assert_eq!(vm.effective_highlight().as_deref(), Some("city"));
+    assert_eq!(vm.borrow().effective_highlight(), Some("city"));
 }
 
 #[test]
 fn summary_counts_use_exact_i18n_keys() {
     let vm = ready();
-    assert_eq!(vm.fields_text(), t("structView.fields").replace("{count}", "3"));
-    assert_eq!(vm.primary_keys_text(), t("structView.primaryKeys").replace("{count}", "1"));
-    assert_eq!(vm.unique_indexes_text(), t("structView.uniqueIndexes").replace("{count}", "1"));
-    assert_eq!(vm.index_count_text(), t("common.indexCount").replace("{count}", "2"));
-    assert_eq!(vm.foreign_key_count_text(), t("common.foreignKeyCount").replace("{count}", "0"));
+    assert_eq!(vm.borrow().fields_text(), t("structView.fields").replace("{count}", "3"));
+    assert_eq!(vm.borrow().primary_keys_text(), t("structView.primaryKeys").replace("{count}", "1"));
+    assert_eq!(vm.borrow().unique_indexes_text(), t("structView.uniqueIndexes").replace("{count}", "1"));
+    assert_eq!(vm.borrow().index_count_text(), t("common.indexCount").replace("{count}", "2"));
+    assert_eq!(vm.borrow().foreign_key_count_text(), t("common.foreignKeyCount").replace("{count}", "0"));
 }
 
 // ── keys, rows, actions and states ───────────────────────────────────────────
@@ -189,7 +289,7 @@ fn target_column_is_highlighted() {
     assert!(has_key(&rt, "struct-col-order_no"));
     // The highlight is reflected in the matched-column helper (the row fill and
     // focus border are computed from it).
-    assert!(rt.state.vm.matched_column().is_some());
+    assert!(rt.state.vm.borrow().matched_column().is_some());
 }
 
 #[test]
@@ -229,7 +329,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
         for dark in [true, false] {
             let mut vm = ready();
             vm.target_column = Some("order_no".to_owned());
-            vm.schema.as_mut().unwrap().columns[0].is_auto_increment = true;
+            vm.schema.as_mut().unwrap().column_details[0].auto_increment = true;
             let rt = runtime(scene(vm, dark), size);
             assert_inside(&rt, size, &format!("{size:?} dark={dark}"));
         }
@@ -244,7 +344,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
 #[test]
 fn audit_empty_default_value_shows_em_dash() {
     let mut vm = ready();
-    vm.schema.as_mut().unwrap().columns[0].default_value = Some(String::new());
+    vm.schema.as_mut().unwrap().column_details[0].default_value = Some(String::new());
     let rt = runtime(scene(vm, true), DESIGN);
     let default_text = rt
         .elements()
@@ -268,7 +368,7 @@ fn audit_cleared_highlight_does_not_fall_back_to_target() {
     vm.target_column = Some("order_no".to_owned());
     vm.highlighted_col = None; // host cleared the fade timer, React state = null
     assert_eq!(
-        vm.effective_highlight().as_deref(),
+        vm.borrow().effective_highlight(),
         None,
         "a cleared highlight must not be derived again from targetColumn"
     );
@@ -279,7 +379,7 @@ fn audit_cleared_highlight_does_not_fall_back_to_target() {
 #[test]
 fn audit_auto_increment_badge_is_mounted() {
     let mut vm = ready();
-    vm.schema.as_mut().unwrap().columns[0].is_auto_increment = true;
+    vm.schema.as_mut().unwrap().column_details[0].auto_increment = true;
     let rt = runtime(scene(vm, true), DESIGN);
     assert!(has_key(&rt, "struct-col-ai"), "AI badge on an auto-increment column");
 }

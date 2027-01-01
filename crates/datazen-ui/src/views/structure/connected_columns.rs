@@ -245,9 +245,10 @@ pub(super) fn connected_column_rows(
     theme: tok::Theme,
     dark: bool,
 ) -> (El, El) {
-    use crate::views::structure_view::{badge, schema_vm, summary_body, StructureViewVm};
-    let schema = schema_vm(table, structure);
-    let unique_columns = schema.unique_columns();
+    use crate::views::structure_view::{
+        badge, column_detail, summary_body, unique_columns, StructureViewVm,
+    };
+    let unique_columns = unique_columns(structure).collect::<Vec<_>>();
     let k = crate::ui::kit::kit(dark);
     let columns = [
         ("name", t("structView.fieldName"), 2.0, 0.0),
@@ -291,7 +292,8 @@ pub(super) fn connected_column_rows(
         .selected()
         .map(|tab| tab.id)
         .zip(state.navigator_value_search_session_generation);
-    for (index, column) in schema.columns.iter().enumerate() {
+    for (index, column) in structure.columns.iter().enumerate() {
+        let detail = column_detail(structure, &column.name);
         let key = format!("column-row-{index}");
         let mut line = rule(crate::ui::layout::full_row(key.clone()).h(34.0));
         if let Some((tab, generation)) = owner {
@@ -302,7 +304,7 @@ pub(super) fn connected_column_rows(
             );
             let table = table.to_owned();
             let name = column.name.clone();
-            let sql_type = column.data_type.clone();
+            let sql_type = column.sql_type.clone();
             let activate = move |state: &mut AppState| {
                 if state.tabs.selected().map(|tab| tab.id) != Some(tab)
                     || state.navigator_value_search_session_generation != Some(generation)
@@ -342,7 +344,7 @@ pub(super) fn connected_column_rows(
         }
         for (id, value, grow, width) in [
             ("name", column.name.as_str(), 2.0, 0.0),
-            ("type", column.data_type.as_str(), 1.0, 0.0),
+            ("type", column.sql_type.as_str(), 1.0, 0.0),
             (
                 "nullable",
                 if column.nullable { "YES" } else { "NO" },
@@ -379,14 +381,18 @@ pub(super) fn connected_column_rows(
                     .child(typography::label(theme, "PK")),
             );
         }
-        if unique_columns.contains(&column.name) {
+        if unique_columns.contains(&column.name.as_str()) {
             identity = identity.child(badge("UQ", &format!("connected-column-uq-{index}"), k));
         }
-        if column.is_auto_increment {
+        if detail.is_some_and(|detail| detail.auto_increment) {
             identity = identity.child(badge("AI", &format!("connected-column-ai-{index}"), k));
         }
-        let default = column.default_value.as_deref().unwrap_or("—");
-        let comment = column.comment.as_deref().unwrap_or_default();
+        let default = detail
+            .and_then(|detail| detail.default_value.as_deref())
+            .unwrap_or("—");
+        let comment = detail
+            .and_then(|detail| detail.comment.as_deref())
+            .unwrap_or_default();
         list = list.child(
             line.child(
                 cell(format!("connected-column-default-{index}"), 1.6, 0.0).child(
@@ -408,7 +414,7 @@ pub(super) fn connected_column_rows(
         );
     }
     let vm = StructureViewVm {
-        schema: Some(schema),
+        schema: Some(structure),
         ..Default::default()
     };
 

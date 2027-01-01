@@ -23,13 +23,11 @@
 //! * React's 150ms scroll / 1400ms fade are host-owned timers; the port renders
 //!   the `highlighted_col` the host supplies.
 //!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts this view yet; the connection-page host owns the
-//! VM, loads the schema and maps the edit intent. Until then every reusable
-//! item carries a per-item `#[allow(dead_code)]` with this stage.
+//! Bound views and connected column lists consume the exact same delivered
+//! TableStructure. Only the transient layout options belong to this view.
 
 use crate::ui::prelude::*;
+use datazen_ui_api::{IndexSpec, StructureColumnDetail, TableStructure};
 use std::rc::Rc;
 
 use crate::icons::{ICON_LAYOUT, ICON_LOADER2};
@@ -42,76 +40,56 @@ pub const SUMMARY_KEY: &str = "structure-view-summary";
 pub const LOADING_KEY: &str = "structure-view-loading";
 pub const ERROR_KEY: &str = "structure-view-error";
 
-/// React `TableSchema.column`, reduced to what the view paints.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StructColumnVm {
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-    pub default_value: Option<String>,
-    pub comment: Option<String>,
-    pub is_auto_increment: bool,
+/// The driver's explicit primary marker or its primary-index name list wins.
+fn unique_secondary_indexes(schema: &TableStructure) -> impl Iterator<Item = &IndexSpec> {
+    schema.indexes.iter().filter(move |index| {
+        index.unique
+            && index.primary != Some(true)
+            && !schema.primary_index_names.contains(&index.name)
+    })
 }
 
-/// React `TableSchema.index`, reduced to the unique/primary/columns fields.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StructIndexVm {
-    pub is_unique: bool,
-    pub is_primary: bool,
-    pub columns: Vec<String>,
+pub fn unique_columns(schema: &TableStructure) -> impl Iterator<Item = &str> {
+    unique_secondary_indexes(schema).flat_map(|index| index.columns.iter().map(String::as_str))
 }
 
-/// React `TableSchema`, reduced to what `StructureView` reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TableSchemaVm {
-    pub table_name: String,
-    pub columns: Vec<StructColumnVm>,
-    pub primary_keys: Vec<String>,
-    pub indexes: Vec<StructIndexVm>,
-    pub foreign_keys: Vec<String>,
+pub fn unique_index_count(schema: &TableStructure) -> usize {
+    unique_secondary_indexes(schema).count()
 }
 
-impl TableSchemaVm {
-    /// React `uniqueCols`: columns of unique, non-primary indexes.
-    pub fn unique_columns(&self) -> Vec<String> {
-        self.indexes
-            .iter()
-            .filter(|index| index.is_unique && !index.is_primary)
-            .flat_map(|index| index.columns.iter().cloned())
-            .collect()
-    }
-
-    /// React `indexes.filter(i => i.isUnique && !i.isPrimary).length`.
-    pub fn unique_index_count(&self) -> usize {
-        self.indexes
-            .iter()
-            .filter(|index| index.is_unique && !index.is_primary)
-            .count()
-    }
+/// First exact-name detail, matching the prior projection even for incomplete
+/// or repeated metadata. No column or detail strings are cloned.
+pub(super) fn column_detail<'a>(
+    schema: &'a TableStructure,
+    name: &str,
+) -> Option<&'a StructureColumnDetail> {
+    schema
+        .column_details
+        .iter()
+        .find(|detail| detail.name == name)
 }
 
-/// Host-owned projection of the props + the loaded schema + highlight.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StructureViewVm {
-    pub db_session_id: String,
-    pub table_name: String,
-    pub database: String,
-    pub target_column: Option<String>,
-    /// Whether the host wired `onEditStructure`.
+/// Borrowed layout options. The delivered TableStructure remains the sole
+/// data authority; selection and the optional edit intent are view concerns.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StructureViewVm<'a> {
+    pub table_name: &'a str,
+    pub target_column: Option<&'a str>,
     pub can_edit: bool,
     pub loading: bool,
-    pub error: String,
-    pub schema: Option<TableSchemaVm>,
-    /// The host-owned highlight (React's `highlightedCol` after the fade timer).
-    pub highlighted_col: Option<String>,
+    pub error: &'a str,
+    pub schema: Option<&'a TableStructure>,
+    /// The host clears the highlight after its fade; never infer it from
+    /// target_column once cleared.
+    pub highlighted_col: Option<&'a str>,
 }
 
-impl StructureViewVm {
+impl StructureViewVm<'_> {
     /// React's target-column match: first column whose lowercased name equals
     /// the lowercased `targetColumn`.
     pub fn matched_column(&self) -> Option<&str> {
-        let target = self.target_column.as_deref()?.to_lowercase();
-        let schema = self.schema.as_ref()?;
+        let target = self.target_column?.to_lowercase();
+        let schema = self.schema?;
         schema
             .columns
             .iter()
@@ -122,52 +100,37 @@ impl StructureViewVm {
     /// The effective highlight: the host-owned `highlighted_col` is the sole
     /// source. React clears it after the fade and never re-derives it from
     /// `targetColumn` (which only seeds it on initial load).
-    pub fn effective_highlight(&self) -> Option<String> {
-        self.highlighted_col.clone()
+    pub fn effective_highlight(&self) -> Option<&str> {
+        self.highlighted_col
     }
 
     /// React `t('structView.fields', { count })`.
     pub fn fields_text(&self) -> String {
-        let count = self
-            .schema
-            .as_ref()
-            .map_or(0, |schema| schema.columns.len());
+        let count = self.schema.map_or(0, |schema| schema.columns.len());
         t("structView.fields").replace("{count}", &count.to_string())
     }
 
     /// React `t('structView.primaryKeys', { count })`.
     pub fn primary_keys_text(&self) -> String {
-        let count = self
-            .schema
-            .as_ref()
-            .map_or(0, |schema| schema.primary_keys.len());
+        let count = self.schema.map_or(0, |schema| schema.primary_keys.len());
         t("structView.primaryKeys").replace("{count}", &count.to_string())
     }
 
     /// React `t('structView.uniqueIndexes', { count })`.
     pub fn unique_indexes_text(&self) -> String {
-        let count = self
-            .schema
-            .as_ref()
-            .map_or(0, TableSchemaVm::unique_index_count);
+        let count = self.schema.map_or(0, unique_index_count);
         t("structView.uniqueIndexes").replace("{count}", &count.to_string())
     }
 
     /// React `t('common.indexCount', { count })`.
     pub fn index_count_text(&self) -> String {
-        let count = self
-            .schema
-            .as_ref()
-            .map_or(0, |schema| schema.indexes.len());
+        let count = self.schema.map_or(0, |schema| schema.indexes.len());
         t("common.indexCount").replace("{count}", &count.to_string())
     }
 
     /// React `t('common.foreignKeyCount', { count })`.
     pub fn foreign_key_count_text(&self) -> String {
-        let count = self
-            .schema
-            .as_ref()
-            .map_or(0, |schema| schema.foreign_keys.len());
+        let count = self.schema.map_or(0, |schema| schema.foreign_keys.len());
         t("common.foreignKeyCount").replace("{count}", &count.to_string())
     }
 }
@@ -181,59 +144,21 @@ pub enum StructureViewAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, StructureViewAction) + 'static>;
 
 pub(super) fn bound_view(state: &crate::AppState, title: &str, dark: bool) -> El {
-    let mut vm = StructureViewVm::default();
+    let mut vm = StructureViewVm {
+        table_name: title,
+        ..Default::default()
+    };
     match super::structure::bound_structure_result(state) {
         Some(Ok(structure)) => {
             if let Some(error) = structure.column_error.as_deref() {
                 return error_body::<crate::AppState>(error, dark);
             }
-            vm.schema = Some(schema_vm(title, structure));
+            vm.schema = Some(structure);
         }
-        Some(Err(error)) => vm.error = error.clone(),
+        Some(Err(error)) => vm.error = error,
         None => vm.loading = true,
     }
     build::<crate::AppState>(&vm, None, dark)
-}
-
-pub(super) fn schema_vm(title: &str, structure: &datazen_ui_api::TableStructure) -> TableSchemaVm {
-    let columns = structure
-        .columns
-        .iter()
-        .map(|column| {
-            let detail = structure
-                .column_details
-                .iter()
-                .find(|detail| detail.name == column.name);
-            StructColumnVm {
-                name: column.name.clone(),
-                data_type: column.sql_type.clone(),
-                nullable: column.nullable,
-                default_value: detail.and_then(|detail| detail.default_value.clone()),
-                comment: detail.and_then(|detail| detail.comment.clone()),
-                is_auto_increment: detail.is_some_and(|detail| detail.auto_increment),
-            }
-        })
-        .collect();
-    TableSchemaVm {
-        table_name: title.to_owned(),
-        columns,
-        primary_keys: structure.primary_keys.clone(),
-        indexes: structure
-            .indexes
-            .iter()
-            .map(|index| StructIndexVm {
-                is_unique: index.unique,
-                is_primary: index.primary == Some(true)
-                    || structure.primary_index_names.contains(&index.name),
-                columns: index.columns.clone(),
-            })
-            .collect(),
-        foreign_keys: structure
-            .foreign_keys
-            .iter()
-            .map(|key| key.name.clone())
-            .collect(),
-    }
 }
 
 // Matches the fixed colgroup in React StructureView.
@@ -245,15 +170,19 @@ fn column_cell(cell: El, width: f32) -> El {
 }
 
 /// Build the view.
-pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
+pub fn build<S: 'static>(
+    vm: &StructureViewVm<'_>,
+    on_action: Option<ActionFn<S>>,
+    dark: bool,
+) -> El {
     // React's guard order: loading → error → !schema (renders null).
     if vm.loading {
         return loading_body(dark);
     }
     if !vm.error.is_empty() {
-        return error_body::<S>(&vm.error, dark);
+        return error_body::<S>(vm.error, dark);
     }
-    let schema = match &vm.schema {
+    let schema = match vm.schema {
         Some(schema) => schema,
         None => {
             return layout::full_column("structure-view-none")
@@ -265,17 +194,17 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     let k = kit(dark);
     let highlight = vm.effective_highlight();
     let pk = &schema.primary_keys;
-    let unique = schema.unique_columns();
+    let unique = unique_columns(schema).collect::<Vec<_>>();
 
     let mut root = layout::pane(ROOT);
 
     // ── Header ──────────────────────────────────────────────────────────────
-    let mut header = table_header(&schema.table_name, dark);
+    let mut header = table_header(vm.table_name, dark);
     if vm.can_edit {
         let mut edit =
             button::small(t("common.editStructure"), ButtonVariant::Outline).icon(&ICON_LAYOUT);
         if let Some(on_action) = on_action.clone() {
-            let table = vm.table_name.clone();
+            let table = vm.table_name.to_owned();
             edit = edit.on_press(move |s: &mut S| {
                 on_action(
                     s,
@@ -316,7 +245,8 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     });
     let mut table = col().key(TABLE_KEY).w(width).child(header_row);
     for column in &schema.columns {
-        let is_target = highlight.as_deref() == Some(column.name.as_str());
+        let detail = column_detail(schema, &column.name);
+        let is_target = highlight == Some(column.name.as_str());
         let mut tr = layout::flexible_aligned_row(format!("struct-col-{}", column.name), 0.0)
             .fill(if is_target {
                 k.c.surface_raised
@@ -337,11 +267,11 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
             widths[0],
         ));
         tr = tr.child(column_cell(
-            text(column.data_type.clone())
+            text(column.sql_type.clone())
                 .key(format!("struct-col-type-{}", column.name))
                 .font(k.ty.mono)
                 .color(crate::support::data_type_colors::data_type_color(
-                    Some(&column.data_type),
+                    Some(&column.sql_type),
                     None,
                     dark,
                 )),
@@ -359,7 +289,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
                 }),
             widths[2],
         ));
-        let default = match column.default_value.as_deref() {
+        let default = match detail.and_then(|detail| detail.default_value.as_deref()) {
             Some(value) if !value.is_empty() => value.to_owned(),
             _ => "—".to_owned(),
         };
@@ -377,14 +307,21 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
         if pk.iter().any(|name| name == &column.name) {
             badges = badges.child(badge("PK", "struct-col-pk", k));
         }
-        if unique.iter().any(|name| name == &column.name) {
+        if unique.contains(&column.name.as_str()) {
             badges = badges.child(badge("UQ", "struct-col-uq", k));
         }
-        badges.push_if(column.is_auto_increment, || badge("AI", "struct-col-ai", k));
+        badges.push_if(detail.is_some_and(|detail| detail.auto_increment), || {
+            badge("AI", "struct-col-ai", k)
+        });
         tr = tr.child(badges);
         tr = tr.child(column_cell(
-            typography::secondary(k, column.comment.clone().unwrap_or_default())
-                .key(format!("struct-col-comment-{}", column.name)),
+            typography::secondary(
+                k,
+                detail
+                    .and_then(|detail| detail.comment.as_deref())
+                    .unwrap_or_default(),
+            )
+            .key(format!("struct-col-comment-{}", column.name)),
             widths[5],
         ));
         table = table.child(tr);
@@ -414,7 +351,7 @@ pub(super) fn table_header(table_name: &str, dark: bool) -> El {
         .child(row().grow(1.0))
 }
 
-pub(super) fn summary_body(vm: &StructureViewVm, dark: bool) -> El {
+pub(super) fn summary_body(vm: &StructureViewVm<'_>, dark: bool) -> El {
     let k = kit(dark);
     layout::full_row(SUMMARY_KEY)
         .gap(12.0)
