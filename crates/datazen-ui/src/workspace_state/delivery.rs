@@ -44,13 +44,15 @@ impl AppState {
                 match result {
                     Ok(catalog) => {
                         self.desktop_catalog = Some(catalog);
-                        self.query_completion_refresh.apply_refresh(Ok(()));
+                        let notice = self.query_completion_refresh.apply_refresh(Ok(()));
                         self.refresh_native_from_completion();
-                        if let Some(message) = self.query_completion_refresh.done_message.clone() {
+                        if let Some(message) = notice {
                             self.results.notice = Some(message);
                         }
                     }
-                    Err(error) => self.query_completion_refresh.apply_refresh(Err(error)),
+                    Err(error) => {
+                        let _ = self.query_completion_refresh.apply_refresh(Err(error));
+                    }
                 }
             }
             AdapterDelivery::NativePrompts { epoch, result } => {

@@ -113,29 +113,36 @@ impl AppState {
         }
     }
 
-    pub(crate) fn request_query_completion_refresh(&mut self) {
-        let Some(connection_id) = self.desktop_connection.clone().filter(|_| {
-            self.desktop_catalog
+    pub(crate) fn query_completion_refresh_connection(&self) -> Option<&str> {
+        let connection = self.desktop_connection.as_deref()?;
+        (self.active == Section::Workspace
+            && self.query_editor_matches_connection()
+            && self.connect_loading.is_none()
+            && self.query_loading.is_none()
+            && self.native_query.is_none()
+            && self
+                .desktop_catalog
                 .as_ref()
-                .is_some_and(|catalog| !catalog.databases.is_empty())
-        }) else {
+                .is_some_and(|catalog| !catalog.databases.is_empty()))
+        .then_some(connection)
+    }
+
+    pub(crate) fn request_query_completion_refresh(&mut self) {
+        let Some(connection) = self.query_completion_refresh_connection() else {
             return;
         };
-        if self.active != Section::Workspace
-            || !self.query_editor_matches_connection()
-            || self.connect_loading.is_some()
-            || self.query_loading.is_some()
-            || self.native_query.is_some()
-        {
-            return;
-        }
         let Some(serial) = self.query_completion_refresh_serial.checked_add(1) else {
-            self.query_completion_refresh
+            let _ = self
+                .query_completion_refresh
                 .apply_refresh(Err("The metadata refresh could not be started.".into()));
             return;
         };
-        self.query_completion_refresh.db_session_id = connection_id.clone();
-        if !self.query_completion_refresh.begin_refresh() {
+        if !self.query_completion_refresh.can_begin(Some(connection)) {
+            return;
+        }
+        // Only an admitted job needs to own the connection identity.
+        let connection_id = connection.to_owned();
+        if !self.query_completion_refresh.begin_refresh(&connection_id) {
             return;
         }
         self.query_completion_refresh_serial = serial;
@@ -144,7 +151,8 @@ impl AppState {
             serial,
             connection_id,
         }) {
-            self.query_completion_refresh
+            let _ = self
+                .query_completion_refresh
                 .apply_refresh(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
         }
     }

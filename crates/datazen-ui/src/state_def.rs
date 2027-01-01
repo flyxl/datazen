@@ -148,7 +148,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) query_favorite_menu: crate::views::workspace::query_favorite_ui::Slot,
         pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
         pub(crate) query_completion_refresh:
-            crate::views::query::toolbar::refresh_completion_button::RefreshCompletionVm,
+            crate::views::query::toolbar::refresh_completion_button::RefreshCompletionState,
         pub(crate) query_completion_refresh_serial: u64,
         pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
         pub(crate) result_message: crate::native_result_message::NativeResultMessage,

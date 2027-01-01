@@ -1,22 +1,6 @@
-//! Port of `windows/connection/query/toolbar/RefreshCompletionButton.tsx`.
-//!
-//! React exposes one icon-only ghost toolbar button that explicitly refreshes
-//! the completion schema cache: it guards empty sessions and double clicks,
-//! marks itself busy, then asks the host to refresh the session. A failure is
-//! shown as the button's tooltip instead of a success message. This port keeps
-//! that observable contract; cache invalidation and schema refresh are host
-//! work, reached only through [`RefreshCompletionAction::Refresh`] and the
-//! [`RefreshCompletionVm::apply_refresh`] answer — no fake IPC or timer.
-//!
-//! ## Keys
-//!
-//! `editor-refresh-completion-button` is React's `tid(...)` testid and the Rune
-//! element key. The accessible name is `query.refreshCompletion`; the tooltip
-//! (`help`) is `query.refreshCompletionTitle` until an error replaces it.
-//!
-//! The VM mirrors the component props and the two local `useState` values.
-
-use std::rc::Rc;
+//! Completion refresh renders the live busy/error state. The selected
+//! connection and authority stay in the workspace; the button neither reads
+//! the database-picker catalog nor owns a copy of the request's target.
 
 use rune::El;
 
@@ -26,97 +10,73 @@ use crate::ui::toolbar::{ToolbarButton, ToolbarButtonVariant};
 
 pub const BUTTON_KEY: &str = "editor-refresh-completion-button";
 
-/// React `RefreshCompletionButtonProps` plus `busy` and `error` from `useState`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RefreshCompletionVm {
-    pub db_session_id: String,
-    pub database: Option<String>,
-    pub icon_only: bool,
-    pub disabled: bool,
+#[derive(Default)]
+pub struct RefreshCompletionState {
     pub busy: bool,
     pub error: String,
-    /// Set on success: the text React passes to `onRefreshed`.
-    pub done_message: Option<String>,
 }
 
-impl RefreshCompletionVm {
-    /// React `disabled={disabled || busy || !dbSessionId}`.
-    pub fn effective_disabled(&self) -> bool {
-        self.disabled || self.busy || self.db_session_id.trim().is_empty()
+impl RefreshCompletionState {
+    pub fn can_begin(&self, connection: Option<&str>) -> bool {
+        !self.busy && connection.is_some_and(|id| !id.trim().is_empty())
     }
 
-    /// React `title={error ?? t('query.refreshCompletionTitle')}`.
-    pub fn title(&self) -> String {
+    pub fn title(&self) -> &str {
         if self.error.is_empty() {
-            t("query.refreshCompletionTitle").to_owned()
+            t("query.refreshCompletionTitle")
         } else {
-            self.error.clone()
+            &self.error
         }
     }
 
-    /// React's accessible name: `label={t('query.refreshCompletion')}`.
-    pub fn label(&self) -> String {
-        t("query.refreshCompletion").to_owned()
-    }
-
-    /// React `handleRefresh` prologue; false means the click was ignored.
-    pub fn begin_refresh(&mut self) -> bool {
-        if self.db_session_id.trim().is_empty() || self.busy {
+    pub fn begin_refresh(&mut self, connection: &str) -> bool {
+        if !self.can_begin(Some(connection)) {
             return false;
         }
         self.busy = true;
         self.error.clear();
-        self.done_message = None;
         true
     }
 
-    /// React's `finally` plus the success/error branches. A failed refresh
-    /// keeps the error in the tooltip and never reports success.
-    pub fn apply_refresh(&mut self, result: Result<(), String>) {
+    /// Success transfers the notice to its existing result owner; failure
+    /// keeps the error for the button's tooltip and never reports success.
+    pub fn apply_refresh(&mut self, result: Result<(), String>) -> Option<String> {
         self.busy = false;
         match result {
             Ok(()) => {
                 self.error.clear();
-                self.done_message = Some(t("query.refreshCompletionDone").to_owned());
+                Some(t("query.refreshCompletionDone").to_owned())
             }
             Err(message) => {
                 self.error = message;
-                self.done_message = None;
+                None
             }
         }
     }
 }
 
-/// The single host request behind the button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefreshCompletionAction {
-    Refresh,
-}
-
-pub type RefreshCompletionActionFn<S> = Rc<dyn Fn(&mut S, RefreshCompletionAction) + 'static>;
-
-/// Build the button. A disabled button has no press handler, matching React's
-/// guarded `onClick` (Rune's a11y `disabled` alone does not block handlers).
+/// The real caller supplies an already checked connection, or no connection
+/// when the workspace is ineligible. A disabled button has no press handler.
 pub fn build<S: 'static>(
-    vm: &RefreshCompletionVm,
-    on_action: Option<RefreshCompletionActionFn<S>>,
+    state: &RefreshCompletionState,
+    connection: Option<&str>,
+    icon_only: bool,
+    on_refresh: impl Fn(&mut S) + 'static,
     dark: bool,
 ) -> El {
-    let label = vm.label();
-    let mut button = ToolbarButton::new(BUTTON_KEY, label.clone())
+    let label = t("query.refreshCompletion");
+    let enabled = state.can_begin(connection);
+    let mut button = ToolbarButton::new(BUTTON_KEY, label)
         .icon(&ICON_REFRESH)
-        .icon_only(vm.icon_only)
+        .icon_only(icon_only)
         .variant(ToolbarButtonVariant::Ghost)
-        .disabled(vm.effective_disabled());
-    if !vm.effective_disabled() {
-        if let Some(callback) = on_action {
-            button =
-                button.on_press(move |s: &mut S| callback(s, RefreshCompletionAction::Refresh));
-        }
+        .disabled(!enabled);
+    if enabled {
+        button = button.on_press(on_refresh);
     }
     button
         .build(dark)
         .key(BUTTON_KEY)
         .label(label)
-        .help(vm.title())
+        .help(state.title())
 }

@@ -213,8 +213,7 @@ fn refreshed_completion_catalog_preserves_the_active_editor_and_results() {
     state.ensure_query_result_tab_for_generation(generation);
     state.query_loading = Some(generation);
     state.query_completion_refresh_serial = 9;
-    state.query_completion_refresh.db_session_id = "live-sql".into();
-    assert!(state.query_completion_refresh.begin_refresh());
+    assert!(state.query_completion_refresh.begin_refresh("live-sql"));
 
     state.deliver_host_job(AdapterDelivery::QueryCompletionRefreshed {
         serial: 9,

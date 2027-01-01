@@ -10,7 +10,6 @@ use crate::ui::prelude::*;
 use crate::ui::toolbar::{ToolbarButton, ToolbarButtonVariant};
 use crate::views::query::toolbar::refresh_completion_button;
 use rune::tok::{self, type_};
-use std::rc::Rc;
 
 use super::{native_explain, query_library, query_snippets_menu};
 
@@ -386,31 +385,16 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             }),
         )
         .child(query_snippets_menu::trigger(state, dark))
-        .child({
-            let mut vm = state.query_completion_refresh.clone();
-            vm.db_session_id = state.desktop_connection.clone().unwrap_or_default();
-            vm.database = state
-                .query_database_selection()
-                .map(|(_, context)| context.current.database);
-            vm.icon_only = true;
-            vm.disabled = state.active != crate::types::Section::Workspace
-                || !state.query_editor_matches_connection()
-                || state.connect_loading.is_some()
-                || state.query_loading.is_some()
-                || state.native_query.is_some()
-                || state
-                    .desktop_catalog
-                    .as_ref()
-                    .is_none_or(|catalog| catalog.databases.is_empty());
+        .child(
             refresh_completion_button::build(
-                &vm,
-                Some(Rc::new(|state: &mut AppState, _| {
-                    state.request_query_completion_refresh();
-                })),
+                &state.query_completion_refresh,
+                state.query_completion_refresh_connection(),
+                true,
+                AppState::request_query_completion_refresh,
                 dark,
             )
-            .size(28.0, 28.0)
-        });
+            .size(28.0, 28.0),
+        );
     if state.desktop.supports_native_query_script() {
         let script_disabled = run_disabled || state.query_loading.is_some();
         bar = bar.child(render(
@@ -513,3 +497,6 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                 .child(bar),
         )
 }
+
+#[cfg(test)]
+mod tests;
