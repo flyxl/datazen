@@ -24,15 +24,8 @@ pub use runtime::{
 use shared::map_presentation_result;
 pub use shared::ColumnPresentationPreview;
 
-/// 表身份（TS 的 `Omit<ColumnSource, 'column'>`：列名不属于来源，
-/// 调用时再拼；无来源即查询结果列，覆盖不可用）。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ColumnSource {
-    pub connection_id: String,
-    pub database: Option<String>,
-    pub namespace: Option<String>,
-    pub table: String,
-}
+// The shared owned table identity; retain this dialog's established path.
+pub use contracts::OwnedColumnSource as ColumnSource;
 
 /// 展示值（TS 的 `PresentationValue`：`null` / 数字 / 字符串 /
 /// 布尔 / 数组 / 对象；`bigint` 在 JSON 层无对应，超大整数由宿主
@@ -53,28 +46,6 @@ pub struct PresentationPlanColumn {
 /// 用 null、空字符串保留为空串，二者键不同。
 pub fn column_override_key(source: &ColumnSource, column: &str) -> String {
     runtime::column_override_key(&source.with_column(column))
-}
-
-impl ColumnSource {
-    /// The engine's base identity (this source without the column).
-    fn base(&self) -> shared::ColumnSourceBase<'_> {
-        shared::ColumnSourceBase {
-            connection_id: &self.connection_id,
-            database: self.database.as_deref(),
-            namespace: self.namespace.as_deref(),
-            table: &self.table,
-        }
-    }
-
-    fn with_column<'a>(&'a self, column: &'a str) -> contracts::ColumnSource<'a> {
-        contracts::ColumnSource {
-            connection_id: &self.connection_id,
-            database: self.database.as_deref(),
-            namespace: self.namespace.as_deref(),
-            table: &self.table,
-            column,
-        }
-    }
 }
 
 impl PresentationPlanColumn {

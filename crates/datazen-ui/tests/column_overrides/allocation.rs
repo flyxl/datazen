@@ -56,7 +56,7 @@ fn measured<T>(run: impl FnOnce() -> T) -> (T, usize, usize) {
 }
 
 #[test]
-fn actual_presentation_cache_key_hit_allocation_baseline() {
+fn actual_presentation_cache_key_hit_does_not_recreate_key() {
     use datazen_ui::support::value_presentation::contracts::ColumnSource;
     use datazen_ui::support::value_presentation::presentation_plan::{
         compute_presentation_plan_cache_key, PresentationPlanCacheKeyInput, PresentationPlanColumn,
@@ -64,8 +64,10 @@ fn actual_presentation_cache_key_hit_allocation_baseline() {
 
     // Same warmed source/config/locale and 200 columns, as in the live
     // hook's cache hit. Prepare the input and the previous key outside
-    // measurement. This measures only the actual key builder/comparison,
-    // not grid poll, input Vec construction, or renderer/plan execution.
+    // measurement. The verified old implementation used 22,859 allocations
+    // and 516,880 bytes on this identical input/previous-key comparison.
+    // Measure only the live borrowed match, not grid polling, input Vec
+    // construction, a cold key build, or renderer/plan execution.
     let names: Vec<_> = (0..200)
         .map(|i| format!("fixture_column_{i:03}_long_name"))
         .collect();
@@ -101,15 +103,13 @@ fn actual_presentation_cache_key_hit_allocation_baseline() {
         columns_revision: None,
     };
     let previous = compute_presentation_plan_cache_key(&input);
-    let (equal, count, bytes) =
-        measured(|| black_box(compute_presentation_plan_cache_key(black_box(&input)) == previous));
+    let (equal, count, bytes) = measured(|| black_box(previous.matches(black_box(&input))));
     assert!(equal, "the real warmed key must not invalidate the plan");
-    assert!(
-        count > 0 && bytes > 0,
-        "record the current real JSON cache cost"
-    );
-    eprintln!(
-        "actual legacy presentation key hit (200 columns): {count} allocations/{bytes} bytes"
+    eprintln!("actual typed presentation key hit (200 columns): {count} allocations/{bytes} bytes");
+    assert_eq!(
+        (count, bytes),
+        (0, 0),
+        "the implicit-metadata cache hit must not allocate"
     );
 }
 

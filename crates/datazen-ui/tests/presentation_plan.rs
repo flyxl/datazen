@@ -1007,6 +1007,203 @@ fn cache_key_columns_revision_same_value_same_key() {
     );
 }
 
+/// The retired compact JSON key, solely as an independent test oracle for
+/// exact equivalence. This is not called by any presentation hot path.
+fn previous_serialized_cache_key(input: &PresentationPlanCacheKeyInput<'_>) -> String {
+    let source = match input.source {
+        None => serde_json::Value::Null,
+        Some(source) => json!([
+            source.connection_id,
+            source.database,
+            source.namespace,
+            source.table
+        ]),
+    };
+    let columns: Vec<_> = input
+        .columns
+        .iter()
+        .map(|column| {
+            let kind = match resolve_presentation_semantic_kind(column) {
+                SemanticKind::Instant => "instant",
+                SemanticKind::LocalDatetime => "local-datetime",
+                SemanticKind::Date => "date",
+                SemanticKind::Time => "time",
+                SemanticKind::Number => "number",
+                SemanticKind::Text => "text",
+                SemanticKind::Other => "other",
+            };
+            json!([column.name, column.data_type.unwrap_or(""), kind])
+        })
+        .collect();
+    let revision = match &input.columns_revision {
+        None => serde_json::Value::Null,
+        Some(ColumnsRevision::Number(value)) => json!(value),
+        Some(ColumnsRevision::Text(value)) => json!(value),
+    };
+    serde_json::to_string(&json!([
+        source,
+        columns,
+        input.config_revision,
+        input.contribution_revision,
+        input.locale,
+        input.local_time_zone,
+        revision
+    ]))
+    .unwrap()
+}
+
+#[test]
+fn typed_key_and_borrowed_match_preserve_previous_json_equivalence() {
+    fn variant<'a>(
+        change: impl FnOnce(&mut PresentationPlanCacheKeyInput<'a>),
+    ) -> PresentationPlanCacheKeyInput<'a> {
+        let mut input = cache_key_base();
+        change(&mut input);
+        input
+    }
+    let empty_hints = CellTypeHints::default();
+    let force_text = CellTypeHints {
+        overrides: vec![CellTypeRule {
+            match_kind: CellTypeMatch::Exact,
+            pattern: "timestamptz",
+            cell_type: CellType::Text,
+        }],
+        ..Default::default()
+    };
+    let zoned_timestamp = CellTypeHints {
+        zoned_types: vec!["timestamp".into()],
+        ..Default::default()
+    };
+    let cases = vec![
+        ("base", cache_key_base()),
+        ("same", cache_key_base()),
+        (
+            "ignored source column",
+            variant(|v| v.source.as_mut().unwrap().column = r#"other"\列"#),
+        ),
+        (
+            "connection",
+            variant(|v| v.source.as_mut().unwrap().connection_id = "conn-2"),
+        ),
+        (
+            "table",
+            variant(|v| v.source.as_mut().unwrap().table = r#"other"\列"#),
+        ),
+        ("no source", variant(|v| v.source = None)),
+        (
+            "no database",
+            variant(|v| v.source.as_mut().unwrap().database = None),
+        ),
+        (
+            "empty database",
+            variant(|v| v.source.as_mut().unwrap().database = Some("")),
+        ),
+        (
+            "no namespace",
+            variant(|v| v.source.as_mut().unwrap().namespace = None),
+        ),
+        (
+            "empty namespace",
+            variant(|v| v.source.as_mut().unwrap().namespace = Some("")),
+        ),
+        (
+            "renamed",
+            variant(|v| v.columns[0].name = r#"timestamp"列"#),
+        ),
+        ("reordered", variant(|v| v.columns.swap(0, 1))),
+        (
+            "duplicate names first order",
+            variant(|v| v.columns[1].name = "created_at"),
+        ),
+        (
+            "duplicate names reverse order",
+            variant(|v| {
+                v.columns[1].name = "created_at";
+                v.columns.swap(0, 1);
+            }),
+        ),
+        ("no type", variant(|v| v.columns[0].data_type = None)),
+        ("empty type", variant(|v| v.columns[0].data_type = Some(""))),
+        (
+            "same explicit semantic",
+            variant(|v| v.columns[0].cell_type = Some(CellType::DateTime)),
+        ),
+        (
+            "different explicit semantic",
+            variant(|v| v.columns[0].cell_type = Some(CellType::Text)),
+        ),
+        (
+            "same hinted semantic",
+            variant(|v| v.columns[0].hints = Some(&empty_hints)),
+        ),
+        (
+            "different hinted semantic",
+            variant(|v| v.columns[0].hints = Some(&force_text)),
+        ),
+        (
+            "wall timestamp",
+            variant(|v| v.columns[0].data_type = Some("timestamp")),
+        ),
+        (
+            "hinted zoned timestamp",
+            variant(|v| {
+                v.columns[0].data_type = Some("timestamp");
+                v.columns[0].hints = Some(&zoned_timestamp);
+            }),
+        ),
+        ("config revision", variant(|v| v.config_revision = u64::MAX)),
+        (
+            "contribution revision",
+            variant(|v| v.contribution_revision = 7),
+        ),
+        ("locale", variant(|v| v.locale = "zh-CN")),
+        ("zone", variant(|v| v.local_time_zone = "UTC")),
+        (
+            "numeric revision",
+            variant(|v| v.columns_revision = Some(ColumnsRevision::Number(0))),
+        ),
+        (
+            "numeric revision equal",
+            variant(|v| v.columns_revision = Some(ColumnsRevision::Number(0))),
+        ),
+        (
+            "text revision zero",
+            variant(|v| v.columns_revision = Some(ColumnsRevision::Text("0".into()))),
+        ),
+        (
+            "text revision negative zero",
+            variant(|v| v.columns_revision = Some(ColumnsRevision::Text("-0.0".into()))),
+        ),
+        (
+            "text revision positive zero",
+            variant(|v| v.columns_revision = Some(ColumnsRevision::Text("0.0".into()))),
+        ),
+    ];
+    let keys: Vec<_> = cases
+        .iter()
+        .map(|(_, input)| compute_presentation_plan_cache_key(input))
+        .collect();
+    let old_keys: Vec<_> = cases
+        .iter()
+        .map(|(_, input)| previous_serialized_cache_key(input))
+        .collect();
+    for (i, (left, _)) in cases.iter().enumerate() {
+        for (j, (right, input)) in cases.iter().enumerate() {
+            let expected_equal = old_keys[i] == old_keys[j];
+            assert_eq!(
+                keys[i] == keys[j],
+                expected_equal,
+                "owned keys: {left} vs {right}"
+            );
+            assert_eq!(
+                keys[i].matches(input),
+                expected_equal,
+                "borrowed match: {left} vs {right}"
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Shape rules
 // ---------------------------------------------------------------------------

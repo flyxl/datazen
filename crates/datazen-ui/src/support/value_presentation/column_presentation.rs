@@ -40,7 +40,7 @@ pub use super::contracts::ConfigValidationProblem as ColumnPresentationOverrideP
 use super::timestamp_config::read_nested_options;
 use super::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 use crate::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ColumnSource, ConfigValidationResult, PreparedPresentation,
+    ColumnPresentationOverride, ConfigValidationResult, PreparedPresentation,
     PresentationColumnContext, PresentationEnvironment, PresentationPrepareInput,
     PresentationResult, SemanticKind, VersionedPresentationConfig,
 };
@@ -58,30 +58,7 @@ pub enum ColumnPresentationOverrideValidation {
     Err(Vec<ColumnPresentationOverrideProblem>),
 }
 
-/// The source-identity half of a [`ColumnSource`] (the column name is
-/// supplied per call).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ColumnSourceBase<'a> {
-    pub connection_id: &'a str,
-    pub database: Option<&'a str>,
-    pub namespace: Option<&'a str>,
-    pub table: &'a str,
-}
-
-impl<'b> ColumnSourceBase<'b> {
-    pub fn with_column<'a>(&self, column: &'a str) -> ColumnSource<'a>
-    where
-        'b: 'a,
-    {
-        ColumnSource {
-            connection_id: self.connection_id,
-            database: self.database,
-            namespace: self.namespace,
-            table: self.table,
-            column,
-        }
-    }
-}
+pub use crate::support::value_presentation::contracts::ColumnSourceBase;
 
 /// Complete structural validation of unknown JSON input. Success returns
 /// the canonical override (validated fields only — custom options come

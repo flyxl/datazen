@@ -33,9 +33,9 @@
 //!
 //! # What maps where
 //!
-//! - `JSON.stringify` key/cache assembly → `serde_json::to_string` on
-//!   value arrays: compact, key-order-stable, byte-identical to React's
-//!   `JSON.stringify` for these shapes.
+//! - The persisted column override identity remains compact JSON, identical
+//!   to React's key. The internal plan memo compares typed metadata directly
+//!   with the equivalent invalidation semantics; no JSON on cache hits.
 //! - `isZonedCellType` / `resolveCellType` come from the already-ported
 //!   `support::cell_types` (T253-256 base layer).
 //! - `resolvePresentationEnvironment`'s `navigator.language` /
@@ -57,18 +57,18 @@ use crate::support::cell_types::{
     is_zoned_cell_type_with_hints, resolve_cell_type, CellType, CellTypeHints,
 };
 use crate::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ColumnSource, PreparedPresentation, PresentationColumnContext,
-    PresentationEnvironment, PresentationPrepareInput, PresentationResult, SemanticKind,
-    VersionedPresentationConfig,
+    ColumnPresentationOverride, ColumnSource, OwnedColumnSource, PreparedPresentation,
+    PresentationColumnContext, PresentationEnvironment, PresentationPrepareInput,
+    PresentationResult, SemanticKind, VersionedPresentationConfig,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
+use crate::support::value_presentation::timestamp_config::TimestampOptions;
 use crate::support::value_presentation::timestamp_contribution::{
     timestamp_options_to_config_value, TIMESTAMP_CONTRIBUTION_ID,
 };
 use crate::support::value_presentation::value_presentation_rules::{
     find_first_matching_rule, ValuePresentationRule, ValuePresentationRuleContext,
 };
-use crate::support::value_presentation::timestamp_config::TimestampOptions;
 
 // ---------------------------------------------------------------------------
 // Semantic kinds (via the ported cellTypes layer)
@@ -486,7 +486,7 @@ pub fn build_column_presentation_plans(
 // ---------------------------------------------------------------------------
 
 /// `columnsRevision` — a number or a string (React's `number | string`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnsRevision {
     Number(u64),
     Text(String),
@@ -503,59 +503,91 @@ pub struct PresentationPlanCacheKeyInput<'a> {
     pub columns_revision: Option<ColumnsRevision>,
 }
 
-/// The plan cache key: a stable compact-JSON string covering every
-/// invalidation factor of design §7 — source identity, per-column metadata
-/// (name + dataType + semanticKind), the config revision, the contribution
-/// revision, locale, local time zone and (when given) the columns
-/// revision. Rules share the config revision (one save bumps one
-/// revision), so they add no factor of their own.
-pub fn compute_presentation_plan_cache_key(input: &PresentationPlanCacheKeyInput<'_>) -> String {
-    let source_part = match input.source {
-        None => serde_json::Value::Null,
-        Some(source) => json!([
-            source.connection_id,
-            source.database,
-            source.namespace,
-            source.table,
-        ]),
-    };
-    let columns_part: Vec<serde_json::Value> = input
-        .columns
-        .iter()
-        .map(|column| {
-            json!([
-                column.name,
-                column.data_type.unwrap_or(""),
-                semantic_kind_str(resolve_presentation_semantic_kind(column)),
-            ])
-        })
-        .collect();
-    let columns_revision = match &input.columns_revision {
-        None => serde_json::Value::Null,
-        Some(ColumnsRevision::Number(value)) => json!(value),
-        Some(ColumnsRevision::Text(value)) => json!(value),
-    };
-    let parts = json!([
-        source_part,
-        columns_part,
-        input.config_revision,
-        input.contribution_revision,
-        input.locale,
-        input.local_time_zone,
-        columns_revision,
-    ]);
-    serde_json::to_string(&parts).expect("a JSON array always serializes")
+/// The internal cache identity. It keeps the exact factors of the previous
+/// JSON array without producing bytes on every render poll. Persisted override
+/// keys still use the independent four-source-plus-column JSON contract.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresentationPlanCacheKey {
+    source: Option<OwnedColumnSource>,
+    columns: Vec<CacheColumn>,
+    config_revision: u64,
+    contribution_revision: u64,
+    environment: PresentationEnvironmentSnapshot,
+    columns_revision: Option<ColumnsRevision>,
 }
 
-fn semantic_kind_str(kind: SemanticKind) -> &'static str {
-    match kind {
-        SemanticKind::Instant => "instant",
-        SemanticKind::LocalDatetime => "local-datetime",
-        SemanticKind::Date => "date",
-        SemanticKind::Time => "time",
-        SemanticKind::Number => "number",
-        SemanticKind::Text => "text",
-        SemanticKind::Other => "other",
+#[derive(Clone, Debug)]
+struct CacheColumn {
+    name: String,
+    data_type: String,
+    semantic_kind: SemanticKind,
+    // This is a fast-path witness, not part of the logical cache identity.
+    // With no override/type hints, semantic_kind is a deterministic function
+    // of data_type; None and the empty string both resolve to Unknown.
+    implicit: bool,
+}
+
+impl PartialEq for CacheColumn {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.data_type == other.data_type
+            && self.semantic_kind == other.semantic_kind
+    }
+}
+
+impl Eq for CacheColumn {}
+
+impl CacheColumn {
+    fn new(column: &PresentationPlanColumn<'_>) -> Self {
+        Self {
+            name: column.name.to_owned(),
+            data_type: column.data_type.unwrap_or("").to_owned(),
+            semantic_kind: resolve_presentation_semantic_kind(column),
+            implicit: column.cell_type.is_none() && column.hints.is_none(),
+        }
+    }
+
+    fn matches(&self, column: &PresentationPlanColumn<'_>) -> bool {
+        self.name == column.name
+            && self.data_type == column.data_type.unwrap_or("")
+            && ((self.implicit && column.cell_type.is_none() && column.hints.is_none())
+                || self.semantic_kind == resolve_presentation_semantic_kind(column))
+    }
+}
+
+impl PresentationPlanCacheKey {
+    /// On a cache hit, compare with borrowed live metadata instead of
+    /// constructing a second key or serializing a document. Hinted columns
+    /// still use the canonical semantic resolver whenever needed.
+    pub fn matches(&self, input: &PresentationPlanCacheKeyInput<'_>) -> bool {
+        self.source.as_ref().map(OwnedColumnSource::base) == input.source.map(ColumnSource::base)
+            && self.config_revision == input.config_revision
+            && self.contribution_revision == input.contribution_revision
+            && self.environment.locale == input.locale
+            && self.environment.local_time_zone == input.local_time_zone
+            && self.columns_revision == input.columns_revision
+            && self.columns.len() == input.columns.len()
+            && self
+                .columns
+                .iter()
+                .zip(&input.columns)
+                .all(|(key, column)| key.matches(column))
+    }
+}
+
+/// Construct the owned memo key only when the borrowed match has failed.
+pub fn compute_presentation_plan_cache_key(
+    input: &PresentationPlanCacheKeyInput<'_>,
+) -> PresentationPlanCacheKey {
+    PresentationPlanCacheKey {
+        source: input
+            .source
+            .map(|source| OwnedColumnSource::from(source.base())),
+        columns: input.columns.iter().map(CacheColumn::new).collect(),
+        config_revision: input.config_revision,
+        contribution_revision: input.contribution_revision,
+        environment: PresentationEnvironmentSnapshot::new(input.locale, input.local_time_zone),
+        columns_revision: input.columns_revision.clone(),
     }
 }
 

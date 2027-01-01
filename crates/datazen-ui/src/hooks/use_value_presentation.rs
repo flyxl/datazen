@@ -36,19 +36,17 @@
 //! is the host's wiring — the port takes the revision report
 //! through the note method, so any registry instance drives it
 //! identically; the `source`'s `Omit<ColumnSource, 'column'>` is
-//! T157's own `ColumnSource`-without-column shape (the plan builder
-//! fills the column).
+//! shared borrowed table identity (the plan builder fills the column).
 
-// No production consumer yet (the DataTable / DetailPanel track
-// wires it); this crate's tests are the callers meanwhile.
+// The Native grid reconciles these plans from its actual snapshot on poll.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
 
-use crate::support::value_presentation::contracts::{ColumnSource, PresentationResult};
+use crate::support::value_presentation::contracts::{ColumnSourceBase, PresentationResult};
 use crate::support::value_presentation::presentation_plan::{
     build_column_presentation_plans, compute_presentation_plan_cache_key,
-    BuildColumnPresentationPlansInput, ColumnPresentationPlan, PresentationEnvironmentSnapshot,
+    BuildColumnPresentationPlansInput, ColumnPresentationPlan, PresentationPlanCacheKey,
     PresentationPlanCacheKeyInput, PresentationPlanColumn, ValuePresentationSnapshot,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
@@ -66,7 +64,7 @@ pub struct ValuePresentationPlans {
     pub contribution_revision: u64,
     /// The cache key the plans were built for (the memo's own
     /// dependency — equal key, equal plans).
-    pub cache_key: String,
+    pub cache_key: PresentationPlanCacheKey,
 }
 
 impl std::fmt::Debug for ValuePresentationPlans {
@@ -130,49 +128,42 @@ impl ValuePresentationHookState {
             .and_then(|index| built.plans.get(*index))
     }
 
-    /// The current cache key (the last build's, or the one the next
-    /// build would use — the memo's dependency is observable).
-    pub fn cache_key(&self) -> &str {
-        self.built
-            .as_ref()
-            .map(|b| b.cache_key.as_str())
-            .unwrap_or("")
+    /// The key of the last successful plan build, if any.
+    pub fn cache_key(&self) -> Option<&PresentationPlanCacheKey> {
+        self.built.as_ref().map(|built| &built.cache_key)
     }
 
-    /// The memo's reconcile: compute the cache key over the inputs
-    /// and rebuild the plans ONLY when the key changed (the React
+    /// Compare the borrowed inputs against the owned memo key and
+    /// rebuild the plans ONLY when the key changed (the React
     /// rule: 键不变即计划不变，不逐渲染重建 prepare). Answers whether
     /// the build ran.
     pub fn reconcile<'a>(
         &mut self,
         columns: Vec<PresentationPlanColumn<'a>>,
-        source: Option<SourceIdentity<'a>>,
+        source: Option<ColumnSourceBase<'a>>,
         snapshot: &'a ValuePresentationSnapshot,
     ) -> bool {
-        let key = compute_presentation_plan_cache_key(&PresentationPlanCacheKeyInput {
-            source: source.map(|s| s.borrow(columns.first())),
-            columns: columns.clone(),
+        let input = PresentationPlanCacheKeyInput {
+            source: source.map(|source| source.with_column("")),
+            columns,
             config_revision: snapshot.revision,
             contribution_revision: self.contribution_revision,
             locale: &snapshot.environment.locale,
             local_time_zone: &snapshot.environment.local_time_zone,
             columns_revision: None,
-        });
+        };
         if self
             .built
             .as_ref()
-            .is_some_and(|built| built.cache_key == key)
+            .is_some_and(|built| built.cache_key.matches(&input))
         {
             return false;
         }
-        // Rebuild: the source borrows its column names from the
-        // caller's columns, so the build input carries the borrowed
-        // form directly.
-        let input_source = source.map(|s| s.borrow(columns.first()));
+        let key = compute_presentation_plan_cache_key(&input);
         let plans = build_column_presentation_plans(
             &BuildColumnPresentationPlansInput {
-                columns,
-                source: input_source,
+                columns: input.columns,
+                source: input.source,
                 snapshot,
             },
             // The registry the host wires (the default
@@ -211,32 +202,6 @@ impl ValuePresentationHookState {
     }
 }
 
-/// The `Omit<ColumnSource, 'column'>` input: the table identity the
-/// plan builder fills a column into (absent for query-result
-/// columns — overrides unavailable).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SourceIdentity<'a> {
-    pub connection_id: &'a str,
-    pub database: Option<&'a str>,
-    pub namespace: Option<&'a str>,
-    pub table: &'a str,
-}
-
-impl<'a> SourceIdentity<'a> {
-    /// The plan builder's `ColumnSource` over the first column's
-    /// name (the builder's own contract: the column arrives from
-    /// the iteration, not the source).
-    fn borrow(self, _first_column: Option<&PresentationPlanColumn<'a>>) -> ColumnSource<'a> {
-        ColumnSource {
-            connection_id: self.connection_id,
-            database: self.database,
-            namespace: self.namespace,
-            table: self.table,
-            column: "",
-        }
-    }
-}
-
 /// The registry the hook builds against: the default registry with
 /// the bundled contributions registered (React's global
 /// `valuePresentationRegistry` after the bootstrap registers the
@@ -249,6 +214,7 @@ fn with_default_contributions() -> ValuePresentationRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::value_presentation::presentation_plan::PresentationEnvironmentSnapshot;
 
     fn environment() -> PresentationEnvironmentSnapshot {
         PresentationEnvironmentSnapshot {
@@ -283,23 +249,25 @@ mod tests {
         // The first build runs.
         assert!(hook.reconcile(columns(&["a", "b"]), None, &snapshot));
         assert_eq!(hook.plans().len(), 2);
-        let first_key = hook.cache_key().to_owned();
+        let first_key = hook.cache_key().cloned();
 
         // The same inputs: no rebuild (键不变即计划不变).
+        let first_plans = hook.plans().as_ptr();
         assert!(!hook.reconcile(columns(&["a", "b"]), None, &snapshot));
-        assert_eq!(hook.cache_key(), first_key);
+        assert_eq!(hook.cache_key(), first_key.as_ref());
+        assert_eq!(hook.plans().as_ptr(), first_plans);
 
         // A changed column set rebuilds.
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &snapshot));
         assert_eq!(hook.plans().len(), 3);
-        assert_ne!(hook.cache_key(), first_key);
+        assert_ne!(hook.cache_key(), first_key.as_ref());
 
         // A changed snapshot revision rebuilds.
-        let first_key = hook.cache_key().to_owned();
+        let first_key = hook.cache_key().cloned();
         let mut next = snapshot.clone();
         next.revision += 1;
         assert!(hook.reconcile(columns(&["a", "b", "c"]), None, &next));
-        assert_ne!(hook.cache_key(), first_key);
+        assert_ne!(hook.cache_key(), first_key.as_ref());
 
         // A changed registry revision rebuilds (the external store's
         // change).
@@ -312,6 +280,38 @@ mod tests {
         );
         // An unchanged revision reports through the accessor.
         assert_eq!(hook.contribution_revision(), 7);
+    }
+
+    #[test]
+    fn retained_memo_observes_source_changes_but_only_resolved_semantic_changes() {
+        use crate::support::cell_types::CellType;
+        let mut hook = ValuePresentationHookState::new();
+        let snapshot = snapshot();
+        let source = ColumnSourceBase {
+            connection_id: "connection-exact",
+            database: None,
+            namespace: Some(""),
+            table: "same_table",
+        };
+        assert!(hook.reconcile(columns(&["a"]), Some(source), &snapshot));
+        let original = hook.plans().as_ptr();
+        let mut same_semantic = columns(&["a"]);
+        same_semantic[0].cell_type = Some(CellType::Text);
+        assert!(!hook.reconcile(same_semantic, Some(source), &snapshot));
+        assert_eq!(hook.plans().as_ptr(), original);
+
+        let mut changed_semantic = columns(&["a"]);
+        changed_semantic[0].cell_type = Some(CellType::DateTime);
+        assert!(hook.reconcile(changed_semantic, Some(source), &snapshot));
+        assert!(hook.reconcile(columns(&["a"]), Some(source), &snapshot));
+        assert!(hook.reconcile(
+            columns(&["a"]),
+            Some(ColumnSourceBase {
+                database: Some(""),
+                ..source
+            }),
+            &snapshot,
+        ));
     }
 
     /// The first-wins map: duplicate names keep the first plan while
@@ -386,12 +386,12 @@ mod tests {
     }
 
     /// Before the first build the hook answers empty plans and an
-    /// empty key.
+    /// no key.
     #[test]
     fn a_fresh_hook_answers_nothing() {
         let hook = ValuePresentationHookState::new();
         assert!(hook.plans().is_empty());
-        assert_eq!(hook.cache_key(), "");
+        assert!(hook.cache_key().is_none());
         assert_eq!(hook.contribution_revision(), 0);
         assert!(hook.plan_by_column("a").is_none());
     }

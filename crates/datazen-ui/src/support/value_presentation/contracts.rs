@@ -52,6 +52,76 @@ pub struct ColumnSource<'a> {
     pub column: &'a str,
 }
 
+/// Table identity without a column name, borrowed from existing metadata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColumnSourceBase<'a> {
+    pub connection_id: &'a str,
+    pub database: Option<&'a str>,
+    pub namespace: Option<&'a str>,
+    pub table: &'a str,
+}
+
+impl<'b> ColumnSourceBase<'b> {
+    pub fn with_column<'a>(&self, column: &'a str) -> ColumnSource<'a>
+    where
+        'b: 'a,
+    {
+        ColumnSource {
+            connection_id: self.connection_id,
+            database: self.database,
+            namespace: self.namespace,
+            table: self.table,
+            column,
+        }
+    }
+}
+
+impl<'a> ColumnSource<'a> {
+    pub fn base(self) -> ColumnSourceBase<'a> {
+        ColumnSourceBase {
+            connection_id: self.connection_id,
+            database: self.database,
+            namespace: self.namespace,
+            table: self.table,
+        }
+    }
+}
+
+/// Owned table identity for retained dialog state and presentation plan keys.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnedColumnSource {
+    pub connection_id: String,
+    pub database: Option<String>,
+    pub namespace: Option<String>,
+    pub table: String,
+}
+
+impl OwnedColumnSource {
+    pub fn base(&self) -> ColumnSourceBase<'_> {
+        ColumnSourceBase {
+            connection_id: &self.connection_id,
+            database: self.database.as_deref(),
+            namespace: self.namespace.as_deref(),
+            table: &self.table,
+        }
+    }
+
+    pub fn with_column<'a>(&'a self, column: &'a str) -> ColumnSource<'a> {
+        self.base().with_column(column)
+    }
+}
+
+impl From<ColumnSourceBase<'_>> for OwnedColumnSource {
+    fn from(source: ColumnSourceBase<'_>) -> Self {
+        Self {
+            connection_id: source.connection_id.to_owned(),
+            database: source.database.map(str::to_owned),
+            namespace: source.namespace.map(str::to_owned),
+            table: source.table.to_owned(),
+        }
+    }
+}
+
 /// The column context a plan is prepared for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PresentationColumnContext<'a> {

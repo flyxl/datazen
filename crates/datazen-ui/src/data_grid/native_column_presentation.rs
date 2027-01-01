@@ -11,9 +11,9 @@ use crate::components::data_table::column_presentation_dialog_state::{
 };
 use crate::components::data_table::column_presentation_dialog_view::ColumnPresentationDialog;
 use crate::components::data_table::column_presentation_plan::ColumnSource;
-use crate::hooks::use_value_presentation::{SourceIdentity, ValuePresentationHookState};
+use crate::hooks::use_value_presentation::ValuePresentationHookState;
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
-use crate::support::value_presentation::contracts::PresentationResult;
+use crate::support::value_presentation::contracts::{ColumnSourceBase, PresentationResult};
 use crate::support::value_presentation::presentation_plan::PresentationPlanColumn;
 use crate::support::value_presentation::settings::{
     parse_stored_value_presentation_settings, StoredValuePresentationSettings,
@@ -141,7 +141,7 @@ pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
     } else {
         Vec::new()
     };
-    let source = target.as_ref().map(|target| SourceIdentity {
+    let source = target.as_ref().map(|target| ColumnSourceBase {
         connection_id: target.connection.as_str(),
         database: Some(target.database.as_str()),
         namespace: Some(target.schema.as_str()),
