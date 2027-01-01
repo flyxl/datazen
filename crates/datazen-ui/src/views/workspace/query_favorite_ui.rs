@@ -1,8 +1,8 @@
 //! Unpersisted read-only menu for one saved Favorite in the mounted Query Library.
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 use datazen_ui_api::{
-    AdapterJob, FavoriteSpec, ToolbarFavoritesError, ToolbarFavoritesOwner,
+    AdapterJob, FavoriteSpec, ToolbarFavoriteRow, ToolbarFavoritesError, ToolbarFavoritesOwner,
     ToolbarFavoritesSnapshot,
 };
 use rune::{El, PointerPress, Tx};
@@ -74,15 +74,48 @@ pub(crate) struct ScopedRead {
     result: Option<Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>>,
 }
 
-pub(crate) enum Rows {
+pub(crate) enum Rows<'a> {
     Legacy(Vec<FavoriteSpec>),
     Pending,
     Unavailable,
     Scoped {
         generation: u64,
         root: [u8; 32],
-        rows: Vec<(FavoriteSpec, [u8; 32], [u8; 32])>,
+        rows: &'a [ToolbarFavoriteRow],
     },
+}
+
+impl<'a> Rows<'a> {
+    /// Both mounted consumers read the scoped DTO in place. Callbacks retain
+    /// only its opaque identity; a legacy adapter still provides owned rows.
+    pub(crate) fn entries(self) -> impl Iterator<Item = (Cow<'a, FavoriteSpec>, FavoriteRow)> {
+        let (legacy, scoped) = match self {
+            Self::Legacy(rows) => (Some(rows), None),
+            Self::Scoped {
+                generation,
+                root,
+                rows,
+            } => (None, Some((generation, root, rows))),
+            Self::Pending | Self::Unavailable => (None, None),
+        };
+        legacy
+            .into_iter()
+            .flatten()
+            .map(|row| (Cow::Owned(row.clone()), FavoriteRow::Legacy(row)))
+            .chain(scoped.into_iter().flat_map(|(generation, root, rows)| {
+                rows.iter().map(move |row| {
+                    (
+                        Cow::Borrowed(&row.favorite),
+                        FavoriteRow::Scoped {
+                            generation,
+                            root,
+                            artifact: row.artifact,
+                            version: row.version,
+                        },
+                    )
+                })
+            }))
+    }
 }
 
 pub(crate) fn retire_dock(state: &mut AppState) {
@@ -114,7 +147,7 @@ fn snapshot(state: &AppState) -> Option<&ToolbarFavoritesSnapshot> {
     read.result.as_ref()?.as_ref().ok()
 }
 
-pub(crate) fn rows(state: &AppState) -> Rows {
+pub(crate) fn rows(state: &AppState) -> Rows<'_> {
     if !scoped(state) {
         return Rows::Legacy(state.host_favorites());
     }
@@ -122,11 +155,7 @@ pub(crate) fn rows(state: &AppState) -> Rows {
         return Rows::Scoped {
             generation: state.toolbar_favorites_read.generation,
             root: snapshot.root_instance,
-            rows: snapshot
-                .rows
-                .iter()
-                .map(|r| (r.favorite.clone(), r.artifact, r.version))
-                .collect(),
+            rows: &snapshot.rows,
         };
     }
     let read = &state.toolbar_favorites_read;

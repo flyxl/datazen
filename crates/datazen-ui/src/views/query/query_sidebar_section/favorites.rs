@@ -8,8 +8,8 @@ use std::rc::Rc;
 use crate::icons::{ICON_REFRESH, ICON_TRASH};
 
 use super::{
-    bottom_border, icon_button, FavoriteVm, QuerySidebarAction, QuerySidebarActionFn,
-    SidebarSectionVm, FAVORITES_PANEL_KEY, FAVORITES_REFRESH_KEY, FAVORITES_ROOT_KEY,
+    bottom_border, icon_button, QuerySidebarAction, QuerySidebarActionFn, SidebarSectionVm,
+    FAVORITES_PANEL_KEY, FAVORITES_REFRESH_KEY, FAVORITES_ROOT_KEY,
 };
 
 /// Build the favorites aside into `layer`.
@@ -56,8 +56,39 @@ pub fn build<S: 'static>(
     });
     for (at, favorite) in vm.favorites.iter().enumerate() {
         let key = format!("favorite-item-{at}");
+        let open = on_action.clone().map(|callback| {
+            let favorite = favorite.clone();
+            Rc::new(move |s: &mut S, _: &mut rune::Tx| {
+                callback(s, QuerySidebarAction::OpenFavorite(favorite.clone()))
+            }) as Rc<dyn Fn(&mut S, &mut rune::Tx)>
+        });
+        let delete = on_action.clone().map(|callback| {
+            let id = favorite.id.clone();
+            Rc::new(move |s: &mut S| callback(s, QuerySidebarAction::DeleteFavorite(id.clone())))
+                as Rc<dyn Fn(&mut S)>
+        });
+        let context = on_action.clone().map(|callback| {
+            let favorite = favorite.clone();
+            Rc::new(move |s: &mut S, press| {
+                callback(
+                    s,
+                    QuerySidebarAction::FavoriteContextMenu {
+                        favorite: favorite.clone(),
+                        press,
+                    },
+                )
+            }) as Rc<dyn Fn(&mut S, rune::PointerPress)>
+        });
         aside = aside.child(favorite_row(
-            favorite, at, &key, on_action, None, true, dark,
+            &favorite.title,
+            &favorite.sql,
+            at,
+            &key,
+            open,
+            delete,
+            context,
+            true,
+            dark,
         ));
     }
     layer.push(aside);
@@ -89,11 +120,13 @@ pub(crate) fn root_hint(root: &str, dark: bool) -> El {
 }
 
 pub(crate) fn favorite_row<S: 'static>(
-    favorite: &FavoriteVm,
+    title: &str,
+    sql: &str,
     at: usize,
     row_key: &str,
-    on_action: &Option<QuerySidebarActionFn<S>>,
     on_open: Option<Rc<dyn Fn(&mut S, &mut rune::Tx) + 'static>>,
+    on_delete: Option<Rc<dyn Fn(&mut S) + 'static>>,
+    on_context: Option<Rc<dyn Fn(&mut S, rune::PointerPress) + 'static>>,
     include_delete: bool,
     dark: bool,
 ) -> El {
@@ -108,24 +141,19 @@ pub(crate) fn favorite_row<S: 'static>(
         .px(12.0)
         .py(8.0)
         .child(
-            typography::body(k, favorite.title.clone())
+            typography::body(k, title.to_owned())
                 .key(format!("favorite-title-{at}"))
                 .truncate()
                 .fit_width(),
         )
         .child(
-            typography::muted_code(k, favorite.sql.clone())
+            typography::muted_code(k, sql.to_owned())
                 .key(format!("favorite-sql-{at}"))
                 .truncate()
                 .fit_width(),
         );
     if let Some(callback) = on_open {
         open = open.on_press(move |s: &mut S, tx: &mut rune::Tx| callback(s, tx));
-    } else if let Some(callback) = on_action.clone() {
-        let fav = favorite.clone();
-        open = open.on_press(move |s: &mut S| {
-            callback(s, QuerySidebarAction::OpenFavorite(fav.clone()));
-        });
     }
 
     let delete = include_delete.then(|| {
@@ -133,12 +161,7 @@ pub(crate) fn favorite_row<S: 'static>(
             &format!("favorite-delete-{at}"),
             t("common.delete"),
             &ICON_TRASH,
-            on_action.clone().map(|callback| {
-                let id = favorite.id.clone();
-                Rc::new(move |s: &mut S| {
-                    callback(s, QuerySidebarAction::DeleteFavorite(id.clone()))
-                }) as Rc<dyn Fn(&mut S)>
-            }),
+            on_delete,
             dark,
         )
         .group_opacity(0.0, 1.0)
@@ -150,17 +173,8 @@ pub(crate) fn favorite_row<S: 'static>(
         .hover(k.c.surface_raised)
         .child(open)
         .children(delete);
-    if let Some(callback) = on_action.clone() {
-        let fav = favorite.clone();
-        row_el = row_el.on_secondary_press(move |s, press, _tx| {
-            callback(
-                s,
-                QuerySidebarAction::FavoriteContextMenu {
-                    favorite: fav.clone(),
-                    press,
-                },
-            );
-        });
+    if let Some(callback) = on_context {
+        row_el = row_el.on_secondary_press(move |s, press, _tx| callback(s, press));
     }
     row_el
 }

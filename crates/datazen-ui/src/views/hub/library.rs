@@ -1,6 +1,6 @@
 use super::*;
 use crate::views::workspace::query_favorite_ui::{self, FavoriteRow, Rows};
-use datazen_ui_api::FavoriteSpec;
+use std::borrow::Cow;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
@@ -118,34 +118,13 @@ impl AppState {
 }
 
 fn favorites(state: &AppState, dark: bool) -> Option<El> {
-    let entries: Vec<(FavoriteSpec, FavoriteRow)> = match query_favorite_ui::rows(state) {
-        Rows::Legacy(rows) => rows
-            .into_iter()
-            .map(|row| (row.clone(), FavoriteRow::Legacy(row)))
-            .collect(),
-        Rows::Scoped {
-            generation,
-            root,
-            rows,
-        } => rows
-            .into_iter()
-            .map(|(row, artifact, version)| {
-                (
-                    row,
-                    FavoriteRow::Scoped {
-                        generation,
-                        root,
-                        artifact,
-                        version,
-                    },
-                )
-            })
-            .collect(),
+    let entries = match query_favorite_ui::rows(state) {
         Rows::Pending => return Some(hint(t("common.loading"), dark)),
         Rows::Unavailable => {
             return (state.hub.source == Source::Favorites)
                 .then(|| hint(t("hub.unavailable"), dark))
         }
+        rows => rows.entries(),
     };
     let mut result = list(dark);
     let mut count = 0;
@@ -162,7 +141,10 @@ fn favorites(state: &AppState, dark: bool) -> Option<El> {
         result = result.child(item(
             format!("hub-favorite-{index}"),
             &ICON_BOOKMARK,
-            row.title,
+            match row {
+                Cow::Owned(row) => row.title,
+                Cow::Borrowed(row) => row.title.clone(),
+            },
             owner,
             false,
             dark,

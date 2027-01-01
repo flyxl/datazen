@@ -142,6 +142,19 @@ fn scoped_rows_fail_closed_on_owner_or_generation_change_without_touching_histor
         }],
     };
     deliver(&mut state, first, Ok(response.clone()));
+    // The actual render iterator carries the original typed DTO and only the
+    // immutable scoped identity for later callbacks, not a second SQL string.
+    {
+        let authoritative = &snapshot(&state).unwrap().rows[0].favorite;
+        let mut entries = rows(&state).entries();
+        let (spec, handle) = entries.next().expect("the scoped row");
+        assert!(matches!(spec, Cow::Borrowed(row) if std::ptr::eq(row, authoritative)));
+        assert!(
+            matches!(handle, FavoriteRow::Scoped { generation, root, artifact, version }
+            if generation == first && root == [7; 32] && artifact == [8; 32] && version == [9; 32])
+        );
+        assert!(entries.next().is_none());
+    }
     let row = FavoriteRow::Scoped {
         generation: first,
         root: [7; 32],
@@ -194,4 +207,19 @@ fn scoped_rows_fail_closed_on_owner_or_generation_change_without_touching_histor
     assert!(row.saved(&state).is_none());
     *holder.borrow_mut() = None;
     assert!(library_row.saved(&state).is_none());
+}
+
+#[test]
+fn legacy_entries_keep_the_original_full_identity_and_owned_row() {
+    let original = FavoriteSpec {
+        id: "legacy".into(),
+        title: "Saved".into(),
+        connection: "legacy-profile".into(),
+        sql: "SELECT 'unchanged'".into(),
+    };
+    let mut entries = Rows::Legacy(vec![original.clone()]).entries();
+    let (spec, handle) = entries.next().unwrap();
+    assert!(matches!(spec, Cow::Owned(row) if row == original));
+    assert!(matches!(handle, FavoriteRow::Legacy(row) if row == original));
+    assert!(entries.next().is_none());
 }

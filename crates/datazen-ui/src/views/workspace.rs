@@ -804,55 +804,9 @@ fn query_sidebar(
 }
 
 fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    use crate::views::query::query_sidebar_section::{
-        favorites::{favorite_row, root_hint},
-        FavoriteVm, QuerySidebarAction, QuerySidebarActionFn,
-    };
+    use crate::views::query::query_sidebar_section::favorites::{favorite_row, root_hint};
     use query_favorite_ui::{FavoriteRow, Rows};
-    let rows = match query_favorite_ui::rows(state) {
-        Rows::Legacy(rows) => rows
-            .into_iter()
-            .map(|favorite| {
-                let vm = FavoriteVm {
-                    id: favorite.id.clone(),
-                    title: favorite.title.clone(),
-                    sql: favorite.sql.clone(),
-                };
-                (
-                    format!("query-favorite-{}", favorite.id),
-                    vm,
-                    FavoriteRow::Legacy(favorite),
-                )
-            })
-            .collect::<Vec<_>>(),
-        Rows::Scoped {
-            generation,
-            root,
-            rows,
-        } => rows
-            .into_iter()
-            .map(|(favorite, artifact, version)| {
-                use std::fmt::Write as _;
-                let mut key = "query-favorite-artifact-".to_owned();
-                for byte in artifact {
-                    let _ = write!(&mut key, "{byte:02x}");
-                }
-                (
-                    key,
-                    FavoriteVm {
-                        id: favorite.id,
-                        title: favorite.title,
-                        sql: favorite.sql,
-                    },
-                    FavoriteRow::Scoped {
-                        generation,
-                        root,
-                        artifact,
-                        version,
-                    },
-                )
-            })
-            .collect(),
+    let mut rows = match query_favorite_ui::rows(state) {
         status @ (Rows::Pending | Rows::Unavailable) => {
             let pending = matches!(status, Rows::Pending);
             return crate::ui::layout::stack("query-favorites-panel", 4.0).child(
@@ -871,22 +825,35 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 }),
             );
         }
+        rows => rows.entries().peekable(),
     };
     let mut panel = crate::ui::layout::stack("query-favorites-panel", 4.0);
     panel.push_some(state.desktop.favorites_root(), |root| {
         root_hint(&root, dark)
     });
-    if rows.is_empty() {
+    if rows.peek().is_none() {
         panel = panel.child(
             typography::secondary_label(theme, t("query.noFavorites")).key("query-favorites-empty"),
         );
         return panel;
     }
     let owner = state.query_editor_viewport();
-    for (at, (key, favorite_vm, favorite)) in rows.into_iter().enumerate() {
+    for (at, (spec, favorite)) in rows.enumerate() {
+        let key = match &favorite {
+            FavoriteRow::Legacy(_) => format!("query-favorite-{}", spec.id),
+            FavoriteRow::Scoped { artifact, .. } => {
+                use std::fmt::Write as _;
+                let mut key = "query-favorite-artifact-".to_owned();
+                for byte in artifact {
+                    let _ = write!(&mut key, "{byte:02x}");
+                }
+                key
+            }
+        };
         let owner = owner.clone();
+        let favorite = std::rc::Rc::new(favorite);
         let activate_owner = owner.clone();
-        let activate_favorite = favorite.clone();
+        let activate_favorite = std::rc::Rc::clone(&favorite);
         let activate = move |state: &mut AppState, tx: &mut rune::Tx| {
             if state.query_sidebar_shows(crate::types::QuerySidebarPanel::Favorites)
                 && activate_owner
@@ -897,36 +864,26 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 activate_favorite.open(state, tx);
             }
         };
-        let action_favorite = favorite.clone();
-        let action_owner = owner.clone();
-        let action_favorite_id = favorite_vm.id.clone();
-        let on_action: Option<QuerySidebarActionFn<AppState>> =
-            Some(std::rc::Rc::new(move |state, action| match action {
-                QuerySidebarAction::DeleteFavorite(id) if id == action_favorite_id => {
-                    action_favorite.delete(state);
-                }
-                QuerySidebarAction::FavoriteContextMenu { press, .. } => {
-                    if let Some((owner, connection)) =
-                        &action_owner.clone().zip(state.desktop_connection.clone())
-                    {
-                        query_favorite_ui::open_menu(
-                            state,
-                            owner,
-                            connection,
-                            &action_favorite,
-                            press,
-                        );
-                    }
-                }
-                _ => {}
-            }));
+        let include_delete = matches!(&*favorite, FavoriteRow::Legacy(_));
+        let delete = include_delete.then(|| {
+            let handle = std::rc::Rc::clone(&favorite);
+            std::rc::Rc::new(move |state: &mut AppState| handle.delete(state))
+                as std::rc::Rc<dyn Fn(&mut AppState)>
+        });
+        let context = move |state: &mut AppState, press| {
+            if let Some((owner, connection)) = &owner.clone().zip(state.desktop_connection.clone()) {
+                query_favorite_ui::open_menu(state, owner, connection, &favorite, press);
+            }
+        };
         let row_view = favorite_row(
-            &favorite_vm,
+            &spec.title,
+            &spec.sql,
             at,
             &key,
-            &on_action,
             Some(std::rc::Rc::new(activate)),
-            !matches!(favorite, FavoriteRow::Scoped { .. }),
+            delete,
+            Some(std::rc::Rc::new(context)),
+            include_delete,
             dark,
         );
         panel = panel.child(row_view);
