@@ -368,7 +368,13 @@ class QueryShortcutJourneys(native.NativeJourneys):
                 last = node(bottom, "query-favorite-sql")["rect"]
                 self.assertGreater(first[3], viewport[3] + 120)
                 self.assertLess(last[1], first[1] - 120)
-                self.assertAlmostEqual(last[1] + last[3], viewport[1] + viewport[3], delta=2)
+                # The real shared renderer pads its SQL viewport by nine points.
+                # Both scroll endpoints must reveal the complete text *within*
+                # that padding, not falsely treat preview text as the viewport.
+                self.assertAlmostEqual(first[1], viewport[1] + 9.0, delta=1)
+                self.assertAlmostEqual(last[1] + last[3], viewport[1] + viewport[3] - 9.0, delta=2)
+                self.assertAlmostEqual(first[1] - last[1],
+                                       first[3] - viewport[3] + 18.0, delta=2)
                 closed = self.replay([*modal, wheel, key(8.8, "Escape")], until=10, size=size)
                 self.assertFalse(visible(closed, key=FAVORITE))
                 self.assertTrue(sql_textbox_focused(closed))
