@@ -95,35 +95,42 @@ struct ExecFixture {
     target_connection_id: String,
 }
 
+fn fixture_config(
+    name: &str,
+    database_type: &str,
+    host: &str,
+) -> datazen_driver_api::ConnectionConfig {
+    datazen_driver_api::ConnectionConfig {
+        id: String::new(),
+        name: name.into(),
+        database_type: database_type.into(),
+        host: Some(host.into()),
+        port: Some(1),
+        database: Some("app".into()),
+        schema: None,
+        username: None,
+        password: None,
+        ssl_mode: SslMode::Disable,
+        connection_timeout: 30,
+        max_pool_size: 10,
+        ssh_tunnel: None,
+        tunnel_kind: None,
+        tunnel_id: None,
+        http_proxy_tunnel: None,
+        websocket_tunnel: None,
+        color_tag: None,
+        group: None,
+        last_connected_at: None,
+        server_version: None,
+        options: None,
+        read_only: false,
+        pinned: false,
+    }
+}
+
 async fn execution_fixture() -> ExecFixture {
-    let dir: PathBuf =
-        std::env::temp_dir().join(format!("dz-w8-sync-exec-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let store = Arc::new(AdminStore::open(&dir.join("admin.sqlite")).expect("file store"));
-    store.migrate().expect("migrations apply");
-
-    let ctx = datazen::shared::context::RequestContext::new(
-        datazen::shared::id::OrganizationId::new("org-1"),
-        datazen::shared::id::PrincipalId::new("user-1"),
-        None,
-        datazen::shared::id::ClientInstanceId::new("http"),
-        datazen::shared::id::RequestId::new("req-sync-exec"),
-        None,
-    );
+    let dir = std::env::temp_dir().join(format!("dz-w8-sync-exec-{}", uuid::Uuid::new_v4()));
     force_link_sync_adapters();
-
-    // 执行策略闸：principal 需要组织成员身份（schema_diff wired 腿的
-    // `register_login` 同款前置，减去登录会话——本测试不走 HTTP 面）。
-    datazen_server::policy::PolicyService::new(store.clone(), SERVER_SECRET.to_vec())
-        .expect("policy")
-        .create_membership(
-            "org-1",
-            "user-1",
-            datazen_server::policy::Role::OrgMember,
-            "idp:user-1",
-        )
-        .expect("membership");
-
     // 源 = `postgres` 拼写（1 行 alice）；目标 = `postgresql` 拼写（空库 →
     // 全量 Insert）。同族两拼写让两个 MockDriver 各持各的行集。
     let registry = Arc::new(datazen::execution::runtime::driver_registry::DriverRegistry::new());
@@ -154,6 +161,46 @@ async fn execution_fixture() -> ExecFixture {
         )
         .await;
 
+    execution_fixture_with(
+        dir,
+        registry,
+        vec![
+            fixture_config("exec src", "postgres", "localhost"),
+            fixture_config("exec tgt", "postgresql", "target.example.invalid"),
+        ],
+    )
+    .await
+}
+
+async fn execution_fixture_with(
+    dir: PathBuf,
+    registry: Arc<datazen::execution::runtime::driver_registry::DriverRegistry>,
+    configs: Vec<datazen_driver_api::ConnectionConfig>,
+) -> ExecFixture {
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let store = Arc::new(AdminStore::open(&dir.join("admin.sqlite")).expect("file store"));
+    store.migrate().expect("migrations apply");
+
+    let ctx = datazen::shared::context::RequestContext::new(
+        datazen::shared::id::OrganizationId::new("org-1"),
+        datazen::shared::id::PrincipalId::new("user-1"),
+        None,
+        datazen::shared::id::ClientInstanceId::new("http"),
+        datazen::shared::id::RequestId::new("req-sync-exec"),
+        None,
+    );
+    // 执行策略闸：principal 需要组织成员身份（schema_diff wired 腿的
+    // `register_login` 同款前置，减去登录会话——本测试不走 HTTP 面）。
+    datazen_server::policy::PolicyService::new(store.clone(), SERVER_SECRET.to_vec())
+        .expect("policy")
+        .create_membership(
+            "org-1",
+            "user-1",
+            datazen_server::policy::Role::OrgMember,
+            "idp:user-1",
+        )
+        .expect("membership");
+
     let vault = Arc::new(
         ServerSecretVault::new(store.clone(), SERVER_SECRET.to_vec()).expect("secret vault"),
     );
@@ -164,49 +211,21 @@ async fn execution_fixture() -> ExecFixture {
     use datazen::connection::domain::profile::ProfileRepository as _;
     let scope = datazen::connection::domain::ConnectionScope::new("org-1");
     let mut connection_ids = Vec::new();
-    for (name, database_type, host) in [
-        ("exec src", "postgres", "localhost"),
-        ("exec tgt", "postgresql", "target.example.invalid"),
-    ] {
+    for mut config in configs {
+        let name = config.name.clone();
+        let database_type = config.database_type.clone();
         let record = profiles
             .create(
                 &ctx,
-                datazen::connection::dto::ProfileDraft::new(name, database_type),
+                datazen::connection::dto::ProfileDraft::new(&name, &database_type),
                 &datazen::shared::id::IdempotencyKey::new(format!("idem-sync-{name}")),
             )
             .await
             .expect("profile create");
         let connection_id = record.connection_id.as_str().to_owned();
+        config.id = connection_id.clone();
         connections
-            .save(
-                &scope,
-                datazen_driver_api::ConnectionConfig {
-                    id: connection_id.clone(),
-                    name: name.into(),
-                    database_type: database_type.into(),
-                    host: Some(host.into()),
-                    port: Some(1),
-                    database: Some("app".into()),
-                    schema: None,
-                    username: None,
-                    password: None,
-                    ssl_mode: SslMode::Disable,
-                    connection_timeout: 30,
-                    max_pool_size: 10,
-                    ssh_tunnel: None,
-                    tunnel_kind: None,
-                    tunnel_id: None,
-                    http_proxy_tunnel: None,
-                    websocket_tunnel: None,
-                    color_tag: None,
-                    group: None,
-                    last_connected_at: None,
-                    server_version: None,
-                    options: None,
-                    read_only: false,
-                    pinned: false,
-                },
-            )
+            .save(&scope, config)
             .await
             .expect("connection config saved");
         connection_ids.push(connection_id);
@@ -397,6 +416,15 @@ impl datazen_driver_api::DatabaseDriverFactory for WireMockFactory {
 impl ExecFixture {
     /// 经真用例开一条活会话（schema_diff `open_session_on` 同款）。
     async fn open_session_on(&self, connection_id: &str) -> String {
+        self.open_session_at(connection_id, "app", None).await
+    }
+
+    async fn open_session_at(
+        &self,
+        connection_id: &str,
+        database: &str,
+        schema: Option<&str>,
+    ) -> String {
         use datazen::execution::application::idempotency::IdempotentOperation;
         use datazen::execution::application::use_cases::ConnectionUseCases as _;
         use datazen::execution::target::NamespaceTarget;
@@ -405,7 +433,12 @@ impl ExecFixture {
 
         let target = datazen::execution::ExecutionTarget::new(
             datazen::shared::id::ConnectionId::new(connection_id.to_owned()),
-            NamespaceTarget::new(Some("app".to_owned()), None, None, Vec::new()),
+            NamespaceTarget::new(
+                Some(database.to_owned()),
+                None,
+                schema.map(str::to_owned),
+                Vec::new(),
+            ),
         );
         let token = self
             .sessions
@@ -902,3 +935,6 @@ async fn another_organization_finds_no_plan_artifact_or_selection() {
         .expect_err("cross-org plan access fails closed");
     assert_validation(error, "unknown or has expired");
 }
+
+#[path = "sync_execution/postgres.rs"]
+mod postgres;
