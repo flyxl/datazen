@@ -6,7 +6,7 @@
 - **真实PG崩溃/重启核验1/1 77.842s**（同产品SHA）：隔离loopback fixture独立SQL见目标DML真正Lock blocked、真实durable Apply running，单独终止本测试Native进程；独立读回源目标仍原值，重启实际Pending与Verify；交换两原端点明确拒绝且receipt不变；正确原端点仅只读核验→版本增、原计数不变、ManualReview/syncEffectsRequireFreshComparison、无新Job/无重放；二次重启状态持久且Verify消失。此为真实恢复旅程，不是模拟数据；另Core/Host权限与UI完整专项实际等待，不冒称覆盖全部。
 - 真实双Drawer旧293顺序红→294同版3/3方法、Query/Table各1440与960+真正0行共5/5，82.862s，原内容→Detail→AI组合、独立Close/Focus、数据库未写。960窄窗两侧固定宽导致主区仅30pt，实际顺序无重叠，不宣称主编辑区宽裕；实际splitter另验。Workflow真实SQLite四旅程4/4：现/历史CSV原列与大整数9007199254740993、Unicode引号、NULL vs显式空串精确，实际Compact/整页图回表，原历史不重跑。
 - Web真实same-tab旧SQLite context变Unknown且第二Run被拒→新独立CLI 507af83a实际相同owner/handle/configRev/epoch的两次Run、main partial实际保留，第二次仅1新execution、无新session、真实0行schema；PG confirmed上下文同法回归通过。Core exact4及Server RBAC1实际通过，未绕外部IdP，中心Native同版后续完整实测。
-- 294中心four-package unit编译和其他实际回归进行：QuickFilter输入中真实descendant focus、NestedLogic拒绝、真实blur及Tab；Core唯一ValuePresentation mutation；真实首chunk移交/手动Table事务等。正负收据保留，不把源级meta或编译冒称功能通过。
+- 294真实QuickFilter3/3（110.842s，原stock及完整OR/嵌套非法while typing不读、真实blur/Tab，保原数据库字节；两次293原真实误blur红已翻绿）。294中心four-package unit编译和其他实际回归继续：Core唯一ValuePresentation mutation；真实首chunk移交/手动Table事务等。正负收据保留，不把源级meta或编译冒称功能通过。
 
 ## 第 293 轮
 
