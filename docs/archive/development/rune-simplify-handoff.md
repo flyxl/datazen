@@ -1,4 +1,14 @@
-# Rune 精简交接 · 第 292 轮
+# Rune 精简交接 · 第 293 轮
+
+第293轮产品 `fbc6da164b2227dc9229b69f3a1eaee4c4b3050a`（10笔）已先fetch并核10/0、正常push并核对远端。默认Native check45.03s、WGSL验收build2m18s、WASM47.19s、Web225/225、typecheck/DDD/platform/测试命名通过；真实验收二进制SHA-256 `3760c172d7c66e5ac53a5f50bc26f7827988898306c197b46688326732f94218`。正式release feature没有为验收改变。
+
+- 三crate320,632（UI218,275/API27,007/Host75,350）+归属外围3,148（本轮0）=323,780，较292严格324,314净减534，较472,278基线累计减31.4%，仍差87,642。非Rust生产累计838物理行（本轮Web +12）单列。真实已无生产调用的Query旧JSON描述器退役 -915，保真实redactor、typed Request及旧公开有效调用；真实Query Detail、Compact工具条、Workflow正确reply owner、Web真实权限和异步状态等功能成本扣除，不能计为减量。旧parser独立真实API951/951，旧mock专属测试退役同时保所有真实redactor序列化/secret/UTF16/typed安全向量。
+- 293运行结果已确证：旧291 Query Details实际空壳红→新同版SQLite只读完整旅程1/1（39.717s，原始序号/重复别名/NULL与空/Find筛选、搜索、焦点、Close、跨result不串、无虚构写/QuickLook、文件原字节）；旧292 Compact Expand真实红→新原补验1/1（35.701s，侧栏内完整控件/实际全屏、Escape/Enter焦点、Bar点击历史表），官方Compact同版1/1（32.580s）。主动展开轴栏仍会压窄侧栏柱点击区，折叠和全屏可用，未宣称任意布局全部通过。新真实Query+AI双Drawer同版诊断红：实际main→AI→Detail而React结构main→Detail→AI，记录三个实际坐标，尚需独立真实compose修复。
+- -915后冷Explain、原Retry/Ask真实同293全部3/3（真实local合成endpoint、真实冷启动/原结果/DB独立原值，Apply只改稿、Ask外发0）；Dev真实无CLI强制theme的Appearance5/5（语言/主题切换及重启、未知/保存失败保持真实原值），其他真实PG/MySQL/传输继续。Web新linked实际category/empty/missing/只读权限正负、two-login stale HTTP与实际bounded状态在独立真实证据下已验；中央WASM与TS通过，不称实际Web UI整页挂载通过。
+- 已归档[typed query result边界与真实Detail计划](rune-refactor/query-typed-result-boundary.md)：首次丢类型发生于Native/Server生产Sink旧untagged JSON，既有中性共享类型层，按实际execution授权选择codec、一次typed持久化，无双全量matrix、不猜历史歧义、保旧SDK/驱动公开路径，后续真实按位/owner/原codec兼容及DB负测。先完成真实只读Detail与双Drawer，再接真实可写/QuickLook，旧803物理shell需全部等价后退。
+- 中心three crate完整测试编译及剩余真实回归实际进行，Stacked后续候选保持独立，不插冻结产品。
+
+## 第 292 轮
 
 第292轮产品 `24e48b2838efec5c15c09d1d16a00143cbe41dae`（从已推a97cdae含1份前轮追加文档共23笔），已先fetch 23/0、正常push并核验远端。默认Native check1m23s、WGSL验收构建3m15s、WASM36.57s均通过，验收二进制SHA-256 `af8cadf51330aa861fcf7bef77b27ff40490aea927e7a208686e5d325e3b0f41`，前21笔3011e16实际Web219/219、typecheck及DDD/平台/测试命名门禁通过，最后两笔为Rust/UI实际布局和行键及对应测试，不改变Web TS。
 
