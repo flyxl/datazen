@@ -1,37 +1,20 @@
-//! Format retained rows for file export. The shared API owns the SQL
-//! renderers, extension names and MIME types. Native saves use workbook
+//! Format retained rows for file export. The shared API owns the text
+//! encoders, extension names and MIME types. Native saves use workbook
 //! bytes directly. The base64 variant encodes the same workbook.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 pub use datazen_ui_api::{csv_cell, XLSX_MIME_TYPE};
 use datazen_ui_api::{
-    csv_rows, format_extension, format_sql_insert_script, format_sql_update_script,
-    serialize_cells, text_mime_type, tsv_rows, BatchExportDataFormat as ExportDataFormat,
-    ExportColumn, SerializeFormat, SQL_INSERT_BATCH_SIZE,
+    format_extension, render_export_text, BatchExportDataFormat as ExportDataFormat,
+    ExportFormatError as SharedExportError, TextExportLayout,
 };
 use rust_xlsxwriter::{Workbook, Worksheet, XlsxError};
-use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 /// Column name from a retained table page or query result.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProvidedColumn {
     pub name: String,
-}
-
-/// Cell value at a positional index; a short row reads as `null`, extras
-/// are ignored (`cellAt` in `exportFormat.ts`).
-fn cell_at<'a>(row: &'a [Value], index: usize) -> &'a Value {
-    row.get(index).unwrap_or(&Value::Null)
-}
-
-/// Column names, or the `requireColumns` refusal
-/// (`'export needs at least one column'`).
-fn require_columns(columns: &[ProvidedColumn]) -> Result<Vec<String>, ExportFormatError> {
-    if columns.is_empty() {
-        return Err(ExportFormatError::NoColumns);
-    }
-    Ok(columns.iter().map(|column| column.name.clone()).collect())
 }
 
 /// Why the provided-rows formatter refused or failed. Every message is
@@ -90,40 +73,12 @@ fn xlsx_error(err: XlsxError) -> ExportFormatError {
 }
 
 /// Text result — `TextExportResult` in `exportFormat.ts`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextExportResult {
-    pub content: String,
-    pub extension: &'static str,
-    pub mime_type: &'static str,
-}
+pub type TextExportResult = datazen_ui_api::TextExportResult<&'static str>;
 
 /// Binary result — `BinaryExportResult` in `exportFormat.ts`: the
 /// workbook as base64, so the caller can decode it without touching the
 /// backend.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BinaryExportResult {
-    pub data_base64: String,
-    pub extension: &'static str,
-    pub mime_type: &'static str,
-}
-
-/// Emit entries in projection order. Building a JSON object first would
-/// collapse repeated aliases and can reorder non-alphabetical columns.
-struct Record<'a> {
-    columns: &'a [String],
-    row: &'a [Value],
-}
-
-impl Serialize for Record<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(
-            self.columns
-                .iter()
-                .enumerate()
-                .map(|(i, name)| (name, cell_at(self.row, i))),
-        )
-    }
-}
+pub type BinaryExportResult = datazen_ui_api::BinaryExportResult<&'static str>;
 
 /// Format already-loaded rows as text. Row values are the `Value`
 /// positional shape over `columns`; a missing cell reads as `null`, an
@@ -137,60 +92,23 @@ pub fn format_rows_as_text(
     database_type: Option<&str>,
     primary_key: Option<&str>,
 ) -> Result<TextExportResult, ExportFormatError> {
-    // Unreachable through the type in React (`ExportTextFormat` has
-    // neither `'xlsx'` nor `'parquet'`), but a caller that smuggles one
-    // in must fail loudly, not silently return the wrong shape — so
-    // both matches below return the refusal for those arms instead of
-    // claiming they cannot happen.
-    let cols = require_columns(columns)?;
-    let extension = format_extension(format);
-    let mime_type =
-        text_mime_type(format).ok_or(ExportFormatError::CannotFormatAsText { format })?;
-    let content = match format {
-        ExportDataFormat::Csv => csv_rows(&cols, rows),
-        ExportDataFormat::Tsv => tsv_rows(&cols, rows),
-        ExportDataFormat::Json => {
-            let records: Vec<_> = rows
-                .iter()
-                .map(|row| Record {
-                    columns: &cols,
-                    row,
-                })
-                .collect();
-            serde_json::to_string_pretty(&records)
-                .map_err(|_| ExportFormatError::CannotFormatAsText { format })?
-        }
-        ExportDataFormat::Markdown => {
-            serialize_cells(rows, SerializeFormat::Markdown, &cols, false)
-        }
-        ExportDataFormat::SqlInsert => format_sql_insert_script(
-            table_name,
-            &cols,
-            rows,
-            database_type,
-            SQL_INSERT_BATCH_SIZE,
-        ),
-        ExportDataFormat::SqlUpdate => {
-            // Loaded rows carry names only. The explicit key supplied by the
-            // caller wins, falling back to the first column.
-            let named: Vec<_> = cols
-                .into_iter()
-                .map(|name| ExportColumn {
-                    name,
-                    is_primary_key: false,
-                })
-                .collect();
-            format_sql_update_script(table_name, &named, rows, database_type, primary_key)
-                .map_err(|_| ExportFormatError::SqlUpdateNeedsSetColumn)?
-        }
-        ExportDataFormat::Xlsx | ExportDataFormat::Parquet => {
-            return Err(ExportFormatError::CannotFormatAsText { format });
-        }
-    };
-    Ok(TextExportResult {
-        content,
-        extension,
-        mime_type,
+    let cols = columns
+        .iter()
+        .map(|column| column.name.clone())
+        .collect::<Vec<_>>();
+    render_export_text(
+        table_name,
+        &cols,
+        rows,
+        format,
+        database_type,
+        primary_key,
+        TextExportLayout::RetainedProjection,
+    )
+    .map_err(|error| match error {
+        SharedExportError::NoColumns => ExportFormatError::NoColumns,
+        SharedExportError::SqlUpdateNeedsNonKeyColumn => ExportFormatError::SqlUpdateNeedsSetColumn,
+        _ => ExportFormatError::CannotFormatAsText { format },
     })
 }
 

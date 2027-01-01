@@ -22,6 +22,71 @@ fn text(format: ExportDataFormat) -> TextExportResult {
 }
 
 #[test]
+fn borrowed_renderer_preserves_retained_projection_and_legacy_options_output() {
+    use crate::BatchExportDataFormat::{Csv, Json, SqlUpdate, Tsv};
+
+    let columns = ["z", "a", "z"].map(String::from);
+    let mut source = FormatRowsOptions {
+        columns: columns
+            .iter()
+            .map(|column| ExportColumn::named(column))
+            .collect(),
+        rows: vec![vec![json!(42), json!(true)]],
+        ..options()
+    };
+    let retained = |rows: &[Vec<Value>], format| {
+        render_export_text(
+            "users",
+            &columns,
+            rows,
+            format,
+            None,
+            None,
+            TextExportLayout::RetainedProjection,
+        )
+        .unwrap()
+        .content
+    };
+    assert_eq!(
+        retained(&source.rows, Json),
+        "[\n  {\n    \"z\": 42,\n    \"a\": true,\n    \"z\": null\n  }\n]"
+    );
+    let legacy = format_rows_as_text(&source, Json).unwrap().content;
+    assert_eq!(legacy.matches("\"z\":").count(), 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&legacy).unwrap(),
+        json!([{"a": true, "z": null}])
+    );
+
+    source.rows.clear();
+    for format in [Csv, Tsv] {
+        assert_eq!(
+            format_rows_as_text(&source, format).unwrap().content,
+            format!("{}\n", retained(&[], format))
+        );
+    }
+
+    let mut keyed = options();
+    keyed.columns[1].is_primary_key = true;
+    keyed.database_type = Some("mysql".into());
+    keyed.primary_key = Some("not_projected".into());
+    let native = render_export_text(
+        "users",
+        &["id".into(), "name".into()],
+        &keyed.rows,
+        SqlUpdate,
+        keyed.database_type.as_deref(),
+        keyed.primary_key.as_deref(),
+        TextExportLayout::RetainedProjection,
+    )
+    .unwrap()
+    .content;
+    assert!(native.contains("UPDATE `users` SET `name` = 'alice' WHERE `id` = 1;"));
+    let legacy = format_rows_as_text(&keyed, SqlUpdate).unwrap().content;
+    assert!(legacy.contains("UPDATE `users` SET `id` = 1 WHERE `name` = 'alice';"));
+}
+
+#[test]
 fn extensions_filenames_and_mime_types_are_pinned() {
     let cases = [
         (ExportDataFormat::Csv, "csv", "text/csv"),

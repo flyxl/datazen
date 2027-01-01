@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use super::filename::{format_extension, text_mime_type};
@@ -108,9 +109,7 @@ fn sql_begin_transaction(database_type: Option<&str>) -> &'static str {
     }
 }
 
-fn sql_commit_transaction() -> &'static str {
-    "COMMIT;"
-}
+const SQL_COMMIT: &str = "COMMIT;";
 
 fn format_sql_insert_header(
     table_name: &str,
@@ -148,7 +147,7 @@ pub fn format_sql_insert_script(
 ) -> String {
     let mut lines = vec![sql_begin_transaction(database_type).to_owned()];
     if rows.is_empty() {
-        lines.push(sql_commit_transaction().to_owned());
+        lines.push(SQL_COMMIT.to_owned());
         return lines.join("\n");
     }
     let header = format_sql_insert_header(table_name, cols, database_type);
@@ -161,7 +160,7 @@ pub fn format_sql_insert_script(
             .join(",\n");
         lines.push(format!("{header}\n{tuples};"));
     }
-    lines.push(sql_commit_transaction().to_owned());
+    lines.push(SQL_COMMIT.to_owned());
     lines.join("\n")
 }
 
@@ -170,16 +169,24 @@ pub fn update_key_column(
     columns: &[ExportColumn],
     primary_key: Option<&str>,
 ) -> Option<String> {
-    if let Some(key) = primary_key {
-        if cols.iter().any(|col| col == key) {
-            return Some(key.to_owned());
-        }
-    }
-    columns
-        .iter()
-        .find(|column| column.is_primary_key)
-        .map(|column| column.name.clone())
-        .or_else(|| cols.first().cloned())
+    borrowed_update_key(cols, columns, primary_key).map(str::to_owned)
+}
+
+fn borrowed_update_key<'a>(
+    cols: &'a [String],
+    columns: &'a [ExportColumn],
+    primary_key: Option<&str>,
+) -> Option<&'a str> {
+    let explicit = primary_key.and_then(|key| cols.iter().find(|col| *col == key));
+    let flagged = || {
+        columns
+            .iter()
+            .find_map(|col| col.is_primary_key.then_some(&col.name))
+    };
+    explicit
+        .or_else(flagged)
+        .or_else(|| cols.first())
+        .map(String::as_str)
 }
 
 pub fn format_sql_update_script(
@@ -190,52 +197,82 @@ pub fn format_sql_update_script(
     primary_key: Option<&str>,
 ) -> Result<String, ExportFormatError> {
     let cols = require_columns(columns)?;
-    let pk_name =
-        update_key_column(&cols, columns, primary_key).ok_or(ExportFormatError::NoColumns)?;
-    let pk_index = cols.iter().position(|col| col == &pk_name).unwrap_or(0);
-    let set_indexes: Vec<usize> = (0..cols.len()).filter(|index| *index != pk_index).collect();
-    if set_indexes.is_empty() {
+    let key = borrowed_update_key(&cols, columns, primary_key);
+    render_sql_update(table_name, &cols, rows, database_type, key)
+}
+
+fn render_sql_update(
+    table_name: &str,
+    cols: &[String],
+    rows: &[Vec<Value>],
+    database_type: Option<&str>,
+    primary_key: Option<&str>,
+) -> Result<String, ExportFormatError> {
+    let pk_index = primary_key
+        .and_then(|key| cols.iter().position(|col| col == key))
+        .unwrap_or(0);
+    if cols.len() < 2 {
         return Err(ExportFormatError::SqlUpdateNeedsNonKeyColumn);
     }
-    let mut lines = vec![sql_begin_transaction(database_type).to_owned()];
+    let table = escape_sql_ident(table_name, database_type);
+    let identifiers: Vec<_> = cols
+        .iter()
+        .map(|col| escape_sql_ident(col, database_type))
+        .collect();
+    let mut script = format!("{}\n", sql_begin_transaction(database_type));
     for row in rows {
-        let set_clauses = set_indexes
+        let set = identifiers
             .iter()
-            .map(|index| {
+            .enumerate()
+            .filter(|(i, _)| *i != pk_index)
+            .map(|(i, ident)| {
                 format!(
-                    "{} = {}",
-                    escape_sql_ident(&cols[*index], database_type),
-                    escape_sql_literal(cell_at(row, *index), database_type)
+                    "{ident} = {}",
+                    escape_sql_literal(cell_at(row, i), database_type)
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let where_clause = format!(
-            "{} = {}",
-            escape_sql_ident(&pk_name, database_type),
-            escape_sql_literal(cell_at(row, pk_index), database_type)
-        );
-        lines.push(format!(
-            "UPDATE {} SET {} WHERE {};",
-            escape_sql_ident(table_name, database_type),
-            set_clauses,
-            where_clause
+        let key = escape_sql_literal(cell_at(row, pk_index), database_type);
+        script.push_str(&format!(
+            "UPDATE {table} SET {set} WHERE {} = {key};\n",
+            identifiers[pk_index]
         ));
     }
-    lines.push(sql_commit_transaction().to_owned());
-    Ok(lines.join("\n"))
+    script.push_str(SQL_COMMIT);
+    Ok(script)
 }
 
-fn rows_as_records(cols: &[String], rows: &[Vec<Value>]) -> Vec<Map<String, Value>> {
-    rows.iter()
-        .map(|row| {
-            let mut record = Map::new();
-            for (index, col) in cols.iter().enumerate() {
-                record.insert(col.clone(), cell_at(row, index).clone());
-            }
-            record
-        })
-        .collect()
+struct JsonRows<'a>(&'a [String], &'a [Vec<Value>], TextExportLayout);
+
+impl Serialize for JsonRows<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.1
+                .iter()
+                .map(|row| ProjectedRecord(self.0, row, self.2)),
+        )
+    }
+}
+
+struct ProjectedRecord<'a>(&'a [String], &'a [Value], TextExportLayout);
+
+impl Serialize for ProjectedRecord<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let cells = self
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name, cell_at(self.1, i)));
+        match self.2 {
+            TextExportLayout::Options => cells
+                .map(|(name, cell)| (name.clone(), cell.clone()))
+                .collect::<Map<_, _>>()
+                .serialize(serializer),
+            // Retained rows preserve projection order and may repeat aliases.
+            TextExportLayout::RetainedProjection => serializer.collect_map(cells),
+        }
+    }
 }
 
 fn escape_tsv_field(value: &Value) -> String {
@@ -289,58 +326,87 @@ pub fn tsv_rows(columns: &[String], rows: &[Vec<Value>]) -> String {
     delimited_rows(columns, rows, "\t", escape_tsv_field)
 }
 
-pub fn format_rows_as_text(
-    options: &FormatRowsOptions,
+/// Preserve the two existing output contracts while sharing the encoders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextExportLayout {
+    /// Historical map-shaped JSON and header terminator for an empty body.
+    Options,
+    /// Preserve projection order and repeated aliases in positional rows.
+    RetainedProjection,
+}
+
+pub fn render_export_text(
+    table_name: &str,
+    cols: &[String],
+    rows: &[Vec<Value>],
     format: ExportDataFormat,
-) -> Result<TextExportResult, ExportFormatError> {
-    let cols = require_columns(&options.columns)?;
-    let extension = format_extension(format).to_owned();
-    let mime_type = text_mime_type(format)
-        .ok_or(ExportFormatError::BinaryFormatNotText(format))?
-        .to_owned();
+    database_type: Option<&str>,
+    primary_key: Option<&str>,
+    layout: TextExportLayout,
+) -> Result<TextExportResult<&'static str>, ExportFormatError> {
+    if cols.is_empty() {
+        return Err(ExportFormatError::NoColumns);
+    }
     let content = match format {
         ExportDataFormat::Csv | ExportDataFormat::Tsv => {
             let mut output = if format == ExportDataFormat::Csv {
-                csv_rows(&cols, &options.rows)
+                csv_rows(cols, rows)
             } else {
-                tsv_rows(&cols, &options.rows)
+                tsv_rows(cols, rows)
             };
             // The options-based API separates the header from an empty body.
             // Native saved pages end at the header when no rows were retained.
-            if options.rows.is_empty() {
+            if rows.is_empty() && layout == TextExportLayout::Options {
                 output.push('\n');
             }
             output
         }
-        ExportDataFormat::Json => {
-            let payload = rows_as_records(&cols, &options.rows);
-            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "[]".to_owned())
+        ExportDataFormat::Json => serde_json::to_string_pretty(&JsonRows(cols, rows, layout))
+            .or_else(|_| match layout {
+                TextExportLayout::Options => Ok("[]".to_owned()),
+                TextExportLayout::RetainedProjection => {
+                    Err(ExportFormatError::BinaryFormatNotText(format))
+                }
+            })?,
+        ExportDataFormat::Markdown => serialize_cells(rows, SerializeFormat::Markdown, cols, false),
+        ExportDataFormat::SqlInsert => {
+            format_sql_insert_script(table_name, cols, rows, database_type, SQL_INSERT_BATCH_SIZE)
         }
-        ExportDataFormat::Markdown => {
-            serialize_cells(&options.rows, SerializeFormat::Markdown, &cols, false)
+        ExportDataFormat::SqlUpdate => {
+            render_sql_update(table_name, cols, rows, database_type, primary_key)?
         }
-        ExportDataFormat::SqlInsert => format_sql_insert_script(
-            &options.table_name,
-            &cols,
-            &options.rows,
-            options.database_type.as_deref(),
-            SQL_INSERT_BATCH_SIZE,
-        ),
-        ExportDataFormat::SqlUpdate => format_sql_update_script(
-            &options.table_name,
-            &options.columns,
-            &options.rows,
-            options.database_type.as_deref(),
-            options.primary_key.as_deref(),
-        )?,
         ExportDataFormat::Xlsx | ExportDataFormat::Parquet => {
             return Err(ExportFormatError::BinaryFormatNotText(format));
         }
     };
     Ok(TextExportResult {
         content,
-        extension,
-        mime_type,
+        extension: format_extension(format),
+        mime_type: text_mime_type(format).ok_or(ExportFormatError::BinaryFormatNotText(format))?,
+    })
+}
+
+pub fn format_rows_as_text(
+    options: &FormatRowsOptions,
+    format: ExportDataFormat,
+) -> Result<TextExportResult, ExportFormatError> {
+    let cols = require_columns(&options.columns)?;
+    let primary_key = (format == ExportDataFormat::SqlUpdate)
+        .then(|| borrowed_update_key(&cols, &options.columns, options.primary_key.as_deref()))
+        .flatten();
+    let result = render_export_text(
+        &options.table_name,
+        &cols,
+        &options.rows,
+        format,
+        options.database_type.as_deref(),
+        primary_key,
+        TextExportLayout::Options,
+    )?;
+    Ok(TextExportResult {
+        content: result.content,
+        extension: result.extension.to_owned(),
+        mime_type: result.mime_type.to_owned(),
     })
 }
 

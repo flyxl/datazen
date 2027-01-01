@@ -30,17 +30,17 @@ pub struct FormatRowsOptions {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextExportResult {
+pub struct TextExportResult<Metadata = String> {
     pub content: String,
-    pub extension: String,
-    pub mime_type: String,
+    pub extension: Metadata,
+    pub mime_type: Metadata,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BinaryExportResult {
+pub struct BinaryExportResult<Metadata = String> {
     pub data_base64: String,
-    pub extension: String,
-    pub mime_type: String,
+    pub extension: Metadata,
+    pub mime_type: Metadata,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
