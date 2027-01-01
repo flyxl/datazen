@@ -602,27 +602,53 @@ class TcpSqlJourneys:
         self.assertLess(rows[-1][0], 1024, "the interrupted row was never published")
         self.assertIn("prefix_ordinal", "\n".join(output[1:]))
 
-    def run_postgres_collision(self, config):
-        database = DisposableSql("postgresql", config)
+    def run_bound_namespace_collision(self, engine, config):
+        """A qualified tree selection isn't the ambiguous bare-name route."""
+        database = DisposableSql(engine, config)
+        postgres = engine == "postgresql"
         tag = uuid.uuid4().hex[:12]
-        schema = f"aaa_rune_alt_{tag}"
         table = f"aaa_rune_collision_{tag}"
-        database.query(f"CREATE SCHEMA {schema};")
-        self.addCleanup(database.query, f"DROP SCHEMA {schema};")
-        for relation, value in ((f"{schema}.{table}", "schema-specific"), (f"public.{table}", "public-specific")):
-            database.query(f"CREATE TABLE {relation} (id INTEGER PRIMARY KEY, label VARCHAR(80) NOT NULL);")
+        first, second = (
+            (f"aaa_rune_scope_{tag}", "public") if postgres
+            else (database.database, f"dz_rune_scope_{tag}")
+        )
+        if postgres:
+            database.query(f"CREATE SCHEMA {first};")
+            self.addCleanup(database.query, f"DROP SCHEMA {first};")
+        else:
+            database.query(f"CREATE DATABASE {second};")
+            self.addCleanup(database.query, f"DROP DATABASE {second};")
+        first_row, second_row = "first-schema-row", "second-schema-row"
+        for namespace, column, key, marker in (
+            (first, "first_label", 1, first_row),
+            (second, "second_label", 2, second_row),
+        ):
+            relation = f"{namespace}.{table}"
+            database.query(f"CREATE TABLE {relation} (id INTEGER PRIMARY KEY, "
+                           f"{column} VARCHAR(80) NOT NULL);")
             self.addCleanup(database.query, f"DROP TABLE {relation};")
-            database.query(f"INSERT INTO {relation} VALUES (1, '{value}');")
-        database.write_profile(self)
-        tree = self.replay([tap(.5, "conn-open-e2e-tcp-sql"), tap(4, f"tree-table-{table}")],
-                           until=6.5)
-        self.expect_rendered(tree, text="This table name is ambiguous across namespaces.",
-                             within="table-read-error")
-        self.assertFalse(visible(tree, text="schema-specific"))
-        self.assertFalse(visible(tree, text="public-specific"))
-        self.assertFalse(visible(tree, key="commit-staged"))
-        self.assertEqual(database.query(f"SELECT label FROM {schema}.{table};"), "schema-specific")
-        self.assertEqual(database.query(f"SELECT label FROM public.{table};"), "public-specific")
+            database.query(f"INSERT INTO {relation} VALUES ({key}, '{marker}');")
+        database.write_profile(self, read_only=True)
+        first_key = f"tree-table-{table}"
+        second_key = f"{first_key}-2"
+        final = self.replay([
+            tap(.5, "conn-open-e2e-tcp-sql"), tap(4.7, first_key),
+            tap(7.3, second_key),
+        ], until=10.2, size="1440x900", theme="light", checkpoints=(6.9,))
+        earlier = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+        for tree, column, wanted, unexpected in (
+            (earlier, "first_label", first_row, second_row),
+            (final, "second_label", second_row, first_row),
+        ):
+            self.expect_rendered(tree, key=first_key)
+            self.expect_rendered(tree, key=second_key)
+            self.expect_rendered(tree, text=column, within="data-grid")
+            self.expect_rendered(tree, text=wanted, within="cell-0-1")
+            self.assertFalse(visible(tree, text=unexpected, within="data-grid"))
+            self.assertFalse(visible(tree, key="table-read-error"))
+            self.assertFalse(visible(tree, key="commit-staged"))
+        self.assertEqual(database.query(f"SELECT first_label FROM {first}.{table};"), first_row)
+        self.assertEqual(database.query(f"SELECT second_label FROM {second}.{table};"), second_row)
 
     def run_legacy_history_scope_and_search(self, config):
         """Migrate e2e/specs/query-history.ts QH-001 through QH-005."""
@@ -801,6 +827,11 @@ def with_tcp_journeys(suite, configs):
     # Do not discover unprovisioned engines as skipped/pass. Opt-in fixtures
     # become named tests and failures are never silently ignored.
     for engine, config in configs.items():
+        def collision(self, engine=engine, config=config):
+            return self.run_bound_namespace_collision(engine, config)
+
+        setattr(suite, f"test_{engine}_bound_grid_keeps_same_name_namespaces_distinct", collision)
+
         def journey(self, engine=engine, config=config):
             return self.run_server_journey(engine, config)
 
@@ -898,8 +929,3 @@ def with_tcp_journeys(suite, configs):
             setattr(suite, "test_postgresql_export_published_prefix_after_error", partial_after_error)
 
             register_pg_editor_context_cases(suite, config, DisposableSql)
-
-            def collision(self, config=config):
-                return self.run_postgres_collision(config)
-
-            setattr(suite, "test_postgresql_refuses_ambiguous_namespace", collision)

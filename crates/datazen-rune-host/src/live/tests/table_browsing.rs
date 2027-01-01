@@ -510,3 +510,48 @@ fn a_read_without_a_session_answers_a_sentence() {
         "the sentence names the state: {error}"
     );
 }
+
+#[test]
+fn native_bare_name_read_refuses_a_catalog_collision_before_warming_schema() {
+    use datazen_driver_api::{TableInfo, TableType};
+
+    let scratch = tempfile::tempdir().expect("disposable SQLite database");
+    let mut adapter = opened_adapter(scratch.path());
+    let job = |generation| AdapterJob::ReadTable {
+        generation,
+        table: "users".into(),
+        page: 0,
+        page_size: 25,
+        sort: None,
+        filter: None,
+        structured: Vec::new(),
+    };
+    assert!(adapter.begin_job(job(2)));
+    let baseline = poll_native_read(&mut adapter).expect("the unique real table opens");
+    assert_eq!(baseline.page.rows[0][1], "user-00");
+    let previous = adapter.cached("users").expect("the ordinary read warmed the schema");
+
+    // Inject only the conflicting catalog fact, never a substitute driver or
+    // opened target. A real bare-name dispatch must refuse before reading the
+    // original SQLite table a second time.
+    adapter.session.lock().unwrap().table_targets.remember(
+        "other_namespace",
+        &TableInfo {
+            name: "users".into(),
+            schema: Some("another".into()),
+            table_type: TableType::Table,
+            row_count: None,
+        },
+    );
+    assert!(adapter.begin_job(job(3)));
+    match poll_native_read(&mut adapter) {
+        Err(error) => assert_eq!(error, "This table name is ambiguous across namespaces."),
+        Ok(_) => panic!("an ambiguous bare name must not load a table"),
+    };
+    let current = adapter.cached("users").expect("the old scoped cache was not replaced");
+    assert_eq!(current.primary_keys, previous.primary_keys);
+    assert_eq!(
+        current.columns.iter().map(|col| &col.name).collect::<Vec<_>>(),
+        previous.columns.iter().map(|col| &col.name).collect::<Vec<_>>(),
+    );
+}
