@@ -231,21 +231,25 @@ impl AppState {
                 }));
             return false;
         }
-        // H4: the desktop adapter's read use case first; the port's memory
-        // use case answers while the adapter is unwired. When both fail the
-        // grid keeps its previous page.
+        // A real synchronous adapter remains supported. Only explicit demo
+        // state may read from the in-memory tables if that adapter declines.
+        let demo = self.demo_fallback_allowed();
         let page = self.table_page;
-        let size = self.effective_table_page_size(title);
-        let filter = self.filter.clone();
+        let filter = self.filter.as_ref();
         let read = self
             .desktop
-            .read_table_page(title, page, size, sort.as_ref(), filter.as_ref())
-            .or_else(|_| {
-                self.workspace
-                    .open_table(title, page, size, sort.as_ref(), filter.as_ref())
+            .read_table_page(title, page, page_size, sort.as_ref(), filter)
+            .or_else(|error| {
+                if demo {
+                    self.workspace.open_table(title, page, page_size, sort.as_ref(), filter)
+                } else {
+                    Err(error)
+                }
             });
         match read {
             Ok(page) => {
+                self.table_loading = None;
+                self.table_read_error = None;
                 self.table_page = page.page;
                 let editable = page.read_only.is_none();
                 self.grid.load_page_owned(page);
@@ -255,7 +259,22 @@ impl AppState {
                 self.active = Section::Workspace;
                 true
             }
-            Err(_) => false,
+            Err(error) => {
+                if !demo {
+                    self.table_loading = None;
+                    if self.grid.table_label() != title {
+                        self.table_commit_error = None;
+                        self.grid = DataGrid::new();
+                    }
+                    self.grid.set_editable(false);
+                    self.table_read_error = Some(if error == DESKTOP_NOT_IMPLEMENTED {
+                        "The table page could not be loaded.".into()
+                    } else {
+                        error
+                    });
+                }
+                false
+            }
         }
     }
 
@@ -585,22 +604,27 @@ impl AppState {
                 return;
             }
         }
-        // H5: the desktop adapter's commit use case first — the grid's staged
-        // edits travel as one batch. The fixed not-implemented error means
-        // the host has not wired the use case yet, and the port's own staged
-        // edits answer instead; any other failure is real and keeps the
-        // dirty marks (no reload, so the grid keeps its staged state).
+        // The synchronous port gets one real batch. A missing port may
+        // use staged memory edits only in demo; any hosted failure stays dirty.
         if self.grid.has_nullable_edits() || self.grid.has_binary_edits() {
             return;
         }
         let table = self.grid.table_label().to_owned();
         let edits = self.grid.staged_edits();
-        match self.desktop.commit_cells(&table, &edits) {
-            Ok(_) => self.reload_settled_table(),
+        let committed = match self.desktop.commit_cells(&table, &edits) {
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                if self.workspace.commit_staged().is_ok() {
-                    self.reload_settled_table();
+                if self.demo_fallback_allowed() {
+                    self.workspace.commit_staged()
+                } else {
+                    Err("The table write could not be started.".into())
                 }
+            }
+            committed => committed,
+        };
+        match committed {
+            Ok(_) => {
+                self.table_commit_error = None;
+                self.reload_settled_table();
             }
             Err(error) => self.table_commit_error = Some(error),
         }
@@ -609,7 +633,9 @@ impl AppState {
     /// Drop every staged edit and reload the page back to the stored values.
     pub fn rollback_staged_edits(&mut self) {
         self.table_commit_error = None;
-        self.workspace.rollback_staged();
+        if self.demo_fallback_allowed() {
+            self.workspace.rollback_staged();
+        }
         self.reload_settled_table();
     }
 
@@ -618,11 +644,14 @@ impl AppState {
             return;
         }
         let (row, col) = self.grid.focus();
-        let column = self.grid.column_name(col).map(str::to_owned);
         self.grid.commit_edit();
-        if let Some(column) = column {
-            let value = self.grid.cell(row, col);
-            let _ = self.workspace.stage_cell(row, &column, value);
+        if self.demo_fallback_allowed() {
+            if let Some(column) = self.grid.column_name(col) {
+                let _ = self.workspace.stage_cell(row, column, self.grid.cell(row, col));
+            }
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

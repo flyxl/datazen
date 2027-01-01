@@ -201,11 +201,19 @@ pub(crate) fn pending_changes(state: &AppState, dark: bool) -> Option<rune::El> 
 }
 
 pub(crate) fn commit_status(state: &AppState, dark: bool) -> Option<rune::El> {
-    if !state.live_native_table_page() || state.table_commit_error.is_none() {
+    let error = state.table_commit_error.as_ref()?;
+    let hosted_table = !state.demo_fallback_allowed()
+        && state.selected_bound_table().is_none()
+        && state.grid.dirty_cells() > 0
+        && state
+            .tabs
+            .selected_table()
+            .is_some_and(|tab| tab.title == state.grid.table_label());
+    if !state.live_native_table_page() && !hosted_table {
         return None;
     }
     let vm = table_status_banners::TableStatusBannersVm {
-        error: state.table_commit_error.clone(),
+        error: Some(error.clone()),
         has_work: state.grid.dirty_cells() > 0,
         insert_notice: None,
     };
