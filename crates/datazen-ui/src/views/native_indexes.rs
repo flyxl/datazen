@@ -102,7 +102,7 @@ fn owner_control(
     owner: &Owner,
     key: String,
     label: &'static str,
-    action: impl Fn(&mut AppState, &Owner) + 'static,
+    action: impl Fn(&mut AppState, &Owner) + Clone + 'static,
 ) -> rune::El {
     let expected = owner.clone();
     let press = move |state: &mut AppState, _: &mut rune::Tx| {
