@@ -332,15 +332,9 @@ pub use dashboard_types::{
     DEFAULT_MONITOR_SETTINGS, DEFAULT_REFRESH, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC,
 };
 pub use data_sync_bars::{
-    build_endpoints_bar_config, build_execute_bar_view, can_fire, resolve_action_note, ActionNote,
-    ActivePairing, CancelVariant, EndpointsBarConfig, EndpointsLayout, ExecuteBarEvent,
-    ExecuteBarInput, ExecuteBarView, RunVariant, SyncPairingPath, TranslateFn, ACTION_NOTE_CLASS,
-    CANCEL_TEST_ID, COMPARE_LABEL_KEY, CONTAINER_CLASS, DELETE_CLASS, ENDPOINTS_I18N_PREFIX,
-    ENDPOINTS_TEST_ID_PREFIX, EXECUTE_TEST_ID, EXPERIMENTAL_HINT_KEY, EXPERIMENTAL_PAIR_KEY,
-    KEY_CANCEL, KEY_DELETE_WILL_APPLY, KEY_EXECUTE, KEY_EXECUTE_UNAVAILABLE, KEY_EXECUTING,
-    KEY_SELECTED_ROWS, KEY_TARGET_READ_ONLY, PATH_DIRECT_KEY, PATH_IR_KEY, PATH_TEST_ID,
-    READ_ONLY_CLASS, START_DISABLED_TEST_ID, START_TEST_ID, SUPPORTED_CLASS, UNSUPPORTED_CLASS,
-    USE_TRANSFER_HINT_KEY,
+    resolve_action_note, ActionNote, ActivePairing, SyncPairingPath, TranslateFn,
+    EXPERIMENTAL_HINT_KEY, EXPERIMENTAL_PAIR_KEY, PATH_DIRECT_KEY, PATH_IR_KEY, PATH_TEST_ID,
+    SUPPORTED_CLASS, UNSUPPORTED_CLASS, USE_TRANSFER_HINT_KEY,
 };
 // The T188 filter vocabulary: the aggregate (`types/index`) re-exports
 // everything `types/filters.ts` declares, so the crate root carries the

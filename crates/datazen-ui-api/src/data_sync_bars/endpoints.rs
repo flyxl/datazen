@@ -1,10 +1,6 @@
 use super::TranslateFn;
 
-pub const ENDPOINTS_TEST_ID_PREFIX: &str = "data-sync";
-pub const ENDPOINTS_I18N_PREFIX: &str = "sync";
-pub const COMPARE_LABEL_KEY: &str = "sync.compare";
 pub const PATH_TEST_ID: &str = "data-sync-path";
-pub const ACTION_NOTE_CLASS: &str = "text-[10px] font-medium uppercase tracking-wide";
 pub const SUPPORTED_CLASS: &str = "text-fg-muted";
 pub const UNSUPPORTED_CLASS: &str = "text-amber-600 dark:text-amber-400";
 pub const EXPERIMENTAL_HINT_KEY: &str = "common.experimentalPairHint";
@@ -34,23 +30,6 @@ pub struct ActionNote {
     pub title: Option<String>,
     pub class: String,
     pub text: String,
-}
-
-wire_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum EndpointsLayout {
-        Bar => "bar",
-        Grid => "grid",
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EndpointsBarConfig {
-    pub test_id_prefix: String,
-    pub i18n_prefix: String,
-    pub layout: EndpointsLayout,
-    pub compare_label: String,
-    pub action_note: Option<ActionNote>,
 }
 
 pub fn resolve_action_note(
@@ -84,19 +63,4 @@ pub fn resolve_action_note(
         class: class.to_owned(),
         text,
     })
-}
-
-pub fn build_endpoints_bar_config(
-    layout: Option<EndpointsLayout>,
-    active: Option<&ActivePairing>,
-    experimental: bool,
-    t: &TranslateFn<'_>,
-) -> EndpointsBarConfig {
-    EndpointsBarConfig {
-        test_id_prefix: ENDPOINTS_TEST_ID_PREFIX.to_owned(),
-        i18n_prefix: ENDPOINTS_I18N_PREFIX.to_owned(),
-        layout: layout.unwrap_or(EndpointsLayout::Bar),
-        compare_label: t(COMPARE_LABEL_KEY, &[]),
-        action_note: resolve_action_note(active, experimental, t),
-    }
 }
