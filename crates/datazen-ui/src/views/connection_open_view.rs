@@ -143,8 +143,17 @@ pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
-    state.failed_connection_open.as_ref()?;
+    let (_, sentence) = state.failed_connection_open.as_ref()?;
     let message = t("conn.failed");
+    // The host replaces tunneled open errors with these fixed sentences. Never
+    // render the adapter's raw failure, which may include paths or credentials.
+    let detail = match sentence.as_str() {
+        "The database connection through the tunnel failed." => Some(t("conn.tunnelConnectFailed")),
+        "The database catalog could not be loaded through the tunnel." => {
+            Some(t("conn.tunnelCatalogFailed"))
+        }
+        _ => None,
+    };
     let mut button_kit = crate::ui::kit::kit(dark).clone();
     button_kit.c.bg_icon_button_contrast = button_kit.c.bg_accent;
     button_kit.c.submit_highlight = rune::Color::TRANSPARENT;
@@ -195,6 +204,15 @@ fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
                     .font(crate::ui::typography::BODY)
                     .color(palette::danger_text(dark)),
             )
+            .children(detail.map(|detail| {
+                text(detail)
+                    .key("connection-open-error-detail")
+                    .selectable(true)
+                    .max_w(640.0)
+                    .wrap()
+                    .font(crate::ui::typography::BODY)
+                    .color(palette::danger_text(dark))
+            }))
             .child(actions),
     )
 }

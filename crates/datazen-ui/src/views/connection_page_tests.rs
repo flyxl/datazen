@@ -293,7 +293,7 @@ fn mounted_rail_routes_each_entry_and_only_shows_the_database_tree_in_database_c
 
 #[test]
 fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
-    use datazen_ui_api::AdapterDelivery;
+    use datazen_ui_api::{AdapterDelivery, BuiltinLanguage};
 
     let connection = datazen_ui_api::ConnectionProfile {
         id: "pending".into(),
@@ -311,7 +311,14 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
         navigator_attachment: None,
     });
     state.desktop_connections = Some(vec![connection]);
-    let mut rt = Runtime::new(state, connection_page, (960.0, 720.0), Env::new(false, 1.0));
+    let mut rt = Runtime::new(
+        state,
+        |state, cx| {
+            crate::i18n::with_language(BuiltinLanguage::English, || connection_page(state, cx))
+        },
+        (960.0, 720.0),
+        Env::new(false, 1.0),
+    );
     rt.frame(0.0);
     click(&mut rt, "connection-pending");
     let generation = rt.state.connect_loading.expect("connection pending");
@@ -354,7 +361,7 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
         .deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation,
             id: "pending".into(),
-            catalog: Err("Current fixture failure".into()),
+            catalog: Err("The database connection through the tunnel failed.".into()),
         });
     rt.invalidate();
     rt.frame(0.0);
@@ -366,6 +373,13 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
     assert!(rt.state.recent_connection_ids.is_empty());
     assert!(has_key(&rt, "connection-open-error"));
     assert!(has_key(&rt, "connection-open-error-message"));
+    assert_eq!(
+        rt.elements()
+            .into_iter()
+            .find(|node| node.key.as_deref() == Some("connection-open-error-detail") && !node.exiting)
+            .and_then(|node| node.text),
+        Some("The database connection through the tunnel failed.".into())
+    );
     assert!(has_key(&rt, "connection-open-retry"));
     assert!(has_key(&rt, "connection-open-close"));
     assert!(has_key(&rt, "connection-list"));
@@ -393,10 +407,20 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
         .deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation: retry_generation,
             id: "pending".into(),
-            catalog: Err("Retry fixture failure".into()),
+            catalog: Err(concat!(
+                "The database connection through the tunnel failed.\n",
+                "/private/fixture-path password=fixture-secret"
+            )
+            .into()),
         });
     rt.invalidate();
     rt.frame(0.0);
+    assert!(!has_key(&rt, "connection-open-error-detail"));
+    assert!(rt.elements().iter().all(|node| {
+        node.text.as_deref().is_none_or(|text| {
+            !text.contains("/private/fixture-path") && !text.contains("fixture-secret")
+        })
+    }));
     click(&mut rt, "connection-open-close");
     assert!(!has_key(&rt, "connection-open-error"));
     assert!(has_key(&rt, "connection-list"));
@@ -430,12 +454,19 @@ fn failed_connection_and_home_share_the_content_lane_at_640px() {
     state.deliver_host_job(AdapterDelivery::ConnectionOpened {
         generation,
         id: "narrow".into(),
-        catalog: Err("Narrow fixture failure".into()),
+        catalog: Err("The database catalog could not be loaded through the tunnel.".into()),
     });
 
     let mut rt = Runtime::new(state, connection_page, (960.0, 640.0), Env::new(false, 1.0));
     rt.frame(0.0);
     assert!(has_key(&rt, "connection-open-error"));
+    assert_eq!(
+        rt.elements()
+            .into_iter()
+            .find(|node| node.key.as_deref() == Some("connection-open-error-detail") && !node.exiting)
+            .and_then(|node| node.text),
+        Some("无法通过隧道加载数据库目录。".into())
+    );
     assert!(has_key(&rt, "connection-open-retry"));
     assert!(has_key(&rt, "connection-open-close"));
     assert!(has_key(&rt, "connection-open-home-lane"));

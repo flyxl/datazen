@@ -134,6 +134,14 @@ fn local_labels(key: &str) -> Option<Labels> {
         "common.clear" => ("清除", "Clear"),
         "common.file" => ("文件", "File"),
         "common.remove" => ("移除", "Remove"),
+        "conn.tunnelConnectFailed" => (
+            "无法通过隧道连接数据库。",
+            "The database connection through the tunnel failed.",
+        ),
+        "conn.tunnelCatalogFailed" => (
+            "无法通过隧道加载数据库目录。",
+            "The database catalog could not be loaded through the tunnel.",
+        ),
         "detail.binaryByteCount" => ("{count} 字节", "{count} bytes"),
         "detail.binaryFileDurabilityUnknown" => (
             "无法确认保存结果。重试前请检查所选位置。",
