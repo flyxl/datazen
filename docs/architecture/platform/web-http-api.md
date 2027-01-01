@@ -106,7 +106,7 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 
 `PATCH` 一条路由双服务 update/disable 是概要 §6.3 的既有裁决，本文保留。判别无歧义：`ProfilePatch = Partial<Omit<ProfileDraft, 'driverId'>>` 而 `ProfileDraft` **没有** `enabled` 字段，`patch` 文档永远碰不到启用态；顶层 `enabled: false` 只属于 disable 语义（含 drain/force 政策）。凭据 `credentials` write-only，只交 `SecretProvider`，任何响应不回显（connection-management §4.1）。
 
-Rune Web 的直接网络连接创建复用现有 `ProfileDraft` 与驱动 `ConnectionConfig`，在管理库一次事务内落授权投影、可执行目录和既有保险库引用。只提供已装配且明确声明网络连接能力的驱动，`publicOptions` 目前接 `host`、`port`、`username`、`sslMode`，凭据走只写 `credentials.password`；文件位置、扩展层级、opaque 与未接入的凭据字段明确拒绝。首个 PATCH 实现精确 CAS 的名称更新；目标与凭据改动等实际配置写入暂不宣称等价。Web SDK 的更新/禁用在未提供票据时按现有 `createProfile` 操作签发，再把票据随 PATCH 发送；旧桌面传输不受影响。
+Rune Web 的直接网络连接创建复用现有 `ProfileDraft` 与驱动 `ConnectionConfig`，在管理库一次事务内落授权投影、可执行目录和既有保险库引用。只提供已装配且明确声明网络连接能力的驱动，`publicOptions` 目前接 `host`、`port`、`username`、`sslMode`，凭据走只写 `credentials.password`；文件位置、扩展层级、opaque 与未接入的凭据字段明确拒绝。首个 PATCH 实现精确 CAS 的名称更新；目标与凭据改动等实际配置写入暂不宣称等价。Web SDK 的更新/禁用在未提供票据时按现有 `createProfile` 操作签发，并提交具体 `connectionId` 供 Core 检查该连接的 Write ACL；无目标票据需要组织级 Connection Write。签名票据不是授权：实际创建时重新检查组织级 Write，实际 PATCH 仍按其资源 Write 校验。旧桌面传输不受影响。
 
 ### 6.4 session
 

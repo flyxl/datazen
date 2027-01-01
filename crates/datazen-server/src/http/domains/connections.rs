@@ -68,6 +68,8 @@ pub struct ConnectionsState {
     pub issuer: Arc<dyn SubmissionTokenIssuer>,
     /// The same linked registry that executes the provisioned profile.
     pub registry: Arc<datazen::execution::runtime::driver_registry::DriverRegistry>,
+    /// Shared Core policy admission, the same runtime instance as token issuance.
+    pub sessions: Arc<dyn datazen::execution::application::use_cases::ConnectionUseCases>,
 }
 
 /// connections 域 Router 片段。主线把它 merge 进 `build_router_with_auth`
@@ -233,6 +235,12 @@ async fn handler_create_connection(
     identity: SessionIdentity,
     Json(body): Json<Value>,
 ) -> Response {
+    // The HMAC authenticates the ticket, not the holder's current write
+    // permission. Recheck the organization-level Core policy before any
+    // draft, token replay or persistence can create a profile.
+    if let Err(error) = state.sessions.authorize_profile_write(&identity.ctx, None).await {
+        return api_error_response(error);
+    }
     let verified = match verify_config_write_token(&state, &identity.ctx, &body).await {
         Ok(verified) => verified,
         Err(response) => return response,

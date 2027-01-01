@@ -43,7 +43,7 @@ use crate::execution::{
 use crate::execution::{ExecutionReceipt, ExecutionView};
 use crate::execution::{IdempotentOperation, SubmissionToken};
 use crate::shared::context::RequestContext;
-use crate::shared::id::{ExecutionId, StreamId};
+use crate::shared::id::{ConnectionId, ExecutionId, StreamId};
 
 use crate::connection::ProfileView;
 use crate::execution::requests::{
@@ -57,6 +57,17 @@ use crate::shared::error::ApiError;
 pub trait ConnectionUseCases: Send + Sync + 'static {
     /// 连接配置列表。返回的 `ProfileView` **不含**任何秘密材料（§4.1）。
     async fn list_connections(&self, ctx: &RequestContext) -> Result<Vec<ProfileView>, ApiError>;
+
+    /// A configuration ticket is not profile-write authority. `None` checks
+    /// organization-level creation; `Some` checks an existing target's scope.
+    /// Bindings that have not installed a profile policy fail closed.
+    async fn authorize_profile_write(
+        &self,
+        _ctx: &RequestContext,
+        _connection: Option<&ConnectionId>,
+    ) -> Result<(), ApiError> {
+        Err(ApiError::permission_denied("connection profile write unavailable"))
+    }
 
     /// 签发幂等提交令牌。
     ///

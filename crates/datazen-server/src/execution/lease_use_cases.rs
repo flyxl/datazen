@@ -58,6 +58,14 @@ impl ConnectionUseCases for LeaseConnectionUseCases {
         self.resolve().await?.list_connections(ctx).await
     }
 
+    async fn authorize_profile_write(
+        &self,
+        ctx: &RequestContext,
+        connection: Option<&datazen::shared::id::ConnectionId>,
+    ) -> Result<(), ApiError> {
+        self.resolve().await?.authorize_profile_write(ctx, connection).await
+    }
+
     async fn issue_submission_token(
         &self,
         ctx: &RequestContext,

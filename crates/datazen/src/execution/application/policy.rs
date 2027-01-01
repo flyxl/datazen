@@ -33,6 +33,8 @@ pub enum AuthorizationAction {
     Connect,
     Query,
     Write,
+    /// Writing connection profile configuration, not executing a database write.
+    ConfigureConnectionProfile,
     Administer,
     ViewCredential,
     ExportArtifact,

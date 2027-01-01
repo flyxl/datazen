@@ -709,6 +709,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                 profiles: profiles_repo.clone(),
                 issuer: issuer.clone(),
                 registry: driver_registry.clone(),
+                sessions: lease_cases.clone(),
             },
         ),
         crate::http::domains::sessions::sessions_router(

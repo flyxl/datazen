@@ -118,6 +118,7 @@ fn action_resource(
         AuthorizationAction::Connect => (A::Execute, R::Connection),
         AuthorizationAction::Query => (A::Execute, R::Execution),
         AuthorizationAction::Write => (A::Write, R::Execution),
+        AuthorizationAction::ConfigureConnectionProfile => (A::Write, R::Connection),
         AuthorizationAction::Administer => (A::Admin, R::Connection),
         AuthorizationAction::ViewCredential => (A::Read, R::Connection),
         AuthorizationAction::ExportArtifact => (A::Download, R::Artifact),

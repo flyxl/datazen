@@ -37,8 +37,8 @@ use datazen::jobs::domain::job::{JobDefinition, JobState};
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, ApiErrorCode};
 use datazen::shared::id::{
-    ClientInstanceId, Counter, ExecutionId, IdempotencyKey, JobId, OrganizationId, PrincipalId,
-    RequestId, Timestamp,
+    ClientInstanceId, ConnectionId, Counter, ExecutionId, IdempotencyKey, JobId, OrganizationId,
+    PrincipalId, RequestId, Timestamp,
 };
 
 use crate::http::middleware;
@@ -424,6 +424,19 @@ async fn handler_issue_token(
             "session-bound operations require the runtime session handle they bind to.",
         );
     }
+    if operation == IdempotentOperation::CreateProfile {
+        // The existing operation also covers PATCH. A target-specific ticket
+        // may be issued to a connection writer who has no collection-create
+        // authority. The actual POST/PATCH still checks its own resource.
+        let connection = match body.get("connectionId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if !id.trim().is_empty() => Some(ConnectionId::new(id.clone())),
+            _ => return invalid_argument("connectionId must name an existing connection."),
+        };
+        if let Err(error) = state.sessions.authorize_profile_write(&identity.ctx, connection.as_ref()).await {
+            return api_error_response(error);
+        }
+    }
     let issued = if matches!(
         operation,
         IdempotentOperation::StartJob
@@ -704,3 +717,6 @@ async fn handler_artifact_read(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "driver-postgres"))]
+mod profile_authorization_tests;

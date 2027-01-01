@@ -10,7 +10,7 @@ function setup(reject = false) {
     expect(init?.credentials).toBe('include');
     expect(new Headers(init?.headers).get('x-dz-csrf-token')).toBe('fixture-csrf');
     if (path.endsWith('/submission-tokens')) {
-      expect(body).toEqual({ operation: 'createProfile', handle: null });
+      expect(body).toEqual({ operation: 'createProfile', handle: null, connectionId: 'fixture' });
       return reject
         ? Response.json({ code: 'PermissionDenied', message: 'denied' }, { status: 403 })
         : Response.json(TOKEN, { status: 201 });

@@ -374,6 +374,30 @@ impl ConnectionUseCases for RuntimeConnectionUseCases {
             .map(|p| ProfileView::from_record(&p))
             .collect())
     }
+    async fn authorize_profile_write(
+        &self,
+        ctx: &RequestContext,
+        connection: Option<&ConnectionId>,
+    ) -> Result<(), ApiError> {
+        if ctx.is_delegated() {
+            return Err(ApiError::permission_denied("delegations cannot configure connection profiles"));
+        }
+        let action = AuthorizationAction::ConfigureConnectionProfile;
+        match connection {
+            None => self.authorize(ctx, action).await,
+            Some(id) => {
+                let profile = self.profile(ctx, id).await?;
+                let target = ExecutionTarget::new(id.clone(), profile.initial_namespace);
+                self.authorize_target(ctx, action, &target, "configure_connection_profile", &serde_json::Value::Null)
+                    .await
+                    .map_err(|error| {
+                        if error.code == ApiErrorCode::PermissionDenied {
+                            ApiError::new(ApiErrorCode::NotFound, "connection unavailable")
+                        } else { error }
+                    })
+            }
+        }
+    }
     async fn issue_submission_token(
         &self,
         ctx: &RequestContext,

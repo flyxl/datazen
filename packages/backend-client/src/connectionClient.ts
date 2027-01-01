@@ -62,11 +62,12 @@ export function createConnectionMethods(
   guard: BackendGuard,
 ): ConnectionClient {
   async function configSubmission(
+    connectionId: Id,
     token?: SubmissionToken,
   ): Promise<{ submissionToken?: SubmissionToken }> {
     if (!token && transport.requiresProfileSubmissionToken) {
       token = await guard('issueSubmissionToken', () =>
-        transport.call('issueSubmissionToken', { operation: 'createProfile', handle: null }),
+        transport.call('issueSubmissionToken', { operation: 'createProfile', handle: null, connectionId }),
       );
     }
     return token === undefined ? {} : { submissionToken: token };
@@ -86,7 +87,7 @@ export function createConnectionMethods(
           connectionId,
           expectedRevision,
           patch,
-          ...(await configSubmission(submissionToken)),
+          ...(await configSubmission(connectionId, submissionToken)),
         }),
       ),
 
@@ -95,7 +96,7 @@ export function createConnectionMethods(
         transport.call('disableConnection', {
           connectionId,
           expectedRevision,
-          ...(await configSubmission(submissionToken)),
+          ...(await configSubmission(connectionId, submissionToken)),
         }),
       ),
   };
