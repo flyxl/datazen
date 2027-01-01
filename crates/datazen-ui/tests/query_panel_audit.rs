@@ -14,11 +14,17 @@ use rune::{col, Cx, El, Env, Runtime};
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
+struct AskScenario {
+    current_statement: Option<strategy::StatementTarget<'static>>,
+    statement_count: u32,
+    entire_script: &'static str,
+}
+
 #[derive(Default)]
 struct Scene {
     status: QueryExecutionStatusVm,
     cancels: usize,
-    strategy: strategy::ExecutionStrategyAskVm,
+    strategy: Option<AskScenario>,
     choice: Option<strategy::ExecutionStrategyAction>,
     tx_unclosed_open: bool,
     tx_aborted_open: bool,
@@ -33,12 +39,18 @@ fn view(s: &Scene, cx: &mut Cx<Scene>) -> El {
         .stop_key("sql-cancel")
         .on_cancel(|s| s.cancels += 1)
         .build(dark);
-    strategy::build::<Scene>(
-        &s.strategy,
-        &Some(Rc::new(|s, _, action| s.choice = Some(action))),
-        dark,
-        &mut layer,
-    );
+    if let Some(plan) = s.strategy.as_ref() {
+        let callback: strategy::ExecutionStrategyActionFn<Scene> =
+            Rc::new(|s, _, action| s.choice = Some(action));
+        strategy::build(
+            plan.current_statement,
+            plan.statement_count,
+            plan.entire_script,
+            &callback,
+            dark,
+            &mut layer,
+        );
+    }
     let action: transaction::LiveAction<Scene> =
         Rc::new(|s, action, _tx| s.decision = Some(action));
     if s.tx_unclosed_open {
@@ -112,17 +124,16 @@ fn cancel_availability_covers_idle_running_and_capability_disabled() {
     }
 }
 
-fn ask() -> strategy::ExecutionStrategyAskVm {
-    strategy::ExecutionStrategyAskVm {
-        open: true,
-        current_statement: Some(strategy::StatementTargetVm {
-            sql: "SELECT 1".to_owned(),
+fn ask() -> Option<AskScenario> {
+    Some(AskScenario {
+        current_statement: Some(strategy::StatementTarget {
+            sql: "SELECT 1",
             from_line: 1,
             to_line: 1,
         }),
         statement_count: 2,
-        entire_script: "SELECT 1;\nSELECT 2;".to_owned(),
-    }
+        entire_script: "SELECT 1;\nSELECT 2;",
+    })
 }
 
 #[test]

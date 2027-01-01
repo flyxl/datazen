@@ -8,7 +8,7 @@ use super::{OneShot, QueryEditorViewport};
 use crate::{
     sql_editor::Selection,
     views::query::execution_strategy_ask_modal::{
-        self as modal, ExecutionStrategyAction, ExecutionStrategyAskVm, StatementTargetVm,
+        self as modal, ExecutionStrategyAction, StatementTarget,
     },
     AppState,
 };
@@ -77,20 +77,14 @@ impl Pending {
             && s.sql.selection() == &self.selection
     }
 
-    fn vm(&self) -> ExecutionStrategyAskVm {
-        ExecutionStrategyAskVm {
-            open: true,
-            current_statement: self.current.clone().and_then(|r| {
-                let (from_line, to_line) = display_lines(&self.doc, r.clone())?;
-                Some(StatementTargetVm {
-                    sql: self.doc[r].trim().to_owned(),
-                    from_line,
-                    to_line,
-                })
-            }),
-            statement_count: self.count,
-            entire_script: self.doc.trim().to_owned(),
-        }
+    fn current_preview(&self) -> Option<StatementTarget<'_>> {
+        let range = self.current.clone()?;
+        let (from_line, to_line) = display_lines(&self.doc, range.clone())?;
+        Some(StatementTarget {
+            sql: self.doc[range].trim(),
+            from_line,
+            to_line,
+        })
     }
 }
 
@@ -301,5 +295,12 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     let token = Rc::clone(token);
     let action: modal::ExecutionStrategyActionFn<AppState> =
         Rc::new(move |s, tx, action| s.finish_query_ask(tx, &token, action));
-    modal::build(&p.vm(), &Some(action), dark, layer);
+    modal::build(
+        p.current_preview(),
+        p.count,
+        p.doc.trim(),
+        &action,
+        dark,
+        layer,
+    );
 }

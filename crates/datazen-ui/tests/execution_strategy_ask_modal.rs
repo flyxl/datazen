@@ -10,25 +10,33 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::query::execution_strategy_ask_modal::{
-    build, ExecutionStrategyAction, ExecutionStrategyActionFn, ExecutionStrategyAskVm,
-    StatementTargetVm, CANCEL_KEY, CURRENT_KEY, DESC_KEY, DIALOG_KEY, ENTIRE_KEY,
+    build, ExecutionStrategyAction, ExecutionStrategyActionFn, StatementTarget, CANCEL_KEY,
+    CURRENT_KEY, DESC_KEY, DIALOG_KEY, ENTIRE_KEY,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
+struct AskScenario {
+    open: bool,
+    current_statement: Option<StatementTarget<'static>>,
+    statement_count: u32,
+    entire_script: String,
+}
+
+#[derive(Clone)]
 struct Scene {
-    vm: ExecutionStrategyAskVm,
+    vm: AskScenario,
     actions: Rc<RefCell<Vec<ExecutionStrategyAction>>>,
     dark: bool,
 }
 
-fn vm() -> ExecutionStrategyAskVm {
-    ExecutionStrategyAskVm {
+fn vm() -> AskScenario {
+    AskScenario {
         open: true,
-        current_statement: Some(StatementTargetVm {
-            sql: "SELECT * FROM users WHERE id = 1".to_owned(),
+        current_statement: Some(StatementTarget {
+            sql: "SELECT * FROM users WHERE id = 1",
             from_line: 3,
             to_line: 5,
         }),
@@ -37,7 +45,7 @@ fn vm() -> ExecutionStrategyAskVm {
     }
 }
 
-fn scene(vm: ExecutionStrategyAskVm, dark: bool) -> Scene {
+fn scene(vm: AskScenario, dark: bool) -> Scene {
     Scene {
         vm,
         actions: Rc::new(RefCell::new(Vec::new())),
@@ -48,10 +56,19 @@ fn scene(vm: ExecutionStrategyAskVm, dark: bool) -> Scene {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let actions = s.actions.clone();
-    let on_action: Option<ExecutionStrategyActionFn<Scene>> = Some(Rc::new(move |_s, _tx, action| {
+    let on_action: ExecutionStrategyActionFn<Scene> = Rc::new(move |_s, _tx, action| {
         actions.borrow_mut().push(action);
-    }));
-    build(&s.vm, &on_action, s.dark, &mut layer);
+    });
+    if s.vm.open {
+        build(
+            s.vm.current_statement,
+            s.vm.statement_count,
+            &s.vm.entire_script,
+            &on_action,
+            s.dark,
+            &mut layer,
+        );
+    }
     col().w_full().h_full().children(layer)
 }
 
@@ -63,7 +80,15 @@ fn settle(rt: &mut Runtime<Scene>) {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     settle(&mut rt);
     rt
@@ -101,7 +126,10 @@ fn click(rt: &mut Runtime<Scene>, key: &str) {
 fn description_and_option_labels_are_the_exact_react_copy() {
     let rt = runtime(scene(vm(), true), DESIGN);
     assert!(has_key(&rt, DIALOG_KEY), "the strategy modal mounts");
-    assert_eq!(label_of(&rt, DIALOG_KEY), t("query.executionStrategy.askTitle"));
+    assert_eq!(
+        label_of(&rt, DIALOG_KEY),
+        t("query.executionStrategy.askTitle")
+    );
     assert_eq!(text_of(&rt, DESC_KEY), t("query.executionStrategy.askDesc"));
     assert_eq!(
         text_of(&rt, &format!("{CURRENT_KEY}-label")),
@@ -161,8 +189,14 @@ fn closed_modal_and_missing_current_card_mount_only_what_react_shows() {
     no_current.current_statement = None;
     let rt = runtime(scene(no_current, false), MIN);
     assert!(has_key(&rt, DIALOG_KEY));
-    assert!(!has_key(&rt, CURRENT_KEY), "no current statement hides that card");
-    assert!(has_key(&rt, ENTIRE_KEY), "the whole-script card always shows");
+    assert!(
+        !has_key(&rt, CURRENT_KEY),
+        "no current statement hides that card"
+    );
+    assert!(
+        has_key(&rt, ENTIRE_KEY),
+        "the whole-script card always shows"
+    );
 }
 
 #[test]

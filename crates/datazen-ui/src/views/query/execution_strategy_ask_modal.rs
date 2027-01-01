@@ -14,11 +14,8 @@
 //! observation keys named after the React elements. The dialog base adds its
 //! own `-title` / `-body` / `-footer` keys.
 //!
-//! ## Local stand-ins (removal stage)
-//!
-//! `StatementTargetVm` mirrors the few `StatementTargetInfo` fields the modal
-//! reads; preview truncation and the two interpolated labels are pure ports of
-//! their React helpers. The ordinary Run host owns routing, lease and focus.
+//! The owner supplies borrowed SQL slices of the captured draft and the
+//! display line range. The modal never owns another copy of the document.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -33,37 +30,29 @@ pub const CURRENT_KEY: &str = "execution-strategy-run-current";
 pub const ENTIRE_KEY: &str = "execution-strategy-run-entire";
 pub const CANCEL_KEY: &str = "execution-strategy-cancel";
 
-/// React `StatementTargetInfo`, reduced to what the modal reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StatementTargetVm {
-    pub sql: String,
+/// A display range borrowed from the exact captured execution draft.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatementTarget<'a> {
+    pub sql: &'a str,
     pub from_line: u32,
     pub to_line: u32,
 }
 
-/// React `ExecutionStrategyAskModalProps` as a cloneable VM.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ExecutionStrategyAskVm {
-    pub open: bool,
-    pub current_statement: Option<StatementTargetVm>,
-    pub statement_count: u32,
-    pub entire_script: String,
-}
-
-/// React's `sql.length > 120 ? sql.slice(0, 120) + '…' : sql`. Rune counts
-/// scalar chars rather than UTF-16 units; the preview is display-only.
+/// Preserve Rune's existing 120-scalar truncation semantics, without scanning
+/// or copying the rest of a potentially very long document.
 pub fn preview(sql: &str) -> String {
-    if sql.chars().count() > 120 {
-        let head: String = sql.chars().take(120).collect();
-        format!("{head}…")
-    } else {
-        sql.to_owned()
-    }
+    let Some((end, _)) = sql.char_indices().nth(120) else {
+        return sql.to_owned();
+    };
+    let mut text = String::with_capacity(end + '…'.len_utf8());
+    text.push_str(&sql[..end]);
+    text.push('…');
+    text
 }
 
 /// React `t('query.executionStrategy.runCurrent', { from, to })`.
-pub fn current_label(vm: &ExecutionStrategyAskVm) -> String {
-    match &vm.current_statement {
+pub fn current_label(current: Option<&StatementTarget<'_>>) -> String {
+    match current {
         Some(current) => t("query.executionStrategy.runCurrent")
             .replace("{from}", &current.from_line.to_string())
             .replace("{to}", &current.to_line.to_string()),
@@ -72,8 +61,8 @@ pub fn current_label(vm: &ExecutionStrategyAskVm) -> String {
 }
 
 /// React `t('query.executionStrategy.runEntire', { count })`.
-pub fn entire_label(vm: &ExecutionStrategyAskVm) -> String {
-    t("query.executionStrategy.runEntire").replace("{count}", &vm.statement_count.to_string())
+pub fn entire_label(statement_count: u32) -> String {
+    t("query.executionStrategy.runEntire").replace("{count}", &statement_count.to_string())
 }
 
 /// The three React callbacks, forwarded to the host.
@@ -88,15 +77,11 @@ pub type ExecutionStrategyActionFn<S> =
     Rc<dyn Fn(&mut S, &mut Tx, ExecutionStrategyAction) + 'static>;
 
 fn emit<S: 'static>(
-    on_action: &Option<ExecutionStrategyActionFn<S>>,
+    on_action: &ExecutionStrategyActionFn<S>,
     action: ExecutionStrategyAction,
 ) -> impl Fn(&mut S, &mut Tx) + Clone {
     let callback = on_action.clone();
-    move |s: &mut S, tx: &mut Tx| {
-        if let Some(callback) = &callback {
-            callback(s, tx, action);
-        }
-    }
+    move |s: &mut S, tx: &mut Tx| callback(s, tx, action)
 }
 
 /// A keyed, focusable option card with React's click and Enter/Space handlers.
@@ -105,11 +90,11 @@ fn option_card<S: 'static>(
     label: String,
     sql_preview: String,
     action: ExecutionStrategyAction,
-    on_action: &Option<ExecutionStrategyActionFn<S>>,
+    on_action: &ExecutionStrategyActionFn<S>,
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut card = col()
+    let card = col()
         .key(key.to_owned())
         .role("button")
         .focusable(true)
@@ -126,11 +111,11 @@ fn option_card<S: 'static>(
                 .clip_soft(0.0)
                 .wrap_anywhere(),
         );
-    if let Some(on_action) = on_action.clone() {
-        let press = on_action.clone();
-        card = card.on_press(move |s: &mut S, tx: &mut rune::Tx| press(s, tx, action));
-        let key = key.to_owned();
-        card = card.on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
+    let on_action = on_action.clone();
+    let press = on_action.clone();
+    let key = key.to_owned();
+    card.on_press(move |s: &mut S, tx: &mut rune::Tx| press(s, tx, action))
+        .on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
             let space = matches!(&event.key, Key::Text(value) if value.as_str() == " ");
             if (event.key != Key::Enter && !space)
                 || event.mods != rune::Mods::default()
@@ -143,31 +128,28 @@ fn option_card<S: 'static>(
                 on_action(s, tx, action);
             }
             true
-        });
-    }
-    card
+        })
 }
 
-/// Render the modal into `layer`. A closed React `Dialog` mounts nothing.
+/// Render only the owner-authorized, open modal.
 pub fn build<S: 'static>(
-    vm: &ExecutionStrategyAskVm,
-    on_action: &Option<ExecutionStrategyActionFn<S>>,
+    current: Option<StatementTarget<'_>>,
+    statement_count: u32,
+    script: &str,
+    on_action: &ExecutionStrategyActionFn<S>,
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    if !vm.open {
-        return;
-    }
     let k = kit(dark);
 
     let mut body = crate::ui::layout::flexible_stack("execution-strategy-ask-body-inner", 16.0)
         .py(8.0)
         .child(typography::secondary(k, t("query.executionStrategy.askDesc")).key(DESC_KEY));
-    body.push_some(vm.current_statement.as_ref(), |current| {
+    body.push_some(current.as_ref(), |current| {
         option_card::<S>(
             CURRENT_KEY,
-            current_label(vm),
-            preview(&current.sql),
+            current_label(Some(current)),
+            preview(current.sql),
             ExecutionStrategyAction::ExecuteCurrent,
             on_action,
             dark,
@@ -175,8 +157,8 @@ pub fn build<S: 'static>(
     });
     body = body.child(option_card::<S>(
         ENTIRE_KEY,
-        entire_label(vm),
-        preview(&vm.entire_script),
+        entire_label(statement_count),
+        preview(script),
         ExecutionStrategyAction::ExecuteEntire,
         on_action,
         dark,
