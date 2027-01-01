@@ -4,7 +4,7 @@
 
 - 严格规范三crate321,290（UI218,057/API27,961/Host75,272）+归属外围3,115（本轮+29）=324,405，较已推326,228净减1,823，基线472,278累计降31.3%，缺88,267。非Rust Web累计812物理行（本轮+89）单列。生产迁移旧接口/镜像、旧Dialog壳、DB/Schema包装、重复导出列picker实际退役；typed progress+borrow保精确数值及真实legacy，真实Web create/rename/Capability及Chart接线成本不假算减量。
 - 远端已有连接表单P0改动全保留；独立窄修清空Host时不错误拼默认端口，IPv6保原协议；新的E2E走独立Host/port字段及真实侧栏，原无效/失败/真实读回断言保留。Web新SDK/Server在独立同业务源码真实PG4/4，授权catalog200/降权403/旧ticket403且0未授权记录/合法201，实际创建和重开B、2次执行/SSE、CAS/独立回读与credential无明文；适用本地Server单测4/4，其他全lib因外部IdP环境限制未通过运行，不声称全库过。
-- 真实同版验收正在进行：中心三Rust库实际测试正在链接，Native真实工作流/导出/Grid/PG和SQLite迁移E2E正在分组运行。Compact旧290缺chart-type-bar真实红已保；291已出现真实Bar，但1440×900绘区仅64pt，数据点hit宽0，点击失败，明确仍红，独立修复后真实复跑。不是产品UI已全验。
+- 真实同版验收正在进行：中心三Rust库首次测试链接因外置 publish_tests 相对模块路径错误E0583，test-only修复001162a后实际链接2m55s；实际完整三ELF逐个独立配置及hash一致：UI1014/1014、API979/979、Host628通过/0失败/9依赖专用fixture忽略（637注册，新增发布安全4实际绿）。旧失效模拟专属测试退役及新真合同增测分账，不把测试数下降当覆盖提升。迁移10具名专项83/84实际通过，唯一Fail为新增超大u64计数的880窄窗Cancel按钮右端886.6875px越界6.69px；精确字串通过，保持原红/阈值、下一独立真实布局修复。Native实际root纯CPU 5/5（真实SQLite浏览/SQL、创建表取消不写和实际DDL、连接失败Retry恢复），Dev同版SQLite Query4/4（NULL、类型、多语句与重名列真实导出），Large 导出/Grid/Query focus/真实CSV导入8/8（含原289覆盖文件安全红→新拒绝且原文件SHA未变、ZIP仅所选表真实行），Store普通Workflow4/4，API DataBrowsing/列呈现/原值Copy与CSV8/8（真实CPU，复制粘贴无SQL、导出独立读回原时间及空值），以上以实际不同场景计，不重复Dev JSON。PG迁移、管理及远端连接新表单仍继续实际验收。Compact旧290缺chart-type-bar真实红已保；291已出现真实Bar，但1440×900绘区仅64pt，数据点hit宽0，点击失败，明确仍红，同版诊断手动收轴后绘区252pt且Bar hit80pt实际点击历史表；不能代替正式用例。另两Chart实际第二图下拉锚到第一图，独立修复后复验。不是产品UI已全验。
 - 第290轮剩余迁移六integration完成44/44（43默认、同ELF另外显式ignored的性能probe 1/1），真实--list、独立配置与每ELF hash头尾相同；默认runner严格ignored exit1不误称失败或跳过，显式probe后真实总数44。200项局部mapping移动替代clone请求内存额外54,300→0B/median25,829→20ns，不代表整帧/RSS。
 
 ## 第 290 轮
