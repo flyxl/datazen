@@ -403,9 +403,10 @@ async fn capture_observed(
                 dashboard_eligible: false,
             });
         }
-        for index in 0..first.published_chunk_count.get() {
-            let chunk = if index == 0 {
-                first.clone()
+        let (count, mut first) = (first.published_chunk_count.get(), Some(first));
+        for index in 0..count {
+            let chunk = if let Some(chunk) = first.take() {
+                chunk
             } else {
                 runtime
                     .read_artifact_chunk(&ctx, artifact.clone(), Counter::new(index))

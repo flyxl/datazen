@@ -138,9 +138,10 @@ pub(super) async fn retained_table(
     let mut rows = Vec::new();
     let mut row_count = 0;
     let mut observed_rows = false;
-    for index in 0..first.published_chunk_count.get() {
-        let chunk = if index == 0 {
-            first.clone()
+    let (count, mut first) = (first.published_chunk_count.get(), Some(first));
+    for index in 0..count {
+        let chunk = if let Some(chunk) = first.take() {
+            chunk
         } else {
             runtime
                 .read_artifact_chunk(context, artifact_id.clone(), Counter::new(index))
