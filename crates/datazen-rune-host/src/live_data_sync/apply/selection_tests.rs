@@ -44,7 +44,7 @@ fn fixture(selected_indices: Vec<usize>, count: usize) -> Artifact {
     };
     full.digest = artifact_digest(&full.blocks, &full.source, &full.target);
     Artifact {
-        full,
+        full: Arc::new(full),
         selected_indices,
     }
 }
@@ -92,6 +92,11 @@ fn selection_reads_original_sparse_typed_blocks_without_retaining_another_copy()
         .unwrap();
     assert_eq!(full.digest, digest);
     assert_eq!(full.blocks.len(), 200);
+    assert!(Arc::ptr_eq(&full, &artifact.full));
+    let again = futures_executor::block_on(artifact.load_artifact("plan-fixture"))
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&full, &again));
     assert!(
         futures_executor::block_on(artifact.load_artifact("different"))
             .unwrap()
@@ -148,7 +153,10 @@ fn post_apply_table_pairs_borrow_only_reviewed_blocks_and_reject_corrupt_indices
         .iter()
         .map(|block| (block.source_table.as_str(), block.relation.table.as_str()))
         .collect::<std::collections::HashSet<_>>();
-    assert_eq!(tables, std::collections::HashSet::from([("source_table", "a")]));
+    assert_eq!(
+        tables,
+        std::collections::HashSet::from([("source_table", "a")])
+    );
     assert!(!tables.contains(&("source_table", "b")));
     for invalid in [&[1, 1][..], &[98, 1], &[200], &[1, 200]] {
         assert!(selected_blocks(&artifact.full, invalid).is_none());

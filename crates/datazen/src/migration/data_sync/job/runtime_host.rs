@@ -83,11 +83,11 @@ pub trait SyncArtifactStore: Send + Sync {
         &self,
         artifact: ChangeSetArtifact,
     ) -> Result<ArtifactRepositoryGuard, DataSyncError>;
-    /// apply 加载工件（miss → `None`，调用方按「计划不可用」拒绝）。
+    /// 只读共享已冻结工件（miss → `None`，调用方按「计划不可用」拒绝）。
     async fn load_artifact(
         &self,
         plan_id: &str,
-    ) -> Result<Option<ChangeSetArtifact>, DataSyncError>;
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError>;
     /// 消费已确认的块子集（读取即消费；版本不匹配 → 拒绝）。
     async fn selection(
         &self,
@@ -654,7 +654,7 @@ impl DataSyncHost for RuntimeDataSyncHost {
     async fn load_artifact(
         &self,
         plan_id: &str,
-    ) -> Result<Option<ChangeSetArtifact>, DataSyncError> {
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError> {
         self.artifacts.load_artifact(plan_id).await
     }
 
@@ -1037,7 +1037,7 @@ impl DataSyncHost for RecordingDataSyncHost {
     async fn load_artifact(
         &self,
         plan_id: &str,
-    ) -> Result<Option<ChangeSetArtifact>, DataSyncError> {
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError> {
         self.record(self.inner.load_artifact(plan_id).await)
     }
 

@@ -159,7 +159,7 @@ impl DataSyncHandler {
             }
         };
         let result = self
-            .apply_execute(spec, host, artifact, &source, &target, cancel)
+            .apply_execute(spec, host, &artifact, &source, &target, cancel)
             .await;
         host.close_endpoint(source).await;
         host.close_endpoint(target).await;
@@ -204,7 +204,7 @@ impl DataSyncHandler {
         &self,
         spec: &ApplySpec,
         host: &Arc<dyn DataSyncHost>,
-        artifact: ChangeSetArtifact,
+        artifact: &ChangeSetArtifact,
         source: &EndpointSession,
         target: &EndpointSession,
         cancel: &CancelToken,

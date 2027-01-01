@@ -27,7 +27,7 @@
 //! 视为已消费**，UI 因此永远拿不到「重试一次也许能成」的假象。
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::shared::id::OrganizationId;
@@ -133,8 +133,12 @@ pub trait SyncPlanRepository: Send + Sync {
     /// 如实回答（桌面静态表同语义，只是键多了组织维度）。
     fn store_artifact(&self, scope: &OrganizationScope, artifact: ChangeSetArtifact);
 
-    /// 读取（不消费）ChangeSet 工件；miss / 越组织 → `None`。
-    fn load_artifact(&self, scope: &OrganizationScope, plan_id: &str) -> Option<ChangeSetArtifact>;
+    /// 共享不可变 ChangeSet（读取不消费）；miss / 越组织 → `None`。
+    fn load_artifact(
+        &self,
+        scope: &OrganizationScope,
+        plan_id: &str,
+    ) -> Option<Arc<ChangeSetArtifact>>;
 
     /// 安装已确认的选区（apply 受理后、派发前；重复安装覆盖旧值——
     /// 同一 plan 只有一次成功的 apply 受理，覆盖而不会发生）。
@@ -159,7 +163,7 @@ pub trait SyncPlanRepository: Send + Sync {
 /// 键是 **(组织, 计划 id)**，见模块头的「组织维度进键」。
 pub struct InMemorySyncPlanRepository {
     plans: Mutex<HashMap<PlanKey, StoredSyncPlan>>,
-    artifacts: Mutex<HashMap<PlanKey, ChangeSetArtifact>>,
+    artifacts: Mutex<HashMap<PlanKey, Arc<ChangeSetArtifact>>>,
     selections: Mutex<HashMap<PlanKey, StoredSyncSelection>>,
 }
 
@@ -316,11 +320,15 @@ impl SyncPlanRepository for InMemorySyncPlanRepository {
     fn store_artifact(&self, scope: &OrganizationScope, artifact: ChangeSetArtifact) {
         let key = plan_key(scope, &artifact.plan_id);
         if let Ok(mut artifacts) = self.artifacts.lock() {
-            artifacts.insert(key, artifact);
+            artifacts.insert(key, Arc::new(artifact));
         }
     }
 
-    fn load_artifact(&self, scope: &OrganizationScope, plan_id: &str) -> Option<ChangeSetArtifact> {
+    fn load_artifact(
+        &self,
+        scope: &OrganizationScope,
+        plan_id: &str,
+    ) -> Option<Arc<ChangeSetArtifact>> {
         let key = plan_key(scope, plan_id);
         self.artifacts
             .lock()

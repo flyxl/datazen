@@ -97,7 +97,7 @@ impl SyncArtifactStore for ServerSyncArtifacts {
     async fn load_artifact(
         &self,
         plan_id: &str,
-    ) -> Result<Option<ChangeSetArtifact>, DataSyncError> {
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError> {
         Ok(self.plans.load_artifact(&self.scope, plan_id))
     }
 
@@ -206,3 +206,6 @@ pub async fn server_execution_host(
         Arc::new(ServerFailureSink::new(runtime_state)),
     )))
 }
+
+#[cfg(test)]
+mod tests;

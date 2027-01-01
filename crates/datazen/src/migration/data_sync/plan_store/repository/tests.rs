@@ -529,3 +529,116 @@ fn endpoint_identity(connection_id: &str) -> EndpointIdentity {
         service_key: format!("service:{connection_id}"),
     }
 }
+
+/// The plan repository owns the immutable, typed artifact. Repeated reads
+/// must not materialize another row matrix, nor let another organization see it.
+#[test]
+fn artifact_reads_share_one_snapshot_without_cross_organization_or_selection_authority() {
+    use crate::migration::data_sync::job::artifact::{
+        artifact_digest, ChangeBlock, RelationIdentity,
+    };
+    use crate::migration::data_sync::Endpoint;
+    fn artifact(key: i64) -> ChangeSetArtifact {
+        let source = Endpoint::new("source", "source-db", None);
+        let target = Endpoint::new("target", "target-db", Some("scope".into()));
+        let blocks = vec![ChangeBlock {
+            relation: RelationIdentity {
+                database: "target-db".into(),
+                schema: Some("scope".into()),
+                table: "users".into(),
+            },
+            operation: ChangeOperation::Insert,
+            key: vec![Value::Integer(key)],
+            before: None,
+            after: Some(vec![
+                Some(Value::Integer(key)),
+                Some(Value::Bytes(vec![3; 4096])),
+            ]),
+            column_names: vec!["id".into(), "payload".into()],
+            pk_columns: vec!["id".into()],
+            changed_columns: vec![],
+            source_table: "source_users".into(),
+        }];
+        let digest = artifact_digest(&blocks, &source, &target);
+        ChangeSetArtifact {
+            plan_id: "same-plan".into(),
+            source,
+            target,
+            family: "fixture".into(),
+            mappings: vec![],
+            blocks,
+            table_meta: vec![],
+            structure_fingerprint: "immutable-structure".into(),
+            digest,
+            created_at: "2027-01-01T00:00:00Z".into(),
+        }
+    }
+    let store = InMemorySyncPlanRepository::new();
+    let owner = test_scope();
+    let other = other_scope();
+    let first_key = 9_007_199_254_740_993;
+    store.store_artifact(&owner, artifact(first_key));
+    let first = store.load_artifact(&owner, "same-plan").unwrap();
+    let repeat = store.load_artifact(&owner, "same-plan").unwrap();
+    assert!(Arc::ptr_eq(&first, &repeat));
+    assert!(std::ptr::eq(&first.blocks[0], &repeat.blocks[0]));
+    assert!(store.load_artifact(&owner, "unknown-plan").is_none());
+    assert!(store.load_artifact(&other, "same-plan").is_none());
+    store.store_artifact(&other, artifact(first_key + 1));
+    let foreign = store.load_artifact(&other, "same-plan").unwrap();
+    assert!(!Arc::ptr_eq(&first, &foreign));
+    assert_eq!(first.blocks[0].key, vec![Value::Integer(first_key)]);
+    assert_eq!(foreign.blocks[0].key, vec![Value::Integer(first_key + 1)]);
+
+    // An explicitly mutable independent copy cannot alter the stored digest
+    // or typed payload. Copying is no longer the normal read contract.
+    let mut private = Arc::clone(&first);
+    Arc::make_mut(&mut private).blocks[0].after = None;
+    assert_ne!(private.blocks[0].after, first.blocks[0].after);
+    assert!(Arc::ptr_eq(
+        &first,
+        &store.load_artifact(&owner, "same-plan").unwrap()
+    ));
+
+    // As with the old owned read, subsequent repository replacement does not
+    // rewrite a snapshot already loaded by a worker.
+    store.store_artifact(&owner, artifact(first_key + 2));
+    let latest = store.load_artifact(&owner, "same-plan").unwrap();
+    assert!(!Arc::ptr_eq(&latest, &first));
+    assert_ne!(latest.digest, first.digest);
+    assert_eq!(latest.blocks[0].key, vec![Value::Integer(first_key + 2)]);
+    assert!(Arc::ptr_eq(
+        &foreign,
+        &store.load_artifact(&other, "same-plan").unwrap()
+    ));
+
+    // A read authorizes no selection. The existing one-use, organization-
+    // scoped selection gate remains independent from artifact ownership.
+    assert!(store.take_selection(&owner, "same-plan").is_none());
+    store.install_selection(
+        &owner,
+        "same-plan",
+        StoredSyncSelection {
+            selection: SyncRunSelection {
+                revision: 7,
+                rows: vec![],
+                scopes: vec![],
+            },
+            options: SyncOptions::default(),
+        },
+    );
+    assert!(store.take_selection(&other, "same-plan").is_none());
+    assert_eq!(
+        store
+            .take_selection(&owner, "same-plan")
+            .unwrap()
+            .selection
+            .revision,
+        7
+    );
+    assert!(store.take_selection(&owner, "same-plan").is_none());
+    assert!(Arc::ptr_eq(
+        &latest,
+        &store.load_artifact(&owner, "same-plan").unwrap()
+    ));
+}

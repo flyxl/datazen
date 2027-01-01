@@ -102,11 +102,11 @@ pub trait DataSyncHost: Send + Sync {
         &self,
         artifact: ChangeSetArtifact,
     ) -> Result<ArtifactRepositoryGuard, DataSyncError>;
-    /// apply 加载工件并核验 plan 未过期。
+    /// apply 只读共享已冻结工件，由宿主核验 plan 未过期。
     async fn load_artifact(
         &self,
         plan_id: &str,
-    ) -> Result<Option<ChangeSetArtifact>, DataSyncError>;
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError>;
     /// apply 时用户最终确认的块子集（必须是 ChangeSet 的子集）。
     async fn selection(
         &self,

@@ -319,7 +319,7 @@ pub(super) fn selected_blocks<'a>(
 
 /// Keep the artifact and subset inside this one accepted job's execution.
 struct Artifact {
-    full: ChangeSetArtifact,
+    full: Arc<ChangeSetArtifact>,
     selected_indices: Vec<usize>,
 }
 
@@ -334,8 +334,11 @@ impl SyncArtifactStore for Artifact {
         ))
     }
 
-    async fn load_artifact(&self, plan: &str) -> Result<Option<ChangeSetArtifact>, DataSyncError> {
-        Ok((self.full.plan_id == plan).then(|| self.full.clone()))
+    async fn load_artifact(
+        &self,
+        plan: &str,
+    ) -> Result<Option<Arc<ChangeSetArtifact>>, DataSyncError> {
+        Ok((self.full.plan_id == plan).then(|| Arc::clone(&self.full)))
     }
 
     async fn selection(
@@ -453,7 +456,7 @@ async fn dispatch(
                 ctx.clone(),
                 Arc::new(Configs(Arc::clone(service))),
                 Arc::new(Artifact {
-                    full: request.artifact,
+                    full: Arc::new(request.artifact),
                     selected_indices: request.selected_indices,
                 }),
                 Arc::new(SyncAdapterRegistry::new()),
