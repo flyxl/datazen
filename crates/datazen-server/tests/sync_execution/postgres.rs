@@ -293,3 +293,189 @@ async fn real_postgres_service_prepares_reviews_applies_and_replays_only_exact_s
     assert_eq!(pg.sql(PgFixture::SOURCE, query), source_before);
     assert_eq!(pg.sql(PgFixture::TARGET, query), target_expected);
 }
+
+#[tokio::test]
+#[ignore = "requires a fresh disposable loopback PostgreSQL marker fixture"]
+async fn real_postgres_inspection_keeps_automatic_unmapped_and_explicit_mapping_contracts() {
+    use datazen::migration::data_sync::{
+        filter::{SyncFilterLogic, SyncSourceFilter},
+        model::ColumnMapping,
+        TableMapping, TableMappingStatus,
+    };
+    use datazen_driver_api::filters::{FilterCondition, FilterOperator};
+    use datazen_driver_api::Value;
+
+    let pg = PgFixture::guarded();
+    for database in [PgFixture::SOURCE, PgFixture::TARGET] {
+        pg.sql(
+            database,
+            "CREATE TABLE public.users(id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+             INSERT INTO public.users VALUES (9007199254740993,'unchanged');
+             CREATE SCHEMA decoy;
+             CREATE TABLE decoy.hidden(id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+             INSERT INTO decoy.hidden VALUES (9007199254740994,'other namespace')",
+        );
+    }
+    pg.sql(
+        PgFixture::SOURCE,
+        "CREATE TABLE public.legacy(id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO public.legacy VALUES (9007199254740995,'source');
+         CREATE TABLE public.drift(id BIGINT PRIMARY KEY, payload TEXT NOT NULL);
+         INSERT INTO public.drift VALUES (1,'source drift')",
+    );
+    pg.sql(
+        PgFixture::TARGET,
+        "CREATE TABLE public.modern(id BIGINT PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO public.modern VALUES (9007199254740996,'target');
+         CREATE TABLE public.drift(id BIGINT PRIMARY KEY, payload BIGINT NOT NULL);
+         INSERT INTO public.drift VALUES (1,42)",
+    );
+
+    let directory =
+        FixtureDir(std::env::temp_dir().join(format!("dz-real-inspect-{}", uuid::Uuid::new_v4())));
+    let registry = Arc::new(
+        datazen::execution::runtime::driver_registry::DriverRegistry::with_factories(
+            datazen_driver_postgres::factories(),
+        )
+        .expect("admit actual PostgreSQL factory"),
+    );
+    let fixture = execution_fixture_with(
+        directory.0.clone(),
+        registry,
+        vec![
+            pg.config("real source", PgFixture::SOURCE, true),
+            pg.config("real target", PgFixture::TARGET, false),
+        ],
+    )
+    .await;
+    let source = fixture
+        .open_session_at(
+            &fixture.source_connection_id,
+            PgFixture::SOURCE,
+            Some("public"),
+        )
+        .await;
+    let target = fixture
+        .open_session_at(
+            &fixture.target_connection_id,
+            PgFixture::TARGET,
+            Some("public"),
+        )
+        .await;
+    let mut request = inspect_request(&source, &target);
+    request.source_database = Some(PgFixture::SOURCE.into());
+    request.target_database = Some(PgFixture::TARGET.into());
+    request.source_schema = Some("public".into());
+    request.target_schema = Some("public".into());
+
+    let automatic = fixture
+        .execution
+        .inspect(&fixture.ctx, &request)
+        .await
+        .unwrap();
+    for (left, right, status) in [
+        ("users", "users", TableMappingStatus::Matched),
+        ("legacy", "", TableMappingStatus::UnmappedSource),
+        ("", "modern", TableMappingStatus::UnmappedTarget),
+        ("drift", "drift", TableMappingStatus::Incompatible),
+    ] {
+        assert!(automatic.iter().any(|row| {
+            row.source_table == left && row.target_table == right && row.status == status
+        }));
+    }
+    assert!(!automatic
+        .iter()
+        .any(|row| { row.source_table == "hidden" || row.target_table == "hidden" }));
+
+    let mut rename = TableMapping::mapped("legacy", "modern");
+    rename.matching_columns.push(ColumnMapping {
+        source_column: "id".into(),
+        target_column: "id".into(),
+    });
+    let filter = SyncSourceFilter::new(
+        vec![FilterCondition {
+            column: "id".into(),
+            operator: FilterOperator::Gte,
+            value: Value::Integer(9007199254740995),
+            connector: None,
+        }],
+        SyncFilterLogic::And,
+    )
+    .unwrap();
+    rename.source_filter = Some(filter.clone());
+    let mut disabled = TableMapping::mapped("users", "users");
+    disabled.enabled = false;
+    request.tables = Some(vec![
+        disabled,
+        rename,
+        TableMapping::mapped("drift", "drift"),
+        TableMapping::mapped("missing", "users"),
+    ]);
+    let explicit = fixture
+        .execution
+        .inspect(&fixture.ctx, &request)
+        .await
+        .unwrap();
+    assert_eq!(
+        explicit
+            .iter()
+            .map(|row| (
+                row.source_table.as_str(),
+                row.target_table.as_str(),
+                row.status
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("users", "users", TableMappingStatus::Disabled),
+            ("legacy", "modern", TableMappingStatus::Matched),
+            ("drift", "drift", TableMappingStatus::Incompatible),
+            ("missing", "users", TableMappingStatus::Incompatible),
+        ]
+    );
+    assert_eq!(explicit[1].source_filter.as_ref(), Some(&filter));
+    assert_eq!(explicit[1].columns, ["id", "name"]);
+    assert_eq!(explicit[1].primary_keys, ["id"]);
+    assert_eq!(
+        explicit[3].incompatible_reason.as_deref(),
+        Some("source table 'missing' not found")
+    );
+
+    for database in [PgFixture::SOURCE, PgFixture::TARGET] {
+        assert_eq!(
+            pg.sql(database, "SELECT id || '|' || name FROM public.users"),
+            "9007199254740993|unchanged"
+        );
+        assert_eq!(
+            pg.sql(database, "SELECT id || '|' || name FROM decoy.hidden"),
+            "9007199254740994|other namespace"
+        );
+    }
+    assert_eq!(
+        pg.sql(
+            PgFixture::SOURCE,
+            "SELECT id || '|' || name FROM public.legacy"
+        ),
+        "9007199254740995|source"
+    );
+    assert_eq!(
+        pg.sql(
+            PgFixture::TARGET,
+            "SELECT id || '|' || name FROM public.modern"
+        ),
+        "9007199254740996|target"
+    );
+    assert_eq!(
+        pg.sql(
+            PgFixture::SOURCE,
+            "SELECT id || '|' || payload FROM public.drift"
+        ),
+        "1|source drift"
+    );
+    assert_eq!(
+        pg.sql(
+            PgFixture::TARGET,
+            "SELECT id || '|' || payload FROM public.drift"
+        ),
+        "1|42"
+    );
+}
