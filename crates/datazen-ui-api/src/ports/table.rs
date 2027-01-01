@@ -60,20 +60,27 @@ pub trait TablePort {
     ) {
     }
 
-    /// One page of a table from the desktop use case.
+    /// A legacy synchronous table read. Hosts that only accept jobs decline it.
     fn read_table_page(
         &mut self,
-        table: &str,
-        page: u32,
-        page_size: u32,
-        sort: Option<&ColumnSort>,
-        filter: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String>;
+        _table: &str,
+        _page: u32,
+        _page_size: u32,
+        _sort: Option<&ColumnSort>,
+        _filter: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
 
-    /// Apply one batch of cell edits through the desktop use case and report
-    /// how many landed. One edit is (row, column name, new value).
-    fn commit_cells(&mut self, table: &str, edits: &[(u32, String, String)])
-        -> Result<u32, String>;
+    /// A legacy synchronous write. Hosts that only accept jobs decline it.
+    /// One edit is (row, column name, new value).
+    fn commit_cells(
+        &mut self,
+        _table: &str,
+        _edits: &[(u32, String, String)],
+    ) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
 
     fn read_native_binary_cell_file(&self, _path: &std::path::Path) -> Result<Vec<u8>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())

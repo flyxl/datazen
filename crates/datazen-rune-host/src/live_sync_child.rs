@@ -24,8 +24,7 @@ use datazen_ui_api::native_transfer::{
     TransferEndpoint, TransferSide,
 };
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
-    Setting, TablePage, DESKTOP_NOT_IMPLEMENTED,
+    AdapterDelivery, AdapterJob, ConnectionProfile, DesktopAdapter, Setting, DESKTOP_NOT_IMPLEMENTED,
 };
 use schema_deploy::ReviewSlot;
 use std::path::PathBuf;
@@ -376,22 +375,7 @@ impl datazen_ui_api::ports::PreferencesPort for Port {
     }
 }
 
-impl datazen_ui_api::ports::TablePort for Port {
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-}
+impl datazen_ui_api::ports::TablePort for Port {}
 
 impl datazen_ui_api::ports::TransferPort for Port {
     fn migration_limitations_dismissed(&self, tool: MigrationOperation) -> bool {

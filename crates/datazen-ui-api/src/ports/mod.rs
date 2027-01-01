@@ -95,8 +95,9 @@ pub trait DesktopAdapter:
 }
 
 /// Use the default behavior for optional capabilities on restricted adapters.
-/// List only optional ports implemented explicitly. ConnectionPort and TablePort
-/// always require concrete implementations, even in a test or preview.
+/// List only optional ports implemented explicitly. Provide the ConnectionPort
+/// and TablePort implementations separately; the default table methods decline
+/// legacy synchronous operations rather than reporting a successful read or write.
 #[macro_export]
 macro_rules! default_desktop_ports {
     ($adapter:ty $(, except $($provided:ident),+ $(,)?)?) => {

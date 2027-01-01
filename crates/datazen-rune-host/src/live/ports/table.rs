@@ -72,23 +72,6 @@ impl datazen_ui_api::ports::TablePort for LiveAdapter {
         self.time_display.retire(request);
     }
 
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&datazen_ui_api::ColumnSort>,
-        _: Option<&datazen_ui_api::ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        // N4 wires the read through the session; until then the fixed
-        // error keeps the port's fallback honest.
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
     fn supports_native_cell_preview(&self) -> bool {
         true
     }

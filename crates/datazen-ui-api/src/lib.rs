@@ -1547,8 +1547,8 @@ pub struct RowEdit {
     pub binary_changes: Vec<BinaryCellEdit>,
 }
 
-/// The stand-in adapter while no desktop use case is wired: every method
-/// answers the same fixed error.
+/// Adapter for a shell with no real host. Unsupported synchronous operations
+/// return the fixed refusal instead of providing sample data.
 pub struct UnimplementedAdapter;
 
 crate::default_desktop_ports!(UnimplementedAdapter);
@@ -1559,26 +1559,7 @@ impl crate::ports::ConnectionPort for UnimplementedAdapter {
     }
 }
 
-impl crate::ports::TablePort for UnimplementedAdapter {
-    fn read_table_page(
-        &mut self,
-        _table: &str,
-        _page: u32,
-        _page_size: u32,
-        _sort: Option<&ColumnSort>,
-        _filter: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(
-        &mut self,
-        _table: &str,
-        _edits: &[(u32, String, String)],
-    ) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-}
+impl crate::ports::TablePort for UnimplementedAdapter {}
 
 impl DesktopAdapter for UnimplementedAdapter {}
 
