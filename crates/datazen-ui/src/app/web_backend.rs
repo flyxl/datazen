@@ -514,23 +514,13 @@ impl DesktopAdapter for WebAdapter {
         match job {
             AdapterJob::OpenConnection { generation, id } => {
                 self.mailbox.latest_open.set(Some(generation));
-                let profile = self.connections.iter().find(|profile| profile.id == id);
-                let Some(profile) = profile.filter(|profile| !profile.uses_kv_workbench()) else {
-                    self.mailbox.push(AdapterDelivery::ConnectionOpened {
-                        generation,
-                        id,
-                        catalog: Err("Rune Web currently opens SQL connections.".into()),
-                    });
-                    return true;
-                };
-                let engine = profile.engine.clone();
                 let mailbox = self.mailbox.clone();
                 self.enqueue("openConnection", id.clone(), move |result| {
                     if mailbox.latest_open.get() != Some(generation) {
                         return None;
                     }
                     let catalog = result.and_then(reply_text).and_then(|reply| {
-                        TableSession::parse(&reply, id.clone(), generation, engine)
+                        TableSession::parse(&reply, id.clone(), generation)
                     });
                     Some(match catalog {
                         Ok((tables, catalog, unloaded_databases)) => {

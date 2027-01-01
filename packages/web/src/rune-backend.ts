@@ -446,6 +446,16 @@ export function createRuneDispatch(
         );
         if (!profile)
           throw new Error('The selected connection is unavailable. Refresh the connection list.');
+        // A saved driver name is not a capability. Use only actual linked
+        // metadata from this authorized fresh profile response. Older servers
+        // that omit it cannot confirm the SQL workspace contract.
+        if (
+          profile.driverCategory !== 'sql' ||
+          typeof profile.driverId !== 'string' ||
+          profile.driverId.length === 0
+        ) {
+          throw new Error('Rune Web requires a server-confirmed linked SQL driver.');
+        }
         const databases = await readDatabaseNames(client, profile);
         const session = await openLease(profile, profile.initialNamespace);
         const defaultDatabase = databaseOf(session);
@@ -478,6 +488,8 @@ export function createRuneDispatch(
         if (previous) await closeWorkspace(previous);
         return JSON.stringify({
           dbSessionId: active.scope,
+          // The fresh profile's revision was checked by the opening lease.
+          driverId: profile.driverId,
           defaultDatabase,
           databases,
           catalogs,

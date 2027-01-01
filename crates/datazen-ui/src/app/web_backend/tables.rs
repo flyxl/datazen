@@ -18,6 +18,7 @@ const STALE: &str = "The selected table connection changed. Reopen the table.";
 #[serde(rename_all = "camelCase")]
 struct ConnectionReply {
     db_session_id: String,
+    driver_id: String,
     default_database: Option<String>,
     databases: Vec<String>,
     catalogs: Vec<DatabaseReply>,
@@ -56,10 +57,9 @@ impl TableSession {
         source: &str,
         connection: String,
         generation: u32,
-        driver_type: String,
     ) -> Result<(Self, Catalog, Vec<String>), String> {
         let reply: ConnectionReply = serde_json::from_str(source).map_err(|_| INVALID_CATALOG)?;
-        if reply.db_session_id.is_empty() {
+        if reply.db_session_id.is_empty() || reply.driver_id.is_empty() {
             return Err(INVALID_CATALOG.into());
         }
         let mut tables = Self {
@@ -67,7 +67,7 @@ impl TableSession {
             generation,
             db_session_id: reply.db_session_id,
             default_database: reply.default_database,
-            driver_type,
+            driver_type: reply.driver_id,
             relations: Vec::new(),
         };
         let mut catalog = Catalog {
@@ -394,6 +394,7 @@ mod tests {
         let (lease, catalog, unloaded) = TableSession::parse(
             &json!({
                 "dbSessionId": "session-42",
+                "driverId": "linked-sql-fixture",
                 "defaultDatabase": "d",
                 "databases": ["d"],
                 "catalogs": [{"database":"d", "schemas":["a.b", "public"], "relations":[
@@ -405,7 +406,6 @@ mod tests {
             .to_string(),
             "connection-17".into(),
             51,
-            "sql".into(),
         )
         .expect("valid catalog");
         assert_eq!(catalog.databases[0].schemas[1].views, ["t.with.dot"]);
@@ -443,6 +443,7 @@ mod tests {
         .expect("valid request");
         assert_eq!(request["context"]["schema"], "a.b");
         assert_eq!(request["context"]["dbSessionId"], "session-42");
+        assert_eq!(request["context"]["driverType"], "linked-sql-fixture");
         assert_eq!(request["context"]["table"], "t.with.dot");
         assert_eq!(request["filters"][0]["value"], i64::MAX);
         assert_eq!(request["sorts"][0]["descending"], true);
@@ -463,12 +464,21 @@ mod tests {
     }
 
     #[test]
+    fn catalog_wire_rejects_missing_or_empty_linked_driver_identity() {
+        for reply in [
+            r#"{"dbSessionId":"lease","defaultDatabase":"a","databases":["a"],"catalogs":[]}"#,
+            r#"{"dbSessionId":"lease","driverId":"","defaultDatabase":"a","databases":["a"],"catalogs":[]}"#,
+        ] {
+            assert!(TableSession::parse(reply, "connection".into(), 7).is_err());
+        }
+    }
+
+    #[test]
     fn catalog_wire_reply_preserves_coverage_session_and_exact_relation() {
         let (mut lease, opened, unloaded) = TableSession::parse(
-            r#"{"dbSessionId":"lease","defaultDatabase":"a","databases":["a","b"],"catalogs":[]}"#,
+            r#"{"dbSessionId":"lease","driverId":"actual-sql","defaultDatabase":"a","databases":["a","b"],"catalogs":[]}"#,
             "connection".into(),
             7,
-            "sql".into(),
         )
         .unwrap();
         assert_eq!(opened.databases[1].name, "b");

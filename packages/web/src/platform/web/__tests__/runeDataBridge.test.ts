@@ -7,6 +7,7 @@ const namespace = { database: 'main', schema: null, catalog: null, path: [] };
 const profile = {
   connectionId: 'profile-a',
   driverId: 'sqlite',
+  driverCategory: 'sql',
   name: 'Fixture',
   enabled: true,
   configRevision: '22',
@@ -49,6 +50,7 @@ function setup(
     | 'delayOpen'
     | 'wrongDatabase'
     | 'wrongOwner',
+  currentProfile: () => Record<string, unknown> = () => profile,
 ) {
   let cancelled = false;
   let admit = () => {};
@@ -68,7 +70,7 @@ function setup(
       expect(new Headers(init?.headers).get('x-dz-csrf-token')).toBe('csrf-fixture');
     }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    if (path === '/connections') return Response.json([profile]);
+    if (path === '/connections') return Response.json([currentProfile()]);
     if (path === '/submission-tokens') {
       if (body.operation === 'cancelExecution') cancelledHandles.push(body.handle);
       return Response.json({ idempotencyKey: 'issued-token' });
@@ -236,6 +238,33 @@ describe('Rune Web data adapter', () => {
     expect(fetcher.mock.calls).toHaveLength(before);
     await dispatch('closeSession', '');
     await expect(dispatch('readTable', wireRead)).rejects.toThrow('Open a connection');
+  });
+
+  it.each([undefined, null, 'keyvalue', 'document', 'unknown'])(
+    'uses no driver/session call when linked category is not SQL (%s)',
+    async (driverCategory) => {
+      const { dispatch, fetcher, commands, opens } = setup(undefined, () => ({
+        ...profile,
+        driverCategory,
+      }));
+      await expect(dispatch('openConnection', 'profile-a')).rejects.toThrow(
+        'server-confirmed linked SQL driver',
+      );
+      expect(fetcher.mock.calls).toHaveLength(1);
+      expect(commands).toEqual([]);
+      expect(opens).toEqual([]);
+    },
+  );
+
+  it('returns the exact fresh linked driver identity rather than the displayed snapshot', async () => {
+    let current = { ...profile };
+    const { dispatch } = setup(undefined, () => current);
+    expect(await dispatch('listConnections', undefined)).toEqual([
+      { id: 'profile-a', name: 'Fixture', engine: 'sqlite', host: null },
+    ]);
+    current = { ...current, driverId: 'other-linked-sql' };
+    const opened = JSON.parse(String(await dispatch('openConnection', 'profile-a')));
+    expect(opened.driverId).toBe('other-linked-sql');
   });
 
   it('closes a newly opened session that did not match the catalog revision', async () => {
