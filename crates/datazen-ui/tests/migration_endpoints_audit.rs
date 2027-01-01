@@ -58,7 +58,6 @@ fn seeded() -> Probe {
     p.vm.target.databases = vec!["db_t1".into()];
     p.vm.source.database = "db_s1".into();
     p.vm.target.database = "db_t1".into();
-    p.vm.compare_label = "Compare".into();
     p
 }
 
@@ -86,10 +85,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
             st.vm.target.database = v;
             st.vm.open = None;
         })
-        .on_swap(|st: &mut Probe| {
-            std::mem::swap(&mut st.vm.source.connection_id, &mut st.vm.target.connection_id);
-        })
-        .on_refresh(|_st: &mut Probe| {})
         .on_toggle(|st: &mut Probe, slot: SelectSlot| {
             st.vm.open = if st.vm.open == Some(slot) {
                 None
@@ -174,7 +169,10 @@ fn connection_triggers_display_the_resolved_label_not_the_raw_id() {
 fn the_chosen_connection_is_marked_selected_in_the_open_listbox() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
     rt.frame(0.0);
-    click(&mut rt, &format!("{PREFIX}-source-connection-field-trigger"));
+    click(
+        &mut rt,
+        &format!("{PREFIX}-source-connection-field-trigger"),
+    );
     assert!(has_key(&rt, "option0"), "source listbox opened");
 
     let rows: Vec<_> = rt
@@ -195,8 +193,14 @@ fn the_chosen_connection_is_marked_selected_in_the_open_listbox() {
 fn picking_an_option_closes_the_listbox_like_react() {
     let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
     rt.frame(0.0);
-    click(&mut rt, &format!("{PREFIX}-source-connection-field-trigger"));
-    assert!(has_key(&rt, "option1"), "the listbox is open before the choice");
+    click(
+        &mut rt,
+        &format!("{PREFIX}-source-connection-field-trigger"),
+    );
+    assert!(
+        has_key(&rt, "option1"),
+        "the listbox is open before the choice"
+    );
 
     click(&mut rt, "option1");
     assert_eq!(rt.state.source_changes, vec!["src-2".to_owned()]);
@@ -236,14 +240,12 @@ fn long_labels_and_all_blocks_stay_inside_both_windows_in_both_themes() {
             p.vm.source.session_error = Some("source session refused".to_owned());
             p.vm.target.session_error = Some("target session refused".to_owned());
             p.vm.target.read_only_hint = true;
-            p.vm.compare_label = "Compare schemas now".to_owned();
             let mut rt = Runtime::new(p, view, (w, h), env());
             rt.frame(0.0);
-            assert_in_window(&rt, w, h, &format!("bar {w}x{h} dark={dark}"));
+            assert_in_window(&rt, w, h, &format!("grid all blocks {w}x{h} dark={dark}"));
 
             let mut p = seeded();
             p.dark = dark;
-            p.vm.layout = datazen_ui::components::migration::migration_endpoints_bar::EndpointsLayout::Grid;
             p.vm.footer_note = Some("A note beneath the endpoints grid".to_owned());
             p.vm.target.read_only_hint = true;
             let mut rt = Runtime::new(p, view, (w, h), env());
@@ -253,21 +255,32 @@ fn long_labels_and_all_blocks_stay_inside_both_windows_in_both_themes() {
     }
 }
 
-/// The swap button composes two opposing arrows and the compare button carries
-/// the documented glyph keys. Check the keys exist and stay unique.
+/// The actual grid keeps the same keyed interactive controls in both themes.
 #[test]
-fn swap_and_compare_glyph_keys_are_present_and_unique() {
-    let mut rt = Runtime::new(seeded(), view, (960.0, 640.0), env());
-    rt.frame(0.0);
-    assert!(has_key(&rt, &format!("{PREFIX}-swap")));
-    assert!(has_key(&rt, &format!("{PREFIX}-compare-icon")));
-    assert_eq!(element(&rt, &format!("{PREFIX}-swap")).role, "button");
-    assert_eq!(element(&rt, &format!("{PREFIX}-compare")).role, "button");
-
-    let mut p = seeded();
-    p.vm.busy = true;
-    let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
-    rt.frame(0.0);
-    assert!(has_key(&rt, &format!("{PREFIX}-compare-spinner")));
-    assert!(!has_key(&rt, &format!("{PREFIX}-compare-icon")));
+fn actual_grid_controls_are_present_and_unique_without_legacy_actions() {
+    for dark in [false, true] {
+        let mut p = seeded();
+        p.dark = dark;
+        let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
+        rt.frame(0.0);
+        assert!(!has_key(&rt, &format!("{PREFIX}-swap")));
+        assert!(!has_key(&rt, &format!("{PREFIX}-compare")));
+        let elements = rt.elements();
+        for part in [
+            "source-connection-field-trigger",
+            "target-connection-field-trigger",
+            "source-database-field-trigger",
+            "target-database-field-trigger",
+        ] {
+            let key = format!("{PREFIX}-{part}");
+            assert_eq!(
+                elements
+                    .iter()
+                    .filter(|e| e.key.as_deref() == Some(key.as_str()))
+                    .count(),
+                1
+            );
+            assert_eq!(element(&rt, &key).role, "combobox");
+        }
+    }
 }

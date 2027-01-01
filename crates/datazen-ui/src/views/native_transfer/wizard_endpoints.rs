@@ -4,7 +4,7 @@ use rune::{col, text, El};
 
 use crate::{
     components::migration::migration_endpoints_bar::{
-        EndpointOption, EndpointVm, EndpointsBarVm, EndpointsLayout, MigrationEndpointsBar,
+        EndpointOption, EndpointVm, EndpointsBarVm, MigrationEndpointsBar,
     },
     i18n::t,
     native_transfer_state::NativeTool,
@@ -110,7 +110,6 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
     };
     let (bar, overlays) = MigrationEndpointsBar::new(EndpointsBarVm {
         test_id_prefix: prefix.to_owned(),
-        layout: EndpointsLayout::Grid,
         source: endpoint(TransferSide::Source),
         target: endpoint(TransferSide::Target),
         open: transfer.endpoint_picker,

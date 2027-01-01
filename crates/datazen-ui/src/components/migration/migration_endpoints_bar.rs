@@ -1,76 +1,19 @@
-//! Source/target endpoint bar for the P5 migration tools, ported 1:1 from
-//! `packages/frontend/src/components/migration/MigrationEndpointsBar.tsx`.
+//! Controlled endpoint grid shared by Data Sync, Data Transfer and Schema Diff.
 //!
-//! A pure, controlled endpoint selector: source column, optional swap button,
-//! target column, optional compare/refresh button. Values and actions all come
-//! from the host via an [`EndpointsBarVm`] snapshot plus callbacks over `S`.
-//! No production consumer yet, so reusable items carry per-item `#[allow(dead_code)]`.
+//! All three React wizards use the grid layout without swap or compare controls.
+//! Rune follows that layout: a source field, an optional target field, and a
+//! note below the grid. On narrow windows the columns stack vertically.
 //!
-//! # Key convention
-//!
-//! React `data-testid` becomes the element key. With prefix `data-sync`: root
-//! `data-sync`; columns `data-sync-source` / `-target`; labels `-source-label`;
-//! selects `data-sync-source-connection-field-trigger` (kit derives `-trigger`,
-//! `-content`, `-scrim` from the logical `-field` key); wrappers `-source-database`,
-//! `-source-schema`, with `-field-trigger` selects inside; conditional blocks
-//! `-target-read-only-hint` and `-source-session-error`; buttons `-swap` and
-//! `-compare` (leading `-compare-icon` / busy `-compare-spinner`).
-//!
-//! # Documented deviations from React
-//!
-//! - **Icons** (`crate::icons` is the only glyph source; not edited): no
-//!   `ArrowLeftRight` exists, so swap composes the opposing `ICON_ARROW_DOWN` +
-//!   `ICON_ARROW_UP`; `RefreshCcw` is represented by `ICON_REFRESH` (`refresh-cw`).
-//!   Neither is a visual 1:1.
-//! - **Disabled options** use the kit menu for the popup so unavailable choices
-//!   stay visible and are skipped during keyboard navigation.
-//! - **Open state** lives in [`EndpointsBarVm::open`] (one slot), routed to `S`
-//!   through `on_toggle` / `on_close`; React's `Select` owns it internally.
-//! - **`actionNote` / `footerNote`** are React nodes; here plain wrapped strings.
-//! - Rune has no `data-*` API, so React `data-testid` values are the keys above.
+//! React's test ids become Rune keys. The host owns the open select slot,
+//! endpoint values and callbacks; disabled choices remain visible but are
+//! skipped during keyboard navigation.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::{native_transfer::TransferSide, ActionNote, SUPPORTED_CLASS};
 
-use crate::icons::{ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_REFRESH};
 use crate::ui::select::{empty_choices, Select};
-use crate::ui::spinner::{Spinner, SpinnerSize};
-
-/// React `MigrationI18nPrefix` ('sync' | 'schemaDiff' | 'transfer').
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MigrationI18nPrefix {
-    #[default]
-    Sync,
-    SchemaDiff,
-    Transfer,
-}
-
-/// React `layout` prop: top bar vs. Transfer wizard card.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EndpointsLayout {
-    #[default]
-    Bar,
-    Grid,
-}
-
-/// React's `resolveDefaultPrefix`: explicit prefix wins, then the test id.
-pub fn resolve_prefix(
-    test_id_prefix: &str,
-    explicit: Option<MigrationI18nPrefix>,
-) -> MigrationI18nPrefix {
-    if let Some(prefix) = explicit {
-        return prefix;
-    }
-    if test_id_prefix.starts_with("schema-diff") {
-        MigrationI18nPrefix::SchemaDiff
-    } else if test_id_prefix.starts_with("data-transfer") {
-        MigrationI18nPrefix::Transfer
-    } else {
-        MigrationI18nPrefix::Sync
-    }
-}
 
 /// One `{ value, label, disabled }` React `MigrationSelectOption`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,138 +64,17 @@ pub struct EndpointVm {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// The whole controlled bar. Fields mirror `MigrationEndpointsBarProps`; every
-    /// optional string is an i18n-key override resolved by [`resolve_keys`].
+    /// The controlled grid used by all three migration wizards.
     #[derive(Clone, Debug)]
     pub struct EndpointsBarVm {
         pub test_id_prefix: String = "data-sync".to_owned(),
-        pub i18n_prefix: Option<MigrationI18nPrefix>,
-        pub layout: EndpointsLayout = EndpointsLayout::Bar,
         pub source: EndpointVm = EndpointVm::default(),
         pub target: EndpointVm = EndpointVm::default(),
-        pub busy: bool,
-        pub compare_disabled: bool,
         pub include_empty_connection_option: bool,
         pub hide_database_until_connected: bool,
-        /// `None` follows the layout (`bar` shows both, `grid` shows neither).
-        pub show_swap: Option<bool>,
-        pub show_compare: Option<bool>,
-        pub compare_label: String,
         pub action_note: Option<ActionNote>,
         pub footer_note: Option<String>,
         pub open: Option<SelectSlot>,
-        pub source_label_key: Option<String>,
-        pub target_label_key: Option<String>,
-        pub source_placeholder_key: Option<String>,
-        pub target_placeholder_key: Option<String>,
-        pub database_label_key: Option<String>,
-        pub select_database_placeholder_key: Option<String>,
-        pub schema_label_key: Option<String>,
-        pub select_schema_placeholder_key: Option<String>,
-        pub swap_tooltip_key: Option<String>,
-        pub read_only_hint_key: Option<String>,
-        pub empty_connection_label_key: Option<String>,
-    }
-}
-
-/// The exact i18n keys React resolves, exposed for parity tests.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResolvedKeys {
-    pub i18n_prefix: MigrationI18nPrefix,
-    pub source_label: String,
-    pub target_label: String,
-    pub source_placeholder: String,
-    pub target_placeholder: String,
-    pub database_label: String,
-    pub select_database_placeholder: String,
-    pub schema_label: String,
-    pub select_schema_placeholder: String,
-    pub swap_tooltip: String,
-    pub read_only_hint: String,
-    pub empty_connection_label: String,
-}
-
-/// Resolve the React `resolved*Key` chain, in the same order as the source.
-pub fn resolve_keys(vm: &EndpointsBarVm) -> ResolvedKeys {
-    let prefix = resolve_prefix(&vm.test_id_prefix, vm.i18n_prefix);
-    let transfer = prefix == MigrationI18nPrefix::Transfer;
-    let empty = vm
-        .empty_connection_label_key
-        .as_deref()
-        .unwrap_or("common.selectConnection");
-    ResolvedKeys {
-        i18n_prefix: prefix,
-        source_label: vm
-            .source_label_key
-            .as_deref()
-            .unwrap_or(if transfer {
-                "transfer.source"
-            } else {
-                "sync.source"
-            })
-            .to_owned(),
-        target_label: vm
-            .target_label_key
-            .as_deref()
-            .unwrap_or(if transfer {
-                "transfer.target"
-            } else {
-                "sync.target"
-            })
-            .to_owned(),
-        source_placeholder: vm
-            .source_placeholder_key
-            .as_deref()
-            .unwrap_or({
-                if vm.include_empty_connection_option {
-                    empty
-                } else {
-                    "sync.selectSource"
-                }
-            })
-            .to_owned(),
-        target_placeholder: vm
-            .target_placeholder_key
-            .as_deref()
-            .unwrap_or({
-                if vm.include_empty_connection_option {
-                    empty
-                } else {
-                    "sync.selectTarget"
-                }
-            })
-            .to_owned(),
-        database_label: vm
-            .database_label_key
-            .as_deref()
-            .unwrap_or("common.database")
-            .to_owned(),
-        select_database_placeholder: vm
-            .select_database_placeholder_key
-            .as_deref()
-            .unwrap_or("common.selectDatabase")
-            .to_owned(),
-        schema_label: vm
-            .schema_label_key
-            .as_deref()
-            .unwrap_or("sync.schema")
-            .to_owned(),
-        select_schema_placeholder: vm
-            .select_schema_placeholder_key
-            .as_deref()
-            .unwrap_or("sync.selectSchema")
-            .to_owned(),
-        swap_tooltip: vm
-            .swap_tooltip_key
-            .as_deref()
-            .unwrap_or("sync.swapEndpoints")
-            .to_owned(),
-        read_only_hint: vm
-            .read_only_hint_key
-            .as_deref()
-            .unwrap_or("transfer.readOnlyHint")
-            .to_owned(),
-        empty_connection_label: empty.to_owned(),
     }
 }
 
@@ -289,10 +111,6 @@ crate::ui::callback_group! {
         on_target_database_change(&mut S, String);
         on_source_schema_change(&mut S, String);
         on_target_schema_change(&mut S, String);
-        /// React `onSwap`.
-        on_swap(&mut S);
-        /// React `onCompare` — the refresh/compare primary action.
-        on_refresh(&mut S);
         /// Route a select's open/close to host state. Without it the selects build
         /// but never open (a documented base-only limitation).
         on_toggle(&mut S, SelectSlot);
@@ -322,91 +140,55 @@ impl<S: 'static> MigrationEndpointsBar<S> {
 
     pub fn build_inner(self, dark: bool) -> (El, Vec<El>) {
         let k: &'static Kit = crate::ui::kit::kit(dark);
-        let keys = resolve_keys(&self.vm);
         let prefix = self.vm.test_id_prefix.clone();
-        let is_grid = self.vm.layout == EndpointsLayout::Grid;
-        let show_swap = self.vm.show_swap.unwrap_or(!is_grid);
-        let show_compare = self.vm.show_compare.unwrap_or(!is_grid);
         let mut layer = Vec::new();
 
-        let mut endpoint =
-            |side| build_endpoint(k, &self.vm, &keys, side, &self.callbacks, &mut layer);
+        let mut endpoint = |side| build_endpoint(k, &self.vm, side, &self.callbacks, &mut layer);
         let source = endpoint(TransferSide::Source);
         let target = (!self.source_only).then(|| endpoint(TransferSide::Target));
 
-        let root = if is_grid {
-            let (grid, source, target) = if self.stack_grid {
-                (
-                    col(),
-                    source.w_full().grow(0.0),
-                    target.map(|target| target.w_full().grow(0.0)),
-                )
-            } else {
-                (row(), source.w(0.0), target.map(|target| target.w(0.0)))
-            };
-            let grid = grid
-                .key(format!("{prefix}-grid"))
-                .w_full()
-                .items_start()
-                .gap(24.0)
-                .min_w(0.0)
-                .child(source)
-                .children(target);
-            let note_gap = if self.vm.action_note.is_some() && self.vm.footer_note.is_none() {
-                8.0
-            } else {
-                24.0
-            };
-            let mut card = col()
-                .key(prefix.clone())
-                .min_w(0.0)
-                .gap(note_gap)
-                .outlined(k, 12.0)
-                .border_layout()
-                .fill(crate::ui::theme::colors(dark).surface_alt)
-                .px(24.0)
-                .py(24.0)
-                .child(grid);
-            if let Some(note) = self.vm.footer_note.as_deref() {
-                card = card.child(
-                    typography::secondary(k, note.to_owned())
-                        .key(format!("{prefix}-footer-note"))
-                        .wrap(),
-                );
-            } else if let Some(note) = self.vm.action_note.as_ref() {
-                card = card.child(build_action_note(note, dark));
-            }
-            card
+        let (grid, source, target) = if self.stack_grid {
+            (
+                col(),
+                source.w_full().grow(0.0),
+                target.map(|target| target.w_full().grow(0.0)),
+            )
         } else {
-            let mut bar = crate::ui::layout::control_group(prefix.clone(), 12.0)
-                .min_w(0.0)
-                .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                .px(24.0)
-                .py(16.0);
-            bar = bar.child(source);
-            if show_swap {
-                bar = bar.child(build_swap_button(k, &self.vm, &keys, &self.callbacks).mt(20.0));
-            }
-            bar = bar.children(target);
-            if show_compare {
-                let mut compare_col = col()
-                    .key(format!("{prefix}-compare-col"))
-                    .mt(20.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .items_end()
-                    .gap(4.0);
-                if let Some(note) = self.vm.action_note.as_ref() {
-                    compare_col = compare_col.child(build_action_note(note, dark));
-                }
-                compare_col =
-                    compare_col.child(build_compare_button(k, &self.vm, &self.callbacks, dark));
-                bar = bar.child(compare_col);
-            }
-            bar
+            (row(), source.w(0.0), target.map(|target| target.w(0.0)))
         };
-
-        (root, layer)
+        let grid = grid
+            .key(format!("{prefix}-grid"))
+            .w_full()
+            .items_start()
+            .gap(24.0)
+            .min_w(0.0)
+            .child(source)
+            .children(target);
+        let note_gap = if self.vm.action_note.is_some() && self.vm.footer_note.is_none() {
+            8.0
+        } else {
+            24.0
+        };
+        let mut card = col()
+            .key(prefix.clone())
+            .min_w(0.0)
+            .gap(note_gap)
+            .outlined(k, 12.0)
+            .border_layout()
+            .fill(crate::ui::theme::colors(dark).surface_alt)
+            .px(24.0)
+            .py(24.0)
+            .child(grid);
+        if let Some(note) = self.vm.footer_note.as_deref() {
+            card = card.child(
+                typography::secondary(k, note.to_owned())
+                    .key(format!("{prefix}-footer-note"))
+                    .wrap(),
+            );
+        } else if let Some(note) = self.vm.action_note.as_ref() {
+            card = card.child(build_action_note(note, dark));
+        }
+        (card, layer)
     }
 }
 
@@ -558,25 +340,38 @@ fn build_select<S: 'static>(
 fn build_endpoint<S: 'static>(
     k: &'static Kit,
     vm: &EndpointsBarVm,
-    keys: &ResolvedKeys,
     side: TransferSide,
     cb: &BarCallbacks<S>,
     layer: &mut Vec<El>,
 ) -> El {
     use SelectSlot::*;
+    let transfer = vm.test_id_prefix.starts_with("data-transfer");
     let (ep, label_key, placeholder_key, slots) = match side {
         TransferSide::Source => (
             &vm.source,
-            &keys.source_label,
-            &keys.source_placeholder,
+            if transfer {
+                "transfer.source"
+            } else {
+                "sync.source"
+            },
+            "sync.selectSource",
             (SourceConnection, SourceDatabase, SourceSchema),
         ),
         TransferSide::Target => (
             &vm.target,
-            &keys.target_label,
-            &keys.target_placeholder,
+            if transfer {
+                "transfer.target"
+            } else {
+                "sync.target"
+            },
+            "sync.selectTarget",
             (TargetConnection, TargetDatabase, TargetSchema),
         ),
+    };
+    let placeholder_key = if vm.include_empty_connection_option {
+        "common.selectConnection"
+    } else {
+        placeholder_key
     };
     let test_id = format!("{}-{}", vm.test_id_prefix, side.key());
     let mut column = col().key(test_id.clone()).flex_width();
@@ -589,7 +384,7 @@ fn build_endpoint<S: 'static>(
         .mb(4.0),
     );
 
-    let conn_options = effective_options(vm, &ep.options, t(&keys.empty_connection_label));
+    let conn_options = effective_options(vm, &ep.options, t("common.selectConnection"));
     column = column.child(build_select(
         k,
         format!("{test_id}-connection-field"),
@@ -611,20 +406,19 @@ fn build_endpoint<S: 'static>(
                 "database",
                 &ep.databases,
                 &ep.database,
-                &keys.select_database_placeholder,
-                &keys.database_label,
-                (vm.layout != EndpointsLayout::Grid)
-                    .then(|| typography::caption(k, t(&keys.database_label))),
+                "common.selectDatabase",
+                "common.database",
+                None,
             )
         } else {
             (
                 "schema",
                 &ep.schemas,
                 &ep.schema,
-                &keys.select_schema_placeholder,
-                &keys.schema_label,
+                "sync.selectSchema",
+                "sync.schema",
                 Some(k.muted_text(
-                    t(&keys.schema_label).to_uppercase(),
+                    t("sync.schema").to_uppercase(),
                     TextStyle::new(10.0, 500.0).lh(15.0).tracking(0.5),
                 )),
             )
@@ -658,7 +452,7 @@ fn build_endpoint<S: 'static>(
 
     if ep.read_only_hint {
         column = column.child(
-            k.warning_text(t(&keys.read_only_hint), k.ty.text_small)
+            k.warning_text(t("transfer.readOnlyHint"), k.ty.text_small)
                 .key(format!("{test_id}-read-only-hint"))
                 .mt(8.0)
                 .px(8.0)
@@ -682,65 +476,4 @@ fn build_endpoint<S: 'static>(
     });
 
     column
-}
-
-/// React's ghost, small, icon-only swap button. The registry has no
-/// `ArrowLeftRight`, so two opposing arrows compose the glyph (see module doc).
-fn build_swap_button<S: 'static>(
-    k: &Kit,
-    vm: &EndpointsBarVm,
-    keys: &ResolvedKeys,
-    cb: &BarCallbacks<S>,
-) -> El {
-    let tooltip = t(&keys.swap_tooltip).to_owned();
-    let mut button = button::small(tooltip.clone(), ButtonVariant::Ghost)
-        .help(tooltip)
-        .label_with(move |_font, ink| {
-            row()
-                .gap(2.0)
-                .child(icon(&ICON_ARROW_DOWN, 14.0).color(ink).a11y_hidden())
-                .child(icon(&ICON_ARROW_UP, 14.0).color(ink).a11y_hidden())
-        });
-    button = button.disabled(
-        vm.busy || (vm.source.connection_id.is_empty() && vm.target.connection_id.is_empty()),
-    );
-    button = button.on_optional_press(&cb.on_swap);
-    button
-        .build_keyed(k, format!("{}-swap", vm.test_id_prefix))
-        .shrink()
-}
-
-/// React's primary compare button: a spinner while busy, otherwise the refresh
-/// glyph, followed by the host-supplied `compareLabel`.
-fn build_compare_button<S: 'static>(
-    k: &Kit,
-    vm: &EndpointsBarVm,
-    cb: &BarCallbacks<S>,
-    dark: bool,
-) -> El {
-    let prefix = vm.test_id_prefix.clone();
-    let leading = if vm.busy {
-        Spinner::new(format!("{prefix}-compare-spinner"))
-            .size(SpinnerSize::Lg)
-            .build(dark)
-    } else {
-        icon(&ICON_REFRESH, 16.0)
-            .key(format!("{prefix}-compare-icon"))
-            .a11y_hidden()
-    };
-    let label = vm.compare_label.clone();
-    let label_key = format!("{prefix}-compare-label");
-    let mut button = button::regular(label.clone(), ButtonVariant::Contrast)
-        .disabled(vm.busy || vm.compare_disabled)
-        .label_with(move |font, ink| {
-            row()
-                .gap(6.0)
-                .child(leading)
-                .child(text(label).key(label_key).font(font).color(ink))
-        });
-    button = button.on_optional_press(&cb.on_refresh);
-    button
-        .build_keyed(k, format!("{prefix}-compare"))
-        .shrink()
-        .min_w(0.0)
 }
