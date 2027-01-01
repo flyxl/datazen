@@ -5,7 +5,11 @@ use crate::execution::{
     application::idempotency::IdempotentOperation, ExecutionState, ResultChunk,
     RuntimeResultBinding, WritableMapping,
 };
-use crate::shared::{context::RequestContext, error::ApiError, id::Counter};
+use crate::shared::{
+    context::RequestContext,
+    error::ApiError,
+    id::{ArtifactId, Counter},
+};
 use crate::table_editing::result_edit::{read_only_error_code, GridReadOnlyReason, WriteTarget};
 use crate::table_editing::{
     change_set::value_summary, changes_fingerprint, ArtifactChunkReader, PendingRowChange,
@@ -22,17 +26,45 @@ fn result_rows(output: &serde_json::Value) -> Option<&Vec<serde_json::Value>> {
     output.get("rows")?.as_array()
 }
 
-fn result_row(
-    chunks: &[ResultChunk],
+fn preserve_original_chunk(
+    mut chunk: ResultChunk,
     statement_index: u32,
-    row_index: usize,
-) -> Option<&serde_json::Value> {
-    chunks
-        .iter()
-        .filter(|chunk| chunk.source.statement_index == statement_index)
-        .filter_map(|chunk| chunk.output.as_ref().and_then(result_rows))
-        .flatten()
-        .nth(row_index)
+    remaining: &mut usize,
+    metadata: &mut Option<ResultChunk>,
+    selected_row: &mut Option<serde_json::Value>,
+) {
+    if chunk.source.statement_index != statement_index {
+        return;
+    }
+    if metadata.is_none()
+        && chunk.source.writable_mapping == WritableMapping::Verified
+        && chunk
+            .output
+            .as_ref()
+            .and_then(|output| output.get("kind"))
+            .and_then(|kind| kind.as_str())
+            == Some("statementMetadata")
+    {
+        *metadata = Some(chunk);
+        return;
+    }
+    if selected_row.is_some() {
+        return;
+    }
+    if let Some(output) = chunk.output.as_mut() {
+        if let Some(len) = result_rows(output).map(Vec::len) {
+            if *remaining >= len {
+                *remaining -= len;
+            } else if let Some(rows) = output
+                .get_mut("rows")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                // This chunk is owned. Move only the requested row; the original
+                // artifact remains unchanged and the rest of the chunk is dropped.
+                *selected_row = Some(rows.swap_remove(*remaining));
+            }
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -66,15 +98,13 @@ pub struct ResultCellWrite {
     pub value: Value,
 }
 
-async fn chunks(
-    runtime: &dyn ConnectionUseCases,
+async fn visit_artifacts(
     artifacts: &dyn ArtifactChunkReader,
     context: &RequestContext,
-    execution: crate::shared::id::ExecutionId,
-) -> Result<Vec<ResultChunk>, ResultWriteError> {
-    let view = runtime.get_execution(context, execution).await?;
-    let mut chunks = Vec::new();
-    for artifact in view.artifact_ids {
+    artifact_ids: Vec<ArtifactId>,
+    mut visit: impl FnMut(ResultChunk),
+) -> Result<(), ResultWriteError> {
+    for artifact in artifact_ids {
         let first = artifacts
             .read_chunk(context, &artifact, Counter::ZERO)
             .await?;
@@ -82,15 +112,39 @@ async fn chunks(
         if count == 0 {
             continue;
         }
-        chunks.push(first);
+        visit(first);
         for index in 1..count {
-            chunks.push(
+            // Reading every page preserves the authorization and error ordering,
+            // even if the observer has seen all data it needs.
+            visit(
                 artifacts
                     .read_chunk(context, &artifact, Counter::new(index))
                     .await?,
             );
         }
     }
+    Ok(())
+}
+
+async fn visit_chunks(
+    runtime: &dyn ConnectionUseCases,
+    artifacts: &dyn ArtifactChunkReader,
+    context: &RequestContext,
+    execution: crate::shared::id::ExecutionId,
+    visit: impl FnMut(ResultChunk),
+) -> Result<(), ResultWriteError> {
+    let view = runtime.get_execution(context, execution).await?;
+    visit_artifacts(artifacts, context, view.artifact_ids, visit).await
+}
+
+async fn chunks(
+    runtime: &dyn ConnectionUseCases,
+    artifacts: &dyn ArtifactChunkReader,
+    context: &RequestContext,
+    execution: crate::shared::id::ExecutionId,
+) -> Result<Vec<ResultChunk>, ResultWriteError> {
+    let mut chunks = Vec::new();
+    visit_chunks(runtime, artifacts, context, execution, |chunk| chunks.push(chunk)).await?;
     Ok(chunks)
 }
 
@@ -238,28 +292,24 @@ async fn write_result_cell(
             "Result connection configuration changed".into(),
         ));
     }
-    let stored = chunks(
+    let mut metadata = None;
+    let mut selected_row = None;
+    let mut remaining = request.row_index;
+    visit_chunks(
         runtime,
         artifacts,
         context,
         request.binding.execution_id.clone(),
+        |chunk| {
+            preserve_original_chunk(
+                chunk, request.statement_index, &mut remaining, &mut metadata, &mut selected_row,
+            );
+        },
     )
     .await?;
-    let metadata = stored
-        .iter()
-        .find(|chunk| {
-            chunk.source.statement_index == request.statement_index
-                && chunk.source.writable_mapping == WritableMapping::Verified
-                && chunk
-                    .output
-                    .as_ref()
-                    .and_then(|output| output.get("kind"))
-                    .and_then(|kind| kind.as_str())
-                    == Some("statementMetadata")
-        })
-        .ok_or_else(|| {
-            ResultWriteError::Validation("Result has no verified writable source".into())
-        })?;
+    let metadata = metadata.ok_or_else(|| {
+        ResultWriteError::Validation("Result has no verified writable source".into())
+    })?;
     let source = &metadata.source;
     let relation = source
         .relation
@@ -290,9 +340,7 @@ async fn write_result_cell(
     )
     .map_err(|_| ResultWriteError::Validation("Invalid result columns".into()))?;
     let row: Vec<Option<Value>> = serde_json::from_value(
-        result_row(&stored, request.statement_index, request.row_index)
-            .ok_or_else(|| ResultWriteError::Validation("Result row unavailable".into()))?
-            .clone(),
+        selected_row.ok_or_else(|| ResultWriteError::Validation("Result row unavailable".into()))?,
     )
     .map_err(|_| ResultWriteError::Validation("Invalid result row".into()))?;
     let table = relation
