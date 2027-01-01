@@ -1,7 +1,7 @@
 //! Runtime transaction leases for ordinary, database-scoped Rune query tabs.
 use std::{collections::HashMap, sync::Mutex};
 
-use datazen::application::ConnectionUseCases;
+use datazen::execution::application::ConnectionUseCases;
 use datazen::connection::domain::NamespaceTarget;
 use datazen::execution::application::orchestration::SessionTransactionOperation;
 use datazen::execution::requests::SetSessionContextRequest;

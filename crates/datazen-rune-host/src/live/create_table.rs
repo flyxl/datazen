@@ -1,7 +1,7 @@
 //! Review and execute an additive table change on the live database.
 use super::{live_query_command, LiveSession, QueuedSqlAdmission, RuntimeConnectionUseCases};
 use super::{ConnectionId, Counter, ExecutionTarget};
-use datazen::application::ConnectionUseCases;
+use datazen::execution::application::ConnectionUseCases;
 use datazen::connection::domain::NamespaceTarget;
 use datazen::execution::{
     application::requests::{

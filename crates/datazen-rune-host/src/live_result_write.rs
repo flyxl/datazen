@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use datazen::application::ConnectionUseCases;
+use datazen::execution::application::ConnectionUseCases;
 use datazen::connection::domain::profile::ProfileRepository;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::table_editing::result_write::{

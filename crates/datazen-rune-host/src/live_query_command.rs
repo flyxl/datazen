@@ -1,6 +1,6 @@
 //! Receipt-scoped SQL command output for the live Rune workspace.
 use super::{ConnectionId, Counter, ExecutionTarget, LiveSession, RuntimeConnectionUseCases};
-use datazen::application::ConnectionUseCases;
+use datazen::execution::application::ConnectionUseCases;
 use datazen::execution::application::requests::{
     CloseMode, CloseSessionRequest, CommandCall, ExecuteAtTargetRequest, ExecuteInSessionRequest,
     OpenSessionRequest,
