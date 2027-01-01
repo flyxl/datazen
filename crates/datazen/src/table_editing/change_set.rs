@@ -12,7 +12,7 @@ use datazen_driver_api::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 use super::{insert_plan, row_identity};
@@ -138,7 +138,9 @@ pub fn canonicalize_changes(
             inserts.push(insert_plan::canonicalize_insert(change)?);
             continue;
         }
-        let _ = identity_key(&change.row_identity)?;
+        // Keep the serialized identity that determines canonical order and
+        // the resulting fingerprint, without serializing in every comparison.
+        let original_key = identity_key(&change.row_identity)?;
         let mut normalized = change.clone();
         normalized.changed_columns.sort();
         normalized.changed_columns.dedup();
@@ -154,37 +156,41 @@ pub fn canonicalize_changes(
                 }
             }
         }
-        let _ = identity_key(&effective_identity(&normalized)?)?;
+        // An unchanged key has already been validated above. The existing
+        // effective-identity contract inspects every current PK value, not
+        // just columns marked changed, so keep that distinction.
+        let current_key = normalized
+            .row_identity
+            .keys()
+            .any(|column| normalized.current_values.contains_key(column))
+            .then(|| identity_key(&effective_identity(&normalized)?))
+            .transpose()?;
         normalized
             .expression_values
             .retain(|column, _| normalized.changed_columns.contains(column));
-        canonical.push(normalized);
+        canonical.push((original_key, current_key, normalized));
     }
-    canonical.sort_by(|a, b| {
-        match (identity_key(&a.row_identity), identity_key(&b.row_identity)) {
-            (Ok(ka), Ok(kb)) => ka.cmp(&kb),
-            _ => std::cmp::Ordering::Equal,
-        }
-    });
+    canonical.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let mut original_keys = HashSet::new();
-    let mut current_keys = HashMap::new();
-    for change in &canonical {
-        let original_key = identity_key(&change.row_identity)?;
-        if !original_keys.insert(original_key.clone()) {
-            return Err(FeatureError::Validation(
-                "grid.cell.ambiguousIdentity: Row changes contain duplicate primary-key identity"
-                    .into(),
-            ));
-        }
-        let current_key = identity_key(&effective_identity(change)?)?;
-        if current_keys.insert(current_key, original_key).is_some() {
-            return Err(FeatureError::Validation(
-                "grid.cell.ambiguousIdentity: Row changes contain a primary-key identity collision"
-                    .into(),
-            ));
+    {
+        let mut original_keys = HashSet::new();
+        let mut current_keys = HashSet::new();
+        for (original, current, _) in &canonical {
+            if !original_keys.insert(original.as_str()) {
+                return Err(FeatureError::Validation(
+                    "grid.cell.ambiguousIdentity: Row changes contain duplicate primary-key identity"
+                        .into(),
+                ));
+            }
+            if !current_keys.insert(current.as_deref().unwrap_or(original.as_str())) {
+                return Err(FeatureError::Validation(
+                    "grid.cell.ambiguousIdentity: Row changes contain a primary-key identity collision"
+                        .into(),
+                ));
+            }
         }
     }
+    let mut canonical: Vec<_> = canonical.into_iter().map(|(_, _, change)| change).collect();
     canonical.extend(inserts);
     Ok(canonical)
 }

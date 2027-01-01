@@ -167,7 +167,14 @@ fn canonicalize_rejects_null_and_duplicate_composite_identities() {
 fn canonicalize_rejects_composite_current_identity_collision() {
     let first = composite_update_change(1, 9, Some(11));
     let second = composite_update_change(1, 10, Some(11));
-    let error = canonicalize_changes(&[first, second]).unwrap_err();
+    let error = canonicalize_changes(&[first.clone(), second.clone()]).unwrap_err();
+    assert!(error.to_string().contains("collision"));
+
+    // The current-values map is authoritative for effective identity even if
+    // a legacy caller omitted the PK from changed_columns.
+    let mut unmarked = first;
+    unmarked.changed_columns.retain(|column| column != "id");
+    let error = canonicalize_changes(&[unmarked, second]).unwrap_err();
     assert!(error.to_string().contains("collision"));
 }
 
@@ -177,6 +184,7 @@ fn test_tester_canonicalize_sorts_by_identity_key() {
         update_change(3, "c", "c"),
         update_change(1, "a", "a"),
         update_change(2, "b", "b"),
+        update_change(10, "ten", "ten"),
     ];
     let canonical = canonicalize_changes(&changes).unwrap();
     let ids: Vec<i64> = canonical
@@ -186,7 +194,20 @@ fn test_tester_canonicalize_sorts_by_identity_key() {
             other => panic!("expected integer id, got {other:?}"),
         })
         .collect();
-    assert_eq!(ids, vec![1, 2, 3]);
+    // The existing sort is lexical on the exact serialized identity, not
+    // numeric order. A cached key must not change the wire fingerprint.
+    assert_eq!(ids, vec![10, 1, 2, 3]);
+    let table = table_context("lexical-order", "same-session");
+    let expected = vec![
+        update_change(10, "ten", "ten"),
+        update_change(1, "a", "a"),
+        update_change(2, "b", "b"),
+        update_change(3, "c", "c"),
+    ];
+    assert_eq!(
+        changes_fingerprint(&table, &canonical).unwrap(),
+        baseline_fingerprint(&table, &expected)
+    );
 }
 
 /// The pre-INSERT struct shape with the exact serde names/order of
