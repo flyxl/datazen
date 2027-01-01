@@ -20,6 +20,8 @@ const session = {
   observedContext: { namespace },
   handle: { dbSessionId: 'session-a', runtimeEpoch: 'epoch-a' },
   owner: { kind: 'editor', clientInstanceId: 'client-a', editorSessionId: 'editor-a' },
+  state: 'ready',
+  attachmentState: 'attached',
 };
 const wirePage = '{"rows":[[9223372036854775807],[null]]}';
 const wireQuery =
@@ -27,12 +29,26 @@ const wireQuery =
 const wireRead =
   '{"context":{"dbSessionId":"session-a","connectionId":"profile-a"},"filters":[{"value":9223372036854775807}]}';
 
-function queryRequest(sql: string, generation = 12, dbSessionId = 'session-a', database = 'main') {
-  return [generation, dbSessionId, database, sql];
+function queryRequest(
+  sql: string,
+  generation = 12,
+  scope = 'session-a',
+  database = 'main',
+  tab = 1,
+) {
+  return [generation, tab, scope, database, sql];
 }
 
 function setup(
-  failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery' | 'deferredCatalog',
+  failure?:
+    | 'stale'
+    | 'artifactIndex'
+    | 'table401'
+    | 'delayQuery'
+    | 'deferredCatalog'
+    | 'delayOpen'
+    | 'wrongDatabase'
+    | 'wrongOwner',
 ) {
   let cancelled = false;
   let admit = () => {};
@@ -40,6 +56,11 @@ function setup(
     admit = resolve;
   });
   const commands: string[] = [];
+  const sessions = new Map<string, typeof session>();
+  const opens: (typeof session)[] = [];
+  const executes: string[] = [];
+  const closes: string[] = [];
+  const cancelledHandles: (typeof session.handle)[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input).replace('/api/v1', '');
     if (init?.method !== 'GET') {
@@ -49,18 +70,51 @@ function setup(
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     if (path === '/connections') return Response.json([profile]);
     if (path === '/submission-tokens') {
-      if (body.operation === 'cancelExecution') expect(body.handle).toEqual(session.handle);
+      if (body.operation === 'cancelExecution') cancelledHandles.push(body.handle);
       return Response.json({ idempotencyKey: 'issued-token' });
     }
     if (path === '/sessions' && init?.method === 'POST') {
-      expect(body.initialTarget).toEqual({ connectionId: 'profile-a', namespace, object: null });
+      const requested = body.initialTarget.namespace;
+      expect(body.initialTarget).toEqual({
+        connectionId: 'profile-a',
+        namespace: { ...namespace, database: requested.database },
+        object: null,
+      });
+      expect(body.owner).toMatchObject({ kind: 'editor', clientInstanceId: 'client-a' });
+      const database = failure === 'wrongDatabase' ? 'main' : requested.database;
+      const dbSessionId = opens.length === 0 ? 'session-a' : `session-${opens.length + 1}`;
+      const opened = {
+        ...session,
+        configRevision: failure === 'stale' ? '23' : '22',
+        observedContext: { namespace: { ...namespace, database } },
+        handle: { dbSessionId, runtimeEpoch: `${dbSessionId}-epoch` },
+        owner:
+          opens.length > 0 && failure === 'wrongOwner'
+            ? { ...session.owner, editorSessionId: 'unrelated-editor' }
+            : body.owner,
+      };
+      opens.push(opened);
+      if (failure === 'delayOpen' && requested.database === 'archive') await admission;
+      sessions.set(dbSessionId, opened);
+      return Response.json({ session: opened });
+    }
+    const segments = path.split('/');
+    const sessionId = segments[1] === 'sessions' ? segments[2] : undefined;
+    if (sessionId && !segments[3]) {
+      const saved = sessions.get(sessionId);
+      if (!saved) throw new Error('Queried a retired session');
+      return Response.json(saved);
+    }
+    if (sessionId && segments[3] === 'close') {
+      closes.push(sessionId);
+      sessions.delete(sessionId);
       return Response.json({
-        session: { ...session, configRevision: failure === 'stale' ? '23' : '22' },
+        dbSessionId: sessionId,
+        state: 'closed',
+        resourceRelease: 'confirmed',
       });
     }
-    if (path === '/sessions/session-a') return Response.json(session);
-    if (path === '/sessions/session-a/close') return Response.json({ state: 'closed' });
-    if (path === '/executions' || path === '/sessions/session-a/executions') {
+    if (path === '/executions' || (sessionId && segments[3] === 'executions')) {
       const command = body.call.command as string;
       commands.push(command);
       expect(body.submissionToken.idempotencyKey).toBe('issued-token');
@@ -72,7 +126,11 @@ function setup(
       } else {
         expect(body.expectedContextRevision).toBe('5');
         expect(body.call.input.readOnly).toBe(true);
-        expect(body.call.input.database).toBe('main');
+        const pinned = sessions.get(sessionId!);
+        expect(pinned).toBeDefined();
+        expect(body.handle).toEqual(pinned?.handle);
+        expect(body.call.input.database).toBe(pinned?.observedContext.namespace.database);
+        executes.push(sessionId!);
         if (failure === 'delayQuery') await admission;
       }
       const id =
@@ -107,7 +165,13 @@ function setup(
       const database = artifactId === 'archive' ? 'archive' : 'main';
       const data =
         artifactId === 'list_databases'
-          ? { databases: failure === 'deferredCatalog' ? ['main', 'archive'] : ['main'] }
+          ? {
+              databases: ['deferredCatalog', 'delayOpen', 'wrongDatabase', 'wrongOwner'].includes(
+                failure ?? '',
+              )
+                ? ['main', 'archive']
+                : ['main'],
+            }
           : {
               database,
               schemas: [database],
@@ -146,6 +210,10 @@ function setup(
     fetcher,
     commands,
     admit,
+    opens,
+    executes,
+    closes,
+    cancelledHandles,
   };
 }
 
@@ -190,7 +258,7 @@ describe('Rune Web data adapter', () => {
   });
 
   it('stops the exact pending generation out of band, without resubmitting SQL', async () => {
-    const { dispatch, fetcher, admit, commands } = setup('delayQuery');
+    const { dispatch, fetcher, admit, commands, opens, cancelledHandles } = setup('delayQuery');
     await dispatch('openConnection', 'profile-a');
     const run = dispatch('runQuery', queryRequest('SELECT 1', 14));
     await vi.waitFor(() => expect(commands).toContain('query'));
@@ -204,6 +272,7 @@ describe('Rune Web data adapter', () => {
     await expect(repeated).resolves.toBe(true);
     await expect(run).resolves.toEqual({ state: 'cancelled' });
     expect(commands.filter((c) => c === 'query')).toHaveLength(1);
+    expect(cancelledHandles).toEqual([opens[0].handle]);
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/cancel'))).toHaveLength(1);
     await expect(dispatch('stopQuery', 14)).resolves.toBe(false);
   });
@@ -221,22 +290,87 @@ describe('Rune Web data adapter', () => {
     expect(fetcher.mock.calls).toHaveLength(before);
   });
 
-  it('opens the active database only, and reads another catalog on exact lease request', async () => {
+  it('loads multi-database catalogs only on exact workspace expansion', async () => {
     const { dispatch, commands, fetcher } = setup('deferredCatalog');
     const reply = JSON.parse(String(await dispatch('openConnection', 'profile-a')));
     expect(reply.databases).toEqual(['main', 'archive']);
-    expect(reply.catalogs.map((entry: { database: string }) => entry.database)).toEqual(['main']);
-    expect(commands).toEqual(['list_databases', 'list_catalog']);
+    expect(reply.catalogs).toEqual([]);
+    expect(commands).toEqual(['list_databases']);
     const before = fetcher.mock.calls.length;
     await expect(dispatch('readDatabaseCatalog', ['stale-session', 'archive'])).rejects.toThrow(
       'session changed',
     );
     expect(fetcher.mock.calls).toHaveLength(before);
+    await expect(dispatch('readDatabaseCatalog', ['session-a', 'absent'])).rejects.toThrow(
+      'session changed',
+    );
+    expect(fetcher.mock.calls).toHaveLength(before);
+    const main = JSON.parse(String(await dispatch('readDatabaseCatalog', ['session-a', 'main'])));
+    expect(main.database).toBe('main');
     const archive = JSON.parse(
       String(await dispatch('readDatabaseCatalog', ['session-a', 'archive'])),
     );
     expect(archive.database).toBe('archive');
     expect(archive.relations[0].ref).toEqual({ database: 'archive', schema: null, name: 't' });
     expect(commands).toEqual(['list_databases', 'list_catalog', 'list_catalog']);
+  });
+
+  it('adopts the default seed once, forks exact editor leases, and retires only the closed tab', async () => {
+    const { dispatch, opens, executes, closes } = setup('deferredCatalog');
+    await dispatch('openConnection', 'profile-a');
+    const run = (tab: number, database: string, generation: number) =>
+      dispatch('runQuery', queryRequest('SELECT 1', generation, 'session-a', database, tab));
+    await run(1, 'main', 20);
+    await run(2, 'archive', 21);
+    await run(1, 'main', 22);
+    expect(executes).toEqual(['session-a', 'session-2', 'session-a']);
+    expect(opens.map((value) => value.observedContext.namespace.database)).toEqual([
+      'main',
+      'archive',
+    ]);
+    expect(opens[0].owner.editorSessionId).not.toEqual(opens[1].owner.editorSessionId);
+    await expect(dispatch('retireQueryTab', ['stale-scope', 1])).resolves.toBe(false);
+    expect(closes).toEqual([]);
+    await expect(dispatch('retireQueryTab', ['session-a', 1])).resolves.toBe(true);
+    expect(closes).toEqual(['session-a']);
+    expect(await dispatch('readTable', wireRead)).toBe(wirePage);
+    await run(3, 'main', 23);
+    await run(2, 'main', 24);
+    expect(executes).toEqual(['session-a', 'session-2', 'session-a', 'session-3', 'session-4']);
+    expect(new Set(opens.map((value) => value.owner.editorSessionId)).size).toBe(4);
+    expect(closes).toEqual(['session-a', 'session-2']);
+    await dispatch('closeSession', '');
+    expect(closes.sort()).toEqual(['session-2', 'session-3', 'session-4', 'session-a']);
+  });
+
+  it('stops before submission while an alternate database lease is opening', async () => {
+    const { dispatch, opens, executes, closes, cancelledHandles, admit } = setup('delayOpen');
+    await dispatch('openConnection', 'profile-a');
+    const run = dispatch('runQuery', queryRequest('SELECT 1', 25, 'session-a', 'archive', 2));
+    await vi.waitFor(() => expect(opens).toHaveLength(2));
+    await expect(dispatch('stopQuery', 24)).resolves.toBe(false);
+    await expect(dispatch('stopQuery', 25)).resolves.toBe(true);
+    admit();
+    await expect(run).resolves.toEqual({ state: 'cancelled' });
+    expect(executes).toEqual([]);
+    expect(cancelledHandles).toEqual([]);
+    expect(closes).toEqual(['session-2']);
+    await dispatch('runQuery', queryRequest('SELECT 1', 26));
+    expect(executes).toEqual(['session-a']);
+  });
+
+  it('refuses an alternate lease resolved to the wrong database or a different owner', async () => {
+    for (const failure of ['wrongDatabase', 'wrongOwner'] as const) {
+      const { dispatch, executes, closes } = setup(failure);
+      await dispatch('openConnection', 'profile-a');
+      await expect(
+        dispatch('runQuery', queryRequest('SELECT 1', 27, 'session-a', 'archive', 2)),
+      ).rejects.toThrow('session changed');
+      expect(executes).toEqual([]);
+      // A wrong-owner receipt is not ours to close. A newly owned wrong-DB lease is.
+      expect(closes).toEqual(failure === 'wrongOwner' ? [] : ['session-2']);
+      await dispatch('runQuery', queryRequest('SELECT 1', 28));
+      expect(executes).toEqual(['session-a']);
+    }
   });
 });

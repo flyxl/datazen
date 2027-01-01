@@ -117,6 +117,8 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 | `detachSession` | `POST /api/v1/sessions/{id}/detach` | — | 200 | `AttachmentRequest` → `SessionView` |
 | `closeSession` | `POST /api/v1/sessions/{id}/close` | — | 200 | `CloseSessionRequest` → `CloseReceipt`（幂等关闭） |
 
+Rune Web 共用 Rune 的查询页签和数据库选择器。首次默认库查询可接管打开工作区时已确认的 editor lease，此 lease 不分配给另一个页签；其他页签或切换库后使用自己的 editor owner 打开准确目标。Stop 只作用于当前页签对应的受理回执，提交前停止则不发 SQL。关闭页签释放其租约，重开不继承旧租约。普通表数据仍走显式目标读，不借用 editor lease。多库连接初次只读库清单，展开时按需读目录；单库保留初始目录。HTTP 形状、鉴权和限流保持不变。
+
 ### 6.5 artifact
 
 | 方法 | 路由 | 令牌 | 成功 | 请求 → 响应 |

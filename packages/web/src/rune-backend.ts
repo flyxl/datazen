@@ -7,6 +7,7 @@ import {
   type ExecutionReceipt,
   type ExecutionView,
   type NamespaceTarget,
+  type OwnerRef,
   type ProfileView,
   type SessionView,
 } from '@datazen/backend-client';
@@ -17,10 +18,26 @@ const EXECUTION_TIMEOUT_MS = 60_000;
 
 export type RuneDispatch = (operation: string, argument: unknown) => Promise<unknown>;
 
+type ConnectionBinding = Pick<ProfileView, 'connectionId' | 'configRevision'>;
+type EditorOwner = Extract<OwnerRef, { kind: 'editor' }>;
+
+interface WorkspaceSession extends ConnectionBinding {
+  // The opening receipt fences workspace reads. Table reads use their own
+  // exact target and never borrow this handle as a manual session.
+  scope: SessionView['handle']['dbSessionId'];
+  databases: ReadonlySet<string>;
+  initialNamespace: NamespaceTarget;
+  defaultDatabase: string | null;
+  seed?: SessionView;
+  editors: Map<number, SessionView>;
+}
+
 interface RunningQuery {
   generation: number;
-  session: SessionView;
-  receipt: Promise<{ receipt: ExecutionReceipt; scope: SessionView }>;
+  tab: number;
+  workspace: WorkspaceSession;
+  cancelled: boolean;
+  submission?: Promise<{ receipt: ExecutionReceipt; session: SessionView }>;
   stop?: Promise<boolean>;
 }
 
@@ -35,8 +52,34 @@ function stringArgument(value: unknown): string {
   throw new Error('Invalid Rune Web request.');
 }
 
+const STALE_QUERY = 'The selected query session changed. Reopen the query.';
+
 function databaseOf(session: SessionView): string | null {
   return session.observedContext.namespace.database;
+}
+
+function sameOwner(actual: OwnerRef, expected: OwnerRef): boolean {
+  return (
+    actual.kind === 'editor' &&
+    expected.kind === 'editor' &&
+    actual.clientInstanceId === expected.clientInstanceId &&
+    actual.editorSessionId === expected.editorSessionId
+  );
+}
+
+function matchesConnection(session: SessionView, binding: ConnectionBinding): boolean {
+  return (
+    session.connectionId === binding.connectionId &&
+    session.configRevision === binding.configRevision
+  );
+}
+
+function readyForQuery(session: SessionView, database: string): boolean {
+  return (
+    session.state === 'ready' &&
+    session.attachmentState === 'attached' &&
+    databaseOf(session) === database
+  );
 }
 
 type RawTableRead = (request: string) => Promise<string>;
@@ -79,7 +122,7 @@ async function* readChunks(client: BackendClient, execution: ExecutionView) {
 
 async function readCatalogCommand(
   client: BackendClient,
-  profile: Pick<ProfileView, 'connectionId' | 'configRevision'>,
+  profile: ConnectionBinding,
   database: string | null,
   call: CommandCall,
 ) {
@@ -130,7 +173,7 @@ async function readDatabaseNames(client: BackendClient, profile: ProfileView): P
 
 async function readDatabaseCatalog(
   client: BackendClient,
-  binding: Pick<ProfileView, 'connectionId' | 'configRevision'>,
+  binding: ConnectionBinding,
   database: string,
 ) {
   const catalog = await readCatalogCommand(client, binding, database, {
@@ -148,77 +191,152 @@ export function createRuneDispatch(
   clientInstanceId: string,
   readTableData: RawTableRead,
 ): RuneDispatch {
-  let active: SessionView | undefined;
+  let active: WorkspaceSession | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   let running: RunningQuery | undefined;
 
-  async function close(session: SessionView) {
+  async function close(session: SessionView): Promise<boolean> {
     try {
-      await client.closeSession({ handle: session.handle, mode: 'rollbackAndClose' });
+      const receipt = await client.closeSession({
+        handle: session.handle,
+        mode: 'rollbackAndClose',
+      });
+      return (
+        receipt.dbSessionId === session.handle.dbSessionId &&
+        receipt.state === 'closed' &&
+        receipt.resourceRelease === 'confirmed'
+      );
     } catch {
-      // A page can disappear mid-request. The server still owns idle reclamation.
+      // Never reuse this lease. The server owns idle reclamation if cleanup is unconfirmed.
+      return false;
     }
   }
 
+  async function closeWorkspace(workspace: WorkspaceSession): Promise<void> {
+    if (running?.workspace === workspace) running = undefined;
+    const leases = [...workspace.editors.values()];
+    if (workspace.seed) leases.push(workspace.seed);
+    workspace.seed = undefined;
+    workspace.editors.clear();
+    for (const lease of leases) await close(lease);
+  }
+
+  async function openLease(binding: ConnectionBinding, namespace: NamespaceTarget) {
+    const instance = toId(clientInstanceId);
+    const editor = toId(crypto.randomUUID());
+    if (!instance || !editor) throw new Error('The server did not provide an editor identity.');
+    const owner: EditorOwner = {
+      kind: 'editor',
+      clientInstanceId: instance,
+      editorSessionId: editor,
+    };
+    const initialTarget = { connectionId: binding.connectionId, namespace, object: null };
+    const token = await client.issueSubmissionToken('openSession', null, {
+      connectionId: binding.connectionId,
+      owner,
+    });
+    const { session } = await client.openSession(
+      { initialTarget, owner, idempotencyKey: token.idempotencyKey },
+      token,
+    );
+    if (!sameOwner(session.owner, owner) || session.connectionId !== binding.connectionId)
+      throw new Error(STALE_QUERY);
+    if (!matchesConnection(session, binding)) {
+      await close(session);
+      throw new Error('The connection changed while opening its catalog. Refresh and try again.');
+    }
+    return session;
+  }
+
+  async function bindEditor(query: RunningQuery, database: string) {
+    const { workspace, tab } = query;
+    const previous = workspace.editors.get(tab);
+    if (previous && databaseOf(previous) === database) return previous;
+    const seed = workspace.seed;
+    let opened: SessionView;
+    if (seed && database === workspace.defaultDatabase) {
+      // This seed is single-use by one logical editor, even after that tab closes.
+      workspace.seed = undefined;
+      opened = seed;
+    } else {
+      const namespace: NamespaceTarget =
+        database === workspace.defaultDatabase
+          ? { ...workspace.initialNamespace, database }
+          : { database, schema: null, catalog: null, path: [] };
+      opened = await openLease(workspace, namespace);
+    }
+    if (active !== workspace || query.cancelled || !readyForQuery(opened, database)) {
+      await close(opened);
+      if (query.cancelled) return null;
+      throw new Error(STALE_QUERY);
+    }
+    workspace.editors.set(tab, opened);
+    if (previous) await close(previous);
+    return opened;
+  }
+
   async function runQuery(argument: unknown): Promise<unknown> {
-    if (!active) throw new Error('Open a connection before running a query.');
+    const workspace = active;
+    if (!workspace) throw new Error('Open a connection before running a query.');
     if (running) throw new Error('A query is still running.');
-    if (!Array.isArray(argument) || argument.length !== 4)
+    if (!Array.isArray(argument) || argument.length !== 5)
       throw new Error('Invalid Rune Web query request.');
-    const [generation, dbSessionId, database, sql] = argument;
+    const [generation, tab, scope, database, sql] = argument;
     if (
       !isCounter(generation) ||
+      !isCounter(tab) ||
+      tab === 0 ||
       typeof database !== 'string' ||
       !database ||
       typeof sql !== 'string' ||
       !sql.trim()
     )
       throw new Error('Invalid Rune Web query request.');
-    const opened = active;
-    if (dbSessionId !== opened.handle.dbSessionId || database !== databaseOf(opened))
-      throw new Error('The selected query session changed. Reopen the query.');
+    if (
+      scope !== workspace.scope ||
+      (database !== workspace.defaultDatabase && !workspace.databases.has(database))
+    )
+      throw new Error(STALE_QUERY);
     const started = performance.now();
-    const receipt = (async () => {
-      const current = await client.getSession(opened.handle);
+    const query: RunningQuery = { generation, tab, workspace, cancelled: false };
+    running = query;
+    try {
+      const editor = await bindEditor(query, database);
+      if (!editor || query.cancelled) return { state: 'cancelled' };
+      const current = await client.getSession(editor.handle);
+      if (query.cancelled) return { state: 'cancelled' };
       if (
-        active !== opened ||
-        current.connectionId !== opened.connectionId ||
-        current.configRevision !== opened.configRevision ||
-        current.handle.dbSessionId !== dbSessionId ||
-        current.handle.runtimeEpoch !== opened.handle.runtimeEpoch ||
-        current.owner.kind !== 'editor' ||
-        opened.owner.kind !== 'editor' ||
-        current.owner.clientInstanceId !== opened.owner.clientInstanceId ||
-        current.owner.editorSessionId !== opened.owner.editorSessionId ||
-        databaseOf(current) !== database
+        active !== workspace ||
+        !matchesConnection(current, workspace) ||
+        !sameOwner(current.owner, editor.owner) ||
+        current.handle.dbSessionId !== editor.handle.dbSessionId ||
+        current.handle.runtimeEpoch !== editor.handle.runtimeEpoch ||
+        !readyForQuery(current, database)
       )
-        throw new Error('The selected query session changed. Reopen the query.');
+        throw new Error(STALE_QUERY);
       const token = await client.issueSubmissionToken('executeInSession', current.handle, {
         connectionId: current.connectionId,
         owner: current.owner,
       });
-      if (active !== opened)
-        throw new Error('The selected query session changed. Reopen the query.');
-      const receipt = await client.executeInSession(
-        {
-          handle: current.handle,
-          expectedContextRevision: current.contextRevision,
-          call: { command: 'query', input: { sql, database, readOnly: true, limit: RESULT_ROWS } },
-          idempotencyKey: token.idempotencyKey,
-        },
-        token,
-      );
-      return { receipt, scope: current };
-    })();
-    const query = { generation, session: opened, receipt };
-    running = query;
-    try {
-      const { receipt: accepted, scope } = await receipt;
-      if (active !== opened)
-        throw new Error('The selected query session changed. Reopen the query.');
-      const execution = await waitForRuneQuery(client, accepted, scope, EXECUTION_TIMEOUT_MS);
-      if (active !== opened)
-        throw new Error('The selected query session changed. Reopen the query.');
+      if (query.cancelled) return { state: 'cancelled' };
+      if (active !== workspace) throw new Error(STALE_QUERY);
+      query.submission = client
+        .executeInSession(
+          {
+            handle: current.handle,
+            expectedContextRevision: current.contextRevision,
+            call: {
+              command: 'query',
+              input: { sql, database, readOnly: true, limit: RESULT_ROWS },
+            },
+            idempotencyKey: token.idempotencyKey,
+          },
+          token,
+        )
+        .then((receipt) => ({ receipt, session: current }));
+      const { receipt } = await query.submission;
+      const execution = await waitForRuneQuery(client, receipt, current, EXECUTION_TIMEOUT_MS);
+      if (active !== workspace) throw new Error(STALE_QUERY);
       if (execution.state !== 'succeeded') return { state: execution.state };
       const chunks: Uint8Array[] = [];
       try {
@@ -227,8 +345,7 @@ export function createRuneDispatch(
         // SQL was observed terminal even if the artifact could not be read.
         return { state: 'succeeded', artifactUnavailable: true };
       }
-      if (active !== opened)
-        throw new Error('The selected query session changed. Reopen the query.');
+      if (active !== workspace) throw new Error(STALE_QUERY);
       return {
         state: execution.state,
         chunks,
@@ -236,6 +353,9 @@ export function createRuneDispatch(
         limit: RESULT_ROWS,
         elapsedMs: Math.round(performance.now() - started),
       };
+    } catch (error) {
+      if (query.cancelled && !query.submission) return { state: 'cancelled' };
+      throw error;
     } finally {
       if (running === query) running = undefined;
     }
@@ -244,25 +364,48 @@ export function createRuneDispatch(
   async function stopQuery(generation: unknown): Promise<boolean> {
     const query = running;
     if (!query || query.generation !== generation) return false;
+    if (!query.submission) {
+      query.cancelled = true;
+      return true;
+    }
     if (query.stop) return query.stop;
-    const stopping = (async () => {
-      const {
-        receipt: { executionId },
-      } = await query.receipt;
-      const { handle, owner, connectionId } = query.session;
+    const submission = query.submission;
+    query.stop = (async () => {
+      const { receipt, session } = await submission;
+      const { handle, owner, connectionId } = session;
       const token = await client.issueSubmissionToken('cancelExecution', handle, {
         owner,
         connectionId,
       });
-      const result = await client.cancelExecution(executionId, token);
-      return result.executionId === executionId && result.disposition !== 'unsupported';
+      const result = await client.cancelExecution(receipt.executionId, token);
+      return result.executionId === receipt.executionId && result.disposition !== 'unsupported';
     })();
-    query.stop = stopping;
     try {
-      return await stopping;
-    } finally {
+      const stopped = await query.stop;
+      if (!stopped) delete query.stop;
+      return stopped;
+    } catch (error) {
       delete query.stop;
+      throw error;
     }
+  }
+
+  async function retireQueryTab(argument: unknown): Promise<boolean> {
+    const workspace = active;
+    if (
+      !workspace ||
+      !Array.isArray(argument) ||
+      argument.length !== 2 ||
+      argument[0] !== workspace.scope ||
+      !isCounter(argument[1])
+    )
+      return false;
+    const tab = argument[1];
+    if (running?.workspace === workspace && running.tab === tab) return false;
+    const lease = workspace.editors.get(tab);
+    if (!lease) return false;
+    workspace.editors.delete(tab);
+    return close(lease);
   }
 
   async function dispatch(operation: string, argument: unknown): Promise<unknown> {
@@ -289,45 +432,18 @@ export function createRuneDispatch(
         );
         if (!profile)
           throw new Error('The selected connection is unavailable. Refresh the connection list.');
-        const instance = toId(clientInstanceId);
-        const editor = toId(crypto.randomUUID());
-        if (!instance || !editor) throw new Error('The server did not provide an editor identity.');
-        const owner = {
-          kind: 'editor',
-          clientInstanceId: instance,
-          editorSessionId: editor,
-        } as const;
-        const initialTarget = {
-          connectionId: profile.connectionId,
-          namespace: profile.initialNamespace,
-          object: null,
-        };
         const databases = await readDatabaseNames(client, profile);
-        const token = await client.issueSubmissionToken('openSession', null, {
-          connectionId: profile.connectionId,
-          owner,
-        });
-        const { session } = await client.openSession(
-          {
-            initialTarget,
-            owner,
-            idempotencyKey: token.idempotencyKey,
-          },
-          token,
-        );
-        if (
-          session.connectionId !== profile.connectionId ||
-          session.configRevision !== profile.configRevision
-        ) {
-          await close(session);
-          throw new Error(
-            'The connection changed while opening its catalog. Refresh and try again.',
-          );
-        }
+        const session = await openLease(profile, profile.initialNamespace);
         const defaultDatabase = databaseOf(session);
         let catalogs: unknown[] = [];
         try {
-          if (defaultDatabase !== null && databases.includes(defaultDatabase)) {
+          // Preserve the single-database landing. With multiple databases,
+          // the shared Navigator loads each catalog only when requested.
+          if (
+            defaultDatabase !== null &&
+            databases.length === 1 &&
+            databases[0] === defaultDatabase
+          ) {
             catalogs = [await readDatabaseCatalog(client, session, defaultDatabase)];
           }
         } catch (error) {
@@ -335,10 +451,19 @@ export function createRuneDispatch(
           throw error;
         }
         const previous = active;
-        active = session;
-        if (previous) await close(previous);
+        active = {
+          scope: session.handle.dbSessionId,
+          connectionId: session.connectionId,
+          configRevision: session.configRevision,
+          initialNamespace: profile.initialNamespace,
+          defaultDatabase,
+          databases: new Set(databases),
+          seed: session,
+          editors: new Map(),
+        };
+        if (previous) await closeWorkspace(previous);
         return JSON.stringify({
-          dbSessionId: session.handle.dbSessionId,
+          dbSessionId: active.scope,
           defaultDatabase,
           databases,
           catalogs,
@@ -350,9 +475,9 @@ export function createRuneDispatch(
           !session ||
           !Array.isArray(argument) ||
           argument.length !== 2 ||
-          argument[0] !== session.handle.dbSessionId ||
+          argument[0] !== session.scope ||
           typeof argument[1] !== 'string' ||
-          !argument[1]
+          !session.databases.has(argument[1])
         ) {
           throw new Error('The database catalog session changed. Reopen the connection.');
         }
@@ -369,7 +494,7 @@ export function createRuneDispatch(
         };
         if (
           request.context?.connectionId !== active.connectionId ||
-          request.context?.dbSessionId !== active.handle.dbSessionId
+          request.context?.dbSessionId !== active.scope
         ) {
           throw new Error('The selected table connection changed. Reopen the table.');
         }
@@ -379,7 +504,7 @@ export function createRuneDispatch(
       case 'closeSession': {
         const previous = active;
         active = undefined;
-        if (previous) await close(previous);
+        if (previous) await closeWorkspace(previous);
         return null;
       }
       default:
@@ -388,14 +513,21 @@ export function createRuneDispatch(
   }
 
   return (operation, argument) => {
-    const next =
-      operation === 'runQuery'
-        ? runQuery(argument)
-        : operation === 'stopQuery'
-          ? stopQuery(argument)
-          : tail.then(() => dispatch(operation, argument));
-    // The workspace queue must not delay an active query's Stop request.
-    if (operation !== 'runQuery' && operation !== 'stopQuery') tail = next.catch(() => undefined);
+    let next: Promise<unknown>;
+    switch (operation) {
+      case 'runQuery':
+        next = runQuery(argument);
+        break;
+      case 'stopQuery':
+        next = stopQuery(argument);
+        break;
+      case 'retireQueryTab':
+        next = retireQueryTab(argument);
+        break;
+      default:
+        next = tail.then(() => dispatch(operation, argument));
+        tail = next.catch(() => undefined);
+    }
     return next.catch((error: unknown) => {
       if (error instanceof ApiError) {
         // Use the stable error code. Server/driver diagnostics can contain private details.

@@ -240,13 +240,17 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
         true
     }
 
+    fn supports_catalog_query_database_selection(&self) -> bool {
+        true
+    }
+
     fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
         self.mailbox.tables.borrow().as_ref()?.query_target()
     }
 
     fn begin_owned_native_query(
         &mut self,
-        _tab: u32,
+        tab: u32,
         generation: u32,
         sql: String,
         target: NativeQueryDatabase,
@@ -263,8 +267,9 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
         else {
             return false;
         };
-        let argument = Array::of4(
+        let argument = Array::of5(
             &generation.into(),
+            &tab.into(),
             &session.into(),
             &target.database.into(),
             &sql.into(),
@@ -307,6 +312,18 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
             });
         });
         true
+    }
+
+    fn retire_native_query_transaction(&mut self, tab: u32) {
+        let tables = self.mailbox.tables.borrow();
+        let Some(tables) = tables.as_ref() else {
+            return;
+        };
+        let argument = Array::of2(&tables.routing_scope().into(), &tab.into());
+        let dispatch = self.dispatch.clone();
+        spawn_local(async move {
+            let _ = call(&dispatch, "retireQueryTab", &argument).await;
+        });
     }
 
     fn request_native_query_stop(&mut self, generation: u32) -> bool {

@@ -4,18 +4,31 @@ use crate::components::sql_editor::completion::SqlCompletionDialect;
 use crate::state_def::AppState;
 use crate::types::Section;
 use datazen_ui_api::AdapterJob;
-use datazen_ui_api::QueryApi;
+use datazen_ui_api::{QueryApi, QueryDatabaseContext};
 use rune::Tx;
 
 impl AppState {
-    pub(crate) fn query_database_selection(
-        &self,
-    ) -> Option<(u32, datazen_ui_api::QueryDatabaseContext)> {
+    fn query_database_context(&self) -> Option<QueryDatabaseContext> {
+        self.desktop.native_query_database_context().or_else(|| {
+            if !self.desktop.supports_catalog_query_database_selection() {
+                return None;
+            }
+            let current = self.desktop.native_from_catalog_target()?;
+            let databases = &self.desktop_catalog.as_ref()?.databases;
+            if databases.len() < 2 || !databases.iter().any(|db| db.name == current.database) {
+                return None;
+            }
+            let choices = databases.iter().map(|db| db.name.clone()).collect();
+            Some(QueryDatabaseContext { current, choices })
+        })
+    }
+
+    pub(crate) fn query_database_selection(&self) -> Option<(u32, QueryDatabaseContext)> {
         if !self.query_editor_matches_connection() {
             return None;
         }
         let tab = self.tabs.selected_query()?;
-        let mut context = self.desktop.native_query_database_context()?;
+        let mut context = self.query_database_context()?;
         if self.desktop_connection.as_deref() != Some(context.current.connection_id.as_str())
             || self.connect_loading.is_some()
         {
@@ -43,7 +56,7 @@ impl AppState {
             return None;
         }
         let target = if let Some(target) = self.query_database_targets.get(&tab.id) {
-            let context = self.desktop.native_query_database_context()?;
+            let context = self.query_database_context()?;
             if target.connection_id != default.connection_id
                 || context.current.connection_id != default.connection_id
                 || !context.choices.contains(&target.database)

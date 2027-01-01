@@ -133,10 +133,12 @@ impl TableSession {
             })
     }
 
+    pub(super) fn routing_scope(&self) -> &str {
+        &self.db_session_id
+    }
+
     pub(super) fn query_binding(&self, target: &NativeQueryDatabase) -> Option<&str> {
-        (target.connection_id == self.connection
-            && self.default_database.as_ref() == Some(&target.database))
-        .then_some(self.db_session_id.as_str())
+        (target.connection_id == self.connection).then_some(self.routing_scope())
     }
 
     pub(super) fn encode_read(
@@ -410,7 +412,11 @@ mod tests {
         assert!(unloaded.is_empty());
         let mut query = lease.query_target().expect("session database");
         assert_eq!(lease.query_binding(&query), Some("session-42"));
+        // The Web transport independently authorizes the selected database
+        // within this workspace vertex; only the UI Catalog owns choices.
         query.database = "other".into();
+        assert_eq!(lease.query_binding(&query), Some("session-42"));
+        query.connection_id = "different-connection".into();
         assert_eq!(lease.query_binding(&query), None);
         assert!(lease.encode_read(&read(1), None, Vec::new()).is_err());
         let mut target = NativeStructureTarget {

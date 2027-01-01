@@ -4,6 +4,8 @@ pub trait QueryPort {
     desktop_fallback! {
         false;
         fn supports_native_query_stop(&self) -> bool;
+        /// The adapter can open a separate editor session for a database in the workspace catalog.
+        fn supports_catalog_query_database_selection(&self) -> bool;
         /// Whether editor queries share a persistent host session that can pin
         /// explicit transaction control to one query tab.
         fn supports_native_query_transactions(&self) -> bool;
@@ -133,6 +135,7 @@ pub trait QueryPort {
         self.begin_owned_native_query(tab, generation, sql, target, attachment, script)
     }
 
+    /// Release any query session/transaction retained for a closed editor tab.
     fn retire_native_query_transaction(&mut self, _tab: u32) {}
 
     desktop_fallback! {
