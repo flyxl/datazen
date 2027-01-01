@@ -711,28 +711,28 @@ fn ordinary_widget_source_refuses_unbound_and_explicit_other_namespace() {
 #[test]
 fn dashboard_save_does_not_bind_an_unselected_catalog_fallback() {
     let catalog = ["sales".to_owned(), "inventory".to_owned()];
-    assert!(!dashboard_save_namespace_is_verified(
+    assert!(!session_open::dashboard_save_namespace_is_verified(
         None,
         Some("sales"),
         &catalog
     ));
-    assert!(!dashboard_save_namespace_is_verified(
+    assert!(!session_open::dashboard_save_namespace_is_verified(
         Some("deleted"),
         Some("sales"),
         &catalog
     ));
-    assert!(!dashboard_save_namespace_is_verified(
+    assert!(!session_open::dashboard_save_namespace_is_verified(
         Some("invented"),
         Some("invented"),
         &catalog
     ));
-    assert!(!dashboard_save_namespace_is_verified(None, None, &[]));
-    assert!(dashboard_save_namespace_is_verified(
+    assert!(!session_open::dashboard_save_namespace_is_verified(None, None, &[]));
+    assert!(session_open::dashboard_save_namespace_is_verified(
         Some("inventory"),
         Some("inventory"),
         &catalog
     ));
-    assert!(dashboard_save_namespace_is_verified(
+    assert!(session_open::dashboard_save_namespace_is_verified(
         None,
         Some("sales"),
         &catalog[..1]
