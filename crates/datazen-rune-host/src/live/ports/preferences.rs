@@ -177,7 +177,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     }
 
     fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
-        let document = self.settings_document.lock().expect("the settings lock");
+        let document = self.settings_document.lock().ok()?;
         let entries = editor_setting_entries(&document);
         // Match the complete list's distinction between an authoritative
         // empty UI object and no UI settings yet (legacy fallback).
@@ -193,7 +193,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     }
 
     fn read_ui_layout_size(&self, key: &str) -> Option<Option<u32>> {
-        let document = self.settings_document.lock().expect("the settings lock");
+        let document = self.settings_document.lock().ok()?;
         if let Some(ui) = document.get("ui").and_then(serde_json::Value::as_object) {
             // Keep the exact legacy read semantics: an integer is narrowed
             // to points, including old out-of-range values, and callers own
@@ -211,7 +211,10 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
 
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
         // The cached document answers. Absent keys are simply absent settings.
-        let document = self.settings_document.lock().expect("the settings lock");
+        let document = self
+            .settings_document
+            .lock()
+            .map_err(|_| "The settings cache is unavailable.")?;
         let mut settings = Vec::new();
         if let Some(path) = document
             .get("contextDir")

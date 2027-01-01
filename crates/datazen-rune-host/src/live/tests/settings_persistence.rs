@@ -236,6 +236,33 @@ fn layout_key_projection_matches_legacy_authority_and_exact_stored_points() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
 
+#[test]
+fn unavailable_preferences_cache_refuses_reads_without_writing() {
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let initial = br#"{"ui":{"layout":{"sidebar":240}},"editorFontSize":20}"#;
+    std::fs::write(&path, initial).unwrap();
+    let repository =
+        Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+    let live = LiveAdapter::with_data_dir(repository, profile.path());
+    let cache = Arc::clone(&live.settings_document);
+    // Intentionally poison only this test's isolated cache, not the actual
+    // file. Narrow projections decline and the old path returns an error.
+    assert!(std::thread::spawn(move || {
+        let _guard = cache.lock().unwrap();
+        panic!("isolated fixture poisons settings cache");
+    })
+    .join()
+    .is_err());
+    assert_eq!(live.read_ui_editor_preferences(), None);
+    assert_eq!(live.read_ui_layout_size("sidebar"), None);
+    assert_eq!(
+        live.read_ui_settings().unwrap_err(),
+        "The settings cache is unavailable."
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), initial);
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_custom_locale_restores_verified_install_without_replacing_builtin() {
