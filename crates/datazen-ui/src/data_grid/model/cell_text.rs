@@ -30,7 +30,7 @@ impl DataGrid {
         self.source_text(row, col).into_owned()
     }
 
-    fn source_text(&self, row: usize, col: u32) -> Cow<'_, str> {
+    pub(super) fn source_text(&self, row: usize, col: u32) -> Cow<'_, str> {
         #[cfg(test)]
         if self.source.is_none() && self.source_complete {
             return Cow::Owned(format!("r{row}c{col}"));

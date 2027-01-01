@@ -8,8 +8,11 @@ pub(super) mod find;
 mod result_columns;
 mod row_deletion;
 mod row_selection;
+#[cfg(test)]
+mod pending_counts_tests;
 
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
 use rune::TextEdit;
@@ -52,6 +55,15 @@ pub(super) fn bounded_detail_text(value: &str) -> bool {
 struct CellDraft {
     value: Option<String>,
     requires_typed_page: bool,
+}
+
+/// Display-only summary of the same staged rows a batch would contain.
+/// Never a writable receipt or an authorization for commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PendingDisplayCounts {
+    pub(crate) update_rows: usize,
+    pub(crate) delete_rows: usize,
+    pub(crate) dirty_cells: u32,
 }
 
 pub struct DataGrid {
@@ -929,16 +941,21 @@ impl DataGrid {
         }
     }
 
-    fn original_edit_value(&self, row: u32, col: u32) -> Option<String> {
+    fn original_edit_text(&self, row: u32, col: u32) -> Option<Cow<'_, str>> {
+        let row = self.original_row(row);
         let kind = self
             .cell_copy_kinds
-            .get(self.original_row(row))
+            .get(row)
             .and_then(|cells| cells.get(col as usize));
         if matches!(kind, Some(NativeCellCopyKind::Null)) {
             None
         } else {
-            Some(self.original(row, col))
+            Some(self.source_text(row, col))
         }
+    }
+
+    fn original_edit_value(&self, row: u32, col: u32) -> Option<String> {
+        self.original_edit_text(row, col).map(Cow::into_owned)
     }
 
     pub(super) fn is_table_null(&self, row: u32, col: u32) -> bool {
@@ -958,7 +975,7 @@ impl DataGrid {
 
     pub(crate) fn has_nullable_edits(&self) -> bool {
         self.edits.iter().any(|(&(row, col), value)| {
-            value.value.is_none() || self.original_edit_value(row, col).is_none()
+            value.value.is_none() || self.original_edit_text(row, col).is_none()
         })
     }
 
@@ -1068,13 +1085,54 @@ impl DataGrid {
     /// its cell drafts in this count until its deletion is undone.
     pub fn dirty_cells(&self) -> u32 {
         let edits = self.edits.iter().filter(|((row, col), value)| {
-            !self.deleted_rows.contains_key(row) && self.original_edit_value(*row, *col) != value.value
+            !self.deleted_rows.contains_key(row)
+                && self.original_edit_text(*row, *col).as_deref() != value.value.as_deref()
         });
         let binary = self
             .binary_edits
             .keys()
             .filter(|(row, _)| !self.deleted_rows.contains_key(row));
         (edits.count() + binary.count() + self.deleted_rows.len()) as u32
+    }
+
+    /// Count the same effective rows as commit_batch without creating write
+    /// DTOs, original/PK Strings or binary replacements on each paint.
+    /// Invalid/missing columns suppress the summary just as the batch does.
+    pub(crate) fn pending_display_counts(&self) -> Option<PendingDisplayCounts> {
+        if self.table_label().is_empty() || !self.source_complete {
+            return None;
+        }
+        let mut updated = HashSet::new();
+        let mut dirty = self.deleted_rows.len();
+        for (&(row, col), value) in &self.edits {
+            if self.deleted_rows.contains_key(&row) {
+                continue;
+            }
+            self.column_name(col)?;
+            if self.original_edit_text(row, col).as_deref() != value.value.as_deref() {
+                updated.insert(row);
+                dirty += 1;
+            }
+        }
+        for &(row, _) in self.binary_edits.keys() {
+            if !self.deleted_rows.contains_key(&row) {
+                updated.insert(row);
+                dirty += 1;
+            }
+        }
+        // stage_row_deletions verifies the actual RowEdit, keyed by its index;
+        // a staged deletion therefore suppresses that same row's cell drafts.
+        let delete_rows = self
+            .deleted_rows
+            .values()
+            .filter(|row| row.delete_originals.is_some())
+            .count();
+        let update_rows = updated.len() + self.deleted_rows.len() - delete_rows;
+        (update_rows + delete_rows > 0).then_some(PendingDisplayCounts {
+            update_rows,
+            delete_rows,
+            dirty_cells: dirty as u32,
+        })
     }
 
     /// The staged edits as one batch for the commit use case: (row, column

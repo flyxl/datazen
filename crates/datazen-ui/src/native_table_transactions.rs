@@ -158,23 +158,11 @@ pub(crate) fn pending_changes(state: &AppState, dark: bool) -> Option<rune::El> 
     if !state.live_native_table_page() || state.grid.read_only_reason().is_some() {
         return None;
     }
-    let batch = state.grid.commit_batch();
-    let rows = batch
-        .as_ref()
-        .map_or(&[][..], |batch| batch.rows.as_slice());
-    let delete_count = rows
-        .iter()
-        .filter(|row| row.delete_originals.is_some())
-        .count();
-    let update_count = rows
-        .iter()
-        .filter(|row| row.delete_originals.is_none())
-        .count();
+    let counts = state.grid.pending_display_counts()?;
+    let delete_count = counts.delete_rows;
+    let update_count = counts.update_rows;
     let pending_count = delete_count + update_count;
-    if pending_count == 0 {
-        return None;
-    }
-    let dirty = state.grid.dirty_cells() as usize;
+    let dirty = counts.dirty_cells as usize;
     let vm = table_pending_changes_bar::PendingChangesVm {
         pending_count,
         update_count,
