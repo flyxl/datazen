@@ -992,7 +992,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                             .min_h(16.0)
                             .focus_ring(2.0, 1.0, k.c.border_focus)
                             .child(display.flex_width())
-                            .on_press(move |state: &mut S, tx| press(state, raw, tx))
+                            .on_press(move |state: &mut S, tx: &mut Tx| press(state, raw, tx))
                             .on_key(move |state: &mut S, ev, tx| {
                                 if ev.mods != rune::Mods::default()
                                     || !tx.by_keys()
