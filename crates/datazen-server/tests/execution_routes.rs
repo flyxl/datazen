@@ -1199,7 +1199,20 @@ async fn cross_principal_execution_read_is_uniform_404() {
 #[tokio::test]
 async fn hmac_track_token_is_rejected_by_the_runtime_track() {
     let fx = fullstack_fixture().await;
-
+    // Allow this synthetic member to configure exactly the existing profile.
+    // No organization-level create grant, and no change to other fixtures.
+    let policy = PolicyService::new(fx._store.clone(), FULLSTACK_SECRET.to_vec()).expect("policy");
+    policy.grant_acl(
+        "org-1",
+        &datazen_server::policy::ResourceRef {
+            organization_id: "org-1".to_owned(),
+            resource_type: datazen_server::policy::ResourceType::Connection,
+            resource_id: fx.connection_id.clone(),
+        },
+        datazen_server::policy::SubjectType::User,
+        "user-1",
+        datazen_server::policy::Action::Write,
+    ).expect("target-specific profile Write grant");
     // HMAC 轨令牌（createProfile 形——ServerSubmissionTokenIssuer 签名）
     // 不是 runtime 注册表的成员 → runtime 核验拒绝。
     let (status, hmac_token) = fullstack_call(
@@ -1208,7 +1221,7 @@ async fn hmac_track_token_is_rejected_by_the_runtime_track() {
         "/api/v1/submission-tokens",
         &fx.cookie,
         &fx.csrf,
-        Some(serde_json::json!({ "operation": "createProfile" })),
+        Some(serde_json::json!({ "operation": "createProfile", "connectionId": fx.connection_id })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{hmac_token}");
