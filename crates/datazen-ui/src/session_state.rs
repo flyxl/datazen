@@ -82,7 +82,7 @@ impl AppState {
         if matches!(section, Section::Connections)
             || (section == Section::Tools && self.desktop.supports_native_transfer())
         {
-            self.sync_desktop_connections();
+            self.ensure_desktop_connections();
         }
         if section == Section::Dashboards {
             if self.uses_exact_dashboard_route() || self.desktop.supports_native_dashboard_sql_add()
@@ -183,11 +183,24 @@ impl AppState {
     /// unwired marker is not a load failure: the memory port answers by
     /// design (see `app.rs`'s H3 note) and the page keeps its banner.
     pub fn sync_desktop_connections(&mut self) {
+        self.load_desktop_connections(true);
+    }
+
+    pub(crate) fn ensure_desktop_connections(&mut self) {
+        self.load_desktop_connections(false);
+    }
+
+    fn load_desktop_connections(&mut self, refresh: bool) {
         // The incoming inventory supersedes the UI owner even if it reuses that ID.
         self.cancel_connection_rename();
         self.navigator_connection_menu = None;
         crate::views::navigator::folder_live::refresh(self);
-        if self.desktop.begin_connection_list() {
+        let pending = if refresh {
+            self.desktop.refresh_connection_list()
+        } else {
+            self.desktop.begin_connection_list()
+        };
+        if pending {
             self.desktop_connections.get_or_insert_with(Vec::new);
             return;
         }

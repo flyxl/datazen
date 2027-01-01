@@ -225,7 +225,7 @@ impl AppState {
     /// Keep an unrelated open modal while reconciling an already committed
     /// async mutation after its original dialog was retired.
     fn refresh_connections_after_mutation(&mut self) {
-        if !self.desktop.begin_connection_list() {
+        if !self.desktop.refresh_connection_list() {
             let rows = self.desktop.list_connections();
             self.apply_connection_list(rows);
         }

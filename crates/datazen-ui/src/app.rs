@@ -49,6 +49,8 @@ pub(crate) mod query_favorite;
 mod query_shortcuts;
 #[cfg(target_arch = "wasm32")]
 mod web_backend;
+#[cfg(any(target_arch = "wasm32", test))]
+mod web_inventory;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "app/web_backend/tables.rs"]
 mod web_table_wire_tests;
@@ -209,7 +211,7 @@ fn native_app(
             };
             state.select(Section::Tools);
             state.set_native_tool(tool);
-            state.sync_desktop_connections();
+            state.ensure_desktop_connections();
         }
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         let state = {

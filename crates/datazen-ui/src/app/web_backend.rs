@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::AppState;
+use super::web_inventory::InventoryRequest;
 
 mod tables;
 use tables::{Read, TableSession, display_cell};
@@ -39,7 +40,7 @@ struct WebAdapter {
     open_tool_tab: Function,
     initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
     mailbox: Rc<Mailbox>,
-    listing_pending: bool,
+    inventory_request: InventoryRequest,
 }
 
 impl WebAdapter {
@@ -66,6 +67,15 @@ impl WebAdapter {
                 mailbox.push(delivery);
             }
         });
+    }
+
+    fn request_connection_inventory(&mut self, refresh: bool) {
+        if self.inventory_request.begin(refresh) {
+            self.request_driver_catalog();
+            self.enqueue_value("listConnections", JsValue::UNDEFINED, |result| {
+                Some(AdapterDelivery::ConnectionsListed(result.and_then(connection_profiles)))
+            });
+        }
     }
 
     fn request_driver_catalog(&self) {
@@ -221,13 +231,12 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     }
 
     fn begin_connection_list(&mut self) -> bool {
-        self.request_driver_catalog();
-        if !self.listing_pending {
-            self.listing_pending = true;
-            self.enqueue_value("listConnections", JsValue::UNDEFINED, |result| {
-                Some(AdapterDelivery::ConnectionsListed(result.and_then(connection_profiles)))
-            });
-        }
+        self.request_connection_inventory(false);
+        true
+    }
+
+    fn refresh_connection_list(&mut self) -> bool {
+        self.request_connection_inventory(true);
         true
     }
 
@@ -594,12 +603,16 @@ impl DesktopAdapter for WebAdapter {
     }
 
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
-        let deliveries = self.mailbox.deliveries.take();
+        let mut deliveries = self.mailbox.deliveries.take();
         if deliveries
             .iter()
             .any(|delivery| matches!(delivery, AdapterDelivery::ConnectionsListed(_)))
+            && self.inventory_request.finish()
         {
-            self.listing_pending = false;
+            // A later explicit refresh supersedes this snapshot. Keep the
+            // AppState's last successful inventory and all unrelated receipts.
+            deliveries.retain(|delivery| !matches!(delivery, AdapterDelivery::ConnectionsListed(_)));
+            self.request_connection_inventory(false);
         }
         deliveries
     }
@@ -762,7 +775,7 @@ pub fn start_web(
         open_tool_tab,
         initial_tool,
         mailbox: mailbox.clone(),
-        listing_pending: false,
+        inventory_request: InventoryRequest::default(),
     });
     let app = super::app_with_web_tool(adapter, initial_tool);
     let _ = mailbox.app.set(app.handle());

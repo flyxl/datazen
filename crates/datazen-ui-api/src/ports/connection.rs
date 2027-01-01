@@ -41,6 +41,13 @@ pub trait ConnectionPort {
         fn connection_uses_file_path(&self, _engine: &str) -> bool;
     }
 
+    /// Explicit user refresh or post-write reconciliation must observe a
+    /// sufficiently new inventory even if an earlier async read is pending.
+    /// Synchronous hosts retain their existing loading behavior.
+    fn refresh_connection_list(&mut self) -> bool {
+        self.begin_connection_list()
+    }
+
     fn begin_native_connection_export(
         &mut self,
         _request: native_connection_export::Request,

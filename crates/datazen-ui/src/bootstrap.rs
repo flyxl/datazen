@@ -68,7 +68,7 @@ pub(crate) fn finish_startup(mut state: AppState) -> AppState {
     register_bundled_value_presentation_contributions(&mut state.value_presentation_registry);
     crate::data_grid::native_column_presentation::initialize(&mut state);
     // Ask the adapter before the first frame.
-    state.sync_desktop_connections();
+    state.ensure_desktop_connections();
     state
 }
 

@@ -11,6 +11,7 @@ struct Calls {
     load: Vec<u64>,
     rename: Vec<u64>,
     refresh: usize,
+    explicit_refresh: usize,
     sync: Option<Result<Vec<ConnectionProfile>, String>>,
     sync_reads: usize,
 }
@@ -34,6 +35,11 @@ impl datazen_ui_api::ports::ConnectionPort for PendingPort {
         }
         calls.refresh += 1;
         true
+    }
+
+    fn refresh_connection_list(&mut self) -> bool {
+        self.0.borrow_mut().explicit_refresh += 1;
+        self.begin_connection_list()
     }
 
     fn available_engines(&self) -> Vec<String> {
@@ -119,6 +125,20 @@ fn fill_form(state: &mut AppState, name: &str) {
     state.connection_address = TextEdit::new("fixture");
     state.connection_port = TextEdit::new("5432");
     state.connection_password = TextEdit::new("synthetic-secret");
+}
+
+#[test]
+fn inventory_mount_coalesces_but_explicit_refresh_requests_latest() {
+    let (mut state, port) = state();
+    state.ensure_desktop_connections();
+    assert_eq!(port.0.borrow().refresh, 1);
+    assert_eq!(port.0.borrow().explicit_refresh, 0);
+    state.sync_desktop_connections();
+    assert_eq!(port.0.borrow().refresh, 2);
+    assert_eq!(port.0.borrow().explicit_refresh, 1);
+    state.complete_connection_save_unconfirmed(999);
+    assert_eq!(port.0.borrow().refresh, 3);
+    assert_eq!(port.0.borrow().explicit_refresh, 2);
 }
 
 #[test]
