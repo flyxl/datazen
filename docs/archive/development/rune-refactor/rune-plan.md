@@ -50,7 +50,7 @@
 ### 专项：大 Store 拆分到各域的生命周期（2027-01-01）
 
 - 以领域状态和生命周期拆分 `AppState`，而非仅拆文件、加 wrapper 或改变命名。根 `AppState` 保留全局导航、装配/共享端口和跨域协调；页面与标签拥有其独立的状态和原始结果。桌面、Web WASM 复用同一 Rune 状态模型；禁止再复制一套 Web store。Store 的借用边界不能引入全局可变单例、循环依赖、同步镜像或不可测的额外状态转换。
-- 基线 `203a769a` 与当前 `7245435` 同口径（仅 `pub struct AppState` 宏体可见顶层字段）409→398；文件物理行1323→788，其中移出其他类型不是实质状态拆分。`query_editor_tabs.rs::replace_query_results` 仍逐字段 `mem::replace` 15 个结果字段。评审提出的 ResultSession 目标尚未实现，不能视作完成。
+- 基线 `203a769a` 与当前 `7245435` 同口径（仅 `pub struct AppState` 宏体可见顶层字段）410→399（计含数字名称的字段）；文件物理行1323→788，其中移出其他类型不是实质状态拆分。`query_editor_tabs.rs::replace_query_results` 仍逐字段 `mem::replace` 15 个结果字段。评审提出的 ResultSession 目标尚未实现，不能视作完成。
 - 优先统一 QueryResultSession 按 editor tab、generation、connection/target、授权回执归属，活动与停放标签共用一份结果并整体移交，保证查找、滚动、编辑草稿、导出、图表、取消、关闭/恢复和迟到回执不串页；与 Web QueryPort 当前接线协调，不抢同一文件。TableTabSession 独立保留已绑定表、提交状态和脏草稿的语义，不强行与 SQL Tab 合并。其后按 Connection/Navigator、Settings、Dashboard、Workflow、AI、迁移和独立 Dialog 等生命期安排互不冲突的切片；每个 store 有清晰读写入口，UI 消费所需状态/派生视图。
 - 验收逐域记录拆分前后顶层字段、镜像字段、直接跨域写入/同步入口和相关生产 LOC，实测标签切换、未提交修改、异步回执隔离、焦点/IME/撤销、重新打开、真实隔离数据库和 Web/WASM；测同交互对无关页面/组件的更新范围、渲染帧或派生计算次数，能度量时测内存/延迟。单纯字段嵌套或文字行数减少不算完成；无可测性能证据不声称全局重绘降低。优先选择与现有 Web/导出/筛选任务不冲突的独立域，结束后立即更新方案与验收台账。
 

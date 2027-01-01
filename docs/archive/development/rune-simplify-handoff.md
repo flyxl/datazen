@@ -1,6 +1,15 @@
-# Rune 精简交接 · 第 280 轮
+# Rune 精简交接 · 第 281 轮
 
-交接日期 2027-01-01，分支 `refactor/rune-simplify`，第279/280轮基线 `be0a8c4`，实际产品源码 `7245435db9cbefa62fd507de925164715e9721ee` 已推送并核对远端。用户明确要求 Web/Native 共用 Rune UI、Core 与中立 DTO，Web 仅实现服务端鉴权/HTTP/SSE/浏览器适配。已将大 Store 按生命周期拆分专项、验收标准写入[方案](rune-refactor/rune-plan.md)。第275及280轮 Tauri 视觉延期未标通过，严格减半目标继续。
+交接日期 2027-01-01。分支 `refactor/rune-simplify`，第281轮产品代码 `0ca839853915d915470201fce61dfebafd380474` 已推送并核远端；280收尾 `aa9a8db`。用户明确要求 Web/Native 共用 Rune UI、Core 和统一 DTO；另要求6.2 Sol Max 专职 Store agent，当前4条独立开发轨道；方案见[rune-plan.md](rune-refactor/rune-plan.md)。275及280 Tauri视觉延期，非通过；功能开发继续。
+
+## 第 281 轮：迁移向导 Binder 与 Web 功能补齐（新增功能单列）
+
+- `952a7f5` 合流 `0b66968`：Sync/Transfer 使用一份既有 SourceFilterEditor 与 SourceDraft 的连接闭包，不增加 Rc owner 分配，保留 Transfer 当前 catalog 回查及 busy disable 与 Sync 固定表语义，两个范围编辑器、keys、布局及wire不变。独立实际 Native UI mount 2/2，`views::native_transfer` 54/54（含前述2），WASM/DDD/platform通过；规范生产净减14。
+- Web首片 `31ef2e8/9b20c35/2aca9f0/85687f7` 合流 `acfea27/62e48a5/699b8a7/ca497f5` 已先行推送：SQL metadata用途、已授权目标租约、`list_catalog` 经Core原helper发布原产物；无cookie 401、无CSRF 403、旧配置409、错库失败不产成功catalog。实际隔离SQLite生产transport5/5，PG17.12双库同名普通表 A/B 和错误库拒绝3/3，真实HTTP路由1/1。旧PG字面点号表名在明确schema时错误拆分是独立缺陷，后续用精确目标与decoy回归修复，不伪称通过。Web复用现有Rune Catalog/TableDataResult/RelationRef/筛选模型；只做 WASM adapter，实际SQL结果原字节直进Rust，保留旧无标签wire及NULL/JSON null/BLOB歧义限制，精确数值不走JS Number。独立 `build:rune-only` 成功，67,143,219B WASM、实际同源Server响应和checksum、WebAssembly.validate验证，运行JS无React/CodeMirror。隔离构建目录无React/DOM/插件/源码解析仍成功（Vite 3616→43模块）。原React默认保持到适用功能完整等价；不能因独立bundle成功宣称已替换。合流Web200/200、typecheck、WASM、DDD/platform通过；Chromium AF_UNIX EPERM无法实际mounted，不标通过。
+- Web第二片 `d345b70` 合流 `0ca8398`：复用原QueryPort owner/tab/generation/target，实际物理session id/epoch/config revision/database；Stop 单独控制路径，不排在Run队列，Server真实终态后才复用会话，不重派SQL、不加第二份结果store。真PG Run/12s Stop（旧generation拒绝、Server确认为cancelled）/同session重新查3/3，真SQLite transport5/5，Rust codec2/2，独立WASM/TypeScript/Web202/202；未重打该小片完整WASM包或真实browser mounted。下一切片按需目录（共享导航、默认额度不改，旧tab未知≠删除）仍独立开发。
+- 合流同一Native构建2m03秒，SHA-256 `58ed3cb27a09bef8e1dbcdd236ff1d3e617114c05e2444c197ab123b91beddc2`。真实SQLite mapped transfer精确非默认目标、sync复合键2/2；独立窗口 later wizard 第三条 E2E **失败**，退出101 `unsupported Vulkan feature: WGSL source not found in precompiled builtin_spv archive`，同样测试在旧274初版Native SHA `090398516eaf74177b34f83890262e7c150066178d74c7f5084694576bd638ce` 实际重放相同错误；未将其计通过，不是本片已证实的回归。实际UI组件已挂载通过，普通真实库可验收。合流Web202/202、typecheck、WASM、两架构门禁过。
+- 官方三 crate 323,651→324,102（UI219,623/UIAPI29,063/Host75,416），归属外围2343→2408；拆分Binder净减14，Web新适配共净增530 Rust生产行（首片UI+375/Server+65、第二UI+90）。累计调整326,510，距236,138尚差 **90,372**；第281总归属变化+516（功能新增成本不报减量）。另记录 Web 非Rust生产/构建配置物理新增224+100=324行，未与原Rust计数混合。原始audit280,421含不相关历史删除，不作减半实绩。更新[预算](rune-refactor/rune-budget.html)。
+- 下一步：专职 Store agent独立 QueryResultSession 去除15路逐字段交换及后台临时换入可见区，当前准确顶层可见字段410→399（原报告409→398漏`query_nl2sql`，两边同差11）；Backup借用渲染独立f3b2021（定向130/130、WASM、局部2次VM clone去除，净减6）待同版实库；随后Store agent拆子窗独立14字段，UI agent回到三件套共享组件/模型审计及合并（第一候选Core参数化filter等）；整表导出旧CSV裸CR、BLOB损失、路径无明确覆盖授权，真实SQLite/MySQL取证后采用已有Core流式formatter与目标身份/no-clobber；Web继续按需目录与PG字面点号标识符。
 
 ## 第 279 轮：Sync/Transfer Recordset DTO 共用
 
