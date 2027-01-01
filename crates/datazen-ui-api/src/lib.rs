@@ -111,8 +111,6 @@ mod ai_memory_patterns;
 mod ai_providers;
 mod any_column_filter;
 pub mod cell_types;
-// T272: the query-error AI action adapters — pure descriptors over raw JSON.
-mod ai_query_actions;
 mod ai_session_types;
 mod ai_store_types;
 mod ai_types;
@@ -182,6 +180,7 @@ mod wapp_bridge;
 // docs for the full ownership map and the surface law).
 pub mod native_dashboard_delete;
 mod query_error_chat_prompt;
+mod query_error_redaction;
 mod query_execution_risk;
 pub mod server_status_trends;
 pub mod theme_pack_apply;
@@ -233,18 +232,6 @@ pub use any_column_filter::{
 pub use cell_types::{
     resolve_cell_type, CellType, CellTypeHints, CellTypeMatch, CellTypeRule,
     DEFAULT_CELL_TYPE_RULES,
-};
-// T272: the React `lib/aiQueryActions.ts` surface — the guarded context
-// builder, the three action descriptors and their param helpers.
-pub use ai_query_actions::{
-    bound_params_from_json, build_explain_action, build_fix_sql_action,
-    build_query_diagnosis_context, build_retry_action, equal_bound_params, BoundParamValue,
-    BoundParams, ExplainActionDescriptor, FixSqlActionDescriptor, PromptConnectionContext,
-    QueryActionBuildFailure, QueryActionBuildResult, QueryActionBuildSuccess, QueryActionError,
-    QueryActionErrorCode, QueryDiagnosisContext, QueryDiagnosisContextLike, QueryDiagnosisParams,
-    QueryPromptContext, RetryActionDescriptor, RetryRequest, RetryValidation,
-    RetryValidationFailure, RetryValidationInput, RetryValidationSuccess,
-    SanitizedConnectionContext, SanitizedJson, SqlDiff, SqlEditorDraft,
 };
 pub use ai_session_types::ExportFormat;
 pub use ai_store_types::{

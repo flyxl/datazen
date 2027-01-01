@@ -1,25 +1,9 @@
-//! Secret/result-row redaction — the React file's `sanitize*`/`redact*` half.
-//!
-//! This module never touches SQL text. The editor SQL is preserved
-//! byte-for-byte by `context::build_query_diagnosis_context` and only its
-//! *redacted copy* is produced here; Fix SQL / Retry consume the original.
-//!
-//! React uses several regexes. They are hand-transcribed here with small
-//! byte scanners so the crate keeps no `regex` dependency (and stays wasm
-//! safe). The scanners follow the same char classes and greedy behaviour:
-//!
-//! - `keyWords`: camelCase split on `[a-z0-9][A-Z]`, then split on
-//!   non-alphanumerics, lowercase each token;
-//! - `SENSITIVE_ASSIGNMENT_PATTERN`: `(?<!\w)(?:\\["'])?([A-Za-z][\w.-]*)(?:\\["'])?\s*(?:\\?:|=)\s*`;
-//! - URI credentials `scheme://user:pass@` and `Bearer <token>`;
-//! - `sanitizeHost`'s anchored `(^|//)user:pass@`.
-//!
-//! `serde_json::Value` is an owned acyclic tree, so React's `seen` cycle set
-//! has no counterpart: a cycle cannot be constructed in the port's input.
+//! Redact the outgoing copies used by Native query diagnosis and chat drafts.
+//! The failed editor's original SQL and Retry owner stay unchanged. Preserve
+//! secret- and result-key redaction, URI/Bearer masking, structured JSON bounds,
+//! and the original UTF-16 cap; none of these depend on a synthetic session ID.
 
 use serde_json::{Map, Value};
-
-use super::types::SanitizedJson;
 
 const MAX_SAFE_TEXT_LENGTH: usize = 4_000;
 const MAX_SCHEMA_DEPTH: usize = 4;
@@ -374,79 +358,6 @@ fn redact_sensitive_plain_text(value: &str) -> String {
     redact_sensitive_assignments(&redact_bearer(&redact_uri_credentials(value)))
 }
 
-/// `JSON.stringify`-compatible string literal (no `serde` Result to unwrap).
-fn json_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for character in value.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// JS `String(number)` for the finite numbers that can reach a fingerprint.
-fn js_number(number: &serde_json::Number) -> String {
-    if let Some(integer) = number.as_i64() {
-        return integer.to_string();
-    }
-    if let Some(unsigned) = number.as_u64() {
-        return unsigned.to_string();
-    }
-    match number.as_f64() {
-        Some(float) if float.is_finite() => {
-            if float == 0.0 {
-                "0".to_owned()
-            } else if float.fract() == 0.0 && float.abs() < 1e21 {
-                format!("{}", float as i128)
-            } else {
-                format!("{}", float)
-            }
-        }
-        _ => "null".to_owned(),
-    }
-}
-
-/// React `canonicalize`: sorted object keys, arrays in order, JSON string
-/// literals, `String(number)` for numbers, `null` for everything else.
-pub(crate) fn canonicalize(value: &Value) -> String {
-    match value {
-        Value::Null => "null".to_owned(),
-        Value::Bool(flag) => {
-            if *flag {
-                "true".to_owned()
-            } else {
-                "false".to_owned()
-            }
-        }
-        Value::Number(number) => js_number(number),
-        Value::String(text) => json_string(text),
-        Value::Array(items) => {
-            let parts: Vec<String> = items.iter().map(canonicalize).collect();
-            format!("[{}]", parts.join(","))
-        }
-        Value::Object(object) => {
-            let mut keys: Vec<&String> = object.keys().collect();
-            keys.sort();
-            let parts: Vec<String> = keys
-                .into_iter()
-                .map(|key| format!("{}:{}", json_string(key), canonicalize(&object[key])))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-    }
-}
-
 /// React's `.slice(0, 4000)` counts UTF-16 code units, not scalar values.
 fn truncate_utf16(mut value: String, limit: usize) -> String {
     let mut units = 0usize;
@@ -465,7 +376,7 @@ fn truncate_utf16(mut value: String, limit: usize) -> String {
 
 /// React `sanitizeSerializedJsonValue`: scalar passthrough (strings get the
 /// *plain-text* redactor), bounded arrays/objects, result/secret keys dropped.
-fn sanitize_serialized_json_value(value: &Value, depth: usize) -> SanitizedJson {
+fn sanitize_serialized_json_value(value: &Value, depth: usize) -> Value {
     if depth >= MAX_SCHEMA_DEPTH {
         return Value::String("[truncated]".to_owned());
     }
@@ -519,98 +430,6 @@ pub(crate) fn redact_sensitive_text(value: &str) -> String {
     let redacted =
         redact_serialized_json(value).unwrap_or_else(|| redact_sensitive_plain_text(value));
     truncate_utf16(redacted, MAX_SAFE_TEXT_LENGTH)
-}
-
-/// React `sanitizeSchemaValue`: like the serialized walker, but strings go
-/// through the JSON-aware redactor and null children of non-null parents are
-/// dropped. Depth-limited to four levels.
-fn sanitize_schema_value(value: &Value, depth: usize) -> SanitizedJson {
-    match value {
-        Value::Null => Value::Null,
-        Value::String(text) => Value::String(redact_sensitive_text(text)),
-        Value::Bool(flag) => Value::Bool(*flag),
-        Value::Number(number) => number.as_f64().map_or(Value::Null, |_| value.clone()),
-        Value::Array(_) | Value::Object(_) if depth >= MAX_SCHEMA_DEPTH => {
-            Value::String("[truncated]".to_owned())
-        }
-        Value::Array(items) => Value::Array(
-            items
-                .iter()
-                .take(MAX_SCHEMA_ARRAY_ITEMS)
-                .map(|item| sanitize_schema_value(item, depth + 1))
-                .collect(),
-        ),
-        Value::Object(object) => {
-            let mut result = Map::new();
-            for (key, child) in object.iter().take(MAX_SCHEMA_OBJECT_KEYS) {
-                if is_sensitive_key(key) || is_result_key(key) {
-                    continue;
-                }
-                let sanitized = sanitize_schema_value(child, depth + 1);
-                if !sanitized.is_null() || child.is_null() {
-                    result.insert(key.clone(), sanitized);
-                }
-            }
-            Value::Object(result)
-        }
-    }
-}
-
-/// React `sanitizeSchemaContext`.
-pub(crate) fn sanitize_schema_context(value: Option<&Value>) -> SanitizedJson {
-    value.map_or(Value::Null, |value| sanitize_schema_value(value, 0))
-}
-
-/// React `sanitizeHost`: strip anchored `user:pass@` and cap at 512 units.
-pub(crate) fn sanitize_host(value: Option<&str>) -> Option<String> {
-    let value = value?;
-    if value.is_empty() {
-        return None;
-    }
-    let bytes = value.as_bytes();
-    let mut result = String::with_capacity(value.len());
-    let mut cursor = 0usize;
-    let mut index = 0usize;
-    while index < bytes.len() {
-        // React's `(^|\/\/)` prefers the `//` arm even at position 0.
-        let anchor = if bytes.get(index) == Some(&b'/') && bytes.get(index + 1) == Some(&b'/') {
-            index + 2
-        } else if index == 0 {
-            0usize
-        } else {
-            index += 1;
-            continue;
-        };
-        let mut user_end = anchor;
-        while user_end < bytes.len()
-            && bytes[user_end] != b'/'
-            && !is_js_whitespace(bytes[user_end])
-            && bytes[user_end] != b':'
-            && bytes[user_end] != b'@'
-        {
-            user_end += 1;
-        }
-        if user_end > anchor && bytes.get(user_end) == Some(&b':') {
-            let mut pass_end = user_end + 1;
-            while pass_end < bytes.len()
-                && bytes[pass_end] != b'@'
-                && bytes[pass_end] != b'/'
-                && !is_js_whitespace(bytes[pass_end])
-            {
-                pass_end += 1;
-            }
-            if bytes.get(pass_end) == Some(&b'@') {
-                result.push_str(&value[cursor..anchor]);
-                result.push_str("[REDACTED]@");
-                cursor = pass_end + 1;
-                index = pass_end + 1;
-                continue;
-            }
-        }
-        index += 1;
-    }
-    result.push_str(&value[cursor..]);
-    Some(truncate_utf16(result, 512))
 }
 
 #[cfg(test)]

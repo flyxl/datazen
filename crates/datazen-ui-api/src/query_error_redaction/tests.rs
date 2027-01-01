@@ -84,7 +84,7 @@ fn assignments_uri_and_bearer_secrets_are_redacted() {
 }
 
 #[test]
-fn schema_context_drops_result_rows_and_secret_fields() {
+fn structured_text_drops_result_rows_and_secret_fields() {
     let input = json!({
         "columns": [{ "name": "id", "type": "int" }],
         "rows": [{ "id": 1 }],
@@ -92,7 +92,8 @@ fn schema_context_drops_result_rows_and_secret_fields() {
         "nested": { "password": "x", "table": "users" },
         "note": "password=secret",
     });
-    let sanitized = sanitize_schema_context(Some(&input));
+    let sanitized: Value =
+        serde_json::from_str(&redact_sensitive_text(&input.to_string())).unwrap();
     let object = sanitized
         .as_object()
         .expect("sanitized schema is an object");
@@ -122,25 +123,18 @@ fn json_shaped_text_uses_the_structured_redactor() {
 #[test]
 fn depth_array_and_key_bounds_hold() {
     let deep = json!({"a":{"b":{"c":{"d":{"e":"x"}}}}});
-    let sanitized = sanitize_schema_context(Some(&deep));
+    let sanitized: Value = serde_json::from_str(&redact_sensitive_text(&deep.to_string())).unwrap();
     assert_eq!(sanitized["a"]["b"]["c"]["d"], "[truncated]");
     let many = json!({"x": (0..150).collect::<Vec<_>>()});
-    assert_eq!(
-        sanitize_schema_context(Some(&many))["x"]
-            .as_array()
-            .map(Vec::len),
-        Some(100)
-    );
+    let sanitized: Value = serde_json::from_str(&redact_sensitive_text(&many.to_string())).unwrap();
+    assert_eq!(sanitized["x"].as_array().map(Vec::len), Some(100));
     let mut object = Map::new();
     for index in 0..150 {
         object.insert(format!("k{index:03}"), json!(index));
     }
-    assert_eq!(
-        sanitize_schema_context(Some(&Value::Object(object)))
-            .as_object()
-            .map(Map::len),
-        Some(100)
-    );
+    let sanitized: Value =
+        serde_json::from_str(&redact_sensitive_text(&Value::Object(object).to_string())).unwrap();
+    assert_eq!(sanitized.as_object().map(Map::len), Some(100));
     // UTF-16 truncation matches JS `.slice(0, 4000)`: a surrogate pair
     // counts as two units, not one scalar value.
     let long = "x".repeat(4_100);
@@ -152,25 +146,18 @@ fn depth_array_and_key_bounds_hold() {
 }
 
 #[test]
-fn host_credentials_are_stripped_without_damaging_plain_hosts() {
+fn structured_text_redacts_uri_credentials_without_damaging_plain_hosts() {
+    let input = json!({
+        "uri": "postgres://alice:fixture-password@db.local/app",
+        "userOnlyUri": "postgres://alice@db.local/app",
+        "host": "db.local"
+    });
+    let sanitized: Value =
+        serde_json::from_str(&redact_sensitive_text(&input.to_string())).unwrap();
+    assert_eq!(sanitized["uri"], "postgres://[REDACTED]@db.local/app");
     assert_eq!(
-        sanitize_host(Some("alice:pw@db.local")),
-        Some("[REDACTED]@db.local".to_owned())
+        sanitized["userOnlyUri"],
+        "postgres://[REDACTED]@db.local/app"
     );
-    assert_eq!(
-        sanitize_host(Some("//alice:pw@db.local")),
-        Some("//[REDACTED]@db.local".to_owned())
-    );
-    assert_eq!(sanitize_host(Some("db.local")), Some("db.local".to_owned()));
-    assert_eq!(sanitize_host(None), None);
-}
-
-#[test]
-fn canonicalize_sorts_keys_and_matches_js_number_strings() {
-    assert_eq!(
-        canonicalize(&json!({"b": 1, "a": "x"})),
-        "{\"a\":\"x\",\"b\":1}"
-    );
-    assert_eq!(canonicalize(&json!([1, true, null])), "[1,true,null]");
-    assert_eq!(canonicalize(&json!(1.5)), "1.5");
+    assert_eq!(sanitized["host"], "db.local");
 }

@@ -1,21 +1,22 @@
 //! Native query-error diagnosis request bound to the failed editor target.
 use crate::{
-    ai_query_actions::redact_sensitive_text, BuiltinLanguage, DiagnosisResult, NativeQueryDatabase,
+    query_error_redaction::redact_sensitive_text, BuiltinLanguage, DiagnosisResult,
+    NativeQueryDatabase,
 };
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct NativeQueryDiagnosisRequest {
     pub language: BuiltinLanguage,
     pub target: NativeQueryDatabase,
-    /// Already redacted by the shared query-action sanitizer.
+    /// Already redacted for the outgoing request.
     pub sql: String,
-    /// Already redacted by the shared query-action sanitizer.
+    /// Already redacted for the outgoing request.
     pub error_message: String,
 }
 
 impl NativeQueryDiagnosisRequest {
-    /// The same required fields as the original query-action context, without
-    /// allocating a context or pretending the connection ID is a session ID.
+    /// Require the actual failed query and its connection/database owner;
+    /// do not allocate a context or invent a session ID.
     pub fn can_build(
         target: &NativeQueryDatabase,
         database_type: &str,
@@ -34,8 +35,8 @@ impl NativeQueryDiagnosisRequest {
     }
 
     /// Build the existing host DTO only when the user requests diagnosis.
-    /// SQL must retain its exact source until the sanitizer runs; the error
-    /// used to be trimmed by the JSON context parser and remains so here.
+    /// Keep the exact SQL input until the egress redactor runs; trim the
+    /// error message before redaction.
     pub fn for_failed_query(
         language: BuiltinLanguage,
         target: &NativeQueryDatabase,

@@ -8,30 +8,37 @@ fn target() -> NativeQueryDatabase {
 }
 
 #[test]
-fn typed_request_exactly_matches_the_old_redacted_fields() {
+fn typed_request_preserves_the_verified_redacted_fields() {
     let target = target();
     let long = format!(
         "  SELECT '{}', password='fixture-sensitive';  ",
         "🦀".repeat(2200)
     );
+    // Fixed vectors from the former direct equivalence check against the old
+    // JSON context builder. This tests the actual Native DTO, not a duplicate
+    // implementation retained as a test oracle.
+    let truncated = format!("  SELECT '{}", "🦀".repeat(1995));
     let samples = [
-        ("  SELECT bad;\n", "  syntax error  "),
+        (
+            "  SELECT bad;\n",
+            "  syntax error  ",
+            "  SELECT bad;\n",
+            "syntax error",
+        ),
         (
             "SELECT '{\"token\":\"fixture-json-secret\"}', password='fixture-secret'",
             "\tquery failed: Bearer fixture-token  ",
+            "SELECT '{[REDACTED]}', [REDACTED]",
+            "query failed: Bearer [REDACTED]",
         ),
-        (long.as_str(), "  token='fixture-sensitive-token'  "),
+        (
+            long.as_str(),
+            "  token='fixture-sensitive-token'  ",
+            truncated.as_str(),
+            "[REDACTED]",
+        ),
     ];
-    for (sql, error) in samples {
-        let value = serde_json::json!({
-            "sql": sql, "errorMessage": error, "connectionId": target.connection_id,
-            "dbSessionId": target.connection_id, "databaseType": "sqlite", "database": target.database,
-            "schemaContext": {"tables": [], "views": [], "columns": {}}
-        });
-        let old = crate::build_query_diagnosis_context(Some(&value));
-        let crate::QueryActionBuildResult::Success(old) = old else {
-            panic!("valid original context")
-        };
+    for (sql, error, expected_sql, expected_error) in samples {
         let actual = NativeQueryDiagnosisRequest::for_failed_query(
             BuiltinLanguage::English,
             &target,
@@ -40,14 +47,10 @@ fn typed_request_exactly_matches_the_old_redacted_fields() {
             error,
         )
         .expect("valid actual request");
-        assert_eq!(actual.sql, old.context.safe_sql);
-        assert_eq!(actual.error_message, old.context.safe_error_message);
+        assert_eq!(actual.sql, expected_sql);
+        assert_eq!(actual.error_message, expected_error);
         assert_eq!(actual.target, target);
         assert_eq!(actual.language, BuiltinLanguage::English);
-        assert_eq!(
-            old.context.sql, sql,
-            "original statement is not redacted in the editor"
-        );
     }
 }
 

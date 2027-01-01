@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::ai_query_actions::redact_sensitive_text;
+use crate::query_error_redaction::redact_sensitive_text;
 
 pub const MAX_PROMPT_SQL_LENGTH: usize = 4_000;
 pub const MAX_PROMPT_ERROR_LENGTH: usize = 4_000;
