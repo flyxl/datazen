@@ -108,10 +108,11 @@ fn stored(enabled: bool, options: serde_json::Value) -> StoredValuePresentationS
 #[test]
 fn parse_returns_the_default_for_non_objects() {
     for bad in [json!(null), json!("x"), json!(42), json!(true), json!([]), json!(["a"])] {
+        let witness = bad.to_string();
         assert_eq!(
-            parse_stored_value_presentation_settings(&bad),
+            parse_stored_value_presentation_settings(bad),
             default_value_presentation_settings(),
-            "input {bad}"
+            "input {witness}"
         );
     }
 }
@@ -119,7 +120,7 @@ fn parse_returns_the_default_for_non_objects() {
 #[test]
 fn parse_returns_the_default_for_an_empty_object() {
     assert_eq!(
-        parse_stored_value_presentation_settings(&json!({})),
+        parse_stored_value_presentation_settings(json!({})),
         StoredValuePresentationSettings {
             version: 1,
             renderers: BTreeMap::new(),
@@ -133,7 +134,7 @@ fn parse_returns_the_default_for_an_empty_object() {
 #[test]
 fn parse_falls_back_to_version_1_for_non_numbers() {
     assert_eq!(
-        parse_stored_value_presentation_settings(&json!({ "version": "1", "renderers": {} })),
+        parse_stored_value_presentation_settings(json!({ "version": "1", "renderers": {} })),
         StoredValuePresentationSettings {
             version: 1,
             renderers: BTreeMap::new(),
@@ -143,7 +144,7 @@ fn parse_falls_back_to_version_1_for_non_numbers() {
         }
     );
     assert_eq!(
-        parse_stored_value_presentation_settings(&json!({ "version": null })),
+        parse_stored_value_presentation_settings(json!({ "version": null })),
         StoredValuePresentationSettings {
             version: 1,
             renderers: BTreeMap::new(),
@@ -157,7 +158,7 @@ fn parse_falls_back_to_version_1_for_non_numbers() {
 #[test]
 fn parse_keeps_unknown_versions_verbatim() {
     assert_eq!(
-        parse_stored_value_presentation_settings(&json!({ "version": 99, "renderers": {} })),
+        parse_stored_value_presentation_settings(json!({ "version": 99, "renderers": {} })),
         StoredValuePresentationSettings {
             version: 99,
             renderers: BTreeMap::new(),
@@ -172,7 +173,7 @@ fn parse_keeps_unknown_versions_verbatim() {
 fn parse_falls_back_to_empty_renderers_for_non_objects() {
     for renderers in [json!(null), json!("x"), json!(42), json!([])] {
         assert_eq!(
-            parse_stored_value_presentation_settings(&json!({ "version": 1, "renderers": renderers })),
+            parse_stored_value_presentation_settings(json!({ "version": 1, "renderers": renderers })),
             StoredValuePresentationSettings {
                 version: 1,
                 renderers: BTreeMap::new(),
@@ -186,7 +187,7 @@ fn parse_falls_back_to_empty_renderers_for_non_objects() {
 
 #[test]
 fn parse_drops_non_object_renderer_entries() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             "datazen.timestamp": { "enabled": true, "options": native_utc_iso() },
@@ -353,7 +354,7 @@ fn snapshot_keeps_enabled_invalid_out_of_configs_for_missing_config() {
 
 #[test]
 fn parse_defaults_to_no_rules_key_for_old_payloads() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
     }));
@@ -362,7 +363,7 @@ fn parse_defaults_to_no_rules_key_for_old_payloads() {
 
 #[test]
 fn parse_keeps_valid_rules_and_drops_invalid_entries() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
         "rules": [
@@ -382,7 +383,7 @@ fn parse_keeps_valid_rules_and_drops_invalid_entries() {
 
 #[test]
 fn parse_ignores_non_array_rules() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
         "rules": "nope",
@@ -392,7 +393,7 @@ fn parse_ignores_non_array_rules() {
 
 #[test]
 fn parse_does_not_touch_rules_for_unknown_versions() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 99,
         "renderers": {},
         "rules": [],
@@ -402,7 +403,7 @@ fn parse_does_not_touch_rules_for_unknown_versions() {
 
 #[test]
 fn parse_defaults_to_no_overrides_key_for_old_payloads() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
     }));
@@ -411,7 +412,7 @@ fn parse_defaults_to_no_overrides_key_for_old_payloads() {
 
 #[test]
 fn parse_keeps_valid_overrides_and_drops_the_rest() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
         "columnOverrides": {
@@ -430,7 +431,7 @@ fn parse_keeps_valid_overrides_and_drops_the_rest() {
 
 #[test]
 fn parse_ignores_non_object_overrides() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {},
         "columnOverrides": "nope",
@@ -440,7 +441,7 @@ fn parse_ignores_non_object_overrides() {
 
 #[test]
 fn parse_does_not_touch_overrides_for_unknown_versions() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 99,
         "renderers": {},
         "columnOverrides": {},
@@ -512,7 +513,7 @@ fn unix_ms_rule_json() -> serde_json::Value {
 
 #[test]
 fn snapshot_carries_rules_when_the_renderer_is_enabled() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             TIMESTAMP_CONTRIBUTION_ID: { "enabled": true, "options": native_utc_iso() },
@@ -527,7 +528,7 @@ fn snapshot_carries_rules_when_the_renderer_is_enabled() {
 
 #[test]
 fn snapshot_carries_no_rules_when_the_renderer_is_disabled() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             TIMESTAMP_CONTRIBUTION_ID: { "enabled": false, "options": native_utc_iso() },
@@ -541,7 +542,7 @@ fn snapshot_carries_no_rules_when_the_renderer_is_disabled() {
 
 #[test]
 fn snapshot_carries_no_rules_for_unknown_versions() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 99,
         "renderers": {},
         "rules": [unix_ms_rule_json()],
@@ -709,7 +710,7 @@ fn isolation_matrix_case_and_missing_vs_empty() {
 
 #[test]
 fn raw_override_blocks_a_matching_rule() {
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             TIMESTAMP_CONTRIBUTION_ID: { "enabled": true, "options": native_utc_iso() },
@@ -756,7 +757,7 @@ fn restart_restore_round_trip() {
         ..stored(true, native_utc_iso())
     };
     let serialized = serde_json::to_value(&before).expect("serializable");
-    let parsed = parse_stored_value_presentation_settings(&serialized);
+    let parsed = parse_stored_value_presentation_settings(serialized);
     let snapshot =
         build_value_presentation_snapshot(&parsed, &env_snapshot(), &registry_with_timestamp(), 1);
     assert_eq!(
@@ -777,7 +778,7 @@ fn restart_restore_raw_with_renderer_disabled() {
         ..stored(false, native_utc_iso())
     };
     let parsed =
-        parse_stored_value_presentation_settings(&serde_json::to_value(&before).unwrap());
+        parse_stored_value_presentation_settings(serde_json::to_value(&before).unwrap());
     let snapshot =
         build_value_presentation_snapshot(&parsed, &env_snapshot(), &registry_with_timestamp(), 1);
     assert_eq!(
@@ -806,7 +807,7 @@ fn rules_end_to_end_through_snapshot_and_plan() {
     // audit: PRD example (created_at/updated_at → Unix ms → iso-tz →
     // Shanghai), first-match freezing, override-beats-rule and the
     // disabled-contribution fall-through.
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             TIMESTAMP_CONTRIBUTION_ID: { "enabled": true, "options": native_utc_iso() },
@@ -845,7 +846,7 @@ fn rules_end_to_end_through_snapshot_and_plan() {
 #[test]
 fn rules_first_match_freezes_and_disabled_renderer_empties_rules() {
     // First-match freeze (the second rule must not apply).
-    let parsed = parse_stored_value_presentation_settings(&json!({
+    let parsed = parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             TIMESTAMP_CONTRIBUTION_ID: { "enabled": true, "options": native_utc_iso() },
@@ -920,4 +921,29 @@ fn preview_uses_the_runtime_path_for_query_result_columns() {
         }
         other => panic!("expected text, got {other:?}"),
     }
+}
+
+#[test]
+fn owned_parser_keeps_original_version_policy_with_interleaved_future_fields() {
+    let input = json!({
+        "futureFirst": {"unknown": true},
+        "rules": [{"invalidFutureRule": true}],
+        "renderers": {
+            "unknown.renderer": {"enabled": true, "options": {"raw": [null,-0.0,1.0]}}
+        },
+        "columnOverrides": {"futureFormat": "opaque"},
+        "version": 99,
+        "futureLast": [2, 1]
+    });
+    let options_wire = serde_json::to_string(&input["renderers"]["unknown.renderer"]["options"])
+        .unwrap();
+    let parsed = parse_stored_value_presentation_settings(input);
+    assert_eq!(parsed.version, 99);
+    assert_eq!(parsed.renderers.len(), 1);
+    let renderer = &parsed.renderers["unknown.renderer"];
+    assert!(renderer.enabled);
+    assert_eq!(serde_json::to_string(&renderer.options).unwrap(), options_wire);
+    assert_eq!(parsed.rules, None);
+    assert_eq!(parsed.column_overrides, None);
+    assert!(parsed.extra.is_empty(), "previous read projection skips future fields; the actual Host file is not replaced");
 }

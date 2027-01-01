@@ -47,7 +47,7 @@ pub(crate) fn refresh(state: &mut AppState) {
         .read_native_value_presentation_settings()
         .ok()
         .map(|stored| {
-            let parsed = parse_stored_value_presentation_settings(&stored);
+            let parsed = parse_stored_value_presentation_settings(stored);
             ValuePresentationSettingsSectionState::new(Rc::new(parsed))
         });
 }
@@ -137,7 +137,7 @@ fn save_value_presentation(
         .update_native_value_presentation_settings(update)
     {
         Ok(stored) => {
-            let parsed = Rc::new(parse_stored_value_presentation_settings(&stored));
+            let parsed = Rc::new(parse_stored_value_presentation_settings(stored));
             crate::data_grid::native_column_presentation::install_stored(state, Rc::clone(&parsed));
             let panel = value_presentation_state_mut(state);
             panel.note_stored(parsed);

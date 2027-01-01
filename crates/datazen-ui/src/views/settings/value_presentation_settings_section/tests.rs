@@ -11,7 +11,7 @@ fn stored_with_renderer(
     enabled: bool,
     options: serde_json::Value,
 ) -> StoredValuePresentationSettings {
-    parse_stored_value_presentation_settings(&json!({
+    parse_stored_value_presentation_settings(json!({
         "version": 1,
         "renderers": {
             "datazen.timestamp": { "enabled": enabled, "options": options }
@@ -47,7 +47,7 @@ fn sample_rule(name: &str) -> ValuePresentationRule {
 #[test]
 fn the_draft_reads_the_store() {
     // No entry → the default-off face.
-    let empty = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let empty = parse_stored_value_presentation_settings(json!({"version": 1}));
     let draft = draft_from_stored(&empty);
     assert!(!draft.enabled);
     assert_eq!(draft.options, DEFAULT_TIMESTAMP_OPTIONS);
@@ -205,7 +205,7 @@ fn the_panel_edits_and_dirties() {
 
 #[test]
 fn the_save_gates_and_plan() {
-    let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let stored = parse_stored_value_presentation_settings(json!({"version": 1}));
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     // An invalid IANA name refuses before anything runs.
     state.set_time_zone_kind(TimeZoneKindChoice::Iana);
@@ -257,7 +257,7 @@ fn the_save_gates_and_plan() {
 
 #[test]
 fn the_rules_plan_writes_the_list() {
-    let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let stored = parse_stored_value_presentation_settings(json!({"version": 1}));
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     state.set_editing_rule(Some(EditingRule::New));
     state.save_rule_draft(sample_rule("epoch-ms"));
@@ -275,7 +275,7 @@ fn the_rules_plan_writes_the_list() {
 
 #[test]
 fn clean_and_two_dirty_paths_emit_only_the_actual_owned_command_fields() {
-    let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
+    let stored = parse_stored_value_presentation_settings(json!({"version":1}));
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     let clean = state.begin_save(None).expect("a defensive no-op command");
     assert_eq!(clean.timestamp_renderer, None);
@@ -303,7 +303,7 @@ fn clean_and_two_dirty_paths_emit_only_the_actual_owned_command_fields() {
 
 #[test]
 fn invalid_defensive_rule_never_yields_a_command_even_if_format_is_dirty() {
-    let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
+    let stored = parse_stored_value_presentation_settings(json!({"version":1}));
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     state.set_enabled(true);
     let mut invalid = sample_rule("invalid");
@@ -317,7 +317,7 @@ fn invalid_defensive_rule_never_yields_a_command_even_if_format_is_dirty() {
 
 #[test]
 fn the_rule_list_edits() {
-    let mut stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let mut stored = parse_stored_value_presentation_settings(json!({"version": 1}));
     stored.rules = Some(vec![sample_rule("a"), sample_rule("b"), sample_rule("c")]);
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     assert_eq!(state.rule_drafts.len(), 3);
@@ -401,7 +401,7 @@ fn the_rule_list_edits() {
 
 #[test]
 fn the_t11_external_update_ruling() {
-    let stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let stored = parse_stored_value_presentation_settings(json!({"version": 1}));
     let mut state = ValuePresentationSettingsSectionState::new(Rc::new(stored.clone()));
     // A local edit, then another window saves.
     state.set_format(FormatSerde::Locale);
@@ -460,7 +460,7 @@ fn the_t11_external_update_ruling() {
 
 #[test]
 fn late_rule_actions_cannot_change_a_replacement_row_or_an_open_edit() {
-    let mut stored = parse_stored_value_presentation_settings(&json!({"version": 1}));
+    let mut stored = parse_stored_value_presentation_settings(json!({"version": 1}));
     let old = sample_rule("old");
     let current = sample_rule("current");
     stored.rules = Some(vec![old.clone(), current.clone()]);

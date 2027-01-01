@@ -122,71 +122,59 @@ pub fn default_value_presentation_settings() -> StoredValuePresentationSettings 
 // Lenient parse (host boundary)
 // ---------------------------------------------------------------------------
 
-/// Leniently parse unknown input into the stored shape (never panics):
+/// Consume and leniently parse the received JSON into the stored shape (never panics):
 /// see the module header's parse-layer rules.
 pub fn parse_stored_value_presentation_settings(
-    input: &serde_json::Value,
+    input: serde_json::Value,
 ) -> StoredValuePresentationSettings {
-    let Some(object) = input.as_object() else {
+    use serde_json::Value;
+    let Value::Object(object) = input else {
         return default_value_presentation_settings();
     };
-    let version = match object.get("version") {
-        Some(serde_json::Value::Number(number)) if number.is_u64() || number.is_i64() => {
+    let mut stored = default_value_presentation_settings();
+    stored.version = match object.get("version") {
+        Some(Value::Number(number)) if number.is_u64() || number.is_i64() => {
             number.as_u64().unwrap_or(1)
         }
         _ => 1,
     };
-    let mut renderers: BTreeMap<String, StoredRendererSettings> = BTreeMap::new();
-    if let Some(serde_json::Value::Object(entries)) = object.get("renderers") {
-        for (id, entry) in entries {
-            // Keep plain-object entries verbatim; contents (enabled /
-            // options) are interpreted at snapshot build, not here.
-            if entry.is_object() {
-                if let Ok(parsed) = serde_json::from_value::<StoredRendererSettings>(entry.clone())
-                {
-                    renderers.insert(id.clone(), parsed);
+    // The host already gave us the document. Consume members in the existing
+    // map order so opaque renderer options/extra fields keep their allocations
+    // and the same serialization order. Unknown versions still expose only
+    // their version and renderer entries, never future rules or overrides.
+    for (key, value) in object {
+        match key.as_str() {
+            "version" => {}
+            "renderers" => {
+                if let Value::Object(entries) = value {
+                    for (id, entry) in entries {
+                        if entry.is_object() {
+                            if let Ok(parsed) =
+                                serde_json::from_value::<StoredRendererSettings>(entry)
+                            {
+                                stored.renderers.insert(id, parsed);
+                            }
+                        }
+                    }
                 }
+            }
+            _ if stored.version != 1 => {}
+            "rules" => {
+                if value.is_array() {
+                    stored.rules = Some(validate_value_presentation_rules(&value));
+                }
+            }
+            "columnOverrides" => {
+                if value.is_object() {
+                    stored.column_overrides = Some(validate_stored_column_overrides(&value));
+                }
+            }
+            _ => {
+                stored.extra.insert(key, value);
             }
         }
     }
-    if version != 1 {
-        // Unknown version: keep the version verbatim, parse neither
-        // rules nor columnOverrides (their future shape is unknown).
-        return StoredValuePresentationSettings {
-            version,
-            renderers,
-            rules: None,
-            column_overrides: None,
-            extra: serde_json::Map::new(),
-        };
-    }
-    let rules = match object.get("rules") {
-        Some(serde_json::Value::Array(entries)) => Some(validate_value_presentation_rules(
-            &serde_json::Value::Array(entries.clone()),
-        )),
-        _ => None,
-    };
-    let column_overrides = match object.get("columnOverrides") {
-        Some(value @ serde_json::Value::Object(_)) => Some(validate_stored_column_overrides(value)),
-        _ => None,
-    };
-    let extra = object
-        .iter()
-        .filter(|(key, _)| {
-            !matches!(
-                key.as_str(),
-                "version" | "renderers" | "rules" | "columnOverrides"
-            )
-        })
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    StoredValuePresentationSettings {
-        version,
-        renderers,
-        rules,
-        column_overrides,
-        extra,
-    }
+    stored
 }
 
 // ---------------------------------------------------------------------------

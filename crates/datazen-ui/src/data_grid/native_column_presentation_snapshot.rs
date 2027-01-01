@@ -73,7 +73,7 @@ mod tests {
         );
         let stored =
             crate::support::value_presentation::settings::parse_stored_value_presentation_settings(
-                &serde_json::json!({
+                serde_json::json!({
                     "version": 1,
                     "renderers": {
                         "datazen.timestamp": {

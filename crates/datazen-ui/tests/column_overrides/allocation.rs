@@ -206,3 +206,93 @@ fn actual_settings_receipts_and_dirty_save_do_not_copy_the_untouched_document() 
         );
     }
 }
+
+#[test]
+fn actual_owned_settings_parser_moves_opaque_payloads_and_does_not_clone_rule_array() {
+    use datazen_ui::support::value_presentation::settings::parse_stored_value_presentation_settings;
+    let raw_key = key_for("actual_column");
+    let input = json!({
+        "unknownZ": {"opaque": "z".repeat(256 * 1024), "zero": -0.0},
+        "version": 1,
+        "renderers": {
+            "unknown.renderer": {
+                "enabled": false,
+                "options": {"opaque": "r".repeat(256 * 1024), "zero": -0.0, "order": {"y": 2, "x": 1}},
+                "ignoredRendererProperty": true
+            },
+            "invalid.renderer": ["not an object"],
+        },
+        "rules": [
+            {
+                "name": "valid",
+                "enabled": true,
+                "match": {"column": {"kind": "exact", "value": "actual_column"}},
+                "options": {"interpretation": {"kind": "native"}, "format": "iso", "displayTimeZone": {"kind": "utc"}}
+            },
+            {"name": "invalid name", "unused": "q".repeat(256 * 1024)}
+        ],
+        "unknownA": [1, null, {"other": "retained"}],
+        "columnOverrides": {raw_key.clone(): {"mode": "raw"}}
+    });
+    let extra_pointer = input["unknownZ"]["opaque"].as_str().unwrap().as_ptr();
+    let renderer_pointer = input["renderers"]["unknown.renderer"]["options"]["opaque"]
+        .as_str()
+        .unwrap()
+        .as_ptr();
+    let expected_renderer =
+        serde_json::to_string(&input["renderers"]["unknown.renderer"]["options"]).unwrap();
+    let expected_extra = serde_json::to_string(&input["unknownZ"]).unwrap();
+    let expected_extra_order: Vec<_> = input
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|key| key.starts_with("unknown"))
+        .cloned()
+        .collect();
+
+    let (parsed, count, bytes) = measured(|| parse_stored_value_presentation_settings(input));
+    assert_eq!(parsed.version, 1);
+    assert_eq!(parsed.renderers.len(), 1);
+    let renderer = &parsed.renderers["unknown.renderer"];
+    assert!(!renderer.enabled);
+    assert_eq!(
+        renderer.options["opaque"].as_str().unwrap().as_ptr(),
+        renderer_pointer
+    );
+    assert_eq!(
+        serde_json::to_string(&renderer.options).unwrap(),
+        expected_renderer
+    );
+    assert_eq!(
+        parsed.extra["unknownZ"]["opaque"]
+            .as_str()
+            .unwrap()
+            .as_ptr(),
+        extra_pointer
+    );
+    assert_eq!(
+        serde_json::to_string(&parsed.extra["unknownZ"]).unwrap(),
+        expected_extra
+    );
+    assert_eq!(
+        parsed.extra["unknownA"],
+        json!([1, null, {"other":"retained"}])
+    );
+    assert_eq!(
+        parsed.extra.keys().cloned().collect::<Vec<_>>(),
+        expected_extra_order
+    );
+    let rules = parsed.rules.unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].name, "valid");
+    assert_eq!(
+        parsed.column_overrides.unwrap().get(&raw_key),
+        Some(&ColumnPresentationOverride::Raw)
+    );
+
+    eprintln!("owned settings parser: {count} allocations/{bytes} bytes");
+    assert!(
+        bytes < 128 * 1024,
+        "the parser must not clone any of the three 256KiB receipt fragments"
+    );
+}

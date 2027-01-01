@@ -315,7 +315,7 @@ pub(crate) fn retire_stale(state: &mut AppState) -> bool {
 fn apply_stored(state: &mut AppState, stored_json: serde_json::Value) {
     install_stored(
         state,
-        Rc::new(parse_stored_value_presentation_settings(&stored_json)),
+        Rc::new(parse_stored_value_presentation_settings(stored_json)),
     );
 }
 
