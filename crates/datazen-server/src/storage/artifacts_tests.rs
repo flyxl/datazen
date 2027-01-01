@@ -315,7 +315,7 @@ async fn cross_organization_reads_and_revocation() {
 async fn expired_artifacts_answer_artifact_expired_within_the_grace_window() {
     let store = migrated_store();
     let root = unique_root("ttl");
-    let artifacts = ServerArtifacts::open(store, &root).expect("open");
+    let artifacts = ServerArtifacts::open(store.clone(), &root).expect("open");
     let context = ctx("org-a", "user-1");
     let (artifact_id, mut writer) = artifacts.create(&context, spec()).await.expect("create");
     artifacts
@@ -323,8 +323,29 @@ async fn expired_artifacts_answer_artifact_expired_within_the_grace_window() {
         .await
         .expect("chunk");
 
+    // Derive the synthetic sweep time from this fixture's persisted TTL, not
+    // a calendar date that eventually becomes earlier than artifact creation.
+    let expires_epoch: i64 = store
+        .lock()
+        .expect("store lock")
+        .query_row(
+            "SELECT expires_epoch FROM artifact_metadata WHERE artifact_id = ?1",
+            [artifact_id.as_str()],
+            |row| row.get(0),
+        )
+        .expect("artifact TTL");
+    let expires_at = chrono::DateTime::<chrono::Utc>::from_timestamp(expires_epoch, 0)
+        .expect("valid expiration");
+    let before = Timestamp::new(&(expires_at - chrono::Duration::seconds(1)).to_rfc3339());
+    assert!(artifacts
+        .delete_expired(before)
+        .await
+        .expect("early sweep")
+        .is_empty());
+
     // 推进到产物 TTL 之后清理：产物删除、墓碑落库。
-    let future = Timestamp::new("2027-01-01T00:00:00Z");
+    let sweep_time = expires_at + chrono::Duration::seconds(1);
+    let future = Timestamp::new(&sweep_time.to_rfc3339());
     let reclaimed = artifacts.delete_expired(future).await.expect("sweep");
     assert_eq!(reclaimed, vec![artifact_id.clone()]);
 
@@ -333,7 +354,7 @@ async fn expired_artifacts_answer_artifact_expired_within_the_grace_window() {
     assert!(matches!(outcome, Err(PortError::ArtifactExpired)));
 
     // 墓碑也过期后按「不存在」处理。
-    let after_grace = Timestamp::new("2027-01-01T02:00:00Z");
+    let after_grace = Timestamp::new(&(sweep_time + chrono::Duration::hours(2)).to_rfc3339());
     artifacts
         .delete_expired(after_grace)
         .await
