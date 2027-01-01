@@ -338,6 +338,57 @@ class QueryHistoryJourney:
         self.assertFalse(visible(restarted, key="history-entry-card-keyboard"))
         self.assertEqual(len(list((self.root / "favorites").glob("*.sql"))), 1)
 
+    def test_confirmed_empty_toolbar_history_hides_scope_not_other_connection_rows(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
+        history = self.root / "query-history.json"
+        foreign = {
+            "id": "foreign-fixture-keep", "connectionId": "other-connection",
+            "database": "main", "schema": None, "sql": "SELECT 'foreign never shown';",
+            "executedAt": "2026-01-01T00:00:00Z", "executionTimeMs": 1,
+            "rowsAffected": 1, "success": True, "errorMessage": None,
+        }
+        history.write_text(json.dumps([foreign]), encoding="utf-8")
+        before = history.read_bytes()
+        db_before = self.db.read_bytes()
+        opened = [
+            tap(.5, "conn-open-e2e-sqlite"),
+            tap(3, "home-quick-new-query"),
+            tap(4.3, "query-library-history-toggle"),
+        ]
+        empty = self.replay(opened, until=6.5, theme=THEME_MODE)
+        self.expect_rendered(empty, key="query-history-empty")
+        for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
+            self.assertFalse(visible(empty, key=key_name), f"confirmed empty connection: {key_name}")
+        self.assertFalse(any(
+            "foreign never shown" in (node.get("text") or "")
+            for node in empty["elements"] if not node.get("exiting")
+        ))
+        self.assertEqual(history.read_bytes(), before)
+        self.assertEqual(self.db.read_bytes(), db_before)
+
+        # A first genuine query restores the actionable search/scope controls.
+        query = "SELECT 'a real first history entry' AS marker;"
+        run = self.replay([
+            *query_steps(query), tap(10.2, "query-library-history-toggle"),
+        ], until=12.0, theme=THEME_MODE)
+        for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
+            self.expect_rendered(run, key=key_name)
+        self.assertFalse(any(
+            "foreign never shown" in (node.get("text") or "")
+            for node in run["elements"] if not node.get("exiting")
+        ))
+        stored = json.loads(history.read_text(encoding="utf-8"))
+        self.assertIn(foreign, stored)
+        self.assertEqual(
+            [row["sql"] for row in stored if row["connectionId"] == "e2e-sqlite"],
+            [query],
+        )
+        self.assertEqual(self.db.read_bytes(), db_before)
+
     def test_native_toolbar_history_clear_is_scoped_confirmed_and_returns_focus(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

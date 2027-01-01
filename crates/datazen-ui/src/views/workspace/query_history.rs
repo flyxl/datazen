@@ -51,6 +51,20 @@ fn panel_with_search_mode(
             .key(key)
             .w_full()
     };
+    // In React, search and Current/All exist only when history exists. Hide
+    // them only after the exact connection's live reply establishes zero
+    // entries, not while loading or when a search has no matching rows.
+    let confirmed_empty = if host_search {
+        matches!(state.current_toolbar_history_search(), Some(Ok(page)) if page.connection_total == 0)
+    } else {
+        !state.query_history.pending
+            && matches!(&state.query_history.result, Some(Ok(page)) if page.total == 0 && page.entries.is_empty())
+    };
+    if confirmed_empty {
+        return panel
+            .children(super::query_history_clear::feedback(state, dark))
+            .child(notice("query-history-empty", t("query.noHistory").to_owned()));
+    }
     let mut vm = SidebarSectionVm {
         history_scope: state.query_history.scope,
         history_search: state.query_history.search.clone(),
@@ -95,12 +109,6 @@ fn panel_with_search_mode(
                 return panel.child(notice("query-history-error", t(key).to_owned()));
             }
         };
-        if page.connection_total == 0 {
-            return panel.child(notice(
-                "query-history-empty",
-                t("query.noHistory").to_owned(),
-            ));
-        }
         let (sections, current, fallback) = match &page.effective_scope {
             ToolbarQueryHistoryEffectiveScope::Current(database) => (
                 vec![HistorySection {
@@ -409,6 +417,9 @@ mod tests {
         assert!(rt.find("query-no-history-match").is_some());
         assert!(rt.find("query-history-truncated").is_some());
         assert!(rt.find("query-history-list").is_none());
+        for key in ["query-history-search", "history-scope-current", "history-scope-all"] {
+            assert!(rt.find(key).is_some(), "existing history always permits changing {key}");
+        }
 
         rt.update(|state, _| {
             state
@@ -440,6 +451,7 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("query-history-loading").is_some());
         assert!(rt.find("query-history-truncated").is_none());
+        assert!(rt.find("query-history-search").is_some());
 
         rt.update(|state, _| {
             state.query_history.pending = false;
@@ -448,6 +460,7 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("query-history-error").is_some());
         assert!(rt.find("query-history-truncated").is_none());
+        assert!(rt.find("query-history-search").is_some());
 
         rt.update(|state, _| {
             state.query_history.result = Some(Ok(QueryHistorySnapshot {
@@ -459,6 +472,9 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("query-history-empty").is_some());
         assert!(rt.find("query-history-truncated").is_none());
+        for key in ["query-history-search", "history-scope-current", "history-scope-all"] {
+            assert!(rt.find(key).is_none(), "an unchanged empty connection has no {key}");
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -495,6 +511,24 @@ mod tests {
         assert!(rt.find("query-history-truncated").is_none());
         assert!(rt.find("history-scope-fallback-hint").is_none());
         assert!(rt.find("query-history-list").is_none());
+        for key in ["query-history-search", "history-scope-current", "history-scope-all"] {
+            assert!(rt.find(key).is_some(), "search's empty match must not hide {key}");
+        }
+        rt.update(|state, _| {
+            state.install_toolbar_history_search_fixture(Ok(ToolbarQueryHistorySearchPage {
+                effective_scope: ToolbarQueryHistoryEffectiveScope::AllBecauseCurrentAbsent,
+                groups: vec![],
+                connection_total: 0,
+                matched_total: 0,
+                entries: vec![],
+            }));
+        });
+        rt.frame(0.0);
+        assert!(rt.find("query-history-empty").is_some());
+        assert!(rt.find("history-scope-fallback-hint").is_none());
+        for key in ["query-history-search", "history-scope-current", "history-scope-all"] {
+            assert!(rt.find(key).is_none(), "confirmed empty history hides {key}");
+        }
     }
 
     #[test]
