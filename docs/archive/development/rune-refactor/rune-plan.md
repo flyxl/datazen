@@ -67,6 +67,15 @@
 
 Sync 变更集/DML冲突策略、Transfer 跨族映射/DDL与数据/SQL file/批提交、SchemaDiff 结构DAG与风险/回滚SQL及确认token是不同业务语义，不强合执行器。Job commit/Unknown/NotStarted/取消和撤销证据不能因公用展示统一为成功。根协调与Web/Core及Store轨道互不冲突，按独立小片合流，归属生产行实计后更新预算。
 
+### 专项：退役迁移期生产 Mock 与临时并行实现（2027-01-02 用户确认）
+
+React/Tauri → Rune 迁移曾因任务依赖尚未完工，先搭建可编译甚至具备不少行为的 Mock／临时 fallback。后续正式实现接入后，不应永久维护两套生产业务。此项是**实际生产减量**的优先来源，与文件职责拆分、单元测试外置分别核算。
+
+- 按已运行的产品路径核查：逐域列出 React 真实功能与对应 Rune 公共端口、Core 权威业务、现有 Native/WASM 调用点、生产 feature 与插件/公开调用方、临时实现和调用者。标注「已接真实且旧实现无用」「仍调用临时实现，需先接线」「真实能力或用户面向的样例，不能冒认 Mock」「仅测试 fixture」。不要只依据函数命名或 grep 认定死代码。
+- 优先删除已由真实端口替代、不可达或重复的生产 Mock、复制的模型/Store/renderer、旧回执适配与专属接线。尚依赖临时实现的页面先用已存在的共享 UI/Core 接真实端口，补足 React 等价行为，再移除旧实现；不得以静默成功、伪数据或不支持的操作冒充功能，也不删除需要的公开兼容路径。Web 不能回落 MemoryWorkspace 假装支持真实创建/修改或 SQL，真实能力由部署端声明；测试 fixture 保留在 test-only 范围。
+- 六轨分别负责 Host/连接/目录/结构、UI API/Settings/Wapp、Workflow/Dashboard/Store、ER/Grid/渲染、三件套/Core、Web。每片提供实际引用链、删除前后代码量、适用 feature 与平台、对应真实库和 UI journey（Web 含实际 Server/授权，WASM 编译）；有不确定外部使用则先查合同，不盲删。只记录消除生产重复的净减，与为完成接线新增的生产行相抵；已明确弃用的 Mock 专属测试可有证据地退役，由真实行为断言接替，不通过减少覆盖率制造绿灯。
+- 不引入 Host 对 Driver 的判断、不逆向依赖、不削弱权限/范围/取消/错误/真实数据语义及 React 既有功能/UI 布局。真实截图条件恢复后仍按既定五轮比较，不以结构测试代替视觉验收。
+
 ## 二、第一批，降低数据传递成本
 
 下文路径的内核、Host、UI 分别指 `crates/datazen/src`、`crates/datazen-rune-host/src`、`crates/datazen-ui/src`。每轮输出独立差异和前后数据。轮次可拆成更小的提交，不能把多轮变化混成一次测量。
