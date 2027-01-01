@@ -204,6 +204,7 @@ fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> Result<(), Export
 }
 
 #[cfg(test)]
+#[path = "navigator_batch_export/publish_tests.rs"]
 mod publish_tests;
 
 fn invalid(message: &str) -> ExportError {
