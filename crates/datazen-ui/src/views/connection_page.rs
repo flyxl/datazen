@@ -29,14 +29,13 @@
 //!   Settings still occupies the entire body, with no mode rail or
 //!   database chrome. Entering it records the previous Section, so Back
 //!   restores that mode and its existing state.
-//! * React's per-tab connection state machine (`connecting` / `connected` /
-//!   `error`), panel store and cross-window bus are not modelled in Rune's
-//!   `AppState`; the connecting spinner and the error/retry overlay are
-//!   therefore not drawn. The session state the host does expose is
-//!   `session_open()`, which the navigator and status bar already consume.
-//!   Removal stage: when tab connection status and the panel store are ported,
-//!   render those two overlays in `connection_content` with React's
-//!   `common.retry` / `common.close` actions.
+//! * React's per-tab connection state machine is page-level here: the host's
+//!   open job (`connect_loading` + `connecting_connection_id`) drives one
+//!   connecting spinner. The Connections home composes it over its own lane
+//!   (`connection_open_view::compose_home`); a workspace switch to another
+//!   saved connection swaps the content panes to the same spinner, and a
+//!   failed open lands the retry/close surfaces (`connection_open_view`).
+//!   React's panel store and cross-window bus are still not modelled.
 //!
 //! No new colours: every surface and ink comes from `rune::tok::theme`. Icons
 //! come from the registry (`crate::icons`).

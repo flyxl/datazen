@@ -192,9 +192,16 @@ impl AppState {
             Err(sentence) => {
                 self.finish_history_row_open(generation, &id, false);
                 self.reconcile_failed_kv_open(&id);
-                self.failed_connection_open = (matches!(self.active, Section::Connections)
-                    && self.desktop_connection.is_none())
-                .then(|| (id, sentence.clone()));
+                // The Connections home replaces its lane with the full retry
+                // panel; the workspace keeps its live session, so the failure
+                // rides the dismissible notice (`connection_open_view`).
+                self.failed_connection_open = match self.active {
+                    Section::Workspace => Some((id, sentence.clone())),
+                    Section::Connections if self.desktop_connection.is_none() => {
+                        Some((id, sentence.clone()))
+                    }
+                    _ => None,
+                };
                 self.desktop_error = Some(sentence);
             }
         }

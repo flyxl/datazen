@@ -170,6 +170,11 @@ fn local_labels(key: &str) -> Option<Labels> {
             "分组已变更或无法保存。请取消并重新打开；本次修改未保存。",
             "Folders changed or could not be saved. Cancel and reopen this dialog. Your edit was not saved.",
         ),
+        "newTable.closeMessage" => (
+            "该标签页包含未创建的表结构草稿。放弃后，这些更改将丢失。",
+            "This tab contains an unsaved table draft. Discarding it will lose your changes.",
+        ),
+        "newTable.closeTitle" => ("要放弃新建表吗？", "Discard the new table?"),
         "objectSearch.native.description" => (
             "仅显示此连接中名称唯一的已加载表和视图。",
             "Shows loaded tables and views with a unique name in this connection.",

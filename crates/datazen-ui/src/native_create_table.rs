@@ -33,6 +33,81 @@ pub(crate) struct CreateTable {
     setup: Option<SetupReply>,
     preview: Option<Reply>,
     submit: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// The discard confirmation for a draft that carries user content.
+    pub(crate) confirm: crate::hooks::confirm_dialog::ConfirmDialogState,
+}
+
+/// Whether the draft carries user content worth confirming before it is
+/// lost. A fresh editor starts with the default `id` primary key, one empty
+/// column, no table name and no indexes.
+pub(crate) fn draft_has_content(draft: &StructureEditorVm) -> bool {
+    !draft.table_name.trim().is_empty()
+        || !draft.indexes.is_empty()
+        || draft.columns.len() > 2
+        || draft
+            .columns
+            .first()
+            .is_some_and(|column| column.name != "id")
+        || draft
+            .columns
+            .iter()
+            .skip(1)
+            .any(|column| !column.name.trim().is_empty())
+}
+
+/// Whether the given tab is this flow's editor with a content-bearing draft.
+pub(crate) fn tab_draft_has_content(state: &AppState, tab: u32) -> bool {
+    state.create_table.tab == Some(tab) && draft_has_content(&state.create_table.draft)
+}
+
+/// Ask before the draft is discarded, mirroring React's unsaved-edit guards
+/// (`useConfirmDialog`).
+pub(crate) fn open_discard_confirmation(
+    confirm: &mut crate::hooks::confirm_dialog::ConfirmDialogState,
+) {
+    confirm.open(crate::hooks::confirm_dialog::ConfirmOptionsVm {
+        title: crate::i18n::t("newTable.closeTitle").to_owned(),
+        message: crate::i18n::t("newTable.closeMessage").to_owned(),
+        confirm_label: Some(crate::i18n::t("common.discard").to_owned()),
+        cancel_label: Some(crate::i18n::t("common.cancel").to_owned()),
+        ..Default::default()
+    });
+}
+
+/// The confirmation's promise continuation: only the pending request's id
+/// resolves (the host's `answer` contract); `true` discards the draft and
+/// closes the tab, `false` keeps editing and returns focus to Cancel.
+pub(crate) fn resolve_table_draft_confirmation(
+    state: &mut AppState,
+    id: u64,
+    result: bool,
+    tx: &mut Tx,
+) {
+    if state.create_table.confirm.answer(id, result) != Some(true) {
+        return;
+    }
+    if result {
+        if let Some(tab) = state.create_table.tab {
+            close(state, tab);
+        }
+    } else {
+        tx.focus("struct-editor-cancel", tx.by_keys() || tx.focus_visible());
+    }
+}
+
+/// Paint the pending discard confirmation into the workspace's overlay layer.
+pub(crate) fn mount_table_draft_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    use crate::hooks::confirm_dialog::ConfirmDialogHost;
+    let flow = &state.create_table;
+    if flow.tab.is_none() || !flow.confirm.is_open() {
+        return;
+    }
+    let id = flow.confirm.pending_id;
+    ConfirmDialogHost::<AppState>::new(&flow.confirm)
+        .on_resolved_tx(move |state: &mut AppState, result, tx| {
+            resolve_table_draft_confirmation(state, id, result, tx);
+        })
+        .build(dark, layer);
 }
 
 pub(crate) fn available(state: &AppState) -> bool {
@@ -185,7 +260,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         match result {
             Ok(()) => {
                 let name = flow.draft.table_name.trim().to_owned();
-                close(state);
+                close(state, tab);
                 state.show_result_message(crate::ui::result_message::MessageKind::Success, name);
             }
             Err(message) => {
@@ -220,14 +295,11 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     false
 }
 
-fn close(state: &mut AppState) {
-    let flow = &state.create_table;
-    let origin = flow.origin;
-    if let Some(tab) = flow.tab {
-        if state.close_tab_now(tab) {
-            if let Some(origin) = origin {
-                state.select_tab(origin);
-            }
+fn close(state: &mut AppState, tab: u32) {
+    let origin = state.create_table.origin;
+    if state.close_tab_now(tab) {
+        if let Some(origin) = origin {
+            state.select_tab(origin);
         }
     }
 }
@@ -236,7 +308,13 @@ fn action(state: &mut AppState, action: StructureEditorAction) {
     let flow = &mut state.create_table;
     match action {
         StructureEditorAction::Cancel | StructureEditorAction::Back if !flow.draft.executing => {
-            close(state);
+            // A draft with user content asks before it is discarded; a fresh
+            // editor closes outright.
+            if draft_has_content(&flow.draft) {
+                open_discard_confirmation(&mut flow.confirm);
+            } else if let Some(tab) = flow.tab {
+                close(state, tab);
+            }
         }
         StructureEditorAction::AddColumn if flow.draft.can_add_column() => {
             if let Some(config) = &flow.draft.ui_config {
@@ -398,3 +476,6 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
             .children(views),
     )
 }
+
+#[cfg(test)]
+mod tests;

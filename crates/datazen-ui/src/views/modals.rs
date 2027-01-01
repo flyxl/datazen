@@ -483,6 +483,8 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .gap(10.0)
                 .center_y()
                 .radius(8.0)
+                .role("button")
+                .focusable(true)
                 .fill(row_bg)
                 .hover(theme.hover)
                 .on_press(move |state: &mut AppState| state.select_connection_form_engine(&eng))

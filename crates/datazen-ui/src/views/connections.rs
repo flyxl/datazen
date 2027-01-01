@@ -36,26 +36,6 @@ fn connection_text_field<'a>(
         .on_change(|state: &mut AppState, _| state.invalidate_connection_probe())
 }
 
-fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Theme) -> El {
-    let mut left = col()
-        .flex_width()
-        .gap(2.0)
-        .child(typography::secondary_label(theme, title.to_owned()));
-    left.push_some(subtitle, |sub| {
-        typography::secondary_label(theme, sub.to_owned())
-    });
-    layout::full_row(key.to_owned())
-        .h(40.0)
-        .px(12.0)
-        .center_y()
-        .gap(8.0)
-        .radius(8.0)
-        .border(1.0, theme.card_border)
-        .fill(theme.card)
-        .child(rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0).color(theme.text_secondary))
-        .child(left)
-}
-
 fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
     let edit = state.connection_edit.as_ref()?;
     Some(
@@ -163,18 +143,14 @@ pub fn connection_form_fields(
         &required(t("newConn.connName")),
         input!("connection-name-input", connection_name),
     );
-    let mut basic_fields = layout::full_row("connection-basic-fields")
+    // The engine never lives in the form body: the dialog's type sidebar is
+    // the picker (React `NewConnectionDialog`'s badge list).
+    let basic_fields = layout::full_row("connection-basic-fields")
         .gap(16.0)
         .child(name);
     let mut basic = layout::stack("connection-section-basic", 12.0);
     if state.connection_edit.is_some() {
         basic = basic.child(field_label(t("newConn.connectionConfig"), theme));
-    } else {
-        basic_fields = basic_fields.child(field(
-            col().w(220.0),
-            t("newConn.dbType"),
-            input!("connection-engine-input", connection_engine),
-        ));
     }
     let basic = basic.child(basic_fields);
 
@@ -206,20 +182,18 @@ pub fn connection_form_fields(
         t("newConn.database"),
         input!("connection-database-input", connection_database),
     );
-    let mut connection = layout::stack("connection-section-connection", 12.0);
+    let connection = layout::stack("connection-section-connection", 12.0);
     let endpoint = layout::full_row("connection-connection-fields")
         .gap(16.0)
         .child(host);
-    if state.connection_edit.is_some() {
-        let port = field(
-            fluid(),
-            t("newConn.port"),
-            input!("connection-port-input", connection_port),
-        );
-        connection = connection.child(endpoint.child(port)).child(database);
-    } else {
-        connection = connection.child(endpoint.child(database));
-    }
+    // React's `StandardConnectionFields` renders host and port as the same
+    // required pair for new connections and edits alike.
+    let port = field(
+        fluid(),
+        &required(t("newConn.port")),
+        input!("connection-port-input", connection_port),
+    );
+    let connection = connection.child(endpoint.child(port)).child(database);
 
     let row_user_pass = row()
         .w_full()
@@ -237,104 +211,24 @@ pub fn connection_form_fields(
     let mut connection = connection.child(row_user_pass);
     connection.extend_children(clear_saved_password_checkbox(state, dark));
 
-    // Advanced (React-like toggle header; content minimal as state supports).
-    let advanced = saved_advanced.unwrap_or_else(|| {
-        col().w_full().gap(10.0).child(section_toggle(
-            "connection-advanced-toggle",
-            t("newConn.advanced"),
-            None,
-            theme,
-        ))
-    });
-
-    // Tunnel/SSH section (React tunnel toggle + panel style), preserving SSH keys.
-    let ssh = if state.desktop.supports_native_saved_ssh() {
-        super::connection_ssh_preset::view(state, dark, overlays)
-    } else {
-        let ssh_label = if state.connection_ssh_enabled {
-            t("newConn.nativeSshDraftTitle")
-        } else {
-            t("newConn.tunnel")
-        };
-        let ssh = layout::stack("connection-section-ssh", 10.0)
-            .child(
-                row()
-                    .w_full()
-                    .h(40.0)
-                    .px(12.0)
-                    .center_y()
-                    .gap(8.0)
-                    .radius(8.0)
-                    .border(1.0, theme.card_border)
-                    .fill(theme.card)
-                    .child(
-                        rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0)
-                            .color(theme.text_secondary),
-                    )
-                    .child(
-                        typography::secondary_label(theme, ssh_label)
-                            .key("connection-section-ssh-title")
-                            .grow(1.0),
-                    )
-                    .child(
-                        row()
-                            .key("connection-ssh-toggle")
-                            .h(28.0)
-                            .px(10.0)
-                            .center_y()
-                            .radius(crate::ui::BUTTON_RADIUS)
-                            .fill(theme.control_off)
-                            .hover(theme.hover)
-                            .child(typography::label(
-                                theme,
-                                if state.connection_ssh_enabled {
-                                    t("newConn.nativeSshDraftEnabled")
-                                } else {
-                                    t("newConn.nativeSshDraftEnable")
-                                },
-                            ))
-                            .on_press(|state: &mut AppState| {
-                                state.invalidate_connection_probe();
-                                state.connection_ssh_enabled = !state.connection_ssh_enabled;
-                            }),
-                    ),
-            )
-            .child(
-                layout::stack("connection-ssh-fields", 12.0)
-                    .px(12.0)
-                    .py(12.0)
-                    .radius(8.0)
-                    .border(1.0, theme.card_border)
-                    .fill(theme.bg)
-                    .child(
-                        row()
-                            .w_full()
-                            .gap(16.0)
-                            .child(field(
-                                fluid(),
-                                t("newConn.sshHost"),
-                                input!("connection-ssh-host-input", connection_ssh_host),
-                            ))
-                            .child(field(
-                                col().w(120.0),
-                                t("newConn.sshPort"),
-                                input!("connection-ssh-port-input", connection_ssh_port),
-                            ))
-                            .child(field(
-                                fluid(),
-                                t("newConn.sshUsername"),
-                                input!("connection-ssh-username-input", connection_ssh_username),
-                            )),
-                    ),
-            );
-        Some(ssh)
-    };
+    // The advanced accordion and the tunnel section are the real shared
+    // components, bound to the saved-connection edit's own options and the
+    // tunnel editor. An unsaved draft carries no advanced options over the
+    // wire, and a host without tunnel support renders no tunnel section —
+    // there is nothing real to stand in for.
     let redis_options = redis_form::view(state, theme, dark);
     connection_form_body(
         state,
-        [basic, connection, redis_options, advanced]
+        [basic, connection, redis_options]
             .into_iter()
-            .chain(ssh),
+            .chain(saved_advanced)
+            .chain(
+                state
+                    .desktop
+                    .supports_native_saved_ssh()
+                    .then(|| super::connection_ssh_preset::view(state, dark, overlays))
+                    .flatten(),
+            ),
     )
 }
 

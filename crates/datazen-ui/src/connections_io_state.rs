@@ -7,10 +7,13 @@ use datazen_ui_api::{ProgressSnapshot, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 /// Dialog-local drafts of non-secret fields. Passwords never enter this cache
-/// or cross from one engine to another.
+/// or cross from one engine to another. The host lives in `address` and the
+/// port in `port` — the join happens only when a draft leaves the form
+/// (see [`AppState::connection_form_draft`]).
 pub(crate) struct ConnectionFormSnapshot {
     name: String,
     address: String,
+    port: String,
     database: String,
     username: String,
 }
@@ -224,12 +227,9 @@ impl AppState {
         self.connection_form_snapshots.clear();
         if let Some(port) = self.desktop.default_connection_port(DEFAULT_ENGINE) {
             self.connection_engine = TextEdit::new(DEFAULT_ENGINE);
-            self.connection_address = TextEdit::new(format!("{LOOPBACK}:{port}"));
+            self.connection_address = TextEdit::new(LOOPBACK.to_owned());
+            self.connection_port = TextEdit::new(port.to_string());
         }
-        self.connection_ssh_enabled = false;
-        self.connection_ssh_host = TextEdit::new(String::new());
-        self.connection_ssh_port = TextEdit::new(String::from("22"));
-        self.connection_ssh_username = TextEdit::new(String::new());
     }
 
     pub fn close_connection_dialog(&mut self) {
@@ -272,11 +272,18 @@ impl AppState {
                 ConnectionFormSnapshot {
                     name: carried_name.clone(),
                     address: self.connection_address.text.clone(),
+                    port: self.connection_port.text.clone(),
                     database: self.connection_database.text.clone(),
                     username: self.connection_username.text.clone(),
                 },
             );
         }
+        // An engine never visited starts from its own endpoint defaults; one
+        // without a TCP default keeps both endpoint fields empty.
+        let default_endpoint = match self.desktop.default_connection_port(engine) {
+            Some(port) => (LOOPBACK.to_owned(), port.to_string()),
+            None => (String::new(), String::new()),
+        };
         let draft = self
             .connection_form_snapshots
             .remove(engine)
@@ -284,17 +291,15 @@ impl AppState {
                 // An unsaved name is harmless and can follow the first switch,
                 // but returning to an engine restores its own draft.
                 name: carried_name,
-                address: self
-                    .desktop
-                    .default_connection_port(engine)
-                    .map(|port| format!("{LOOPBACK}:{port}"))
-                    .unwrap_or_default(),
+                address: default_endpoint.0,
+                port: default_endpoint.1,
                 database: String::new(),
                 username: String::new(),
             });
         self.connection_engine = TextEdit::new(engine);
         self.connection_name = TextEdit::new(draft.name);
         self.connection_address = TextEdit::new(draft.address);
+        self.connection_port = TextEdit::new(draft.port);
         self.connection_database = TextEdit::new(draft.database);
         self.connection_username = TextEdit::new(draft.username);
         self.connection_password = TextEdit::new("");
@@ -333,17 +338,23 @@ impl AppState {
             _ => SslMode::Prefer,
         };
         edit.options.read_only |= meta.is_some_and(|meta| meta.read_only);
-        if file || meta.is_some_and(|meta| !meta.supports_ssh) {
-            self.connection_ssh_enabled = false;
-        }
         self.kv_draft = KvDraft::default();
     }
 
     fn connection_form_draft(&self, engine: String) -> datazen_ui_api::ConnectionDraft {
+        // The unsaved form owns the port in its own field (React's standard
+        // form); the wire contract carries it inside the address ("host" or
+        // "host:port"), so the new-connection draft joins the two here. A
+        // saved-connection edit passes its port separately through the options.
+        let mut address = self.connection_address.text.trim().to_owned();
+        if self.connection_edit.is_none() && !self.connection_port.text.trim().is_empty() {
+            address.push(':');
+            address.push_str(self.connection_port.text.trim());
+        }
         datazen_ui_api::ConnectionDraft {
             name: self.connection_name.text.clone(),
             engine,
-            address: self.connection_address.text.clone(),
+            address,
             username: self.connection_username.text.trim().to_owned(),
             password: self.connection_password.text.clone(),
             database: self.connection_database.text.trim().to_owned(),
@@ -363,11 +374,6 @@ impl AppState {
             return;
         }
         self.invalidate_connection_probe();
-        if self.connection_ssh_enabled {
-            self.connection_probe =
-                ProbeState::Finished(Err(datazen_ui_api::ConnectionProbeError::TunnelUnavailable));
-            return;
-        }
         let draft = self.connection_form_draft(engine);
         let result = if self.connection_ssh_preset.needs_preset() {
             let Some(tunnel) = self.connection_ssh_preset.inline_draft(String::new()) else {
@@ -531,10 +537,6 @@ impl AppState {
                 self.connection_username = TextEdit::new(String::new());
                 self.connection_password = TextEdit::new(String::new());
                 self.connection_database = TextEdit::new(String::new());
-                self.connection_ssh_enabled = false;
-                self.connection_ssh_host = TextEdit::new(String::new());
-                self.connection_ssh_port = TextEdit::new(String::from("22"));
-                self.connection_ssh_username = TextEdit::new(String::new());
                 if let Some(id) = edited_id.as_deref() {
                     self.forget_parked_redis(id);
                 }
@@ -691,3 +693,6 @@ impl AppState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

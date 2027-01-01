@@ -68,6 +68,80 @@ pub(super) fn shows_connecting_open(state: &AppState) -> bool {
     matches!(state.active, crate::types::Section::Connections) && state.connect_loading.is_some()
 }
 
+/// A pending open that will REPLACE the workspace's session: the content
+/// panes swap to the connecting spinner (React's per-tab connecting state).
+/// A refresh of the live session keeps its content, like React's reload.
+pub(super) fn workspace_switch_connecting(state: &AppState) -> bool {
+    matches!(state.active, crate::types::Section::Workspace)
+        && state.connect_loading.is_some()
+        && state.connecting_connection_id.as_deref() != state.desktop_connection.as_deref()
+}
+
+/// The spinner pane the workspace's content column swaps to while a session
+/// switch is in flight; `None` keeps the current panes.
+pub(super) fn workspace_connecting_pane(state: &AppState, dark: bool) -> Option<El> {
+    workspace_switch_connecting(state)
+        .then(|| connecting(state, dark))
+        .flatten()
+}
+
+/// The workspace's failed-open notice: the live session keeps its content,
+/// so the failure sentence rides a dismissible row with the same retry and
+/// close actions the Connections home's full-lane panel offers.
+pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
+    if !matches!(state.active, crate::types::Section::Workspace) {
+        return None;
+    }
+    let sentence = state
+        .failed_connection_open
+        .as_ref()
+        .map(|(_, sentence)| sentence.clone())?;
+    let retry = |state: &mut AppState, _: &mut Tx| {
+        if let Some((id, _)) = state.failed_connection_open.clone() {
+            state.open_connection(&id);
+        }
+    };
+    let close = |state: &mut AppState, _: &mut Tx| {
+        state.failed_connection_open = None;
+        state.desktop_error = None;
+    };
+    let button_kit = crate::ui::kit::kit(dark);
+    Some(
+        layout::full_row("connection-open-notice")
+            .role("alert")
+            .min_h(30.0)
+            .px(12.0)
+            .py(6.0)
+            .gap(8.0)
+            .center_y()
+            .radius(8.0)
+            .fill(palette::warning_banner_fill(dark))
+            .child(
+                text(sentence)
+                    .key("connection-open-notice-message")
+                    .color(palette::danger_text(dark))
+                    .flex_width()
+                    .wrap(),
+            )
+            .child(on_activate(
+                button::large(t("common.retry"), ButtonVariant::Neutral)
+                    .build(&button_kit)
+                    .h(26.0)
+                    .key("connection-open-notice-retry"),
+                "connection-open-notice-retry".to_owned(),
+                retry,
+            ))
+            .child(on_activate(
+                button::large(t("common.close"), ButtonVariant::Neutral)
+                    .build(&button_kit)
+                    .h(26.0)
+                    .key("connection-open-notice-close"),
+                "connection-open-notice-close".to_owned(),
+                close,
+            )),
+    )
+}
+
 fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
     state.failed_connection_open.as_ref()?;
     let message = t("conn.failed");
