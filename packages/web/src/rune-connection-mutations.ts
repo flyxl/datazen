@@ -12,16 +12,6 @@ function invalid(): Error {
   return new Error('Invalid Rune Web connection request.');
 }
 
-export async function listConnectionDrivers(client: BackendClient) {
-  try {
-    return await client.listConnectionDrivers();
-  } catch (error) {
-    // A viewer can open existing profiles without collection Write.
-    if (error instanceof ApiError && error.code === 'PermissionDenied') return {};
-    throw error;
-  }
-}
-
 export async function createConnection(client: BackendClient, argument: unknown): Promise<true | null> {
   if (!Array.isArray(argument) || argument.length !== 7) throw invalid();
   const [name, driverId, host, port, username, password, database] = argument;

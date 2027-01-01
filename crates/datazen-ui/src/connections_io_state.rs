@@ -3,8 +3,9 @@
 use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
 use crate::state_def::{AppState, KvDraft, ProbeState};
 use datazen_ui_api::native_kv::WORKBENCH_ENGINE;
+use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 use datazen_ui_api::{
-    ConnectionMutationStart, DESKTOP_NOT_IMPLEMENTED, ProgressSnapshot, WorkspaceApi,
+    ConnectionMutationStart, ProgressSnapshot, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
@@ -330,6 +331,8 @@ impl AppState {
         self.connection_password = TextEdit::new(String::new());
         self.connection_database = TextEdit::new(String::new());
         self.connection_form_snapshots.clear();
+        self.desktop
+            .set_connection_driver_catalog_scope(Some(self.connection_dialog_epoch));
         if let Some(port) = self.desktop.default_connection_port(DEFAULT_ENGINE) {
             self.connection_engine = TextEdit::new(DEFAULT_ENGINE);
             self.connection_address = TextEdit::new(LOOPBACK.to_owned());
@@ -339,6 +342,7 @@ impl AppState {
 
     pub fn close_connection_dialog(&mut self) {
         self.connection_dialog_open = false;
+        self.desktop.set_connection_driver_catalog_scope(None);
         self.connection_save = ConnectionSaveState::Idle;
         self.kv_draft = KvDraft::default();
         self.connection_ssh_preset = Default::default();
@@ -352,10 +356,28 @@ impl AppState {
         self.connection_password = TextEdit::new("");
     }
 
-    pub(crate) fn connection_driver_catalog_updated(&mut self) {
+    pub(crate) fn connection_form_can_submit(&self) -> bool {
+        self.connection_save.can_submit()
+            && self.desktop.connection_driver_catalog_status()
+                == ConnectionDriverCatalogStatus::Ready
+    }
+
+    pub(crate) fn retry_connection_driver_catalog(&mut self) {
+        if self.connection_dialog_open
+            && self.connection_edit.is_none()
+            && self.desktop.connection_driver_catalog_status()
+                == ConnectionDriverCatalogStatus::Failed
+        {
+            self.desktop
+                .set_connection_driver_catalog_scope(Some(self.connection_dialog_epoch));
+        }
+    }
+
+    pub(crate) fn connection_driver_catalog_updated(&mut self, epoch: u64) {
         // A catalog may arrive after the window is opened. Only initialize
         // the default when the user has not yet entered another draft.
         if self.connection_dialog_open
+            && self.connection_dialog_epoch == epoch
             && self.connection_edit.is_none()
             && self.connection_engine.text.is_empty()
             && self.connection_address.text.is_empty()
@@ -497,7 +519,7 @@ impl AppState {
     }
 
     pub(crate) fn test_connection_form(&mut self) {
-        if !self.connection_dialog_open || !self.connection_save.can_submit() {
+        if !self.connection_dialog_open || !self.connection_form_can_submit() {
             return;
         }
         let engine = self.connection_engine.text.trim().to_owned();
@@ -580,7 +602,7 @@ impl AppState {
     }
 
     pub fn save_connection_form(&mut self) {
-        if !self.connection_save.can_submit() {
+        if !self.connection_form_can_submit() {
             return;
         }
         // The linked engine list is a whitelist, not a mode signal.

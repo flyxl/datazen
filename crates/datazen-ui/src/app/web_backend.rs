@@ -11,14 +11,15 @@ use datazen_ui_api::{
 };
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{JsFuture, spawn_local};
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 
-use crate::AppState;
-use super::web_inventory::InventoryRequest;
+use super::web_inventory::{creation_catalog::CreationCatalog, InventoryRequest};
 use super::web_query::{collect_query_chunks, INVALID_RESULT};
+use crate::AppState;
+use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
 mod tables;
-use tables::{Read, TableSession, display_cell};
+use tables::{display_cell, Read, TableSession};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
 
@@ -29,8 +30,7 @@ struct Mailbox {
     tables: RefCell<Option<TableSession>>,
     latest_open: Cell<Option<u32>>,
     running: Cell<Option<u32>>,
-    driver_catalog: RefCell<BTreeMap<String, Option<u16>>>,
-    driver_catalog_pending: Cell<bool>,
+    driver_catalog: RefCell<CreationCatalog>,
 }
 
 struct WebAdapter {
@@ -69,27 +69,28 @@ impl WebAdapter {
 
     fn request_connection_inventory(&mut self, refresh: bool) {
         if self.inventory_request.begin(refresh) {
-            self.request_driver_catalog();
             self.enqueue_value("listConnections", JsValue::UNDEFINED, |result| {
-                Some(AdapterDelivery::ConnectionsListed(result.and_then(connection_profiles)))
+                Some(AdapterDelivery::ConnectionsListed(
+                    result.and_then(connection_profiles),
+                ))
             });
         }
     }
 
-    fn request_driver_catalog(&self) {
-        if self.mailbox.driver_catalog_pending.replace(true) {
+    fn request_driver_catalog(&self, epoch: Option<u64>) {
+        if !self.mailbox.driver_catalog.borrow_mut().begin(epoch) {
             return;
         }
+        let Some(epoch) = epoch else { return };
         let dispatch = self.dispatch.clone();
         let mailbox = self.mailbox.clone();
         spawn_local(async move {
             let result = call(&dispatch, "listConnectionDrivers", &JsValue::UNDEFINED)
                 .await
                 .and_then(decode_driver_catalog);
-            // Never offer stale capabilities after an authorization/fetch failure.
-            *mailbox.driver_catalog.borrow_mut() = result.unwrap_or_default();
-            mailbox.driver_catalog_pending.set(false);
-            mailbox.push(AdapterDelivery::ConnectionDriverCatalogUpdated);
+            if mailbox.driver_catalog.borrow_mut().finish(epoch, result) {
+                mailbox.push(AdapterDelivery::ConnectionDriverCatalogUpdated { epoch });
+            }
         });
     }
 
@@ -238,19 +239,27 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         true
     }
 
+    fn set_connection_driver_catalog_scope(&mut self, epoch: Option<u64>) {
+        self.request_driver_catalog(epoch);
+    }
+
+    fn connection_driver_catalog_status(&self) -> ConnectionDriverCatalogStatus {
+        self.mailbox.driver_catalog.borrow().status()
+    }
+
     fn available_engines(&self) -> Vec<String> {
         self.mailbox
             .driver_catalog
             .borrow()
-            .keys()
-            .cloned()
-            .collect()
+            .ports()
+            .map_or_else(Vec::new, |ports| ports.keys().cloned().collect())
     }
 
     fn default_connection_port(&self, engine: &str) -> Option<u16> {
         self.mailbox
             .driver_catalog
             .borrow()
+            .ports()?
             .get(engine)
             .copied()
             .flatten()
@@ -265,7 +274,13 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         request_id: u64,
         draft: &ConnectionDraft,
     ) -> ConnectionMutationStart<()> {
-        if !self.mailbox.driver_catalog.borrow().contains_key(&draft.engine) {
+        if !self
+            .mailbox
+            .driver_catalog
+            .borrow()
+            .ports()
+            .is_some_and(|ports| ports.contains_key(&draft.engine))
+        {
             return ConnectionMutationStart::Complete(Err(
                 "This connection driver is not offered by the current server.".into(),
             ));

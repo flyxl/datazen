@@ -59,10 +59,12 @@ describe('Rune Web real profile mutations', () => {
     const { dispatch } = setup();
     expect(await dispatch('listConnectionDrivers', undefined)).toEqual({ postgresql: 5432 });
     const viewer = setup('viewer');
-    expect(await viewer.dispatch('listConnectionDrivers', undefined)).toEqual({});
     expect(await viewer.dispatch('listConnections', undefined)).toEqual([
       { id: 'profile-a', name: 'Old', engine: 'postgresql', host: 'fixture.local' },
     ]);
+    expect(viewer.calls.map(call => call.path)).toEqual(['/connections']);
+    await expect(viewer.dispatch('listConnectionDrivers', undefined)).rejects.toThrow('The server rejected the request (PermissionDenied).');
+    expect(viewer.calls.map(call => call.path)).toEqual(['/connections', '/connection-drivers']);
   });
 
   it('creates through an authorized write-only draft, without opening a session', async () => {

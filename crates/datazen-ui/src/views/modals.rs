@@ -11,6 +11,7 @@ use crate::ui::prelude::*;
 use crate::connections_io_state::ConnectionSaveState;
 use crate::state_def::AppState;
 use crate::ui::dialog::Dialog;
+use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 use rune::tok::{self, type_};
 use rune::{Color, ScrollSpec};
 
@@ -441,7 +442,7 @@ fn connection_dialog(
         })
         .footer(
             button::extra_large(t("newConn.testConnection"), ButtonVariant::Neutral)
-                .disabled(!state.connection_save.can_submit())
+                .disabled(!state.connection_form_can_submit())
                 .on_press(AppState::test_connection_form)
                 .build_keyed(kit(dark), "connection-test"),
         )
@@ -459,7 +460,7 @@ fn connection_dialog(
         )
         .footer(
             button::extra_large(t("common.save"), ButtonVariant::Contrast)
-                .disabled(!state.connection_save.can_submit())
+                .disabled(!state.connection_form_can_submit())
                 .on_press(AppState::save_connection_form_tx)
                 .build_keyed(kit(dark), "connection-save"),
         )
@@ -521,9 +522,34 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
         );
     }
 
-    list.push_if(!matched, || {
-        typography::secondary_label(theme, t("newConn.noDriversMatch")).key("new-conn-no-drivers")
-    });
+    match state.desktop.connection_driver_catalog_status() {
+        ConnectionDriverCatalogStatus::Loading => {
+            list = list.child(
+                typography::secondary_label(theme, t("common.loading"))
+                    .key("new-conn-drivers-loading")
+                    .role("status"),
+            );
+        }
+        ConnectionDriverCatalogStatus::Failed => {
+            list = list
+                .child(
+                    typography::secondary_label(theme, t("common.operationFailed"))
+                        .key("new-conn-drivers-error")
+                        .role("alert"),
+                )
+                .child(
+                    button::small(t("common.retry"), ButtonVariant::Neutral)
+                        .on_press(AppState::retry_connection_driver_catalog)
+                        .build_keyed(kit(dark), "new-conn-drivers-retry"),
+                );
+        }
+        ConnectionDriverCatalogStatus::Ready => {
+            list.push_if(!matched, || {
+                typography::secondary_label(theme, t("newConn.noDriversMatch"))
+                    .key("new-conn-no-drivers")
+            });
+        }
+    }
     let search = crate::ui::field::TextField::standard(
         "new-conn-driver-search",
         &state.connection_driver_query,

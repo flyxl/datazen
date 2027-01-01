@@ -14,6 +14,8 @@ struct Calls {
     explicit_refresh: usize,
     sync: Option<Result<Vec<ConnectionProfile>, String>>,
     sync_reads: usize,
+    catalog_scopes: Vec<Option<u64>>,
+    catalog_status: Option<ConnectionDriverCatalogStatus>,
 }
 
 #[derive(Clone, Default)]
@@ -40,6 +42,17 @@ impl datazen_ui_api::ports::ConnectionPort for PendingPort {
     fn refresh_connection_list(&mut self) -> bool {
         self.0.borrow_mut().explicit_refresh += 1;
         self.begin_connection_list()
+    }
+
+    fn set_connection_driver_catalog_scope(&mut self, epoch: Option<u64>) {
+        self.0.borrow_mut().catalog_scopes.push(epoch);
+    }
+
+    fn connection_driver_catalog_status(&self) -> ConnectionDriverCatalogStatus {
+        self.0
+            .borrow()
+            .catalog_status
+            .unwrap_or(ConnectionDriverCatalogStatus::Ready)
     }
 
     fn available_engines(&self) -> Vec<String> {
@@ -325,14 +338,65 @@ fn late_driver_catalog_respects_a_user_entered_port_and_uses_separate_default_fi
     state.connection_engine = TextEdit::new("");
     state.connection_address = TextEdit::new("");
     state.connection_port = TextEdit::new("6543");
-    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated);
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated {
+        epoch: state.connection_dialog_epoch,
+    });
     assert_eq!(state.connection_port.text, "6543");
     assert!(state.connection_engine.text.is_empty());
     state.connection_port = TextEdit::new("");
-    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated);
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated {
+        epoch: state.connection_dialog_epoch,
+    });
     assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
     assert_eq!(state.connection_address.text, LOOPBACK);
     assert_eq!(state.connection_port.text, "5432");
+}
+
+#[test]
+fn modal_capability_scope_does_not_follow_inventory_and_late_epochs_do_not_apply() {
+    let (mut state, port) = state();
+    let calls = &port.0;
+    state.refresh_connections_after_mutation();
+    assert!(calls.borrow().catalog_scopes.is_empty());
+
+    state.open_connection_dialog();
+    let old = state.connection_dialog_epoch;
+    state.close_connection_dialog();
+    state.open_connection_dialog();
+    let current = state.connection_dialog_epoch;
+    assert_eq!(
+        calls.borrow().catalog_scopes,
+        [Some(old), None, Some(current)]
+    );
+    state.connection_engine = TextEdit::new("");
+    state.connection_address = TextEdit::new("");
+    state.connection_port = TextEdit::new("");
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated { epoch: old });
+    assert!(state.connection_engine.text.is_empty());
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated { epoch: current });
+    assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
+}
+
+#[test]
+fn unavailable_catalog_blocks_save_and_probe_and_only_explicit_retry_requests_scope() {
+    let (mut state, port) = state();
+    let calls = &port.0;
+    fill_form(&mut state, "Pending");
+    let epoch = state.connection_dialog_epoch;
+    calls.borrow_mut().catalog_status = Some(ConnectionDriverCatalogStatus::Loading);
+    assert!(!state.connection_form_can_submit());
+    state.save_connection_form();
+    state.test_connection_form();
+    state.retry_connection_driver_catalog();
+    assert!(calls.borrow().save.is_empty());
+    assert_eq!(state.connection_probe, ProbeState::Idle);
+    assert_eq!(calls.borrow().catalog_scopes, [Some(epoch)]);
+
+    calls.borrow_mut().catalog_status = Some(ConnectionDriverCatalogStatus::Failed);
+    state.save_connection_form();
+    state.retry_connection_driver_catalog();
+    assert!(calls.borrow().save.is_empty());
+    assert_eq!(calls.borrow().catalog_scopes, [Some(epoch), Some(epoch)]);
 }
 
 #[test]

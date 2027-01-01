@@ -161,8 +161,8 @@ impl AppState {
                     self.native_transfer.embedded_schema_compared(epoch, result);
                 }
             }
-            AdapterDelivery::ConnectionDriverCatalogUpdated => {
-                self.connection_driver_catalog_updated()
+            AdapterDelivery::ConnectionDriverCatalogUpdated { epoch } => {
+                self.connection_driver_catalog_updated(epoch)
             }
             AdapterDelivery::ConnectionSaved { request_id, result } => {
                 self.complete_connection_save(request_id, result);

@@ -1,5 +1,13 @@
 use super::*;
 
+/// Presentation state of the connection form's actual linked engine catalog.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionDriverCatalogStatus {
+    Ready,
+    Loading,
+    Failed,
+}
+
 pub trait ConnectionPort {
     desktop_fallback! {
         None;
@@ -228,6 +236,14 @@ pub trait ConnectionPort {
     fn cancel_saved_connection_edit(&mut self, _id: &str, _token: &str) {}
 
     fn cancel_saved_connection_rename(&mut self, _id: &str, _token: &str) {}
+
+    /// Scope an asynchronous creation-only capability catalog to this modal.
+    /// Native already has the linked registry and needs no remote fetch.
+    fn set_connection_driver_catalog_scope(&mut self, _epoch: Option<u64>) {}
+
+    fn connection_driver_catalog_status(&self) -> ConnectionDriverCatalogStatus {
+        ConnectionDriverCatalogStatus::Ready
+    }
 
     /// The engines the host's registry admitted (E4/E5) — the connection
     /// form's whitelist; "linked means offered". Empty may mean loading,

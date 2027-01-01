@@ -14,7 +14,6 @@ import {
 import { waitForRuneQuery } from './rune-execution-events';
 import {
   createConnection,
-  listConnectionDrivers,
   loadConnectionRename,
   renameConnection,
 } from './rune-connection-mutations';
@@ -417,7 +416,7 @@ export function createRuneDispatch(
   async function dispatch(operation: string, argument: unknown): Promise<unknown> {
     switch (operation) {
       case 'listConnectionDrivers':
-        return listConnectionDrivers(client);
+        return client.listConnectionDrivers();
       case 'createConnection':
         return createConnection(client, argument);
       case 'loadConnectionRename':

@@ -31,5 +31,9 @@ impl InventoryRequest {
     }
 }
 
+/// Creation capabilities are independent of the readable connection inventory.
+/// A result can only publish into the particular modal that asked for it.
+pub(super) mod creation_catalog;
+
 #[cfg(test)]
 mod tests;
