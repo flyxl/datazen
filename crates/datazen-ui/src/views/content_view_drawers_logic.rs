@@ -1,11 +1,10 @@
-//! Pure value logic for the content-view drawers, ported from the derivations
-//! in `packages/frontend/src/windows/connection/ContentViewDrawers.tsx` and
-//! `packages/frontend/src/lib/resultEditability.ts`.
+//! Remaining pure reference contracts for the old content drawer.
 //!
-//! No Rune tree, no state and no host calls live here: the view module feeds
-//! these functions a snapshot and renders their answers. The React `bigint`/
-//! store subscriptions become plain values; all strings are cloned where the
-//! host would have handed an immutable snapshot.
+//! The real workspace renders Detail and AI from their owned state. AI
+//! context now uses the live editor and the canonical bounded snapshot;
+//! the synthetic drawer projection is no longer needed. The legacy
+//! focused-pane and write-back reference contracts remain until their
+//! actual result-owner equivalents have been verified.
 
 use std::collections::HashMap;
 
@@ -27,26 +26,21 @@ pub struct ResultSource {
     pub writable_mapping_verified: bool,
 }
 
-/// React `StatementResult` (only the fields the drawer reads).
+/// Remaining legacy statement-result reference contract.
 #[derive(Clone, Debug, Default)]
 pub struct StatementResult {
-    pub sql: String,
     pub columns: Vec<ColumnMeta>,
     pub rows: Vec<Vec<Value>>,
-    pub execution_time_ms: Option<i64>,
     pub source: Option<ResultSource>,
     pub has_runtime_binding: bool,
 }
 
-/// React `QueryExecState` (only the fields the drawer reads).
+/// Remaining legacy focused-pane reference contract.
 #[derive(Clone, Debug, Default)]
 pub struct QueryExec {
-    pub sql: String,
     pub results: Vec<StatementResult>,
     pub active_result_idx: usize,
     pub result_detail_row_index: Option<usize>,
-    pub execution_time_ms: Option<i64>,
-    pub error: String,
 }
 
 impl QueryExec {
@@ -249,115 +243,6 @@ pub fn query_read_only_reason(
         &result.columns,
         row_index,
     )
-}
-
-/// A cell of the row-capped AI preview. Strings are cut to 500 chars; complex
-/// values go through `JSON.stringify` and are cut as well.
-pub fn preview_cell(value: &Value) -> Value {
-    match value {
-        Value::String(text) => Value::String(text.chars().take(500).collect()),
-        Value::Number(_) | Value::Bool(_) | Value::Null => value.clone(),
-        other => Value::String(
-            serde_json::to_string(other)
-                .unwrap_or_default()
-                .chars()
-                .take(500)
-                .collect(),
-        ),
-    }
-}
-
-/// The row-capped result preview handed to the assistant.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ResultPreview {
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
-    pub row_count: usize,
-    pub elapsed_ms: Option<i64>,
-}
-
-/// React `autoContext`: the active query's current facts as a frozen snapshot.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct AutoContext {
-    pub editor_sql: Option<String>,
-    pub selection: Option<String>,
-    pub last_error: Option<String>,
-    pub result_preview: Option<ResultPreview>,
-}
-
-impl AutoContext {
-    fn is_empty(&self) -> bool {
-        self.editor_sql.is_none()
-            && self.selection.is_none()
-            && self.last_error.is_none()
-            && self.result_preview.is_none()
-    }
-}
-
-/// Build the assistant's automatic context. Non-query panels get no snapshot.
-pub fn build_auto_context(
-    kind: PanelKind,
-    exec: Option<&QueryExec>,
-    editor_selection: &str,
-) -> Option<AutoContext> {
-    if kind != PanelKind::Query {
-        return None;
-    }
-    let exec = exec?;
-    let result = exec.active_result();
-    let editor_sql = {
-        let trimmed = exec.sql.trim();
-        if !trimmed.is_empty() {
-            Some(trimmed.to_owned())
-        } else {
-            result.map(|r| r.sql.clone()).filter(|sql| !sql.is_empty())
-        }
-    };
-    let selection = {
-        let trimmed = editor_selection.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        }
-    };
-    let last_error = if exec.error.is_empty() {
-        None
-    } else {
-        Some(exec.error.clone())
-    };
-    let result_preview = result.and_then(|result| {
-        if result.columns.is_empty() && result.rows.is_empty() {
-            return None;
-        }
-        Some(ResultPreview {
-            columns: result
-                .columns
-                .iter()
-                .take(20)
-                .map(|column| column.name.clone())
-                .collect(),
-            rows: result
-                .rows
-                .iter()
-                .take(5)
-                .map(|row| row.iter().take(20).map(preview_cell).collect())
-                .collect(),
-            row_count: result.rows.len(),
-            elapsed_ms: exec.execution_time_ms.or(result.execution_time_ms),
-        })
-    });
-    let context = AutoContext {
-        editor_sql,
-        selection,
-        last_error,
-        result_preview,
-    };
-    if context.is_empty() {
-        None
-    } else {
-        Some(context)
-    }
 }
 
 /// Resolve the exec the drawer must judge: exactly the focused pane's entry.

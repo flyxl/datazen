@@ -73,6 +73,14 @@ fn only_the_same_live_editor_and_target_supply_completed_preview_metadata() {
             ]
         ]
     );
+    // Leaving the live editor blank never restores a saved result's SQL as
+    // fresh current context. The exact owned result preview remains available.
+    state.sql = SqlEditor::from_doc("  \n  ");
+    let blank = state.ai_chat_snapshot().unwrap();
+    assert!(blank.editor_sql.is_none() && blank.selection.is_none());
+    assert_eq!(blank.result_preview.as_ref(), Some(&preview));
+    state.sql = SqlEditor::from_doc("SELECT id, note FROM fixture");
+
     state.query_database_targets.insert(
         editor,
         NativeQueryDatabase {

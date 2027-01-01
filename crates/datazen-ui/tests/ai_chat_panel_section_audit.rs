@@ -100,9 +100,8 @@ fn audit_open(rt: &mut Runtime<AppState>, configured: bool) {
     rt.frame(0.0);
 }
 
-/// A grid with `cols` columns (`c00`…) and `rows` rows of `r{row}c{col}`
-/// cells; `long` optionally replaces one cell with `len` `x` characters.
-fn audit_grid(cols: usize, rows: usize, long: Option<(usize, usize, usize)>) -> DataGrid {
+/// Loaded grid with optional exact delivered-cell overrides.
+fn audit_grid(cols: usize, rows: usize, overrides: &[(usize, usize, &str)]) -> DataGrid {
     let mut grid = DataGrid::new();
     grid.load_page(&datazen_ui_api::TablePage {
         table: "t".into(),
@@ -111,12 +110,13 @@ fn audit_grid(cols: usize, rows: usize, long: Option<(usize, usize, usize)>) -> 
             .map(|r| {
                 (0..cols)
                     .map(|c| {
-                        let is_long = long.map_or(false, |(lr, lc, _)| lr == r && lc == c);
-                        if is_long {
-                            "x".repeat(long.unwrap().2)
-                        } else {
-                            format!("r{r}c{c}")
-                        }
+                        overrides
+                            .iter()
+                            .find(|(row, col, _)| *row == r && *col == c)
+                            .map_or_else(
+                                || format!("r{r}c{c}"),
+                                |(_, _, text)| (*text).to_owned(),
+                            )
                     })
                     .collect()
             })
@@ -279,7 +279,9 @@ fn audit_snapshot_truncates_to_react_caps() {
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
     rt.state.sql = SqlEditor::from_doc("SELECT * FROM wide");
-    rt.state.results.grid = Some(audit_grid(25, 8, Some((2, 19, 600))));
+    let long = "x".repeat(600);
+    let json_text = format!(r#"{{"k":"{}"}}"#, "y".repeat(700));
+    rt.state.results.grid = Some(audit_grid(25, 8, &[(2, 19, &long), (3, 18, &json_text)]));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -294,13 +296,29 @@ fn audit_snapshot_truncates_to_react_caps() {
     assert_eq!(preview.columns.len(), 20, "columns cap at 20");
     assert_eq!(preview.columns[19], "c19", "the 20th column kept");
     assert_eq!(preview.rows.len(), 5, "rows cap at 5");
-    assert_eq!(preview.rows[0].len(), 20, "cells per row cap at 20");
+    assert!(
+        preview.rows.iter().all(|row| row.len() == 20),
+        "every row caps at 20 cells"
+    );
     let datazen_ui_api::AiPreviewCell::String(truncated) = &preview.rows[2][19] else {
         panic!("legacy delivered text remains a string")
     };
     assert_eq!(truncated.len(), 500, "the 600-char cell truncates to 500 chars");
     assert!(truncated.chars().all(|c| c == 'x'), "truncation keeps the head of the cell");
     assert_eq!(preview.rows[4][0], datazen_ui_api::AiPreviewCell::String("r4c0".into()));
+    assert_eq!(
+        preview.rows[4][19],
+        datazen_ui_api::AiPreviewCell::String("r4c19".into())
+    );
+    let datazen_ui_api::AiPreviewCell::String(truncated_json) = &preview.rows[3][18] else {
+        panic!("legacy JSON-looking delivered data stays a string");
+    };
+    assert_eq!(truncated_json.chars().count(), 500);
+    assert!(truncated_json.starts_with('{'));
+    assert_eq!(
+        truncated_json,
+        &json_text.chars().take(500).collect::<String>()
+    );
 }
 
 #[test]
@@ -312,7 +330,7 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     // exists (React: `editorSql || … || resultPreview`), with no
     // editor_sql of its own.
     rt.state.sql = SqlEditor::from_doc("   \n  ");
-    rt.state.results.grid = Some(audit_grid(2, 1, None));
+    rt.state.results.grid = Some(audit_grid(2, 1, &[]));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -338,9 +356,9 @@ fn audit_snapshot_uses_the_editor_selection() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
-    rt.state.sql = SqlEditor::from_doc("SELECT id, name FROM t");
+    rt.state.sql = SqlEditor::from_doc("  SELECT id, name FROM t  ");
     rt.state.sql.selection = Selection {
-        ranges: vec![Sel { anchor: 0, head: 9 }],
+        ranges: vec![Sel { anchor: 0, head: 11 }],
         main: 0,
     };
     rt.frame(0.0);
@@ -368,7 +386,7 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
     audit_open(&mut rt, true);
     let query_id = rt.state.open_query_tab("Query").expect("query tab opens");
     rt.state.sql = SqlEditor::from_doc("SELECT 1");
-    rt.state.results.grid = Some(audit_grid(1, 1, None));
+    rt.state.results.grid = Some(audit_grid(1, 1, &[]));
     rt.frame(0.0);
     assert!(
         rt.state.ai_chat_panel.area().snapshot().is_some(),
