@@ -31,7 +31,7 @@ pub(super) fn step_detail_view(
     // An empty error string is not an error in the original step pane.
     // Use the same test for displaying an error and hiding the empty hint.
     let step_error = step.error.as_deref().filter(|error| !error.is_empty());
-    let chart_mode = state.workflow_step_chart.contains(&step.step_id);
+    let chart_mode = state.workflow_step_is_chart(&step.step_id);
 
     let mut view = col().key("workflow-step-detail").flex_height();
 
@@ -324,17 +324,13 @@ fn view_toggle_entry(
             {
                 return false;
             }
-            if !tx.key_repeat() && state.workflow_step_chart.contains(&keyboard_step) != chart {
+            if !tx.key_repeat() && state.workflow_step_is_chart(&keyboard_step) != chart {
                 state.set_workflow_step_chart(&keyboard_step, chart);
             }
             true
         })
 }
 
-/// The `ChartView` mount — the T102 container wired to the page state: the
-/// config slot (`workflow_chart_configs`, keyed by step id), the split /
-/// expand / export-open flags, the toolbar's change seam, and the data-point
-/// click that flips back to the table view (React's `setViewMode('table')`).
 /// Read-only preview of the real result, with the original DataTable's
 /// 40pt index lane/header and the workflow's 32pt body rows. The grid does
 /// not expose the unported export, virtualisation, or column-menu controls.

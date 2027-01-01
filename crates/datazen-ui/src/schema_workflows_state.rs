@@ -610,17 +610,6 @@ impl AppState {
         }
     }
 
-    /// T019: the execution-result panel's per-row table/chart view state.
-    pub fn set_workflow_step_chart(&mut self, step_id: &str, chart: bool) {
-        self.retire_workflow_csv_picker();
-        if chart {
-            self.workflow_step_chart.insert(step_id.to_owned());
-        } else {
-            self.workflow_step_chart.remove(step_id);
-            *self.workflow_chart_renderers.get_mut() = None;
-        }
-    }
-
     /// T070: the visual workflow form's slots over the real state — the
     /// wiring [`WorkflowForm`] consumes. The page's edit pane (T145) is the
     /// production caller; the form's tests drive the same slots.

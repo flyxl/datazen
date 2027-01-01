@@ -134,7 +134,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
                 [WorkflowPanel::History(current)] if current.id == id)
             && state.workflow_confirm_request.is_none()
             && state.workflow_context_menu.is_none()
-            && state.workflow_chart_export_open.is_empty()
+            && !state.workflow_chart_steps.values().any(|view| view.export_open)
             && !state.workflow_add_dashboard.dialog.open
             && !state.connection_dialog_open
             && !state.import_dialog_open

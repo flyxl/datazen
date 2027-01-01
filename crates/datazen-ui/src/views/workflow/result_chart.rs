@@ -20,7 +20,7 @@ use crate::{
 use super::step_result_utils::{StepExecutionResult, StepRows};
 
 use crate::components::chart::renderers::NativeChartRenderers;
-use crate::state_def::{WorkflowChartExport, WorkflowStepSource};
+use crate::state_def::{WorkflowChartExport, WorkflowStepChart, WorkflowStepSource};
 use crate::types::ResultView;
 
 fn begin_export(
@@ -41,7 +41,9 @@ fn begin_export(
         return;
     };
     let step_id = step.step_id.clone();
-    state.workflow_chart_export_open.remove(&step_id);
+    if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_str()) {
+        view.export_open = false;
+    }
     let svg = image();
     state.workflow_chart_export_id = state.workflow_chart_export_id.wrapping_add(1);
     let id = state.workflow_chart_export_id;
@@ -80,21 +82,28 @@ pub(super) fn mount(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
+    let Some((step_id, controls)) = state.workflow_chart_steps.get_key_value(step.step_id.as_str()) else {
+        return col().flex_height();
+    };
     let plot = StepChartData::new(rows);
-    let saved = state.workflow_chart_configs.get(&step.step_id);
-    let config = plot.config(saved);
+    let config = plot.config(controls.config.as_ref());
     let recommendation = plot.recommendation.clone();
+    let WorkflowStepChart { expanded, split, export_open, .. } = *controls;
 
-    let step_id = step.step_id.clone();
-    let chart_key = (state.workflow_active_panel.clone(), step_id.clone());
+    let on_flag = |action: fn(&mut WorkflowStepChart)| {
+        let step_id = Rc::clone(step_id);
+        move |state: &mut AppState| {
+            if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_ref()) {
+                action(view);
+            }
+        }
+    };
+    let chart_key = (state.workflow_active_panel.clone(), step.step_id.clone());
     let engines = NativeChartRenderers::retained(
         &state.workflow_chart_renderers,
         chart_key,
         Default::default,
     );
-    let expanded = state.workflow_chart_expanded.contains(&step_id);
-    let split = state.workflow_chart_split.contains(&step_id);
-    let export_open = state.workflow_chart_export_open.contains(&step_id);
     let owner = WorkflowStepSource::capture(state, ResultView::Chart);
     let export = state.workflow_chart_image_export.as_ref();
     let can_export = owner.is_some()
@@ -117,8 +126,13 @@ pub(super) fn mount(
         .show_export(can_export)
         .overlay_status(status.and_then(ChartExportStatus::message))
         .export_open(export_open)
-        .on_change(move |state, config| {
-            state.workflow_chart_configs.insert(step_id.clone(), config);
+        .on_change({
+            let step_id = Rc::clone(step_id);
+            move |state, config| {
+                if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_ref()) {
+                    view.config = Some(config);
+                }
+            }
         })
         .axis_configurator(move |slot| {
             let mut axes = AxisConfigurator::<AppState>::new(
@@ -139,56 +153,27 @@ pub(super) fn mount(
             }
             axes.build(dark, &mut axis_layers.borrow_mut())
         });
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_toggle_split(move |state| {
-            if state.workflow_chart_split.contains(&step_id) {
-                state.workflow_chart_split.remove(&step_id);
-            } else {
-                state.workflow_chart_split.insert(step_id.clone());
+    view = view
+        .on_toggle_split(on_flag(|view| view.split = !view.split))
+        .on_expand(on_flag(|view| view.expanded = true))
+        .on_close({
+            let close = on_flag(|view| view.expanded = false);
+            move |state| {
+                close(state);
+                state.workflow_chart_axis_open.clear();
             }
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_expand(move |state| {
-            state.workflow_chart_expanded.insert(step_id.clone());
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_close(move |state| {
-            state.workflow_chart_expanded.remove(&step_id);
-            state.workflow_chart_axis_open.clear();
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_export_toggle(move |state| {
-            if state.workflow_chart_export_open.contains(&step_id) {
-                state.workflow_chart_export_open.remove(&step_id);
-            } else {
-                state.workflow_chart_export_open.insert(step_id.clone());
-            }
-        });
-    }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_export_close(move |state| {
-            state.workflow_chart_export_open.remove(&step_id);
-        });
-    }
+        })
+        .on_export_toggle(on_flag(|view| view.export_open = !view.export_open))
+        .on_export_close(on_flag(|view| view.export_open = false));
     if let Some(owner) = owner {
         view = view.on_export_tx(move |state, tx, format| {
             begin_export(state, tx, &owner, format, &image);
         });
     }
-    {
-        let step_id = step.step_id.clone();
-        view = view.on_data_point_click(move |state, _index| {
-            state.set_workflow_step_chart(&step_id, false);
-        });
-    }
+    let step_id = Rc::clone(step_id);
+    view = view.on_data_point_click(move |state, _index| {
+        state.set_workflow_step_chart(&step_id, false);
+    });
     let chart = view.build(dark, layer);
     layer.append(&mut axes.borrow_mut());
     col()

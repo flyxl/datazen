@@ -36,7 +36,7 @@ pub use query_results::QueryResultSession;
 use crate::components::chart::renderers::RendererCache;
 pub(crate) use results::{
     ChartState, NativeExplainState, NativeQueryExportStatus, WorkflowChartExport,
-    WorkflowStepSource,
+    WorkflowStepChart, WorkflowStepSource,
 };
 pub use results::{FkBreadcrumb, QueryResultTab, StructureState, WidgetBarsState};
 
@@ -508,8 +508,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
         /// Workflow admission and the most recently accepted run.
         pub(crate) workflow_runs: crate::schema_workflows_state::WorkflowRuns,
-        /// Standalone result steps currently showing the chart view.
-        pub workflow_step_chart: std::collections::BTreeSet<String>,
         /// The standalone compact form has no edit tab and owns only its draft.
         pub(crate) compact_workflow_draft: WorkflowDraft = WorkflowDraft::empty(),
         /// T070: the form's open listbox (React's `ui/Select` keeps its own open
@@ -587,17 +585,11 @@ crate::state_macros::state_with_defaults! {
         /// (the workflow id and the window point; the entries builder and the
         /// native host are T646's).
         pub workflow_context_menu: Option<WorkflowContextMenuRequest>,
-        /// T145: the page's chart config slot per step id (ChartView's
-        /// `savedConfig`).
-        pub workflow_chart_configs:
-            std::collections::BTreeMap<String, crate::components::chart::chart_canvas::ChartConfig>,
+        /// A standalone step's chart controls and configuration share one key.
+        pub(crate) workflow_chart_steps:
+            std::collections::BTreeMap<std::rc::Rc<str>, WorkflowStepChart>,
         /// One active workflow chart's retained interaction state (panel id, step id).
         pub(crate) workflow_chart_renderers: RendererCache<(Option<String>, String)>,
-        /// T145: the page's per-step chart flags — the expanded overlay, the split
-        /// view and the export dropdown (ChartView's own state, S-owned).
-        pub workflow_chart_expanded: std::collections::BTreeSet<String>,
-        pub workflow_chart_split: std::collections::BTreeSet<String>,
-        pub workflow_chart_export_open: std::collections::BTreeSet<String>,
         pub(crate) workflow_chart_axis_open: std::collections::HashMap<String, bool>,
         pub(crate) workflow_chart_axes_collapsed: bool,
         pub(crate) workflow_chart_export_id: u64,

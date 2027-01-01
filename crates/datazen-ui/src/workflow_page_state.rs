@@ -64,11 +64,7 @@ impl AppState {
             .and_then(WorkflowPanel::execution_result)
             .is_some_and(|result| !result.steps.is_empty());
         if had_detail && !next_can_show_detail {
-            self.workflow_step_chart.clear();
-            self.workflow_chart_configs.clear();
-            self.workflow_chart_expanded.clear();
-            self.workflow_chart_split.clear();
-            self.workflow_chart_export_open.clear();
+            self.workflow_chart_steps.clear();
             self.workflow_chart_axes_collapsed = false;
             *self.workflow_chart_renderers.get_mut() = None;
         }
@@ -383,10 +379,7 @@ impl AppState {
             self.activate_workflow_panel(neighbour);
             // The active panel's content unmounts with it.
             self.workflow_variable_select = None;
-            self.workflow_step_chart.clear();
-            self.workflow_chart_expanded.clear();
-            self.workflow_chart_split.clear();
-            self.workflow_chart_export_open.clear();
+            self.workflow_chart_steps.retain(|_, view| view.reset_presentation());
         }
     }
 

@@ -63,6 +63,44 @@ impl ChartState {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct WorkflowStepChart {
+    pub(crate) config: Option<ChartConfig>,
+    pub(crate) chart: bool,
+    pub(crate) expanded: bool,
+    pub(crate) split: bool,
+    pub(crate) export_open: bool,
+}
+
+impl WorkflowStepChart {
+    pub(crate) fn reset_presentation(&mut self) -> bool {
+        *self = Self { config: self.config.take(), ..Self::default() };
+        self.config.is_some()
+    }
+}
+
+impl AppState {
+    pub(crate) fn workflow_step_is_chart(&self, step: &str) -> bool {
+        self.workflow_chart_steps.get(step).is_some_and(|view| view.chart)
+    }
+
+    pub fn set_workflow_step_chart(&mut self, step: &str, chart: bool) {
+        self.retire_workflow_csv_picker();
+        if let Some(view) = self.workflow_chart_steps.get_mut(step) {
+            view.chart = chart;
+        } else if chart {
+            self.workflow_chart_steps.entry(step.into()).or_default().chart = true;
+        }
+        if !chart {
+            *self.workflow_chart_renderers.get_mut() = None;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "results/workflow_step_chart_tests.rs"]
+mod workflow_step_chart_tests;
+
 /// The rendered Workflow step's exact report. A picker is not an additional
 /// report owner, and a replacement cannot reuse the same allocation identity.
 #[derive(Clone)]
@@ -85,7 +123,7 @@ impl WorkflowStepSource {
         let report = panel.execution_report()?;
         let ordinal = state.workflow_active_step?;
         let step = report.steps.get(ordinal)?;
-        let showing_chart = state.workflow_step_chart.contains(&step.step_id);
+        let showing_chart = state.workflow_step_is_chart(&step.step_id);
         (showing_chart == (view == ResultView::Chart)).then_some((panel.id(), report, ordinal, step))
     }
 

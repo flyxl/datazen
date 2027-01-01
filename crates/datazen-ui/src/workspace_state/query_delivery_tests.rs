@@ -372,7 +372,7 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     state.active = Section::Workflows;
     state.workflow_active_panel = Some("chart".into());
     state.workflow_active_step = Some(0);
-    state.workflow_step_chart.insert("abc".into());
+    state.set_workflow_step_chart("abc", true);
     let source = WorkflowStepSource::capture(&state, ResultView::Chart).unwrap();
     state.workflow_chart_image_export = Some(WorkflowChartExport {
         id: workflow,
