@@ -570,24 +570,17 @@ impl AppState {
                     },
                 );
                 if self.query_generation == generation {
-                    if let Some((slot, session, next_id)) = self
+                    if let Some((session, next_id)) = self
                         .query_result_delivery_slot(generation)
-                        .and_then(|slot| {
-                            let (session, next_id) = self
-                                .query_editor_tabs
-                                .result_slot(&mut self.results, slot)?;
-                            Some((slot, session, next_id))
-                        })
+                        .and_then(|slot| self.query_editor_tabs.result_slot(&mut self.results, slot))
                     {
                         match page {
                             Ok(page) => {
-                                let workspace = slot.is_current().then_some(&mut self.workspace);
                                 if let Some(tab) = session.deliver_page(
                                     Some(generation),
                                     page,
                                     execution_stats,
                                     next_id,
-                                    workspace,
                                     || self.desktop.read_native_auto_chart_on_query() == Ok(true),
                                 ) {
                                     tab.artifact = artifact;

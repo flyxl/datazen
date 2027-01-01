@@ -525,7 +525,7 @@ impl WorkspaceApi for MemoryWorkspace {
     }
 
     fn open_result(&mut self, columns: Vec<String>, rows: Vec<Vec<String>>) -> TablePage {
-        self.result_open = true;
+        self.mark_result_open();
         Self::result_page(columns, rows)
     }
 

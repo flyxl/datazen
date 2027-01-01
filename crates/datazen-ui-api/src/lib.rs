@@ -803,6 +803,26 @@ pub struct TablePage {
     pub read_only: Option<String>,
 }
 
+impl TablePage {
+    /// A stateless read-only result. Table ownership, sort and paging are not
+    /// inherited from the source; callers retain column types and NULLs separately.
+    pub fn read_only_query_result(columns: Vec<String>, rows: Vec<Vec<String>>) -> Self {
+        let total = rows.len() as u32;
+        Self {
+            table: "result".into(),
+            columns,
+            rows,
+            page: 0,
+            page_size: total.max(1),
+            total_rows: total,
+            sort: None,
+            filter: None,
+            primary_key: Vec::new(),
+            read_only: Some("query result".into()),
+        }
+    }
+}
+
 /// The evidence behind the row count of an interactive native table read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeTableRowCount {

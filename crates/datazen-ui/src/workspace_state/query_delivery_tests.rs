@@ -372,3 +372,100 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
         Some(Status::Saved)
     ));
 }
+
+#[test]
+fn hosted_declined_query_keeps_the_previous_result_and_reports_refusal() {
+    // A restricted but real host can decline RunQuery without advertising
+    // Native Stop or a catalog target. No adapter result still means no query.
+    let mut state = AppState::without_demo_data();
+    let editor = state.open_query_tab("Hosted").unwrap();
+    let previous = state.add_query_result_tab(None);
+    assert!(state.select_query_result_tab(previous));
+    state.load_result_page(vec!["expr".into()], vec![vec!["previous".into()]]);
+
+    state.issue_prepared_query(editor, "SELECT 1".into(), None, None);
+
+    assert_eq!(state.results.selected, Some(previous));
+    assert_eq!(state.results.tabs.len(), 1);
+    assert_eq!(state.results.grid.as_ref().unwrap().cell(0, 0), "previous");
+    assert!(state.query_loading.is_none());
+    assert_eq!(
+        state.results.notice.as_deref(),
+        Some("The query worker could not start the statement.")
+    );
+}
+
+#[test]
+fn explicit_demo_query_uses_real_demo_data_and_remains_read_only() {
+    let mut state = AppState::default();
+    state.workspace.connect("local").unwrap();
+    let table = state.open_table_tab("customers").unwrap();
+    let editor = state.open_query_tab("Demo").unwrap();
+    state.issue_prepared_query(editor, "SELECT 1".into(), None, None);
+
+    let result = state.results.grid.as_ref().unwrap();
+    assert_eq!(result.cell(0, 0), "1");
+    assert_eq!(result.read_only_reason(), Some("query result"));
+    assert!(!result.is_editable());
+    assert_eq!(
+        state.workspace.stage_cell(0, "name", "wrong".into()),
+        Err("a query result is open: results are read-only".into())
+    );
+    assert!(state.select_tab(table));
+    assert!(state.grid.is_editable());
+    assert_eq!(state.grid.cell(0, 1), "customer-0");
+}
+
+#[test]
+fn hosted_typed_result_keeps_value_order_type_and_null_provenance_without_table_scope() {
+    let mut state = AppState::without_demo_data();
+    state.open_query_tab("Typed").unwrap();
+    let generation = state.next_query_generation();
+    state.ensure_query_result_tab_for_generation(generation);
+    state.bind_query_result_delivery(generation);
+    let page = datazen_ui_api::NativeQueryPage {
+        page: TablePage {
+            table: "source_relation".into(),
+            columns: vec!["duplicate".into(), "duplicate".into(), "text".into()],
+            rows: vec![vec![
+                "9223372036854775807".into(),
+                "NULL".into(),
+                "NULL".into(),
+            ]],
+            page: 99,
+            page_size: 25,
+            total_rows: 999,
+            sort: None,
+            filter: None,
+            primary_key: vec!["duplicate".into()],
+            read_only: None,
+        },
+        column_types: vec!["BIGINT".into(), "JSON".into(), "TEXT".into()],
+        null_cells: vec![vec![false, true, false]],
+    };
+    state.deliver_host_job(AdapterDelivery::QueryPage {
+        generation,
+        page: Ok(page),
+        execution_stats: None,
+        artifact: None,
+        published: None,
+        native_block_reason: None,
+    });
+
+    let result = state.results.grid.as_ref().unwrap();
+    assert_eq!(result.table_label(), "result");
+    assert_eq!(result.read_only_reason(), Some("query result"));
+    assert!(!result.is_editable());
+    assert!(result.commit_batch().is_none());
+    assert_eq!(result.page(), 0);
+    assert_eq!(result.column_name(0), Some("duplicate"));
+    assert_eq!(result.column_name(1), Some("duplicate"));
+    assert_eq!(result.query_column_type(0), Some("BIGINT"));
+    assert_eq!(result.query_column_type(1), Some("JSON"));
+    assert_eq!(result.query_column_type(2), Some("TEXT"));
+    assert_eq!(result.cell(0, 0), "9223372036854775807");
+    assert!(result.is_result_null(0, 1));
+    assert_eq!(result.cell(0, 2), "NULL");
+    assert!(!result.is_result_null(0, 2));
+    assert!(!state.grid.has_page());
+}

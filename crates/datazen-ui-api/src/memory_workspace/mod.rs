@@ -266,21 +266,14 @@ fn replaces_slot(existing: &Setting, incoming: &Setting) -> bool {
 }
 
 impl MemoryWorkspace {
-    /// A read-only result page. No flags touched: callers decide what shows.
+    /// Compatibility entry point for the stateless, read-only query page.
     pub fn result_page(columns: Vec<String>, rows: Vec<Vec<String>>) -> TablePage {
-        let total = rows.len() as u32;
-        TablePage {
-            table: "result".into(),
-            columns,
-            rows,
-            page: 0,
-            page_size: total.max(1),
-            total_rows: total,
-            sort: None,
-            filter: None,
-            primary_key: Vec::new(),
-            read_only: Some("query result".into()),
-        }
+        TablePage::read_only_query_result(columns, rows)
+    }
+
+    /// A visible demo query result cannot edit the last open demo table.
+    pub fn mark_result_open(&mut self) {
+        self.result_open = true;
     }
 }
 

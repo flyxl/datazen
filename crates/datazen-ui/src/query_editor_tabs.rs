@@ -128,12 +128,6 @@ pub(crate) enum ResultSlot {
     Parked(u32),
 }
 
-impl ResultSlot {
-    pub(crate) fn is_current(self) -> bool {
-        matches!(self, Self::Current)
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct QueryEditorTabs {
     unsaved: unsaved::Unsaved,

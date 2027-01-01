@@ -7,9 +7,8 @@ use crate::data_grid::DataGrid;
 use crate::state_def::result_edits::{finish_preview, EditJob, RunningEdit};
 use crate::state_def::QueryResultTab;
 use crate::state_def::{AppState, NativeQueryExportStatus as Export, QueryResultSession};
-use datazen_ui_api::WorkspaceApi;
 use datazen_ui_api::{AdapterJob, NativeChartExportOwner, NativeQueryEditsOutcome};
-use datazen_ui_api::{MemoryWorkspace, NativeQueryPage, QueryExecutionStats, TablePage};
+use datazen_ui_api::{NativeQueryPage, QueryExecutionStats, TablePage};
 
 impl QueryResultTab {
     pub(crate) fn dismiss_overlays(&mut self) {
@@ -275,8 +274,10 @@ impl AppState {
 
     /// Load into the selected editor's result surface.
     pub fn load_result_page(&mut self, columns: Vec<String>, rows: Vec<Vec<String>>) {
-        let page = self.workspace.open_result(columns, rows);
-        self.results.install_page(page);
+        if self.demo_fallback_allowed() {
+            self.workspace.mark_result_open();
+        }
+        self.results.install_page(TablePage::read_only_query_result(columns, rows));
     }
 
     /// Bump and return the next query generation. Every run and every cancel
@@ -291,12 +292,14 @@ impl AppState {
     /// generations, including cancelled runs, cannot recreate a result.
     pub fn deliver_query_result(&mut self, generation: u32, page: TablePage) {
         if generation == self.query_generation {
+            if self.demo_fallback_allowed() {
+                self.workspace.mark_result_open();
+            }
             let _ = self.results.deliver_page(
                 Some(generation),
                 page.into(),
                 None,
                 self.query_editor_tabs.result_ids(),
-                Some(&mut self.workspace),
                 || false,
             );
         }
@@ -423,23 +426,13 @@ impl QueryResultSession {
         self.reset_find();
     }
 
-    fn load_native_page(
-        &mut self,
-        result: NativeQueryPage,
-        workspace: Option<&mut MemoryWorkspace>,
-    ) {
+    fn load_native_page(&mut self, result: NativeQueryPage) {
         let NativeQueryPage {
             page,
             column_types,
             null_cells,
         } = result;
-        let page = match workspace {
-            Some(workspace) => workspace.open_result(page.columns, page.rows),
-            // A parked editor may complete while a table is open. Preparing
-            // a read-only result must not change that table's workspace mode.
-            None => MemoryWorkspace::result_page(page.columns, page.rows),
-        };
-        self.install_page(page);
+        self.install_page(TablePage::read_only_query_result(page.columns, page.rows));
         if let Some(grid) = &mut self.grid {
             grid.set_query_column_types(column_types);
             grid.set_result_nulls(null_cells);
@@ -453,7 +446,6 @@ impl QueryResultSession {
         page: NativeQueryPage,
         stats: Option<QueryExecutionStats>,
         next_id: &mut u32,
-        workspace: Option<&mut MemoryWorkspace>,
         auto_chart: impl FnOnce() -> bool,
     ) -> Option<&mut QueryResultTab> {
         self.mount(generation, next_id);
@@ -461,7 +453,7 @@ impl QueryResultSession {
         if stats.is_some_and(|stats| stats.affected_rows.is_some()) {
             self.grid = None;
         } else {
-            self.load_native_page(page, workspace);
+            self.load_native_page(page);
         }
         let tab = self.selected_mut()?;
         tab.dismiss_overlays();

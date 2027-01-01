@@ -307,14 +307,12 @@ impl AppState {
             }
         };
         let mut first_id = None;
-        let mut workspace = slot.is_current().then_some(&mut self.workspace);
         for page in pages {
             if let Some(tab) = session.deliver_page(
                 first_id.is_none().then_some(generation),
                 page.page,
                 None,
                 next_id,
-                workspace.as_deref_mut(),
                 || false,
             ) {
                 first_id.get_or_insert(tab.id);
@@ -527,36 +525,28 @@ impl AppState {
             }
             return;
         }
-        if canonical_only || target.is_some() || native {
-            // A Native worker can reject an otherwise supported request
-            // (e.g. the channel closed). Never report demo execution in
-            // place of the declined live command.
-            let _ = self.close_query_result_tab(tab_id);
-            if self.results.selected != previous_selected {
-                if let Some(prev) = previous_selected {
-                    let _ = self.select_query_result_tab(prev);
-                }
+        let demo = !canonical_only && target.is_none() && !native && self.demo_fallback_allowed();
+        if demo {
+            if let Ok(page) = self.workspace.execute(&sql) {
+                self.deliver_query_result(generation, page);
+                return;
             }
+            self.query_loading = None;
+        }
+        // A declined request owns no execution. Restore the previous result,
+        // not a synthetic answer, even for a host without native controls.
+        let _ = self.close_query_result_tab(tab_id);
+        if self.results.selected != previous_selected {
+            if let Some(prev) = previous_selected {
+                let _ = self.select_query_result_tab(prev);
+            }
+        }
+        if !demo {
             self.query_action_notice(if target.is_some() {
                 "The selected query database is no longer available."
             } else {
                 "The query worker could not start the statement."
             });
-            return;
-        }
-        match self.workspace.execute(&sql) {
-            Ok(page) => self.deliver_query_result(generation, page),
-            Err(_) => {
-                // Synchronous failure: drop the empty pending tab and restore the
-                // previous result view.
-                self.query_loading = None;
-                let _ = self.close_query_result_tab(tab_id);
-                if self.results.selected != previous_selected {
-                    if let Some(prev) = previous_selected {
-                        let _ = self.select_query_result_tab(prev);
-                    }
-                }
-            }
         }
     }
 }
