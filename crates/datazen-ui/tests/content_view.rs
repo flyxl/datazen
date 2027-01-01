@@ -136,7 +136,7 @@ fn runtime(probe: Probe, size: (f32, f32)) -> Runtime<AppState> {
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
     rt.elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
@@ -150,11 +150,39 @@ fn live<S>(rt: &Runtime<S>, key: &str) -> bool {
         .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
+fn settle(rt: &mut Runtime<AppState>) {
+    // Advance the same animation clock as the native replay. In particular,
+    // opening the AI aside moves the existing Detail action before the next
+    // click; a single 100ms frame is not the settled user-visible position.
+    for i in 0..60 {
+        let moving = rt.frame(1.0 / 60.0);
+        if i >= 2 && !moving {
+            break;
+        }
+    }
+}
+
 fn click(rt: &mut Runtime<AppState>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
+    settle(rt);
+    let target = element(rt, key);
+    let (x, y) = rt.find_shown(key).unwrap_or_else(|error| {
+        panic!(
+            "{key} not shown: rect={:?} visible={:?}: {error}",
+            target.rect, target.visible
+        )
+    });
+    assert!(
+        target.visible[2] > 0.0 && target.visible[3] > 0.0,
+        "{key} has no painted hit area: {:?}",
+        target.visible
+    );
+    eprintln!(
+        "{key}: pointer=({x:.1},{y:.1}) rect={:?} visible={:?}",
+        target.rect, target.visible
+    );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.frame(0.1);
+    settle(rt);
 }
 
 fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
@@ -236,6 +264,7 @@ fn live_drawer_actions_close_only_their_own_pane() {
     assert!(live(&rt, "ai-chat-aside"));
     assert!(live(&rt, "splitter:ai-sidebar-width"));
     click(&mut rt, "content-view-detail-close");
+    assert!(!rt.state.query_detail_open);
     assert!(!live(&rt, "content-view-detail"));
     assert!(live(&rt, "ai-chat-aside"));
     click(&mut rt, "content-toolbar-detail-toggle");
@@ -245,7 +274,8 @@ fn live_drawer_actions_close_only_their_own_pane() {
     assert!(!rt.state.ai_chat_open);
     // A closed query's Detail lease cannot appear in a disconnected section.
     rt.state.active = datazen_ui::types::Section::Connections;
-    rt.frame(0.1);
+    rt.invalidate();
+    settle(&mut rt);
     assert!(!live(&rt, "content-view-detail"));
     assert!(!live(&rt, "ai-chat-aside"));
 }
@@ -333,23 +363,48 @@ fn live_query_drawers_and_long_values_fit_both_sizes_and_palettes() {
                 "content-view-panes",
                 "content-view-drawers",
                 "content-view-detail",
+                "content-view-detail-close",
                 "detail-owned-field-0",
+                "detail-owned-field-0-name",
+                "detail-owned-field-0-scalar",
                 "ai-chat-aside",
                 "splitter:ai-sidebar-width",
                 "content-toolbar",
+                "content-toolbar-detail-toggle",
+                "conn-toolbar-ai",
                 "content-status-bar",
             ] {
                 assert!(live(&rt, key), "{key} at {w}x{h} dark={dark}");
+                let node = element(&rt, key);
+                assert!(
+                    node.visible[2] > 0.0 && node.visible[3] > 0.0,
+                    "{key} has no painted area at {w}x{h} dark={dark}: {:?}",
+                    node.visible
+                );
+            }
+            for key in ["detail-owned-field-0-name", "detail-owned-field-0-scalar"] {
+                assert_eq!(
+                    element(&rt, key).text.as_deref(),
+                    Some(long.as_str()),
+                    "{key}"
+                );
             }
             for e in rt.elements().iter().filter(|e| !e.exiting) {
                 let [x, y, ew, eh] = e.visible;
-                assert!(
-                    x >= -0.5 && y >= -0.5 && x + ew <= w + 0.5 && y + eh <= h + 0.5,
-                    "{w}x{h} dark={dark}: {} visible={:?} rect={:?} crosses window",
-                    e.key.as_deref().unwrap_or(&e.path),
-                    e.visible,
-                    e.rect
-                );
+                // ElementInfo's clipped intersection has zero width/height
+                // when wholly outside its ancestor clip. The origin can then
+                // remain beyond the viewport (e.g. a hidden scrollbar), but
+                // there are no painted pixels or hit area. Every required
+                // primary control above must independently have positive area.
+                if ew > 0.0 && eh > 0.0 {
+                    assert!(
+                        x >= -0.5 && y >= -0.5 && x + ew <= w + 0.5 && y + eh <= h + 0.5,
+                        "{w}x{h} dark={dark}: {} visible={:?} rect={:?} crosses window",
+                        e.key.as_deref().unwrap_or(&e.path),
+                        e.visible,
+                        e.rect
+                    );
+                }
             }
             let mut probe = Probe::default();
             probe.dark = dark;
