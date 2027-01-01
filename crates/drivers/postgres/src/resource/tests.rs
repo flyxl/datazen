@@ -764,10 +764,20 @@ async fn no_refused_acquire_ever_charged_the_budget() {
 #[tokio::test]
 async fn a_connection_the_driver_cannot_open_is_reported_and_charges_nothing() {
     let (_driver, provider) = provider_with_driver();
+    // Reserve a private loopback port without listening. TCP really refuses
+    // each attempt, but SQLx retries ConnectionRefused until acquire_timeout
+    // and returns PoolTimedOut. Its typed category must not be erased again.
+    let refused = tokio::net::TcpSocket::new_v4().expect("reserve loopback socket");
+    refused.bind("127.0.0.1:0".parse().unwrap()).expect("reserve private port");
+    let endpoint = refused.local_addr().expect("bound endpoint");
+    assert_eq!(
+        std::net::TcpStream::connect_timeout(&endpoint, std::time::Duration::from_millis(200))
+            .expect_err("the bound socket is not listening")
+            .kind(),
+        std::io::ErrorKind::ConnectionRefused
+    );
     let config = ConnectionConfig {
-        // Port 1 on loopback is refused immediately, so the test needs no
-        // server and no credentials.
-        port: Some(1),
+        port: Some(endpoint.port()),
         connection_timeout: 2,
         ..config()
     };
@@ -779,15 +789,16 @@ async fn a_connection_the_driver_cannot_open_is_reported_and_charges_nothing() {
         .await;
 
     match outcome {
-        Err(ResourceError::Driver(DriverError::ConnectionFailed(_))) => {}
-        other => panic!("expected the connect failure to surface, got {other:?}"),
+        Err(ResourceError::Driver(DriverError::ConnectionTimeout)) => {}
+        other => panic!("expected the exhausted acquire timeout to surface, got {other:?}"),
     }
     assert_eq!(ledger.acquired(), vec![1]);
     assert_eq!(
-        ledger.released().len(),
-        1,
-        "a failed connect must give the charge back, not strand it"
+        ledger.released(),
+        vec!["permit-1"],
+        "a failed connect must give the same charge back exactly once"
     );
+    drop(refused);
 }
 
 // ---------------------------------------------------------------------------
