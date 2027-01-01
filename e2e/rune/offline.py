@@ -3856,71 +3856,9 @@ class OfflineJourneys:
         self.assertEqual(self.db.read_bytes(), before)
 
     def test_legacy_staged_grid_update_previews_bound_sql_rolls_back_and_confirms(self):
-        """Migrate table-edit.ts DE-006–008 with real SQLite rows."""
-        fixture(self.store, self.db)
-        (self.root / "settings.json").write_text(json.dumps({
-            "safeMode": False, "ui": {"language": "en", "themeMode": "light"}
-        }), encoding="utf-8")
-        baseline = [(1, "fixture-ada"), (2, "fixture-lin")]
-
-        def rows():
-            with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
-                return db.execute("SELECT * FROM customers ORDER BY id").fetchall()
-
-        def stage(value, at=6):
-            return [
-                {**tap(at, "cell-0-1"), "type": "double-click"},
-                tap(at + .6, "grid-editor"), key(at + .9, "a", cmd=True),
-                {"t": at + 1.25, "type": "paste", "text": value}, key(at + 2, "Enter"),
-            ]
-
-        draft = "Ada's draft"
-        first = [*OPEN, *stage(draft), tap(9.1, "pending-preview")]
-        preview = self.replay(first, until=11)
-        self.expect_rendered(preview, key="pending-changes-bar")
-        self.assertFalse(visible(preview, key="grid-editor"))
-        self.expect_rendered(preview, key="pending-plan-dialog")
-        self.assertFalse(visible(preview, key="pending-plan-commit"))
-        self.expect_rendered(preview, key="pending-plan-close", within="pending-plan-dialog")
-        self.expect_rendered(preview, key="pending-plan-fingerprint", within="pending-plan-dialog")
-        self.expect_rendered(preview, key="pending-plan-statement-sql-0", within="pending-plan-dialog")
-        template = next(n["text"] for n in preview["elements"]
-                        if n.get("key") == "pending-plan-statement-sql-0")
-        self.assertIn("UPDATE", template.upper())
-        self.assertIn("?", template)
-        self.assertNotIn(draft, template, "value must not be interpolated into the SQL template")
-        self.expect_rendered(preview, key="pending-plan-statement-params-0", within="pending-plan-dialog")
-        params = next(n["text"] for n in preview["elements"]
-                      if n.get("key") == "pending-plan-statement-params-0")
-        self.assertIn(draft, params)
-        self.assertEqual(rows(), baseline)
-
-        cancelled = [*first, key(11.2, "Escape")]
-        closed = self.replay(cancelled, until=12.4)
-        self.assertFalse(visible(closed, key="pending-plan-dialog"))
-        self.assertTrue(any(node.get("key") == "pending-preview" and node.get("focused")
-                            and not node.get("exiting") for node in closed["elements"]))
-        self.assertEqual(rows(), baseline)
-
-        rolled_back = [*cancelled, tap(12.9, "rollback-staged")]
-        rolled = self.replay(rolled_back, until=14.0)
-        self.assertFalse(visible(rolled, key="pending-plan-dialog"))
-        self.assertFalse(visible(rolled, key="pending-changes-bar"))
-        self.expect_rendered(rolled, text="fixture-ada", within="cell-0-1")
-        self.assertEqual(rows(), baseline)
-
-        committed = "Ada's committed"
-        second = [*OPEN, *stage(committed), tap(9.1, "pending-preview"),
-                  tap(11.2, "pending-plan-close"), tap(12.9, "commit-staged"),
-                  tap(13.6, "confirm-dialog-ok")]
-        result = self.replay(second, until=15.5)
-        self.assertFalse(visible(result, key="pending-plan-dialog"))
-        self.assertFalse(visible(result, key="pending-changes-bar"))
-        self.expect_rendered(result, text=committed, within="cell-0-1")
-        self.assertEqual(rows(), [(1, committed), (2, "fixture-lin")])
-        reloaded = self.replay(OPEN, until=5.5)
-        self.expect_rendered(reloaded, text=committed, within="cell-0-1")
-        self.expect_rendered(reloaded, text="fixture-lin", within="cell-1-1")
+        """Preserve the legacy table-edit.ts DE-006–008 confirmation expectation."""
+        from table_plan_preview import check_sqlite_staged_grid_plan
+        check_sqlite_staged_grid_plan(self, live_pending=False)
 
     def test_legacy_connection_dialog_uses_driver_defaults_and_restores_per_engine_drafts(self):
         """Migrate default ports and driver-specific drafts from new-connection.ts."""

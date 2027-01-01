@@ -68,6 +68,7 @@ from table_quick_filter import TableQuickFilterJourney
 from temporal_edit import TemporalEditJourney
 from tcp_metadata import TcpMetadataJourneys, with_metadata_journeys
 from tcp_sql import TcpSqlJourneys, with_tcp_journeys
+from table_plan_preview import TablePlanPreviewJourneys, with_postgres_table_plan_preview
 from tcp_transfer import TcpTransferJourneys, with_sql_transfer_journeys
 from transfer import TransferJourneys
 from transfer_failure import DetachedTransferFailureJourney, with_detached_transfer_failure
@@ -98,6 +99,7 @@ class NativeJourneys(
     DataBrowsingJourneys,
     OfflineJourneys,
     TableCommitJourney,
+    TablePlanPreviewJourneys,
     TableQuickLookJourneys,
     BinaryCellLoadJourney,
     TableRowDeleteJourney,
@@ -1084,6 +1086,7 @@ if __name__ == "__main__":
         if config is not None
     }
     with_tcp_journeys(NativeJourneys, configs)
+    with_postgres_table_plan_preview(NativeJourneys, configs)
     with_restore_journey(NativeJourneys, configs)
     with_workspace_sql_file(NativeJourneys, configs)
     with_create_table_journey(NativeJourneys, configs)
