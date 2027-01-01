@@ -554,13 +554,28 @@ class QueryHistoryJourney:
             tap(10.8, "history-scope-all"),
             tap(11.6, "toolbar-history-clear"),
             tap(14, "toolbar-history-clear-accept"),
-        ], until=15.5, size="1280x900", theme=THEME_MODE)
-        self.assertFalse(visible(confirmed, key="toolbar-history-clear-dialog"))
-        self.expect_rendered(confirmed, text="888", within="result-cell-0-0")
+            tap(16.2, "query-library-history-toggle"),
+        ], until=17.5, size="1280x900", theme=THEME_MODE, checkpoints=(9.9, 15.5))
+        before, reviewed_open = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(2)
+        ]
+        if self.artifacts:
+            for i, label in enumerate(("result-before-clear", "history-confirmed")):
+                (self.artifacts / f"{self._testMethodName}-{label}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        # The actual standalone bottom History replaces the result area while
+        # open. Check the same real result before opening and after closing;
+        # retain the successful Clear's notice and exact returned focus in the
+        # actual History checkpoint, before the user closes the panel.
+        for tree in (before, confirmed):
+            self.expect_rendered(tree, text="888", within="result-cell-0-0")
+        self.assertFalse(visible(confirmed, key="query-history-panel"))
+        self.assertFalse(visible(reviewed_open, key="toolbar-history-clear-dialog"))
+        self.expect_rendered(reviewed_open, key="query-history-empty")
         self.expect_rendered(
-            confirmed, key="toolbar-history-clear-notice", text="Deleted 4 history entries."
+            reviewed_open, key="toolbar-history-clear-notice", text="Deleted 4 history entries."
         )
-        self.assertEqual(focused(confirmed), ["toolbar-history-clear"])
+        self.assertEqual(focused(reviewed_open), ["toolbar-history-clear"])
         kept = json.loads(history.read_text(encoding="utf-8"))
         self.assertEqual(kept, [other], "confirmation only clears this connection's history")
 
