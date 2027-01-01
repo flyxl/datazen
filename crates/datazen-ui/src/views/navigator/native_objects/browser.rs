@@ -244,7 +244,7 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
             return;
         };
         let database = browser.owner.database.clone();
-        let sql = browser.vm.ddl.clone();
+        let sql = browser.vm.ddl.as_str().to_owned();
         open_sql_draft(state, &database, target, sql, by_keys, tx);
     };
     let pointer = activate.clone();

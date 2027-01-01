@@ -177,9 +177,7 @@ fn connection_content(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
 }
 
 fn plain_content_view(vm: &crate::views::content_view::ContentViewVm) -> bool {
-    !vm.show_drawers()
-        && vm.object_vm.is_none()
-        && vm.document_vm.is_none()
+    !vm.show_drawers() && vm.document_vm.is_none()
 }
 
 /// React’s populated disconnected landing occupies the full content lane.
@@ -223,8 +221,8 @@ fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::Cont
         && plain_content_view(vm)
 }
 
-/// The same content column with an explicit view model, so a host that owns an
-/// object selection can compose the real `DatabaseObjectView` into the slot.
+/// The same content column with an explicit view model. The current Navigator
+/// owner mounts its actual object tab within ContentView itself.
 pub fn connection_content_with_vm(
     state: &AppState,
     theme: tok::Theme,
@@ -232,20 +230,6 @@ pub fn connection_content_with_vm(
     vm: &crate::views::content_view::ContentViewVm,
     layer: &mut Vec<El>,
 ) -> El {
-    let mut slot = layout::flexible_row("db-object-host");
-    if let Some(object) = vm.object_vm.as_ref() {
-        let mut layer = Vec::new();
-        crate::views::database_object_view::build::<AppState>(
-            &object.identity,
-            &object.state,
-            None,
-            dark,
-            &mut layer,
-        );
-        slot = slot.flex_height().children(layer);
-    } else {
-        slot = slot.size(0.0, 0.0);
-    }
     let plain_query = plain_query_workspace(state, vm);
     let plain_table = plain_live_file_table(state, vm);
     let plain_home = plain_connections_home(state, vm);
@@ -276,12 +260,6 @@ pub fn connection_content_with_vm(
         .child(crate::views::content_view::build(
             state, theme, dark, vm, layer,
         ))
-        // seg1's object/document view slots. Their local `Vec<El>`s are output
-        // containers for the views' root elements (each builder pushes one
-        // `root`), not modal layers — no scrim is mounted from them. The one
-        // real overlay remains `connection_page`'s `modal_layer`, mounted once
-        // at the root.
-        .child(slot)
         // T337: the document browser composes here when a host supplies its VM.
         .child({
             let mut doc_slot = layout::flexible_row("doc-view-host");

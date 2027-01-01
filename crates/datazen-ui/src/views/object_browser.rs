@@ -41,7 +41,7 @@ pub struct ObjectBrowserVm {
     pub loading: bool,
     pub error: String,
     pub selected: Option<SchemaObject>,
-    pub ddl: String,
+    pub ddl: Rc<String>,
     pub run_message: String,
 }
 
@@ -54,7 +54,7 @@ impl ObjectBrowserVm {
             loading: false,
             error: String::new(),
             selected: None,
-            ddl: String::new(),
+            ddl: Rc::default(),
             run_message: String::new(),
         }
     }
@@ -62,7 +62,7 @@ impl ObjectBrowserVm {
     pub fn begin_load(&mut self, kind: ObjectKind) {
         self.kind = kind;
         self.selected = None;
-        self.ddl.clear();
+        self.ddl = Rc::default();
         self.objects = Rc::new(Vec::new());
         self.run_message.clear();
         self.loading = true;
@@ -85,15 +85,12 @@ impl ObjectBrowserVm {
 
     pub fn select_object(&mut self, object: &SchemaObject) {
         self.selected = Some(object.clone());
-        self.ddl.clear();
+        self.ddl = Rc::default();
         self.run_message.clear();
     }
 
     pub fn apply_ddl(&mut self, result: Result<String, String>) {
-        self.ddl = match result {
-            Ok(text) => text,
-            Err(message) => format!("-- {message}"),
-        };
+        self.ddl = super::ddl_view::definition_text(result);
     }
 
     pub fn selection_label(&self) -> String {
@@ -224,12 +221,9 @@ pub fn build<S: 'static>(
             .child(list),
     );
 
-    let mut editor = layout::pane(EDITOR_KEY).min_w(0.0);
-    let mut ddl_layer = Vec::new();
-    crate::views::ddl_view::build_snapshot::<S>(&vm.ddl, None, dark, &mut ddl_layer);
-    for element in ddl_layer {
-        editor = editor.child(element);
-    }
+    let editor = layout::pane(EDITOR_KEY)
+        .min_w(0.0)
+        .child(super::ddl_view::object_snapshot::<S>(&vm.ddl, dark));
     let mut detail = layout::split_column("object-browser-detail")
         .min_h(0.0)
         .child(

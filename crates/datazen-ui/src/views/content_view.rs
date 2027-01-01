@@ -55,8 +55,6 @@ pub struct ContentViewVm {
     pub react_toolbar_gate: bool,
     /// React `activePanel` — the status-bar gate.
     pub react_status_gate: bool,
-    /// The selected database object; `None` until a host object store owns one.
-    pub object_vm: Option<super::database_object_view::DatabaseObjectVm>,
     /// The document browser; `None` until a host owns a document connection.
     pub document_vm: Option<super::document_connection_view::DocumentViewVm>,
 }
@@ -91,7 +89,6 @@ impl ContentViewVm {
             // A retained DB tab is not an active panel on the Connections landing.
             react_toolbar_gate: false,
             react_status_gate: true,
-            object_vm: None,
             document_vm: None,
         }
     }

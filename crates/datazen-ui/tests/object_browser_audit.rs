@@ -33,9 +33,9 @@ fn load_moves_the_actual_typed_rows_and_refresh_keeps_old_receipts_immutable() {
 fn actual_definition_success_failure_and_selection_reset_are_exact() {
     let mut vm = ObjectBrowserVm::new(ObjectKind::Function, KINDS.to_vec());
     vm.apply_ddl(Ok("CREATE FUNCTION lookup()".into()));
-    assert_eq!(vm.ddl, "CREATE FUNCTION lookup()");
+    assert_eq!(vm.ddl.as_str(), "CREATE FUNCTION lookup()");
     vm.apply_ddl(Err("no ddl".into()));
-    assert_eq!(vm.ddl, "-- no ddl");
+    assert_eq!(vm.ddl.as_str(), "-- no ddl");
     vm.run_message = "stale".into();
     vm.select_object(&sample());
     assert!(vm.run_message.is_empty());

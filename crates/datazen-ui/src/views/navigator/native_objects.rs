@@ -18,9 +18,7 @@ use crate::ui::{
     kit::kit,
     menu::{context_menu, Item},
 };
-use crate::views::database_object_view::{
-    self, DatabaseObjectVm, ObjectAction, ObjectIdentity, ObjectKind,
-};
+use crate::views::database_object_view::{self, ObjectDefinition};
 
 pub(crate) mod browser;
 pub(crate) mod document;
@@ -50,7 +48,7 @@ pub(crate) struct NavigatorObjects {
 
 struct ObjectTab {
     target: ObjectTarget,
-    vm: DatabaseObjectVm,
+    definition: ObjectDefinition,
     pending: Option<Pending>,
 }
 
@@ -335,10 +333,11 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             continue;
         };
         tab.pending = None;
-        tab.vm.state.apply_ddl(answer.and_then(|reply| match reply {
-            Reply::Definition(ddl) => Ok(ddl),
-            _ => Err(WORKER_STOPPED.into()),
-        }));
+        tab.definition
+            .apply_ddl(answer.and_then(|reply| match reply {
+                Reply::Definition(ddl) => Ok(ddl),
+                _ => Err(WORKER_STOPPED.into()),
+            }));
         changed = true;
     }
     if state.navigator_objects.counts_pending.is_none()
@@ -481,10 +480,10 @@ fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
     let Some(tab) = state.navigator_objects.tabs.get_mut(&id) else {
         return;
     };
-    tab.vm.state.begin_load();
+    tab.definition.begin_load();
     match pending {
         Ok(pending) => tab.pending = Some(pending),
-        Err(error) => tab.vm.state.apply_ddl(Err(error)),
+        Err(error) => tab.definition.apply_ddl(Err(error)),
     }
 }
 
@@ -509,32 +508,12 @@ pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: Object
     let Some(id) = state.tabs.open(TabKind::Object, &target.object.name) else {
         return;
     };
-    let identity = ObjectIdentity {
-        db_session_id: attachment.attachment_token.clone(),
-        database_type: Some(attachment.engine.clone()),
-        database: target.database.clone(),
-        kind: match target.object.kind {
-            SchemaKind::Function => ObjectKind::Function,
-            SchemaKind::Procedure => ObjectKind::Procedure,
-            SchemaKind::Trigger => ObjectKind::Trigger,
-            SchemaKind::Sequence => ObjectKind::Sequence,
-            SchemaKind::Type => ObjectKind::Type,
-        },
-        name: target.object.name.clone(),
-        object_schema: target.object.schema.clone(),
-        object_signature: target.object.signature.clone(),
-        object_target_schema: target.object.target_schema.clone(),
-        object_target_name: target.object.target_name.clone(),
-    };
     state.select_tab(id);
     state.navigator_objects.tabs.insert(
         id,
         ObjectTab {
             target: target.clone(),
-            vm: DatabaseObjectVm {
-                identity,
-                state: Default::default(),
-            },
+            definition: Default::default(),
             pending: None,
         },
     );
@@ -555,25 +534,22 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     let id = state.tabs.selected()?.id;
     let tab = state.navigator_objects.tabs.get(&id)?;
     let target = tab.target.clone();
-    let mut children = Vec::new();
-    database_object_view::build_read_only(
-        &tab.vm.identity,
-        &tab.vm.state,
-        Rc::new(move |state: &mut AppState, action| {
-            if action == ObjectAction::LoadDdl
-                && state.tabs.selected().is_some_and(|tab| tab.id == id)
+    let definition = database_object_view::build_read_only(
+        &tab.target.object,
+        &tab.definition,
+        move |state: &mut AppState| {
+            if state.tabs.selected().is_some_and(|tab| tab.id == id)
                 && state.navigator_objects.current(state) == Some(&attachment)
             {
                 refresh_definition(state, id, target.clone());
             }
-        }),
+        },
         dark,
-        &mut children,
     );
     Some(
         crate::ui::layout::full_column("db-object-host")
             .fit_height()
-            .children(children),
+            .child(definition),
     )
 }
 

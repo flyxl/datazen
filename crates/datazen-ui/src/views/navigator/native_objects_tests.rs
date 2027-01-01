@@ -185,12 +185,68 @@ fn trigger_snapshot_keeps_the_branch_closed_and_definition_targets_the_catalog()
         .unwrap();
     assert!(poll(&mut state));
     assert_eq!(
-        state.navigator_objects.tabs[&id].vm.state.ddl,
+        state.navigator_objects.tabs[&id].definition.ddl.as_str(),
         "CREATE TRIGGER customers_audit"
     );
     open(&mut state, &attachment, target);
     assert_eq!(state.tabs.selected().unwrap().id, id);
     assert!(worker.borrow().pending.is_empty());
+}
+
+#[test]
+fn the_actual_object_tab_mounts_the_owned_definition_and_refreshes_its_target() {
+    use rune::{Env, Runtime};
+    let (mut state, worker, trigger) = fixture();
+    let (_, sender) = worker.borrow_mut().pending.pop_front().unwrap();
+    assert!(sender
+        .send(Ok(Reply::Objects(vec![trigger.clone()])))
+        .is_ok());
+    assert!(poll(&mut state));
+    let attachment = worker.borrow().attachment.clone();
+    let target = ObjectTarget {
+        database: "main".into(),
+        object: trigger,
+    };
+    open(&mut state, &attachment, target.clone());
+    let id = state.tabs.selected().unwrap().id;
+    let (request, sender) = worker.borrow_mut().pending.pop_front().unwrap();
+    assert_eq!(request.attachment, attachment);
+    assert!(matches!(request.operation, Operation::Definition(sent) if sent == target));
+    let sql = String::from("CREATE TRIGGER exact_owned_definition");
+    let ptr = sql.as_ptr();
+    assert!(sender.send(Ok(Reply::Definition(sql))).is_ok());
+    assert!(poll(&mut state));
+    assert_eq!(
+        state.navigator_objects.tabs[&id].definition.ddl.as_ptr(),
+        ptr
+    );
+    let mut rt = Runtime::new(state, crate::view, (1280.0, 800.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+    assert!(rt.find("db-object-host").is_some());
+    assert!(rt.find("db-object-ddl-copy").is_some());
+    assert!(rt
+        .elements()
+        .iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some("db-object-execute") && !e.focusable));
+    let (x, y) = rt.find("db-object-refresh").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    let (request, sender) = worker.borrow_mut().pending.pop_front().unwrap();
+    assert_eq!(request.attachment, attachment);
+    assert!(matches!(request.operation, Operation::Definition(sent) if sent == target));
+    assert!(sender
+        .send(Ok(Reply::Definition("-- refreshed exact target".into())))
+        .is_ok());
+    rt.update(|state, _| {
+        assert!(poll(state));
+    });
+    rt.frame(0.0);
+    rt.settle_all();
+    assert!(rt.elements().iter().any(|e| !e.exiting
+        && e.key.as_deref() == Some("db-object-ddl-ddl")
+        && e.text.as_deref() == Some("-- refreshed exact target")));
 }
 
 #[test]

@@ -647,10 +647,12 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
         "retain the single status bar below Query"
     );
     assert_eq!(footer, [page[0], body[1] + body[3] - 40.0, page[2], 40.0]);
-    for key in ["db-object-host", "doc-view-host"] {
-        let slot = rect(&rt, key);
-        assert_eq!([slot[1], slot[2], slot[3]], [page[1] + page[3], 0.0, 0.0]);
-    }
+    assert!(
+        rt.find("db-object-host").is_none(),
+        "only an actual selected object may mount its host"
+    );
+    let slot = rect(&rt, "doc-view-host");
+    assert_eq!([slot[1], slot[2], slot[3]], [page[1] + page[3], 0.0, 0.0]);
     assert_eq!(rect(&rt, "datazen-rail"), rail);
     assert_eq!(rect(&rt, "datazen-navigator"), nav);
     assert_eq!(rect(&rt, "splitter:navigator-width"), divider);
