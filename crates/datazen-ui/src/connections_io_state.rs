@@ -458,7 +458,13 @@ impl AppState {
         // "host:port"), so the new-connection draft joins the two here. A
         // saved-connection edit passes its port separately through the options.
         let mut address = self.connection_address.text.trim().to_owned();
-        if self.connection_edit.is_none() && !self.connection_port.text.trim().is_empty() {
+        // A visible default port does not turn a missing host into an
+        // invalid pseudo-address; preserve the port's actual MissingAddress
+        // admission (and reject an empty network save before driver access).
+        if self.connection_edit.is_none()
+            && !address.is_empty()
+            && !self.connection_port.text.trim().is_empty()
+        {
             address.push(':');
             address.push_str(self.connection_port.text.trim());
         }

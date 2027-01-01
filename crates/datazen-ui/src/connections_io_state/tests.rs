@@ -92,3 +92,20 @@ fn engine_switches_snapshot_the_separate_port_draft() {
         "returning to an engine restores its own port draft"
     );
 }
+
+#[test]
+fn cleared_host_with_default_port_is_still_missing_and_ipv6_joins_once() {
+    let mut state = form_state();
+    assert_eq!(state.connection_port.text, "5432");
+    state.connection_address = TextEdit::new("  ");
+    let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
+    assert!(draft.address.is_empty());
+    assert_eq!(draft.network_endpoint(), Err("address is required"));
+
+    for host in ["::1", "[::1]"] {
+        state.connection_address = TextEdit::new(host);
+        let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
+        assert_eq!(draft.address, format!("{host}:5432"));
+        assert_eq!(draft.network_endpoint(), Ok((host, Some(5432))));
+    }
+}
