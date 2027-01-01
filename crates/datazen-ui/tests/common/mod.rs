@@ -101,6 +101,10 @@ impl datazen_ui_api::ports::ConnectionPort for PathAskingAdapter {
 }
 
 impl datazen_ui_api::ports::ExportPort for PathAskingAdapter {
+    fn supports_settings_table_export(&self) -> bool {
+        true
+    }
+
     fn start_export(
         &mut self,
         table: &str,

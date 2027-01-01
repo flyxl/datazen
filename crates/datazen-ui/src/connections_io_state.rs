@@ -20,6 +20,8 @@ pub(crate) struct ConnectionFormSnapshot {
     username: String,
 }
 
+pub(crate) const SETTINGS_EXPORT_UNAVAILABLE: &str = "Table export is unavailable in this host.";
+
 fn export_picker_owner(state: &AppState) -> Option<(datazen_ui_api::native_grid_export::Page, u32)> {
     crate::data_grid::native_export::displayed_page(state)
         .filter(|(page, _)| page.table == state.grid.table_label())
@@ -764,14 +766,26 @@ impl AppState {
             (self.export_format_index + 1) % Self::EXPORT_FORMATS.len() as u32;
     }
 
-    /// Ask for an export job id (N11): the host's export first, the memory
-    /// port's when the host has none. A missing range gets no job.
-    /// T2: the save path is picked first; the answer in `export_answered`
-    /// starts the job only for an explicit destination and a still-current table.
+    pub(crate) fn settings_table_export_available(&self) -> bool {
+        self.demo_fallback_allowed() || self.desktop.supports_settings_table_export()
+    }
+
+    fn settings_export_unavailable(&mut self) {
+        self.export_job = None;
+        self.export_snapshot = None;
+        self.export_error = Some(SETTINGS_EXPORT_UNAVAILABLE.into());
+    }
+
+    /// A real export requires an explicit destination and the current table.
+    /// The synthetic job is limited to the explicitly selected demo workspace.
     pub fn begin_export_form(&mut self, tx: &mut Tx) {
-        // An empty registry denotes the memory port. A real host must have a
-        // loaded and selected table; never manufacture its scope from a label.
-        let owner = if self.desktop.available_engines().is_empty() {
+        if !self.settings_table_export_available() {
+            self.settings_export_unavailable();
+            return;
+        }
+        // A real host must have a loaded and selected table. A linked engine
+        // list is not evidence of export capability or demo ownership.
+        let owner = if self.demo_fallback_allowed() {
             None
         } else {
             let Some(owner) = export_picker_owner(self) else {
@@ -838,13 +852,21 @@ impl AppState {
             self.export_error = Some("The export destination cannot be represented.".into());
             return;
         };
+        if !self.settings_table_export_available() {
+            self.settings_export_unavailable();
+            return;
+        }
         let started = self
             .desktop
             .start_export(&table, &format, &range, Some(path));
         let job = match started {
             Ok(job) => Some(job),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
                 self.workspace.start_export(&format, &range).ok()
+            }
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
+                self.settings_export_unavailable();
+                return;
             }
             Err(error) => {
                 self.export_job = None;
@@ -865,13 +887,19 @@ impl AppState {
         }
     }
 
-    /// One job's progress: the host's if it owns the job, the port's
-    /// otherwise (N11).
+    /// Progress belongs to its real host, or to the explicit demo only.
     pub fn job_progress(&mut self, job: u64) -> Option<ProgressSnapshot> {
+        if !self.settings_table_export_available() {
+            return None;
+        }
         if let Some(snapshot) = self.desktop.host_job_progress(job) {
             return Some(snapshot);
         }
-        self.workspace.job_progress(job)
+        if self.demo_fallback_allowed() {
+            self.workspace.job_progress(job)
+        } else {
+            None
+        }
     }
 
     /// Pull one progress snapshot. No streaming, no polling.

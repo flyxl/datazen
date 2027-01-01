@@ -156,34 +156,41 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 }
 pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut section = layout::stack("export-section", 6.0)
-        .child(typography::title(theme, t("export.export").to_owned()))
-        .child(
-            layout::full_row("export-form")
-                .min_h(28.0)
-                .gap(8.0)
-                .center_y()
-                .flex_wrap()
-                .child(
-                    crate::ui::toolbar::compact_action("export-format", theme)
-                        .child(typography::label(
-                            theme,
-                            format!("format: {}", state.export_format()),
-                        ))
-                        .on_press(|state: &mut AppState| state.cycle_export_format()),
-                )
-                .child(
-                    TextField::standard("export-range-input", &state.export_range)
-                        .height(24.0)
-                        .width(220.0)
-                        .on_edit(|state: &mut AppState| &mut state.export_range)
-                        .build(dark),
-                )
-                .child(
-                    crate::ui::toolbar::compact_action("export-start", theme)
-                        .child(typography::label(theme, t("export.export")))
-                        .on_press(|state: &mut AppState, tx: &mut Tx| state.begin_export_form(tx)),
-                ),
-        );
+        .child(typography::title(theme, t("export.export").to_owned()));
+    if !state.settings_table_export_available() {
+        return section.child(form_error(
+            "export-unavailable",
+            crate::connections_io_state::SETTINGS_EXPORT_UNAVAILABLE,
+            theme,
+        ));
+    }
+    section = section.child(
+        layout::full_row("export-form")
+            .min_h(28.0)
+            .gap(8.0)
+            .center_y()
+            .flex_wrap()
+            .child(
+                crate::ui::toolbar::compact_action("export-format", theme)
+                    .child(typography::label(
+                        theme,
+                        format!("format: {}", state.export_format()),
+                    ))
+                    .on_press(|state: &mut AppState| state.cycle_export_format()),
+            )
+            .child(
+                TextField::standard("export-range-input", &state.export_range)
+                    .height(24.0)
+                    .width(220.0)
+                    .on_edit(|state: &mut AppState| &mut state.export_range)
+                    .build(dark),
+            )
+            .child(
+                crate::ui::toolbar::compact_action("export-start", theme)
+                    .child(typography::label(theme, t("export.export")))
+                    .on_press(|state: &mut AppState, tx: &mut Tx| state.begin_export_form(tx)),
+            ),
+    );
     if let Some(error) = &state.export_error {
         section = section.child(form_error("export-error", error, theme));
     }

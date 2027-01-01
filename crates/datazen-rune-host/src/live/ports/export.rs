@@ -5,6 +5,10 @@ impl datazen_ui_api::ports::ExportPort for LiveAdapter {
         true
     }
 
+    fn supports_settings_table_export(&self) -> bool {
+        true
+    }
+
     fn begin_native_grid_export(
         &mut self,
         request: datazen_ui_api::native_grid_export::Request,
