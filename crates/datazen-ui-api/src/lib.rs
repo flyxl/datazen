@@ -339,12 +339,7 @@ pub use data_sync_bars::{
 // The T188 filter vocabulary: the aggregate (`types/index`) re-exports
 // everything `types/filters.ts` declares, so the crate root carries the
 // same names.
-pub use data_table_bits::{
-    bridge_availability, density_row_height_delta, fk_selector_label, fk_text_with_selector,
-    row_height_for_density, ClipboardCellCoord, FkSelectorTranslator, FkTextKind,
-    GridClipboardHandlers, DATA_TABLE_BITS_GAP, DATA_TABLE_BITS_SURFACE, DATA_TABLE_ROW_HEIGHT,
-    FK_SELECTOR_PICK_FROM_KEY,
-};
+pub use data_table_bits::{density_row_height_delta, row_height_for_density, DATA_TABLE_ROW_HEIGHT};
 pub use database_types::{
     default_escape_sql_value, escape_ident, format_connection_addr, get_db_icon, get_db_label,
     get_driver_icon_map, get_driver_icon_parents, get_escape_sql_value,
