@@ -11,14 +11,13 @@ use crate::execution::domain::{EffectOutcome, ExecutionErrorCode};
 use crate::jobs::job::{CommitBoundary, JobProgress};
 use crate::jobs::{CancelToken, JobError, StageOutcome, StageTerminal};
 use crate::shared::id::{ArtifactId, Counter, ExecutionId, StageId, Timestamp};
-use sha2::{Digest, Sha256};
 
 use crate::migration::data_sync::error::DataSyncError;
 use crate::migration::data_sync::gate::check_table_gate;
 use crate::migration::data_sync::model::{ChangeOperation, Row, RowChange, SyncOptions};
 
 use super::super::artifact::{
-    structure_fingerprint, ChangeBlock, ChangeSetArtifact, RelationIdentity,
+    structure_fingerprint, CanonicalJsonDigest, ChangeBlock, ChangeSetArtifact, RelationIdentity,
 };
 use super::super::body::ApplySpec;
 use super::super::host::{DataSyncHost, EndpointSession};
@@ -71,14 +70,12 @@ fn build_batches<'a>(
                 op_name(operation),
                 i
             );
-            let mut hasher = Sha256::new();
+            let mut hasher = CanonicalJsonDigest::new();
             hasher.update(batch_id.as_bytes());
             for block in std::iter::once(&first).chain(&rest) {
-                if let Ok(bytes) = serde_json::to_vec(block) {
-                    hasher.update(bytes);
-                }
+                hasher.json(block);
             }
-            let payload_digest = format!("{:x}", hasher.finalize());
+            let payload_digest = hasher.finish();
             out.push(Batch {
                 first,
                 rest,

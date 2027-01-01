@@ -6,6 +6,7 @@
 use datazen_driver_api::Value;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::io::{BufWriter, Write};
 
 use crate::migration::data_sync::model::{ChangeOperation, Endpoint, Row};
 
@@ -79,37 +80,57 @@ pub struct ChangeSetArtifact {
     pub created_at: String,
 }
 
+/// Canonical serde bytes streamed through one small, reused buffer, without
+/// a second payload. Keep the previous digest state if serialization fails.
+pub(super) struct CanonicalJsonDigest(BufWriter<Sha256>);
+
+impl CanonicalJsonDigest {
+    const BUFFER_BYTES: usize = 256;
+    pub(super) fn new() -> Self {
+        Self(BufWriter::with_capacity(Self::BUFFER_BYTES, Sha256::new()))
+    }
+    pub(super) fn update(&mut self, bytes: &[u8]) {
+        // json() always empties the buffer before publishing its hash state.
+        self.0.get_mut().update(bytes);
+    }
+    pub(super) fn json<T: Serialize + ?Sized>(&mut self, value: &T) {
+        let previous = self.0.get_ref().clone();
+        let serialized = serde_json::to_writer(&mut self.0, value).is_ok();
+        // Sha256's Write is infallible; flush also discards any buffered
+        // partial JSON before restoring the previous state on failure.
+        if self.0.flush().is_err() {
+            self.0 = BufWriter::with_capacity(Self::BUFFER_BYTES, previous);
+        } else if !serialized {
+            *self.0.get_mut() = previous;
+        }
+    }
+    pub(super) fn finish(&self) -> String {
+        format!("{:x}", self.0.get_ref().clone().finalize())
+    }
+}
+
 /// 规范序列化后的内容摘要（sha256 hex），作为冻结 payload 摘要。
 pub fn artifact_digest(blocks: &[ChangeBlock], source: &Endpoint, target: &Endpoint) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = CanonicalJsonDigest::new();
     for block in blocks {
-        // 块失败时退化为字段枚举，保证同一字段集合产生同一摘要。
-        if let Ok(bytes) = serde_json::to_vec(block) {
-            hasher.update(bytes);
-        }
+        hasher.json(block);
         hasher.update(b"|");
     }
-    if let Ok(bytes) = serde_json::to_vec(source) {
-        hasher.update(bytes);
-    }
-    if let Ok(bytes) = serde_json::to_vec(target) {
-        hasher.update(bytes);
-    }
-    format!("{:x}", hasher.finalize())
+    hasher.json(source);
+    hasher.json(target);
+    hasher.finish()
 }
 
 /// 表结构指纹（sha256 of canonical TableSchema JSON）。
 pub fn structure_fingerprint<'a>(
     pairs: impl IntoIterator<Item = &'a datazen_driver_api::TableSchema>,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = CanonicalJsonDigest::new();
     for schema in pairs {
-        if let Ok(bytes) = serde_json::to_vec(schema) {
-            hasher.update(bytes);
-        }
+        hasher.json(schema);
         hasher.update(b"|");
     }
-    format!("{:x}", hasher.finalize())
+    hasher.finish()
 }
 
 #[cfg(test)]
