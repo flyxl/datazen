@@ -436,3 +436,71 @@ fn preview_tracks_drawn_pointer_without_committing_and_clears_on_every_terminal_
         "accepted destination replaces provisional line"
     );
 }
+
+#[test]
+fn explicit_routes_borrow_exact_points_without_changing_legacy_fallback() {
+    let graph = GraphView {
+        owner: 1,
+        key_prefix: "test".into(),
+        viewport: GraphViewport::default(),
+        nodes: vec![
+            node("a", 0.0, 0.0),
+            node("b", 300.0, 100.0),
+            node("c", 600.0, 200.0),
+            node("missing", 900.0, 300.0),
+        ],
+        edges: [
+            ("valid", "a", "b"),
+            ("short", "b", "c"),
+            ("missing", "c", "missing"),
+        ]
+        .map(|(id, from, to)| GraphEdge {
+            id: id.into(),
+            from: anchor(from),
+            to: anchor(to),
+            label: None,
+            selectable: false,
+            selected: false,
+        })
+        .into(),
+        armed: None,
+        link_preview: None,
+    };
+    let explicit = vec![
+        [200.0, 38.5],
+        [231.0, 38.5],
+        [231.0, 138.5],
+        [300.0, 138.5],
+    ];
+    let routes = Rc::new(HashMap::from([
+        ("valid".into(), explicit),
+        ("short".into(), vec![[300.0, 138.5]]),
+    ]));
+    let decor = GraphDecorations {
+        edge_routes: Some(routes.clone()),
+        ..GraphDecorations::default()
+    };
+    let points = rendered_edge_points(&graph, &graph.edges[0], &decor).unwrap();
+    assert!(matches!(&points, Cow::Borrowed(_)));
+    assert_eq!(points.as_ref(), routes["valid"].as_slice());
+    assert!(std::ptr::eq(points.as_ptr(), routes["valid"].as_ptr()));
+    // A present, incomplete route map must not silently fall back to an
+    // invented edge (and must not expose ports for those omitted edges).
+    assert!(rendered_edge_points(&graph, &graph.edges[1], &decor).is_none());
+    assert!(rendered_edge_points(&graph, &graph.edges[2], &decor).is_none());
+    let valid_ports = touched_read_only_ports(&graph, &decor);
+    assert_eq!(
+        valid_ports,
+        HashSet::from([&graph.edges[0].from, &graph.edges[0].to])
+    );
+
+    // The other shared canvas consumers still compute their original route
+    // from the model when no explicit map exists.
+    let fallback = GraphDecorations::default();
+    for edge in &graph.edges {
+        let legacy = edge_points_with(&graph, edge, fallback.metrics).unwrap();
+        let points = rendered_edge_points(&graph, edge, &fallback).unwrap();
+        assert!(matches!(&points, Cow::Owned(_)));
+        assert_eq!(points.as_ref(), legacy.as_slice());
+    }
+}

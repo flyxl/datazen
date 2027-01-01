@@ -3,6 +3,7 @@ use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{canvas, col, row, text, tok::type_, Color, El, Phase, Shape, Tx};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     rc::Rc,
 };
@@ -190,14 +191,17 @@ pub struct GraphPort<S: 'static> {
     pub decorate_node: Option<GraphDecorator>,
 }
 
-fn rendered_edge_points(
+fn rendered_edge_points<'a>(
     view: &GraphView,
     edge: &GraphEdge,
-    decor: &GraphDecorations,
-) -> Option<Vec<[f32; 2]>> {
+    decor: &'a GraphDecorations,
+) -> Option<Cow<'a, [[f32; 2]]>> {
     match &decor.edge_routes {
-        Some(routes) => routes.get(&edge.id).filter(|p| p.len() >= 2).cloned(),
-        None => edge_points_with(view, edge, decor.metrics),
+        Some(routes) => routes
+            .get(&edge.id)
+            .filter(|p| p.len() >= 2)
+            .map(|p| Cow::Borrowed(p.as_slice())),
+        None => edge_points_with(view, edge, decor.metrics).map(Cow::Owned),
     }
 }
 fn touched_read_only_ports<'a>(
