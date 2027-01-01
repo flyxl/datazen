@@ -365,37 +365,17 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
 
     fn table_columns(&self, table: &str) -> Result<Vec<datazen_ui_api::ColumnSpec>, String> {
         let schema = self.cached(table)?;
-        Ok(schema
-            .columns
-            .iter()
-            .map(|column| datazen_ui_api::ColumnSpec {
-                name: column.name.clone(),
-                sql_type: column.data_type.clone(),
-                nullable: column.nullable,
-            })
-            .collect())
+        Ok(schema.columns.into_iter().map(structure_view::column).collect())
     }
 
     fn table_indexes(&self, table: &str) -> Result<Vec<datazen_ui_api::IndexSpec>, String> {
         let schema = self.cached(table)?;
-        Ok(schema.indexes.iter().map(index_spec).collect())
+        Ok(schema.indexes.into_iter().map(structure_view::index).collect())
     }
 
-    fn table_foreign_keys(
-        &self,
-        table: &str,
-    ) -> Result<Vec<datazen_ui_api::ForeignKeySpec>, String> {
+    fn table_foreign_keys(&self, table: &str) -> Result<Vec<datazen_ui_api::ForeignKeySpec>, String> {
         let schema = self.cached(table)?;
-        Ok(schema
-            .foreign_keys
-            .iter()
-            .map(|key| datazen_ui_api::ForeignKeySpec {
-                name: key.name.clone(),
-                columns: key.columns.clone(),
-                target_table: key.referenced_table.clone(),
-                target_columns: key.referenced_columns.clone(),
-            })
-            .collect())
+        Ok(schema.foreign_keys.into_iter().map(structure_view::foreign_key).collect())
     }
 
     fn table_inbound_references(&self, _table: &str) -> Result<Vec<InboundRef>, String> {

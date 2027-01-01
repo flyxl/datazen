@@ -71,12 +71,11 @@ pub(super) async fn read(
                 Ok(schema)
             }
         });
+    let ddl = structure_view::relation_ddl(driver.as_ref(), &handle, &bound.table, &target, kind);
     let result = match schema {
-        Ok(schema) => {
-            structure_with_ddl(driver, handle, &bound.table, target.clone(), schema, kind).await
-        }
+        Ok(schema) => structure_view::project(schema, ddl.await, false).0,
         Err(error) if kind == "view" => TableStructure {
-            ddl: read_relation_ddl(driver.as_ref(), &handle, &bound.table, &target, kind).await,
+            ddl: ddl.await,
             column_error: Some(error),
             ..Default::default()
         },
