@@ -214,7 +214,7 @@ pub(super) async fn execute(
     if let Err(error) = turn.host.workflow_history_for_ai_tools().record(
         current.id.clone(),
         current.name.clone(),
-        history_result,
+        Arc::new(history_result),
     ) {
         tracing::warn!(workflow_id = %current.id, "Could not store Native AI workflow run history: {error}");
     }
