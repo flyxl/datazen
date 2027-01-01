@@ -142,4 +142,5 @@ pub(super) async fn read_query_columns(
 }
 
 #[cfg(test)]
+#[path = "bound_structure/tests.rs"]
 mod tests;
