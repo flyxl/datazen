@@ -12,7 +12,7 @@ use super::change_set::{
 use super::{validate_connection_facts, ConnectionFacts};
 use crate::schema::CachedColumns;
 use datazen_driver_api::mock_driver::{MockDriver, MockDriverOptions};
-use datazen_driver_api::{ColumnSchema, Value};
+use datazen_driver_api::{ColumnSchema, DatabaseDriver, Value};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -1029,6 +1029,7 @@ fn plan_renders_staged_expression_inline_without_bound_parameter() {
         false,
     )
     .unwrap();
+    assert_eq!(bound.sql, update.sql_template);
     assert!(bound.sql.contains("CURRENT_TIMESTAMP"));
     assert_eq!(
         bound.parameters.len(),
@@ -1036,6 +1037,68 @@ fn plan_renders_staged_expression_inline_without_bound_parameter() {
         "only the PK binds, got: {bound:?}"
     );
     assert!(matches!(&bound.parameters[0], Value::Integer(7)));
+}
+
+#[test]
+fn preview_and_execution_share_exact_literal_null_and_delete_plans() {
+    let table = table_context("same-plan", "same-session");
+    let driver = driver();
+    let mut update = update_change(7, "old", "new");
+    update.current_values.insert("note".into(), None);
+    // Repeated/out-of-order input names are normalized before rendering.
+    update.changed_columns = vec!["note".into(), "name".into(), "note".into()];
+    let changes = vec![delete_change(8), update];
+    let canonical = canonicalize_changes(&changes).unwrap();
+    let plan = build_row_change_plan(
+        driver.as_ref(),
+        table.clone(),
+        &changes,
+        &users_columns(),
+    )
+    .unwrap();
+    assert_eq!(plan.fingerprint, baseline_fingerprint(&table, &canonical));
+    assert_eq!(plan.updates.len(), 1);
+    assert_eq!(plan.deletes.len(), 1);
+    let update = &plan.updates[0];
+    let bound =
+        super::change_set::bound_statement_for_plan(driver.as_ref(), "users", update, false)
+            .unwrap();
+    let direct = driver
+        .build_update_statement_with_expressions(
+            "users",
+            &[
+                (
+                    "name",
+                    datazen_driver_api::SetColumnValue::Literal(Some(Value::String("new".into()))),
+                ),
+                ("note", datazen_driver_api::SetColumnValue::Literal(None)),
+            ],
+            &[("id", Some(Value::Integer(7)))],
+        )
+        .unwrap();
+    assert_eq!(update.sql_template, direct.sql);
+    assert_eq!(bound.sql, direct.sql);
+    assert_eq!(bound.parameters, direct.parameters);
+    assert_eq!(
+        bound.parameters,
+        [Value::String("new".into()), Value::Null, Value::Integer(7)]
+    );
+    assert_eq!(
+        update.parameter_summary,
+        ["SET name=\"new\"", "SET note=NULL", "PK id=7"]
+    );
+    let delete = &plan.deletes[0];
+    let bound =
+        super::change_set::bound_statement_for_plan(driver.as_ref(), "users", delete, true)
+            .unwrap();
+    let direct = driver
+        .build_delete_statement("users", &[("id", Some(Value::Integer(8)))])
+        .unwrap();
+    assert_eq!(delete.sql_template, direct.sql);
+    assert_eq!(bound.sql, direct.sql);
+    assert_eq!(bound.parameters, direct.parameters);
+    assert_eq!(bound.parameters, [Value::Integer(8)]);
+    assert_eq!(delete.parameter_summary, ["PK id=8"]);
 }
 
 #[test]

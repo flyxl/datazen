@@ -323,82 +323,52 @@ pub fn build_row_change_plan(
             )?);
             continue;
         }
-        let pk_columns: Vec<(&str, Option<Value>)> = change
-            .row_identity
-            .iter()
-            .map(|(column, value)| (column.as_str(), value.clone()))
-            .collect();
-        let set_columns: Vec<(&str, SetColumnValue<'static>)> = change
-            .changed_columns
-            .iter()
-            .map(
-                |column| -> Result<(&str, SetColumnValue<'static>), FeatureError> {
-                    let expression = change.expression_values.get(column);
-                    let value = match expression {
-                        Some(expression) => SetColumnValue::Expression(
-                            native_write_expression_sql(driver, column, *expression)?,
-                        ),
-                        None => SetColumnValue::Literal(
-                            change.current_values.get(column).cloned().unwrap_or(None),
-                        ),
-                    };
-                    Ok((column.as_str(), value))
-                },
-            )
-            .collect::<Result<_, FeatureError>>()?;
-        let parameter_summary = change
+        // Canonicalization already owns these maps and validates the complete
+        // changed-column set. Move them into the plan instead of deep-cloning
+        // each retained value again. Preview and execution share one bound
+        // statement renderer; client-visible SQL remains display-only.
+        let delete = change.delete_marked;
+        let mut statement = PlannedStatement {
+            row_identity: change.row_identity,
+            original_values: change.original_values,
+            current_values: change.current_values,
+            changed_columns: change.changed_columns,
+            expression_values: change.expression_values,
+            sql_template: String::new(),
+            parameter_summary: Vec::new(),
+        };
+        statement.sql_template =
+            bound_statement_for_plan(driver, &table.table, &statement, delete)?.sql;
+        statement.parameter_summary = statement
             .changed_columns
             .iter()
             .filter_map(|column| {
-                if change.expression_values.contains_key(column) {
-                    // The set-columns build above has already refused an
-                    // expression the driver never declared, so this branch
-                    // only names the refusal honestly if it is somehow
-                    // reached instead of dropping the column from the preview.
+                if statement.expression_values.contains_key(column) {
+                    // The shared renderer already refused any expression the
+                    // driver did not declare for this column.
                     let expression_sql = match native_write_expression_sql(
                         driver,
                         column,
-                        change.expression_values[column],
+                        statement.expression_values[column],
                     ) {
                         Ok(sql) => sql,
                         Err(_) => "<unsupported expression>",
                     };
                     return Some(format!("SET {column}=<expression: {expression_sql}>"));
                 }
-                change
+                statement
                     .current_values
                     .get(column)
                     .map(|value| format!("SET {column}={}", value_summary(value)))
             })
             .chain(
-                change
+                statement
                     .row_identity
                     .iter()
                     .map(|(column, value)| format!("PK {column}={}", value_summary(value))),
             )
             .collect();
-        let sql_template = if change.delete_marked {
-            driver
-                .build_delete_statement(&table.table, &pk_columns)
-                .map_err(FeatureError::Driver)?
-                .sql
-        } else {
-            driver
-                .build_update_statement_with_expressions(&table.table, &set_columns, &pk_columns)
-                .map_err(FeatureError::Driver)?
-                .sql
-        };
-        let statement = PlannedStatement {
-            row_identity: change.row_identity.clone(),
-            original_values: change.original_values.clone(),
-            current_values: change.current_values.clone(),
-            changed_columns: change.changed_columns.clone(),
-            expression_values: change.expression_values.clone(),
-            sql_template,
-            parameter_summary,
-        };
-
-        if change.delete_marked {
+        if delete {
             deletes.push(statement);
         } else {
             updates.push(statement);
