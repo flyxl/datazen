@@ -21,8 +21,8 @@ node scripts/i18n-sync-check.mjs --verbose
 
 3. **For each locale** that has missing or stale keys, write into the **same file
    layout the English key already lives in**:
-   - **Host** (`src/locales/`) → `src/locales/<locale>/<domain>.ts`, using the
-     domain of the English key. ⚠️ `src/locales/<locale>.ts` is a 2-line re-export
+   - **Host** (`packages/frontend/src/locales/`) → `packages/frontend/src/locales/<locale>/<domain>.ts`, using the
+     domain of the English key. ⚠️ `packages/frontend/src/locales/<locale>.ts` is a 2-line re-export
      shim (`export { default } from './<locale>/index'`) — writing there has **no
      effect**. All 10 host locales are domain-split.
    - **Driver pack** (`crates/drivers/<id>/locales/`) → `<locale>.ts`; driver
@@ -33,7 +33,7 @@ node scripts/i18n-sync-check.mjs --verbose
 4. **Run the locale test** to verify built-in host translations:
 
 ```bash
-pnpm exec vitest run src/locales/locales.test.ts
+pnpm exec vitest run packages/frontend/src/locales/locales.test.ts
 ```
 
 ## Translation Guidelines
@@ -52,7 +52,7 @@ pnpm exec vitest run src/locales/locales.test.ts
 ## Important Rules
 
 - **During development**: Only add keys to the host's English **domain packs**
-  (`src/locales/en/<domain>.ts`; `src/locales/en.ts` is a shim). Driver packs use
+  (`packages/frontend/src/locales/en/<domain>.ts`; `packages/frontend/src/locales/en.ts` is a shim). Driver packs use
   `crates/drivers/<id>/locales/en.ts`, which is a real file.
 - **Before release**: Run this skill to translate missing/stale keys for `zh-CN`;
   source-only locale dictionaries do not block or enter the release bundle.

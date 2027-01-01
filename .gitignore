@@ -131,10 +131,6 @@ packages/extensions/dist/
 e2e/.app-data/
 e2e/.app-data-*/
 e2e/screenshots/
-# Derived 16:9 video set — a downscale of site/assets/screenshots/, rebuilt with
-# `node scripts/normalize-screenshots.mjs --target 1920x1080 --out <dir>`.
-# Never committed: the stills it is generated from already are.
-site/assets/screenshots-video/
 e2e/demo-recording.png
 e2e/demo-recording.mp4
 e2e/demo-recording.webm
@@ -142,14 +138,17 @@ e2e/demo-poster.jpg
 e2e/demo-poster.webp
 e2e/.demo-recording/
 
-# Local AI assistant tooling (Codex / agent metadata)
-.agents/
-.agent
+# AI 工具配置统一收口到 .agents/（skills、rules、mcp.json 入库）；
+# 各工具自有目录（.cursor/.codex/.vscode）与本地索引产物仅存在于本地，不入库。
+.agents/worktrees/
+.cursor/
 .codex/
+.vscode/
 .codegraph/
-.cursor/mcp.json.bak
 opencode.jsonc
 feat/
+# 一次性任务台账（过程产物，不在仓库根目录留存）
+/tasks.json
 e2e/.demo-recording-v2/
 e2e/demo-recording-v2.mp4
 e2e/demo-recording-v2.webm
