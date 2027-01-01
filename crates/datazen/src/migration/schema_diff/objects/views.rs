@@ -1,14 +1,13 @@
 //! Validate and plan selected view migrations.
 
-use super::{order_object_operations, unsupported_plan, SchemaObjectSnapshot};
 use super::super::operations::MigrationOperation;
-use super::super::types::{
-    normalize_dialect, rendered_risk, PlanRequirement, PlanStatement, RollbackCompleteness,
-    SchemaDiffPlan,
+use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
+use super::{
+    finish_object_plan, render_object_operations, unsupported_plan, with_registered_components,
+    SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
-    validate_view_definition, MigrationCapabilities, MigrationRenderer,
-    ObjectKind, SchemaMigration,
+    validate_view_definition, MigrationCapabilities, MigrationRenderer, ObjectKind,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -24,43 +23,14 @@ pub fn build_view_migration_plan(
     target_dialect: &str,
     allow_destructive: bool,
 ) -> SchemaDiffPlan {
-    let target_dialect = normalize_dialect(target_dialect);
-    let Some(driver) = datazen_driver_api::create_driver(&target_dialect) else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "view",
-            format!("No registered driver for target database: {target_dialect}"),
-        );
-    };
-    let migration = datazen_driver_api::LegacySchemaMigration::new(driver.as_ref());
-    let Some(renderer) = migration.migration_renderer() else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "view",
-            format!("Driver {target_dialect} does not expose schema migration rendering"),
-        );
-    };
-    let Some(capabilities) = migration.migration_capabilities() else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "view",
-            format!("Driver {target_dialect} does not expose schema migration capabilities"),
-        );
-    };
-    build_view_migration_plan_with_components(
+    with_registered_components(
         source,
         target,
         source_dialect,
-        &target_dialect,
+        target_dialect,
         allow_destructive,
-        renderer.as_ref(),
-        capabilities.as_ref(),
+        "view",
+        build_view_migration_plan_with_components,
     )
 }
 
@@ -179,11 +149,14 @@ pub fn build_view_migration_plan_with_components(
         }
     }
 
-    let operations = order_object_operations(&operations, "view migration", &mut requirements);
-    let mut statements = Vec::new();
-    for operation in operations {
-        let key = operation.key();
-        let definition_validation = match &operation {
+    let statements = render_object_operations(
+        &operations,
+        "view migration",
+        &target_dialect,
+        renderer,
+        capabilities,
+        &mut requirements,
+        |operation| match operation {
             MigrationOperation::CreateView { view } | MigrationOperation::DropView { view } => {
                 validate_view_definition(&view.definition)
             }
@@ -192,39 +165,8 @@ pub fn build_view_migration_plan_with_components(
                     .and(validate_view_definition(&desired.definition))
             }
             _ => Ok(()),
-        };
-        if let Err(reason) = definition_validation {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: key,
-                reason,
-            });
-            continue;
-        }
-        if !capabilities.supports(&operation.to_driver_api()) {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: key,
-                reason: format!("Operation is not supported by {target_dialect}"),
-            });
-            continue;
-        }
-        let driver_operation = operation.to_driver_api();
-        match renderer.render(&driver_operation) {
-            Ok(statement) => {
-                let risk = rendered_risk(statement.risk);
-                statements.push(PlanStatement {
-                    sql: statement.sql,
-                    risk,
-                    rollback_sql: statement.rollback_sql,
-                    summary: statement.summary,
-                    requires_transaction: false,
-                });
-            }
-            Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                operation: key,
-                reason,
-            }),
-        }
-    }
+        },
+    );
 
     // Validate all source/target definitions even when no operation is emitted
     // (for example an unchanged view). Invalid metadata must not silently
@@ -240,26 +182,13 @@ pub fn build_view_migration_plan_with_components(
         }
     }
 
-    let missing = statements
-        .iter()
-        .filter(|statement| statement.rollback_sql.is_none())
-        .map(|statement| statement.summary.clone())
-        .collect::<Vec<_>>();
-    SchemaDiffPlan {
-        plan_id: None,
-        table: tables.first().cloned().unwrap_or_else(|| "view".into()),
-        tables: tables.into_iter().collect(),
+    finish_object_plan(
+        "view",
+        tables.into_iter().collect(),
         source_dialect,
         target_dialect,
-        same_dialect: true,
         statements,
         warnings,
         requirements,
-        rollback_completeness: RollbackCompleteness {
-            complete: missing.is_empty(),
-            missing,
-        },
-        type_suggestions: Vec::new(),
-        expected_target_schemas: Vec::new(),
-    }
+    )
 }

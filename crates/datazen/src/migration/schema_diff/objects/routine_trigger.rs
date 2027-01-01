@@ -1,14 +1,13 @@
 //! Validate and plan selected routine and trigger migrations.
 
-use super::{object_label, order_object_operations, unsupported_plan, SchemaObjectSnapshot};
 use super::super::operations::MigrationOperation;
-use super::super::types::{
-    normalize_dialect, rendered_risk, PlanRequirement, PlanStatement, RollbackCompleteness,
-    SchemaDiffPlan,
+use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
+use super::{
+    finish_object_plan, object_label, render_object_operations, unsupported_plan,
+    with_registered_components, SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
-    validate_object_definition_with_identity, MigrationCapabilities, MigrationRenderer,
-    ObjectKind, SchemaMigration,
+    validate_object_definition_with_identity, MigrationCapabilities, MigrationRenderer, ObjectKind,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -22,43 +21,14 @@ pub fn build_routine_trigger_migration_plan(
     target_dialect: &str,
     allow_destructive: bool,
 ) -> SchemaDiffPlan {
-    let target_dialect = normalize_dialect(target_dialect);
-    let Some(driver) = datazen_driver_api::create_driver(&target_dialect) else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "routine/trigger",
-            format!("No registered driver for target database: {target_dialect}"),
-        );
-    };
-    let migration = datazen_driver_api::LegacySchemaMigration::new(driver.as_ref());
-    let Some(renderer) = migration.migration_renderer() else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "routine/trigger",
-            format!("Driver {target_dialect} does not expose schema migration rendering"),
-        );
-    };
-    let Some(capabilities) = migration.migration_capabilities() else {
-        return unsupported_plan(
-            source_dialect,
-            &target_dialect,
-            Vec::new(),
-            "routine/trigger",
-            format!("Driver {target_dialect} does not expose schema migration capabilities"),
-        );
-    };
-    build_routine_trigger_migration_plan_with_components(
+    with_registered_components(
         source,
         target,
         source_dialect,
-        &target_dialect,
+        target_dialect,
         allow_destructive,
-        renderer.as_ref(),
-        capabilities.as_ref(),
+        "routine/trigger",
+        build_routine_trigger_migration_plan_with_components,
     )
 }
 
@@ -264,59 +234,23 @@ pub fn build_routine_trigger_migration_plan_with_components(
         }
     }
 
-    let operations =
-        order_object_operations(&operations, "routine/trigger migration", &mut requirements);
-    let mut statements = Vec::new();
-    for operation in operations {
-        let key = operation.key();
-        let driver_operation = operation.to_driver_api();
-        if !capabilities.supports(&driver_operation) {
-            requirements.push(PlanRequirement::Unsupported {
-                operation: key,
-                reason: format!("Operation is not supported by {target_dialect}"),
-            });
-            continue;
-        }
-        match renderer.render(&driver_operation) {
-            Ok(statement) => {
-                let risk = rendered_risk(statement.risk);
-                statements.push(PlanStatement {
-                    sql: statement.sql,
-                    risk,
-                    rollback_sql: statement.rollback_sql,
-                    summary: statement.summary,
-                    requires_transaction: false,
-                });
-            }
-            Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                operation: key,
-                reason,
-            }),
-        }
-    }
-    let missing = statements
-        .iter()
-        .filter(|statement| statement.rollback_sql.is_none())
-        .map(|statement| statement.summary.clone())
-        .collect::<Vec<_>>();
-    SchemaDiffPlan {
-        plan_id: None,
-        table: tables
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "routine/trigger".into()),
+    let statements = render_object_operations(
+        &operations,
+        "routine/trigger migration",
+        &target_dialect,
+        renderer,
+        capabilities,
+        &mut requirements,
+        |_| Ok(()),
+    );
+
+    finish_object_plan(
+        "routine/trigger",
         tables,
         source_dialect,
         target_dialect,
-        same_dialect: true,
         statements,
         warnings,
         requirements,
-        rollback_completeness: RollbackCompleteness {
-            complete: missing.is_empty(),
-            missing,
-        },
-        type_suggestions: Vec::new(),
-        expected_target_schemas: Vec::new(),
-    }
+    )
 }

@@ -783,3 +783,201 @@ fn test_tester_object_planners_reject_wrong_kinds_duplicates_and_missing_identit
 fn unsupported_sequence() -> SchemaObjectSnapshot {
     SchemaObjectSnapshot::view(Some("public"), "not_a_sequence", "SELECT 1")
 }
+
+#[test]
+fn shared_object_rendering_preserves_capability_errors_risk_and_rollback() {
+    use std::sync::Mutex;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Outcome {
+        Unsupported,
+        RenderError,
+        MissingRollback,
+        Complete,
+    }
+
+    struct RecordingComponents {
+        outcome: Outcome,
+        calls: Mutex<Vec<(&'static str, DriverOperation)>>,
+    }
+
+    impl MigrationCapabilities for RecordingComponents {
+        fn supports(&self, operation: &DriverOperation) -> bool {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(("supports", operation.clone()));
+            self.outcome != Outcome::Unsupported
+        }
+    }
+
+    impl MigrationRenderer for RecordingComponents {
+        fn render(&self, operation: &DriverOperation) -> Result<MigrationStatement, String> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(("render", operation.clone()));
+            if self.outcome == Outcome::RenderError {
+                return Err("renderer refused this object".into());
+            }
+            let mut statement = TestRenderer.render(operation)?;
+            if self.outcome == Outcome::MissingRollback {
+                statement.rollback_sql = None;
+            }
+            Ok(statement)
+        }
+    }
+
+    type BuildPlan = fn(
+        &[SchemaObjectSnapshot],
+        &[SchemaObjectSnapshot],
+        &str,
+        &str,
+        bool,
+        &dyn MigrationRenderer,
+        &dyn MigrationCapabilities,
+    ) -> SchemaDiffPlan;
+
+    let cases: [(SchemaObjectSnapshot, BuildPlan); 5] = [
+        (
+            SchemaObjectSnapshot::view(Some("public"), "report", "SELECT 42"),
+            build_view_migration_plan_with_components,
+        ),
+        (
+            routine(
+                ObjectKind::Function,
+                "calculate_total",
+                "CREATE FUNCTION calculate_total(integer) RETURNS integer AS $$ SELECT 1 $$",
+            ),
+            build_routine_trigger_migration_plan_with_components,
+        ),
+        (
+            SchemaObjectSnapshot::trigger(
+                Some("public"),
+                "audit_insert",
+                Some("public"),
+                "orders",
+                "CREATE TRIGGER audit_insert AFTER INSERT ON orders EXECUTE FUNCTION audit()",
+            ),
+            build_routine_trigger_migration_plan_with_components,
+        ),
+        (
+            sequence("serial", 1),
+            build_sequence_migration_plan_with_components,
+        ),
+        (
+            SchemaObjectSnapshot::type_definition(
+                Some("public"),
+                "mood",
+                "CREATE TYPE public.mood AS ENUM ('happy')",
+            ),
+            build_type_migration_plan_with_components,
+        ),
+    ];
+
+    for (source, build) in cases {
+        for outcome in [
+            Outcome::Unsupported,
+            Outcome::RenderError,
+            Outcome::MissingRollback,
+            Outcome::Complete,
+        ] {
+            let components = RecordingComponents {
+                outcome,
+                calls: Mutex::new(Vec::new()),
+            };
+            let plan = build(
+                std::slice::from_ref(&source),
+                &[],
+                "postgresql",
+                "postgresql",
+                false,
+                &components,
+                &components,
+            );
+            let calls = components.calls.into_inner().unwrap();
+            assert_eq!(calls[0].0, "supports");
+            assert_eq!(
+                calls.len(),
+                if outcome == Outcome::Unsupported {
+                    1
+                } else {
+                    2
+                }
+            );
+            if calls.len() == 2 {
+                assert_eq!(calls[1].0, "render");
+                assert_eq!(calls[0].1, calls[1].1);
+            }
+
+            if matches!(outcome, Outcome::Unsupported | Outcome::RenderError) {
+                assert!(plan.statements.is_empty());
+                let expected = if outcome == Outcome::Unsupported {
+                    "Operation is not supported by postgresql"
+                } else {
+                    "renderer refused this object"
+                };
+                assert!(matches!(
+                    plan.requirements.as_slice(),
+                    [PlanRequirement::Unsupported { reason, .. }] if reason == expected
+                ));
+                assert!(plan.rollback_completeness.complete);
+                assert!(plan.rollback_completeness.missing.is_empty());
+                continue;
+            }
+
+            assert!(plan.requirements.is_empty());
+            let reference = TestRenderer.render(&calls[0].1).unwrap();
+            assert_eq!(plan.statements.len(), 1);
+            let actual = &plan.statements[0];
+            assert_eq!(actual.sql, reference.sql);
+            assert_eq!(actual.summary, reference.summary);
+            assert_eq!(actual.risk, StatementRisk::Additive);
+            assert!(!actual.requires_transaction);
+            let complete = outcome == Outcome::Complete;
+            assert_eq!(
+                actual.rollback_sql,
+                if complete {
+                    reference.rollback_sql
+                } else {
+                    None
+                }
+            );
+            assert_eq!(plan.rollback_completeness.complete, complete);
+            assert_eq!(
+                plan.rollback_completeness.missing,
+                if complete {
+                    Vec::new()
+                } else {
+                    vec![actual.summary.clone()]
+                }
+            );
+        }
+    }
+
+    // The view-only definition gate must reject invalid DDL before either
+    // driver component runs, and still validate unchanged catalog metadata.
+    let invalid = [SchemaObjectSnapshot::view(
+        Some("public"),
+        "bad",
+        "SELECT 1; DROP TABLE users",
+    )];
+    for target in [&[][..], &invalid[..]] {
+        let components = RecordingComponents {
+            outcome: Outcome::Complete,
+            calls: Mutex::new(Vec::new()),
+        };
+        let result = build_view_migration_plan_with_components(
+            &invalid,
+            target,
+            "postgresql",
+            "postgresql",
+            false,
+            &components,
+            &components,
+        );
+        assert!(components.calls.into_inner().unwrap().is_empty());
+        assert!(result.statements.is_empty());
+        assert!(!result.requirements.is_empty());
+    }
+}

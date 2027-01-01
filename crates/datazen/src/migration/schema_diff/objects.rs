@@ -10,10 +10,13 @@ mod views;
 
 use super::object_identity::{SchemaObjectIdentity, SequenceDependencyUsage};
 use super::operations::MigrationOperation;
-use super::types::{normalize_dialect, PlanRequirement, RollbackCompleteness, SchemaDiffPlan};
+use super::types::{
+    normalize_dialect, rendered_risk, PlanRequirement, PlanStatement, RollbackCompleteness,
+    SchemaDiffPlan,
+};
 use datazen_driver_api::{
-    MigrationRoutine, MigrationSequence, MigrationTrigger, MigrationType, MigrationView,
-    MySqlViewMetadata, ObjectKind,
+    MigrationCapabilities, MigrationRenderer, MigrationRoutine, MigrationSequence,
+    MigrationTrigger, MigrationType, MigrationView, MySqlViewMetadata, ObjectKind, SchemaMigration,
 };
 
 pub use routine_trigger::{
@@ -268,6 +271,65 @@ fn unsupported_plan(
     }
 }
 
+/// Resolve registered target components in the same order for every object planner.
+/// Keep the driver alive for the duration of the planning callback.
+fn with_registered_components(
+    source: &[SchemaObjectSnapshot],
+    target: &[SchemaObjectSnapshot],
+    source_dialect: &str,
+    target_dialect: &str,
+    allow_destructive: bool,
+    object_kind: &str,
+    build: fn(
+        &[SchemaObjectSnapshot],
+        &[SchemaObjectSnapshot],
+        &str,
+        &str,
+        bool,
+        &dyn MigrationRenderer,
+        &dyn MigrationCapabilities,
+    ) -> SchemaDiffPlan,
+) -> SchemaDiffPlan {
+    let target_dialect = normalize_dialect(target_dialect);
+    let Some(driver) = datazen_driver_api::create_driver(&target_dialect) else {
+        return unsupported_plan(
+            source_dialect,
+            &target_dialect,
+            Vec::new(),
+            object_kind,
+            format!("No registered driver for target database: {target_dialect}"),
+        );
+    };
+    let migration = datazen_driver_api::LegacySchemaMigration::new(driver.as_ref());
+    let Some(renderer) = migration.migration_renderer() else {
+        return unsupported_plan(
+            source_dialect,
+            &target_dialect,
+            Vec::new(),
+            object_kind,
+            format!("Driver {target_dialect} does not expose schema migration rendering"),
+        );
+    };
+    let Some(capabilities) = migration.migration_capabilities() else {
+        return unsupported_plan(
+            source_dialect,
+            &target_dialect,
+            Vec::new(),
+            object_kind,
+            format!("Driver {target_dialect} does not expose schema migration capabilities"),
+        );
+    };
+    build(
+        source,
+        target,
+        source_dialect,
+        &target_dialect,
+        allow_destructive,
+        renderer.as_ref(),
+        capabilities.as_ref(),
+    )
+}
+
 fn order_object_operations(
     operations: &[MigrationOperation],
     object_scope: &str,
@@ -282,6 +344,90 @@ fn order_object_operations(
             });
             Vec::new()
         }
+    }
+}
+
+/// Run the object-specific validation before capability checks and rendering.
+/// Reuse the same driver operation for both consumers instead of cloning its
+/// DDL into two separately converted operations.
+fn render_object_operations(
+    operations: &[MigrationOperation],
+    scope: &str,
+    target_dialect: &str,
+    renderer: &dyn MigrationRenderer,
+    capabilities: &dyn MigrationCapabilities,
+    requirements: &mut Vec<PlanRequirement>,
+    validate: impl Fn(&MigrationOperation) -> Result<(), String>,
+) -> Vec<PlanStatement> {
+    let operations = order_object_operations(operations, scope, requirements);
+    let mut statements = Vec::new();
+    for operation in operations {
+        let key = operation.key();
+        if let Err(reason) = validate(&operation) {
+            requirements.push(PlanRequirement::Unsupported {
+                operation: key,
+                reason,
+            });
+            continue;
+        }
+        let driver_operation = operation.to_driver_api();
+        if !capabilities.supports(&driver_operation) {
+            requirements.push(PlanRequirement::Unsupported {
+                operation: key,
+                reason: format!("Operation is not supported by {target_dialect}"),
+            });
+            continue;
+        }
+        match renderer.render(&driver_operation) {
+            Ok(statement) => statements.push(PlanStatement {
+                sql: statement.sql,
+                risk: rendered_risk(statement.risk),
+                rollback_sql: statement.rollback_sql,
+                summary: statement.summary,
+                requires_transaction: false,
+            }),
+            Err(reason) => requirements.push(PlanRequirement::Unsupported {
+                operation: key,
+                reason,
+            }),
+        }
+    }
+    statements
+}
+
+fn finish_object_plan(
+    object_kind: &str,
+    tables: Vec<String>,
+    source_dialect: String,
+    target_dialect: String,
+    statements: Vec<PlanStatement>,
+    warnings: Vec<String>,
+    requirements: Vec<PlanRequirement>,
+) -> SchemaDiffPlan {
+    let missing = statements
+        .iter()
+        .filter(|statement| statement.rollback_sql.is_none())
+        .map(|statement| statement.summary.clone())
+        .collect::<Vec<_>>();
+    SchemaDiffPlan {
+        plan_id: None,
+        table: tables
+            .first()
+            .cloned()
+            .unwrap_or_else(|| object_kind.into()),
+        tables,
+        source_dialect,
+        target_dialect,
+        same_dialect: true,
+        statements,
+        warnings,
+        requirements,
+        rollback_completeness: RollbackCompleteness {
+            complete: missing.is_empty(),
+            missing,
+        },
+        type_suggestions: Vec::new(),
+        expected_target_schemas: Vec::new(),
     }
 }
 
