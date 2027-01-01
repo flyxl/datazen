@@ -20,7 +20,7 @@ impl LiveSession {
     pub(super) fn report_database_options(
         &self,
     ) -> datazen_ui_api::native_dashboard_sql_add::DatabaseOptions {
-        let mut names = self.dashboard_databases.clone();
+        let mut names = self.catalog_databases.clone();
         names.retain(|name| !name.trim().is_empty());
         names.sort();
         names.dedup();
@@ -214,7 +214,7 @@ impl LiveAdapter {
             || request.connection_id != draft.owner.connection
             || QueuedSqlAdmission::snapshot(&session).as_ref() != Some(&draft.owner)
             || self.profiles.revision_of(&draft.owner.connection) != draft.profile_revision
-            || !session.dashboard_databases.contains(&request.database)
+            || !session.catalog_databases.contains(&request.database)
         {
             return Err(Error::Stale);
         }

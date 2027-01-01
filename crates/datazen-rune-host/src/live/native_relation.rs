@@ -70,7 +70,7 @@ impl RelationAction {
             || session.generation != target.session
             || session.connection.as_deref() != Some(target.connection.as_str())
             || !session
-                .dashboard_databases
+                .catalog_databases
                 .iter()
                 .any(|name| name == &target.database)
         {
@@ -81,7 +81,7 @@ impl RelationAction {
             database: target.database.clone(),
         };
         let allowed = session.allows_query_database(&allowed_target)
-            || (session.query_databases.is_none()
+            || (session.query_database_owner.is_none()
                 && session.database.as_deref() == Some(target.database.as_str()));
         if !allowed {
             return Err(access.changed);

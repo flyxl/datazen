@@ -57,12 +57,11 @@ pub(super) async fn refresh(
     {
         return Err("The active database was not present in the refreshed catalog.".into());
     }
-    if live.query_databases.as_ref().is_some_and(|context| {
-        !snapshot
-            .databases
-            .iter()
-            .any(|database| database == &context.current.database)
-    }) {
+    if live
+        .query_database_owner
+        .as_ref()
+        .is_some_and(|owner| !snapshot.databases.contains(&owner.database))
+    {
         return Err("The active query database was not present in the refreshed catalog.".into());
     }
     let mut schema_cache = schemas
@@ -70,14 +69,11 @@ pub(super) async fn refresh(
         .map_err(|_| "The schema cache is unavailable.")?;
     schema_cache.clear();
 
-    live.dashboard_databases = snapshot.databases.clone();
     live.dashboard_save_database_verified &= live
         .database
         .as_ref()
-        .is_some_and(|active| snapshot.databases.iter().any(|database| database == active));
-    if let Some(context) = live.query_databases.as_mut() {
-        context.choices = snapshot.databases;
-    }
+        .is_some_and(|active| snapshot.databases.contains(active));
+    live.catalog_databases = snapshot.databases;
     live.table_targets = snapshot.table_targets;
     Ok(snapshot.catalog)
 }

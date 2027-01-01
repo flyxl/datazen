@@ -3,7 +3,7 @@ use datazen_driver_api::{
     execute_command_definition,
     mock_driver::{MockDriver, MockDriverOptions},
 };
-use datazen_ui_api::{NativeQueryDatabase, QueryDatabaseContext};
+use datazen_ui_api::NativeQueryDatabase;
 
 fn fixture() -> (Mutex<LiveSession>, NativeQueryToolTarget) {
     let mut database = execute_command_definition();
@@ -35,11 +35,8 @@ fn fixture() -> (Mutex<LiveSession>, NativeQueryToolTarget) {
         }),
         connection: Some(current.connection_id.clone()),
         database: Some(current.database.clone()),
-        dashboard_databases: choices.clone(),
-        query_databases: Some(QueryDatabaseContext {
-            current: current.clone(),
-            choices,
-        }),
+        catalog_databases: choices,
+        query_database_owner: Some(current.clone()),
         ..Default::default()
     };
     let target = NativeQueryToolTarget {
@@ -106,18 +103,19 @@ fn only_the_originating_session_follows_the_catalog_fallback() {
     let mut session = live.lock().unwrap();
     target.live_generation += 1;
     remove_database(&mut session, &target, "active");
-    assert_eq!(session.dashboard_databases, ["active", "other"]);
+    assert_eq!(session.catalog_databases, ["active", "other"]);
     target.live_generation -= 1;
     remove_database(&mut session, &target, "active");
     assert_eq!(session.database.as_deref(), Some("other"));
-    let context = session.query_databases.as_ref().unwrap();
-    assert_eq!(context.current.database, "other");
-    assert_eq!(context.choices, ["other"]);
+    let owner = session.query_database_owner.as_ref().unwrap();
+    assert_eq!(owner.connection_id, "conn");
+    assert_eq!(owner.database, "other");
+    assert_eq!(session.catalog_databases, ["other"]);
     assert_eq!(
         reconnect_database(&session, "conn", "active").as_deref(),
         Some("other")
     );
     target.current.database = "other".into();
     remove_database(&mut session, &target, "other");
-    assert!(session.database.is_none() && session.query_databases.is_none());
+    assert!(session.database.is_none() && session.query_database_owner.is_none());
 }

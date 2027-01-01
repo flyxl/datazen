@@ -64,10 +64,8 @@ fn scoped_query_worker_drops_retired_or_cancelled_owner_before_dispatch() {
             Some(target.connection_id.as_str())
         );
         assert_eq!(session.database.as_deref(), Some(target.database.as_str()));
-        session.query_databases = Some(datazen_ui_api::QueryDatabaseContext {
-            current: target.clone(),
-            choices: vec![target.database.clone()],
-        });
+        session.catalog_databases = vec![target.database.clone()];
+        session.query_database_owner = Some(target.clone());
     }
     for (session_generation, cancelled, expected) in [
         (1, false, "The selected query session is no longer current."),
@@ -326,4 +324,39 @@ fn sensitive_bind_execution_keeps_placeholders_in_query_history() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].sql, "SELECT :token AS token");
     assert!(!entries[0].sql.contains("hidden-secret"));
+}
+
+#[test]
+fn shared_catalog_membership_does_not_replace_exact_query_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let adapter = opened_sqlite_adapter(root.path(), "owner.sqlite", true);
+    let active = adapter.native_from_catalog_target().unwrap();
+    let alternate = datazen_ui_api::NativeQueryDatabase {
+        database: "observed-alternate".into(),
+        ..active.clone()
+    };
+    let unknown = datazen_ui_api::NativeQueryDatabase {
+        database: "not-observed".into(),
+        ..active.clone()
+    };
+    let foreign = datazen_ui_api::NativeQueryDatabase {
+        connection_id: "different-profile".into(),
+        ..alternate.clone()
+    };
+    let mut live = adapter.session.lock().unwrap();
+    live.catalog_databases = vec![active.database.clone(), alternate.database.clone()];
+    assert!(live.query_database_owner.is_none());
+    assert!(live.allows_editor_query_database(&active));
+    assert!(!live.allows_editor_query_database(&alternate));
+
+    // Simulate the already-admitted PostgreSQL scope without enabling it on
+    // stock SQLite. The shared catalog still requires the exact query owner.
+    live.query_database_owner = Some(active.clone());
+    assert!(live.allows_query_database(&active));
+    assert!(live.allows_query_database(&alternate));
+    assert!(!live.allows_editor_query_database(&unknown));
+    assert!(!live.allows_editor_query_database(&foreign));
+    live.query_database_owner = Some(foreign);
+    assert!(!live.allows_editor_query_database(&active));
+    assert!(!live.allows_query_database(&alternate));
 }

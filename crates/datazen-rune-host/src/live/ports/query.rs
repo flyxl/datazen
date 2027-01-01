@@ -206,7 +206,11 @@ impl datazen_ui_api::ports::QueryPort for LiveAdapter {
     }
 
     fn native_query_database_context(&self) -> Option<datazen_ui_api::QueryDatabaseContext> {
-        self.session.lock().ok()?.query_databases.clone()
+        let live = self.session.lock().ok()?;
+        Some(datazen_ui_api::QueryDatabaseContext {
+            current: live.query_database_owner.clone()?,
+            choices: live.catalog_databases.clone(),
+        })
     }
 
     fn native_editor_profile(
@@ -411,7 +415,7 @@ impl datazen_ui_api::ports::QueryPort for LiveAdapter {
                     editor_tab: None,
                     attachment: None,
                 })
-            } else if live.query_databases.is_none()
+            } else if live.query_database_owner.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())
             {

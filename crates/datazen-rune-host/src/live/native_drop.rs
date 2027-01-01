@@ -142,22 +142,21 @@ fn remove_database(session: &mut LiveSession, target: &NativeQueryToolTarget, da
         return;
     }
     let fallback = datazen_ui_api::native_drop_database::resolve_fallback(
-        &session.dashboard_databases,
+        &session.catalog_databases,
         database,
         session.database.as_deref(),
     );
     session
-        .dashboard_databases
+        .catalog_databases
         .retain(|known| known != database);
     if session.database.as_deref() == Some(database) {
         session.database = fallback.clone();
     }
-    session.query_databases = session.query_databases.take().and_then(|mut context| {
-        context.choices.retain(|known| known != database);
-        if context.current.database == database {
-            context.current.database = fallback?;
+    session.query_database_owner = session.query_database_owner.take().and_then(|mut owner| {
+        if owner.database == database {
+            owner.database = fallback?;
         }
-        Some(context)
+        Some(owner)
     });
 }
 
@@ -168,14 +167,14 @@ pub(super) fn reconnect_database(live: &LiveSession, id: &str, configured: &str)
         || !live.is_open()
         || live.driver.as_ref()?.database_names_location()
         || live
-            .dashboard_databases
+            .catalog_databases
             .iter()
             .any(|name| name == configured)
     {
         return None;
     }
     let current = live.database.as_ref()?;
-    live.dashboard_databases
+    live.catalog_databases
         .iter()
         .find(|name| *name == current)
         .cloned()

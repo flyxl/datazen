@@ -206,7 +206,7 @@ pub(super) async fn open_connection_config(
     } else {
         None
     };
-    let query_databases = if config
+    let query_database_owner = if config
         .database
         .as_deref()
         .is_none_or(|name| name.trim().is_empty())
@@ -217,14 +217,9 @@ pub(super) async fn open_connection_config(
     {
         database
             .as_ref()
-            .map(|current| datazen_ui_api::QueryDatabaseContext {
-                current: datazen_ui_api::NativeQueryDatabase {
-                    connection_id: id.to_owned(),
-                    database: current.clone(),
-                },
-                // These are the same database names whose live catalog calls
-                // succeeded above, not names inferred from user input.
-                choices: databases.clone(),
+            .map(|current| datazen_ui_api::NativeQueryDatabase {
+                connection_id: id.to_owned(),
+                database: current.clone(),
             })
     } else {
         None
@@ -249,11 +244,11 @@ pub(super) async fn open_connection_config(
                 database,
                 dashboard_save_database_verified,
                 workspace_sql_file_services,
-                dashboard_databases: databases,
+                catalog_databases: databases,
                 opened_file_identity,
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 retained_report_source,
-                query_databases,
+                query_database_owner,
                 table_targets,
                 connection: Some(id.to_owned()),
                 read_only,

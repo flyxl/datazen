@@ -109,7 +109,7 @@ impl SqlAction {
             || database.is_some_and(|name| {
                 name.trim().is_empty()
                     || !session
-                        .dashboard_databases
+                        .catalog_databases
                         .iter()
                         .any(|known| known == name)
             })

@@ -56,12 +56,10 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
                 .filter(|kind| provider.list_objects_sql(driver_kind(*kind)).is_some()),
         );
         object_databases.extend(session.database.iter().cloned());
-        if provider.supports_cross_database_objects() {
-            if let Some(context) = &session.query_databases {
-                object_databases.extend(context.choices.iter().cloned());
-                object_databases.sort();
-                object_databases.dedup();
-            }
+        if provider.supports_cross_database_objects() && session.query_database_owner.is_some() {
+            object_databases.extend(session.catalog_databases.iter().cloned());
+            object_databases.sort();
+            object_databases.dedup();
         }
     }
     if object_kinds.is_empty()

@@ -711,7 +711,9 @@ struct LiveSession {
     /// offered exactly one namespace; a multi-database fallback is not a choice.
     dashboard_save_database_verified: bool,
     workspace_sql_file_services: std::collections::HashMap<String, String>,
-    dashboard_databases: Vec<String>,
+    /// Databases successfully visible to this SQL handle. Membership alone
+    /// does not grant an editor permission to switch away from its attachment.
+    catalog_databases: Vec<String>,
     opened_file_identity: Option<String>,
     // Immutable provenance for this open. Never refresh from the current
     // profile on a report click, including after an object-filter save.
@@ -720,7 +722,8 @@ struct LiveSession {
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     retained_report_source:
         Option<Arc<dyn datazen_driver_api::retained_report::RetainedReportSource>>,
-    query_databases: Option<datazen_ui_api::QueryDatabaseContext>,
+    /// Present only when this exact connection admitted cross-database queries.
+    query_database_owner: Option<datazen_ui_api::NativeQueryDatabase>,
     table_targets: LiveTableTargets,
     /// Runtime session shared by the table transaction toolbar and its reads/writes.
     table_transaction_session: Option<live_table_transaction::ManualSession>,
@@ -844,7 +847,7 @@ fn query_block_owner_matches(
     } = reason;
     navigator_objects::attachment(live).as_ref() == Some(attachment)
         && (live.allows_editor_query_database(target)
-            || (live.query_databases.is_none()
+            || (live.query_database_owner.is_none()
                 && live.connection.as_deref() == Some(target.connection_id.as_str())
                 && live.database.as_deref() == Some(target.database.as_str())))
 }
@@ -852,17 +855,17 @@ fn query_block_owner_matches(
 impl LiveSession {
     fn allows_query_database(&self, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
         self.is_open()
-            && self.query_databases.as_ref().is_some_and(|context| {
+            && self.query_database_owner.as_ref().is_some_and(|owner| {
                 self.connection.as_deref() == Some(target.connection_id.as_str())
-                    && target.connection_id == context.current.connection_id
-                    && context.choices.contains(&target.database)
+                    && target.connection_id == owner.connection_id
+                    && self.catalog_databases.contains(&target.database)
             })
     }
 
     fn allows_editor_query_database(&self, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
         self.allows_query_database(target)
             || (self.is_open()
-                && self.query_databases.is_none()
+                && self.query_database_owner.is_none()
                 && self.connection.as_deref() == Some(target.connection_id.as_str())
                 && (self.database.as_deref() == Some(target.database.as_str())
                     || (self.database.is_none()
@@ -3801,7 +3804,7 @@ impl LegacyWidgetSource<'_> {
             !name.trim().is_empty()
                 && (live.database.as_deref() == Some(name)
                     || live
-                        .dashboard_databases
+                        .catalog_databases
                         .iter()
                         .any(|database| database == name))
         };
@@ -5000,7 +5003,7 @@ impl LiveAdapter {
             .as_ref()
             .ok_or("Select a database for this report.")?;
         let current_namespace = live
-            .dashboard_databases
+            .catalog_databases
             .contains(namespace)
             .then_some(namespace.as_str());
         if !same_basic_dashboard_sql_source(

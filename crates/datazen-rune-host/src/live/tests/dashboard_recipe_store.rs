@@ -113,7 +113,7 @@ fn stock_sql_add_requires_a_catalog_choice_without_a_verified_default() {
     {
         let mut session = adapter.session.lock().unwrap();
         session.dashboard_save_database_verified = false;
-        session.dashboard_databases.push("reporting".into());
+        session.catalog_databases.push("reporting".into());
     }
     let draft = adapter.prepare_native_dashboard_sql_add(&board.id).unwrap();
     assert_eq!(draft.database_options.names, ["main", "reporting"]);

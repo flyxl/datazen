@@ -69,9 +69,9 @@ mod unix {
                 || Path::new(database).is_absolute()
                 || database.contains('\\')
                 || session.database.as_deref() != Some(database.as_str())
-                || session.query_databases.as_ref().is_some_and(|ctx| {
-                    ctx.current.connection_id != owner.connection_id
-                        || ctx.current.database.as_str() != database.as_str()
+                || session.query_database_owner.as_ref().is_some_and(|query_owner| {
+                    query_owner.connection_id != owner.connection_id
+                        || query_owner.database.as_str() != database.as_str()
                 })
             {
                 return Err(Error::InvalidScope);

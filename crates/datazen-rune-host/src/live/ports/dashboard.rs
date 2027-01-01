@@ -652,7 +652,7 @@ impl datazen_ui_api::ports::DashboardPort for LiveAdapter {
         self.drivers.editor(&profile.database_type)?;
         if let Ok(live) = self.session.lock() {
             if live.connection.as_deref() == Some(connection)
-                && !live.dashboard_databases.is_empty()
+                && !live.catalog_databases.is_empty()
             {
                 return Some(live.report_database_options());
             }

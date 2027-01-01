@@ -396,7 +396,7 @@ impl datazen_ui_api::ports::DashboardQueryPort for LiveAdapter {
             return false;
         };
         let current_namespace = live
-            .dashboard_databases
+            .catalog_databases
             .contains(namespace)
             .then_some(namespace.as_str());
         same_basic_dashboard_sql_source(
