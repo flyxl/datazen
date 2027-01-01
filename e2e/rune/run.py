@@ -34,6 +34,7 @@ from migration_history import MigrationHistoryJourneys
 from migration_windows import MigrationWindowJourneys
 from migration_limitations import MigrationLimitationsJourneys
 from navigator_table_export import NavigatorTableExportJourney
+from navigator_batch_export import NavigatorBatchExportJourney
 from settings_data_browsing import DataBrowsingJourneys
 from offline import OfflineJourneys, key
 from object_browser import ObjectBrowserJourneys, with_object_browser_journey
@@ -102,6 +103,7 @@ class NativeJourneys(
     TableQuickFilterJourney,
     TemporalEditJourney,
     NavigatorTableExportJourney,
+    NavigatorBatchExportJourney,
     GridDragJourney,
     TableFieldFilterJourney,
     QueryHistoryJourney,
