@@ -22,6 +22,19 @@ fn result_rows(output: &serde_json::Value) -> Option<&Vec<serde_json::Value>> {
     output.get("rows")?.as_array()
 }
 
+fn result_row(
+    chunks: &[ResultChunk],
+    statement_index: u32,
+    row_index: usize,
+) -> Option<&serde_json::Value> {
+    chunks
+        .iter()
+        .filter(|chunk| chunk.source.statement_index == statement_index)
+        .filter_map(|chunk| chunk.output.as_ref().and_then(result_rows))
+        .flatten()
+        .nth(row_index)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ResultWriteError {
     #[error("{0}")]
@@ -65,14 +78,17 @@ async fn chunks(
         let first = artifacts
             .read_chunk(context, &artifact, Counter::ZERO)
             .await?;
-        for index in 0..first.published_chunk_count.get() {
-            chunks.push(if index == 0 {
-                first.clone()
-            } else {
+        let count = first.published_chunk_count.get();
+        if count == 0 {
+            continue;
+        }
+        chunks.push(first);
+        for index in 1..count {
+            chunks.push(
                 artifacts
                     .read_chunk(context, &artifact, Counter::new(index))
-                    .await?
-            });
+                    .await?,
+            );
         }
     }
     Ok(chunks)
@@ -273,20 +289,10 @@ async fn write_result_cell(
             .ok_or_else(|| ResultWriteError::Validation("Result columns unavailable".into()))?,
     )
     .map_err(|_| ResultWriteError::Validation("Invalid result columns".into()))?;
-    let mut rows = Vec::new();
-    for chunk in &stored {
-        if chunk.source.statement_index != request.statement_index {
-            continue;
-        }
-        if let Some(values) = chunk.output.as_ref().and_then(result_rows) {
-            rows.extend(values.iter());
-        }
-    }
     let row: Vec<Option<Value>> = serde_json::from_value(
-        (*rows
-            .get(request.row_index)
-            .ok_or_else(|| ResultWriteError::Validation("Result row unavailable".into()))?)
-        .clone(),
+        result_row(&stored, request.statement_index, request.row_index)
+            .ok_or_else(|| ResultWriteError::Validation("Result row unavailable".into()))?
+            .clone(),
     )
     .map_err(|_| ResultWriteError::Validation("Invalid result row".into()))?;
     let table = relation
@@ -474,3 +480,6 @@ async fn write_result_cell(
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod tests;
