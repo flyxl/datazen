@@ -154,6 +154,7 @@ const ROWS: Record<string, Row> = {
 
   // ── connection（§6.3；PATCH 一条路由双服务）────────────────────────
   listConnections: { payload: undefined, path: '/connections', noBody: true, response: [] },
+  getConnection: { payload: { connectionId: 'conn 7' }, path: '/connections/conn%207', noBody: true, response: { connectionId: 'conn 7' } },
   listConnectionDrivers: { payload: undefined, path: '/connection-drivers', noBody: true, response: { postgresql: 5432 } },
   probeConnection: { payload: { name: '', driverId: 'postgres' }, path: '/connection-probes', response: { outcome: 'succeeded' } },
   createConnection: {
@@ -798,12 +799,12 @@ const ROWS: Record<string, Row> = {
 /* ------------------------------------------------------------------ */
 
 describe('HTTP_ROUTES 分发表账目（契约 §4 总账）', () => {
-  it('110 条分发条目（含实际连接驱动目录及测试连接）；PATCH 双服务 + driver-gateway 双查询共用 → 108 个唯一 (method, pathTemplate)', () => {
+  it('111 条分发条目（含实际连接驱动目录、测试连接及单连接读取）；PATCH 双服务 + driver-gateway 双查询共用 → 109 个唯一 (method, pathTemplate)', () => {
     const entries = Object.entries(HTTP_ROUTES) as [string, RouteSpec][];
-    expect(entries).toHaveLength(110);
+    expect(entries).toHaveLength(111);
     const shapes = entries.map(([, route]) => `${route.httpMethod} ${route.pathTemplate}`);
     const unique = new Set(shapes);
-    expect(unique.size).toBe(108);
+    expect(unique.size).toBe(109);
     // 两条共用路由都有契约出处：PATCH /connections/{id}（§6.3 一路由双服务，
     // 体判别）与 GET /driver-gateway/commands（§6.9，driverType/dbSessionId 查询判别）。
     for (const shared of ['PATCH /connections/{id}', 'GET /driver-gateway/commands']) {
@@ -829,10 +830,10 @@ describe('HTTP_ROUTES 分发表账目（契约 §4 总账）', () => {
     });
   });
 
-  it('open_base64_with_dialog 不上表（§6.9/§8 排除行）；表 + 它 = 111 个域方法（含实际连接驱动目录及测试连接）', () => {
+  it('open_base64_with_dialog 不上表（§6.9/§8 排除行）；表 + 它 = 112 个域方法（含实际连接驱动目录、测试连接及单连接读取）', () => {
     expect(HTTP_ROUTES['open_base64_with_dialog']).toBeUndefined();
     const keys = new Set([...Object.keys(HTTP_ROUTES), 'open_base64_with_dialog']);
-    expect(keys.size).toBe(111);
+    expect(keys.size).toBe(112);
   });
 });
 

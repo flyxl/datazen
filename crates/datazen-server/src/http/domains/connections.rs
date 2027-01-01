@@ -87,7 +87,7 @@ pub fn connections_router(state: ConnectionsState) -> Router {
         )
         .route(
             "/api/v1/connections/{id}",
-            axum::routing::patch(handler_patch_connection),
+            get(handler_get_connection).patch(handler_patch_connection),
         )
         .route("/api/v1/connection-drivers", get(handler_list_connection_drivers))
         .route("/api/v1/connection-probes", post(probe::test_connection))
@@ -222,6 +222,32 @@ async fn handler_list_connections(
             let mut views = ProfileView::visible_profiles(&records, &identity.ctx.organization_id);
             attach_linked_categories(&state, &mut views).await;
             Json(views).into_response()
+        }
+        Err(error) => api_error_response(profile_error(error)),
+    }
+}
+
+/// Exact profile read: L6 already enforces target-specific Connection Read.
+/// Keep the collection's organization/enabled projection and redaction; this
+/// is not Connect or Write authorization, and does not construct a session.
+async fn handler_get_connection(
+    State(state): State<ConnectionsState>,
+    identity: SessionIdentity,
+    Path(id): Path<String>,
+) -> Response {
+    match state
+        .profiles
+        .get(&identity.ctx, ConnectionId::new(id))
+        .await
+    {
+        Ok(record) => {
+            let Some(mut view) = record.as_ref().and_then(|record|
+                ProfileView::visible_profile(record, &identity.ctx.organization_id))
+            else {
+                return not_visible();
+            };
+            attach_linked_categories(&state, std::slice::from_mut(&mut view)).await;
+            Json(view).into_response()
         }
         Err(error) => api_error_response(profile_error(error)),
     }

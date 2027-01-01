@@ -16,6 +16,7 @@ import {
   createConnection,
   loadConnectionRename,
   probeConnection,
+  readCurrentConnection,
   renameConnection,
 } from './rune-connection-mutations';
 
@@ -432,13 +433,7 @@ export function createRuneDispatch(
           }));
       }
       case 'openConnection': {
-        const connectionId = stringArgument(argument);
-        const profiles = await client.listConnections();
-        const profile = profiles.find(
-          (candidate) => candidate.enabled && candidate.connectionId === connectionId,
-        );
-        if (!profile)
-          throw new Error('The selected connection is unavailable. Refresh the connection list.');
+        const profile = await readCurrentConnection(client, argument);
         // A saved driver name is not a capability. Use only actual linked
         // metadata from this authorized fresh profile response. Older servers
         // that omit it cannot confirm the SQL workspace contract.

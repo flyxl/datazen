@@ -72,6 +72,7 @@ function setup(
     }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     if (path === '/connections') return Response.json([currentProfile()]);
+    if (path === '/connections/profile-a') return Response.json(currentProfile());
     if (path === '/submission-tokens') {
       if (body.operation === 'cancelExecution') cancelledHandles.push(body.handle);
       return Response.json({ idempotencyKey: 'issued-token' });
@@ -231,12 +232,24 @@ function setup(
 }
 
 describe('Rune Web data adapter', () => {
+  it('rejects a contradictory or disabled exact profile before any session or command', async () => {
+    for (const returned of [{ ...profile, connectionId: 'foreign-profile' }, { ...profile, enabled: false }]) {
+      const { dispatch, fetcher, opens, commands } = setup(undefined, () => returned);
+      await expect(dispatch('openConnection', 'profile-a')).rejects.toThrow('selected connection is unavailable');
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(['/api/v1/connections/profile-a']);
+      expect(opens).toHaveLength(0);
+      expect(commands).toHaveLength(0);
+    }
+  });
+
   it('loads the catalog and forwards unchanged query bytes and exact filter integers', async () => {
     const { dispatch, commands, fetcher } = setup();
     expect(await dispatch('listConnections', undefined)).toEqual([
       { id: 'profile-a', name: 'Fixture', engine: 'sqlite', host: null },
     ]);
     expect(await dispatch('openConnection', 'profile-a')).toContain('"dbSessionId":"session-a"');
+    const reads = fetcher.mock.calls.filter(([url]) => String(url).includes('/connections'));
+    expect(reads.map(([url]) => String(url))).toEqual(['/api/v1/connections', '/api/v1/connections/profile-a']);
     expect(await dispatch('readTable', wireRead)).toBe(wirePage);
     const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807'));
     const { chunks } = result as { chunks: Uint8Array[] };

@@ -67,12 +67,17 @@ export async function createConnection(client: BackendClient, argument: unknown)
   }
 }
 
+export async function readCurrentConnection(client: BackendClient, argument: unknown) {
+  const id = toId(argument);
+  if (id === undefined) throw invalid();
+  const profile = await client.getConnection(id);
+  if (!profile?.enabled || profile.connectionId !== id)
+    throw new Error('The selected connection is unavailable. Refresh the connection list.');
+  return profile;
+}
+
 export async function loadConnectionRename(client: BackendClient, argument: unknown) {
-  if (typeof argument !== 'string') throw invalid();
-  const profile = (await client.listConnections()).find(
-    (row) => row.connectionId === argument && row.enabled,
-  );
-  if (!profile) throw new Error('The selected connection is unavailable. Refresh the connection list.');
+  const profile = await readCurrentConnection(client, argument);
   const revision = toCounter(profile.configRevision);
   if (revision === undefined || !Number.isSafeInteger(revision)) throw invalid();
   return [profile.name, String(revision)];

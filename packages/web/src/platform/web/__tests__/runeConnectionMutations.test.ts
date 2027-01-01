@@ -46,6 +46,8 @@ function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision' | 'lost-crea
     }
     if (path === '/connections')
       return Response.json([{ ...profile, configRevision: failure === 'revision' ? '9007199254740993' : '22' }]);
+    if (path === '/connections/profile-a' && init?.method === 'GET')
+      return Response.json({ ...profile, configRevision: failure === 'revision' ? '9007199254740993' : '22' });
     if (path === '/connections/profile-a')
       return failure === 'stale'
         ? fail('ConfigRevisionMismatch', 409)
@@ -159,6 +161,7 @@ describe('Rune Web real profile mutations', () => {
     expect(await dispatch('loadConnectionRename', 'profile-a')).toEqual(['Old', '22']);
     expect(await dispatch('renameConnection', ['profile-a', '22', 'New name'])).toBe(true);
     expect(calls).toHaveLength(3);
+    expect(calls[0]).toMatchObject({ method: 'GET', path: '/connections/profile-a' });
     expect(calls[1]).toMatchObject({ path: '/submission-tokens', body: { operation: 'createProfile', connectionId: 'profile-a' } });
     expect(calls[2]).toMatchObject({ method: 'PATCH', path: '/connections/profile-a', body: { expectedRevision: 22, patch: { name: 'New name' }, submissionToken: { idempotencyKey: 'real-ticket' } } });
   });

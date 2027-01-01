@@ -96,9 +96,13 @@ impl ProfileView {
     pub fn visible_profiles(records: &[ProfileRecord], organization_id: &OrganizationId) -> Vec<Self> {
         records
             .iter()
-            .filter(|record| &record.organization_id == organization_id && record.enabled)
-            .map(Self::from_record)
+            .filter_map(|record| Self::visible_profile(record, organization_id))
             .collect()
+    }
+
+    pub fn visible_profile(record: &ProfileRecord, organization_id: &OrganizationId) -> Option<Self> {
+        (&record.organization_id == organization_id && record.enabled)
+            .then(|| Self::from_record(record))
     }
 
     /// 投影为可回显视图：剔除 `secretRef`、网络路由与内部开关，只留下非敏感配置。

@@ -142,6 +142,12 @@ runContractTable('Connection', [
     response: [],
   },
   {
+    call: (c) => c.getConnection(mustNarrow(toId('conn-2'))),
+    method: 'getConnection',
+    payload: { connectionId: mustNarrow(toId('conn-2')) },
+    response: {},
+  },
+  {
     call: (c) => c.listConnectionDrivers(),
     method: 'listConnectionDrivers',
     payload: undefined,

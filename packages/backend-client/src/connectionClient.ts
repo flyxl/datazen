@@ -23,6 +23,7 @@ import type {
 /** The Connection slice of `MethodMap`. */
 export interface ConnectionMethodMap {
   listConnections: { request: undefined; response: readonly ProfileView[] };
+  getConnection: { request: { connectionId: Id }; response: ProfileView };
   listConnectionDrivers: { request: undefined; response: Readonly<Record<string, number | null>> };
   /** Completed physical observation, never a session or saved profile. */
   probeConnection: {
@@ -48,6 +49,7 @@ export interface ConnectionMethodMap {
 /** The Connection domain client surface. */
 export interface ConnectionClient {
   listConnections(): Promise<readonly ProfileView[]>;
+  getConnection(connectionId: Id): Promise<ProfileView>;
   /** Real directly provisionable driver IDs and optional default ports. */
   listConnectionDrivers(): Promise<Readonly<Record<string, number | null>>>;
   probeConnection(draft: ProfileDraft): Promise<ConnectionMethodMap['probeConnection']['response']>;
@@ -84,6 +86,8 @@ export function createConnectionMethods(
   return {
     listConnections: () =>
       guard('listConnections', () => transport.call('listConnections', undefined)),
+    getConnection: (connectionId) =>
+      guard('getConnection', () => transport.call('getConnection', { connectionId })),
     listConnectionDrivers: () =>
       guard('listConnectionDrivers', () => transport.call('listConnectionDrivers', undefined)),
 

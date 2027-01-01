@@ -45,7 +45,7 @@
 | --- | --- | --- | --- | --- |
 | settings | 2 | 2 | 0 | |
 | identity | 2 | 2 | 0 | |
-| connection | 6 | 6 | 0 | 含实际直连驱动目录及测试连接；PATCH 一条路由双服务 update/disable（§6.3） |
+| connection | 7 | 7 | 0 | 含实际直连驱动目录、测试连接及单连接读取；PATCH 一条路由双服务 update/disable（§6.3） |
 | session | 6 | 6 | 0 | |
 | execution | 4 | 4 | 0 | |
 | job | 4 | 4 | 0 | |
@@ -58,9 +58,9 @@
 | workflow | 12 | 11 | 1 | §6.14（W8 刀3c；`getWorkflowDir` 桌面文件语义排除） |
 | dashboard | 17 | 15 | 2 | §6.15（W8 刀3d；`export/import_dashboard_with_dialog` 桌面文件对话框语义排除；`webdriver_monitor_evidence` 测试专用投影不入客户端面） |
 | dataSync | 22 | 22 | 0 | §6.16（W8 刀3e-3 + 刀3e-4b 全域收口：资产与读面十三 + 执行面九） |
-| **合计** | **114** | **110** | **4** | |
+| **合计** | **115** | **111** | **4** | |
 
-分发表 110 条对应 108 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用），另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）与已立项待补方法的 1 条（§6.5）。
+分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用），另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）与已立项待补方法的 1 条（§6.5）。
 
 ## 5. 服务自举路由（非域面）
 
@@ -100,6 +100,7 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 | 方法 | 路由 | 令牌 | 成功 | 请求 → 响应 |
 | --- | --- | --- | --- | --- |
 | `listConnections` | `GET /api/v1/connections` | — | 200 | — → `ProfileView[]`（不分页） |
+| `getConnection` | `GET /api/v1/connections/{id}` | — | 200 | 资源级 Connection Read、同组织且 enabled → 同一净化 `ProfileView`；不可见/禁用/不存在统一 404；无 Connect/Write 授权 |
 | `listConnectionDrivers` | `GET /api/v1/connection-drivers` | — | 200 | — → `{ [driverId]: defaultPort / null }`（组织级 Connection Write；实际链接、可直连、具有 resource provider 的驱动） |
 | `probeConnection` | `POST /api/v1/connection-probes` | — | 200 | `ProfileDraft`（现有直连校验，无需名称，不落库；组织级 Connection Write、CSRF、egress、物理预算）→ `{ outcome }`（仅经实际观测及确认关闭后返回，固定 `succeeded / authenticationFailed / timedOut / unavailable / cannotConnect`；admission/cleanup failure 为 ApiError） |
 | `createConnection` | `POST /api/v1/connections` | ✓ | 201 | `ProfileDraft & SubmitRequest` → `ProfileView` |

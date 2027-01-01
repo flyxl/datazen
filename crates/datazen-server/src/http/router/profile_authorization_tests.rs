@@ -323,7 +323,16 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
         assert_eq!(rows[0]["driverCategory"], "sql");
         assert!(!rows[0].to_string().contains("synthetic-only"));
         assert!(rows[0].get("secretRef").is_none());
+        let (status, detail) = login.call(&app, "GET", &format!("/api/v1/connections/{id}"), serde_json::Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(detail, rows[0], "exact authorized read uses the same redacted projection");
     }
+    let (status, missing) = admin.call(&app, "GET", "/api/v1/connections/missing-fixture-profile", serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, hidden) = foreign.call(&app, "GET", &format!("/api/v1/connections/{id}"), serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(hidden["code"], missing["code"]);
+    assert_eq!(hidden["message"], missing["message"]);
     let (status, listed) = foreign.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed, serde_json::json!([]));
@@ -379,6 +388,9 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     assert_eq!(status, StatusCode::OK, "{renamed_again}");
     assert_eq!(renamed_again["name"], "ACL rename");
     assert_eq!(renamed_again["driverCategory"], "sql");
+    let (status, detail) = viewer.call(&app, "GET", &format!("/api/v1/connections/{id}"), serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail, renamed_again, "read returns current authorized revision after a rename");
     {
         // Synthetic persisted legacy metadata: an unlinked type is still a
         // visible saved profile, never an inferred SQL workspace.
@@ -392,6 +404,9 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed[0]["driverId"], "unlinked-fixture-driver");
     assert!(listed[0].get("driverCategory").is_none());
+    let (status, detail) = viewer.call(&app, "GET", &format!("/api/v1/connections/{id}"), serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail, listed[0], "unlinked saved profile remains visible but not assumed SQL");
     {
         let conn = store.lock_for_adapter().unwrap();
         assert_eq!(conn.execute(
@@ -403,6 +418,10 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
         let (status, listed) = login.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(listed, serde_json::json!([]));
+        let (status, hidden) = login.call(&app, "GET", &format!("/api/v1/connections/{id}"), serde_json::Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(hidden["code"], missing["code"]);
+        assert_eq!(hidden["message"], missing["message"]);
     }
     let conn = store.lock_for_adapter().unwrap();
     assert_eq!(
