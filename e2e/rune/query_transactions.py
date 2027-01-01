@@ -98,6 +98,7 @@ class QueryTransactionJourneys:
         tree = self.replay(
             actions,
             until=36 + startup_delay,
+            timeout=180, # Cloud software renderer only; replay/assertions unchanged.
             size=size,
             theme=THEME,
             trace=trace,
