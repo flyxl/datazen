@@ -18,6 +18,70 @@ class ObjectBrowserJourneys:
     def test_sqlite_object_browser_opens_ddl_in_a_writable_query(self):
         self.run_sqlite_object_browser(read_only=False)
 
+    def test_sqlite_direct_object_definition_refresh_and_copy(self):
+        """Use the actual Navigator object tab, not the overview or fake stage."""
+        from offline import key
+        from query_editor_assertions import sql_document
+
+        self.write_ui_settings()
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_bytes())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        trigger = "customers_definition_fixture"
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript(f"""
+                CREATE TRIGGER {trigger} BEFORE DELETE ON customers
+                BEGIN SELECT RAISE(ABORT, 'definition fixture 雪'); END;
+            """)
+            expected = db.execute("SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = ?",
+                                  (trigger,)).fetchone()[0]
+            before = tuple(db.iterdump())
+        history = self.root / "query-history.json"
+        history_before = history.read_bytes() if history.exists() else None
+
+        initial = [tap(.5, "conn-open-e2e-sqlite")]
+        observed = self.replay(initial, until=4, theme=THEME, size="960x720", timeout=120)
+        categories = {node.get("key") for node in observed["elements"]
+                      if (node.get("key") or "").startswith("tree-category-e2e-sqlite::main")
+                      and (node.get("key") or "").endswith("::trigger")
+                      and not node.get("exiting")}
+        self.assertEqual(len(categories), 1, categories)
+        category = categories.pop()
+        steps = [*initial, tap(4.4, category), tap(5.8, f"tree-trigger-{trigger}")]
+
+        def assert_definition(tree):
+            for name in ("db-object-view", "db-object-title", "db-object-refresh",
+                         "db-object-execute", "db-object-ddl-copy", "db-object-ddl-ddl"):
+                self.expect_rendered(tree, key=name)
+            self.expect_rendered(tree, key="db-object-title", text=f"trigger · {trigger}")
+            self.expect_rendered(tree, key="db-object-ddl-ddl", text=expected)
+            self.expect_disabled(tree, "db-object-execute")
+            self.assertFalse(visible(tree, key="object-browser"))
+            self.assertFalse(visible(tree, key="sql-editor-scroll"))
+            self.assertFalse(visible(tree, key="db-object-loading"))
+
+        narrow = self.replay(steps, until=8, theme=THEME, size="960x720", timeout=120,
+                             snap=(self.artifacts / "native-direct-object-960x720.png") if self.artifacts else None)
+        assert_definition(narrow)
+        route = [*steps, tap(8.3, "db-object-refresh"), tap(10.5, "db-object-ddl-copy"),
+                 tap(11.2, "conn-toolbar-new-query"), tap(12.5, "sql-editor-scroll"),
+                 key(12.8, "a", cmd=True), key(13.0, "Backspace"), key(13.5, "v", cmd=True)]
+        result = self.replay(route, until=15, theme=THEME, size="1440x900", timeout=120,
+                             checkpoints=(8.0, 10.1))
+        for index in range(2):
+            tree_bytes = (self.root / f"tree.{index}.json").read_bytes()
+            tree = json.loads(tree_bytes)
+            assert_definition(tree)
+            if self.artifacts:
+                (self.artifacts / f"native-direct-object-wide-{index}.tree.json").write_bytes(tree_bytes)
+        self.assertEqual(sql_document(result), expected, "real Copy then actual Query Paste preserves the definition")
+        self.expect_rendered(result, key="query-idle-hint")
+        self.assertFalse(visible(result, key="result-workspace"))
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(tuple(db.iterdump()), before)
+        self.assertEqual(history.read_bytes() if history.exists() else None, history_before)
+
     def write_ui_settings(self):
         path = self.root / "settings.json"
         path.write_text(
