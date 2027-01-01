@@ -315,6 +315,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
     use crate::views::{
         data_sync::{
             DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DurableJobView,
+            JobRecoveryVerdict,
         },
         JobProgress,
     };
@@ -343,7 +344,8 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
                     ..Default::default()
                 },
             },
-            recovery_verdict: None,
+            recovery_verdict: receipt.recovery_verdict,
+            state_version: receipt.state_version,
             domain_counters: Vec::new(),
         })
         .collect();
@@ -351,12 +353,26 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
         DataSyncJobStatusPanel::<AppState>::new(DataSyncJobStatusPanelVm {
             durable_jobs,
             hydration_error: native.sync_jobs_error.clone(),
+            pending_verification_count: native
+                .sync_jobs
+                .iter()
+                .filter(|job| job.recovery_verdict == Some(JobRecoveryVerdict::PendingVerification))
+                .count(),
+            not_executed_count: native
+                .sync_jobs
+                .iter()
+                .filter(|job| job.recovery_verdict == Some(JobRecoveryVerdict::NotExecuted))
+                .count(),
+            verifying_recovery_job: form.verifying_recovery_job().map(str::to_owned),
             cancelling_durable_job: form
                 .active_job
                 .as_ref()
                 .filter(|_| form.cancel_requested)
                 .map(|job| job.id.clone()),
             ..Default::default()
+        })
+        .on_verify_recovery(|state, details| {
+            state.verify_formal_sync_recovery(details.job.job_id, details.state_version);
         })
         .on_cancel_job_tx(|state, id, tx| {
             if state

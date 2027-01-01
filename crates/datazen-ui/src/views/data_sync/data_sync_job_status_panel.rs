@@ -81,25 +81,7 @@ use rune::ScrollSpec;
 use crate::components::migration::progress::CounterLabel;
 use crate::views::{JobProgress, JobState};
 
-crate::state_macros::named_enum! {
-    /// React `JobRecoveryVerdict` (`backend-client/types/jobs.ts:135-140`):
-    /// the five stable verdicts a recovery receipt can carry.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum JobRecoveryVerdict {
-        NotExecuted => "notExecuted",
-        PendingVerification => "pendingVerification",
-        ResumeAfterVerify => "resumeAfterVerify",
-        Reject => "reject",
-        RequireManualReview => "requireManualReview",
-    }
-    /// The wire spelling, for the host that decodes the recovery receipt.
-    pub fn as_str;
-    /// Parses the wire spelling. An unknown verdict is `None`: this panel's
-    /// branches treat every non-`notExecuted` / non-`pendingVerification`
-    /// verdict (known or not) exactly like React's chained `===` does —
-    /// it falls through to the raw job state.
-    pub fn from_str;
-}
+pub use datazen_ui_api::native_data_sync::JobRecoveryVerdict;
 
 /// One entry of `domainResults.flatMap((result) => result.counters)` —
 /// the `(code, value)` pairs this panel flattens the domain results into.
@@ -123,6 +105,8 @@ pub struct DataSyncJobDetailsVm {
     /// `recovery?.verdict`, `None` when there is no receipt or the verdict
     /// does not parse.
     pub recovery_verdict: Option<JobRecoveryVerdict>,
+    /// Exact terminal receipt version selected by the rendered verify action.
+    pub state_version: Option<u64>,
     /// `domainResults.flatMap((result) => result.counters)`.
     pub domain_counters: Vec<DomainCounter>,
 }

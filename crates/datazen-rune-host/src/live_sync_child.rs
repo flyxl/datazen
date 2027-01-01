@@ -306,25 +306,34 @@ impl Port {
         if self.tool != Tool::Sync {
             return false;
         }
-        let (native_data_sync::Request::InspectMappings { source, target, .. }
-        | native_data_sync::Request::Compare { source, target, .. }
-        | native_data_sync::Request::InspectTable { source, target, .. }) = request
-        else {
-            return true;
-        };
-        [source, target].into_iter().all(|endpoint| {
-            self.profiles.iter().any(|profile| {
-                profile.id == endpoint.connection_id
-                    && match &endpoint.sql_scope {
-                        None => local_db::supports(&profile.engine),
-                        Some(scope) => {
-                            scope.engine == profile.engine
-                                && !local_db::supports(&scope.engine)
-                                && live_data_sync::supported_engine(&scope.engine)
+        let admits =
+            |connection_id: &str,
+             sql_scope: Option<&datazen_ui_api::native_transfer::NativeSqlScope>| {
+                self.profiles.iter().any(|profile| {
+                    profile.id == connection_id
+                        && match sql_scope {
+                            None => local_db::supports(&profile.engine),
+                            Some(scope) => {
+                                scope.engine == profile.engine
+                                    && !local_db::supports(&scope.engine)
+                                    && live_data_sync::supported_engine(&scope.engine)
+                            }
                         }
-                    }
-            })
-        })
+                })
+            };
+        match request {
+            native_data_sync::Request::InspectMappings { source, target, .. }
+            | native_data_sync::Request::Compare { source, target, .. }
+            | native_data_sync::Request::InspectTable { source, target, .. } => {
+                admits(&source.connection_id, source.sql_scope.as_ref())
+                    && admits(&target.connection_id, target.sql_scope.as_ref())
+            }
+            native_data_sync::Request::VerifyRecovery { source, target, .. } => {
+                admits(&source.connection_id, source.sql_scope.as_ref())
+                    && admits(&target.connection_id, target.sql_scope.as_ref())
+            }
+            _ => true,
+        }
     }
 
     fn admits_transfer(&self, request: &NativeTransferRequest) -> bool {

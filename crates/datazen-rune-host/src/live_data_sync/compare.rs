@@ -101,13 +101,10 @@ pub(super) fn server_scope(
 pub(super) fn reviewed_server_scope(
     driver: &dyn DatabaseDriver,
     config: &ConnectionConfig,
-    endpoint: &TransferEndpoint,
+    reviewed: &NativeSqlScope,
+    explicit_scope: bool,
 ) -> Result<NativeSqlScope, String> {
-    let reviewed = endpoint
-        .sql_scope
-        .as_ref()
-        .ok_or("Select a database and schema for Data Sync.")?;
-    let current = if endpoint.explicit_scope {
+    let current = if explicit_scope {
         super::super::live_sql_transfer::scope_for_selection(config, reviewed)?
     } else {
         server_scope(driver, config)?

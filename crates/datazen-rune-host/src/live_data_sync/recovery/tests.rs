@@ -11,7 +11,49 @@ use datazen::{
     },
 };
 use datazen_driver_api::ConnectionConfig;
-use datazen_ui_api::native_transfer::{NativeSqlScope, TransferChoice, TransferSide};
+use datazen_ui_api::{
+    native_data_sync::{Request, Response, TablePair},
+    native_transfer::{NativeSqlScope, TransferChoice, TransferSide},
+    ports::TransferPort,
+    AdapterDelivery, AdapterJob, DesktopAdapter,
+};
+
+async fn verify(
+    jobs: &JobHost,
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    id: JobId,
+    version: JobStateVersion,
+    source: &TransferEndpoint,
+    destination: &TransferEndpoint,
+) -> Result<JobDetails, String> {
+    super::verify(
+        jobs,
+        service,
+        registry,
+        id,
+        version,
+        &RecoveryEndpoint::from(source),
+        &RecoveryEndpoint::from(destination),
+    )
+    .await
+}
+
+async fn worker_response(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        for reply in port.poll_jobs() {
+            if !matches!(reply, AdapterDelivery::NativeDataSyncJobProgress { .. }) {
+                return reply;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the detached recovery port did not return"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
 
 async fn interrupted(
     jobs: &JobHost,
@@ -179,7 +221,7 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     let repo = Arc::new(
         FileConnectionRepository::open(&directory.path().join("connections.json")).unwrap(),
     );
-    let service = ConnectionService::new(repo);
+    let service = ConnectionService::new(repo.clone());
     let registry = host_registry();
     let driver = registry.get(&"sqlite".into()).await.unwrap();
     let mut endpoints = Vec::new();
@@ -243,6 +285,15 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     let id = interrupted(
         &jobs,
         "sync-prepare-interrupted",
+        PREPARE_KIND,
+        owner.clone(),
+        targets.clone(),
+        true,
+    )
+    .await;
+    let ui_id = interrupted(
+        &jobs,
+        "zz-recovery-through-native-port",
         PREPARE_KIND,
         owner.clone(),
         targets.clone(),
@@ -384,6 +435,137 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         .await
         .unwrap();
     assert_eq!(reopened.details(ctx, id).await.unwrap(), verified);
+    let ui_pending = reopened.details(ctx, ui_id.clone()).await.unwrap();
+    drop(reopened);
+    // The actual detached Native worker hydrates the typed recovery receipt
+    // and verifies it through its capability-bound Request/Response route.
+    let adapter = crate::live::LiveAdapter::with_data_dir(repo, directory.path());
+    let mut sync = adapter.open_native_sync_window_port().unwrap();
+    let mut schema = adapter.open_native_schema_window_port().unwrap();
+    assert!(sync.begin_job(AdapterJob::ReadNativeDataSyncJobs));
+    let AdapterDelivery::NativeDataSyncJobsRead(Ok(receipts)) =
+        worker_response(sync.as_mut()).await
+    else {
+        panic!("expected actual durable job history");
+    };
+    let receipt = receipts
+        .iter()
+        .find(|rec| rec.id == ui_id.as_str())
+        .unwrap();
+    use datazen_ui_api::native_data_sync::JobRecoveryVerdict as UiVerdict;
+    assert_eq!(receipt.state_version, Some(ui_pending.state_version.get()));
+    assert_eq!(
+        receipt.recovery_verdict,
+        Some(UiVerdict::PendingVerification)
+    );
+
+    // A real read-only comparison creates a plan before the recovery request.
+    assert!(sync.begin_job(AdapterJob::NativeDataSync {
+        epoch: 31,
+        request: Request::Compare {
+            source: source.clone(),
+            target: destination.clone(),
+            tables: vec![TablePair {
+                source_table: "records".into(),
+                target_table: "records".into()
+            }],
+            scopes: Default::default(),
+            options: Default::default(),
+        }
+    }));
+    let AdapterDelivery::NativeDataSync {
+        epoch: 31,
+        result: Ok(Response::Compared(plan)),
+    } = worker_response(sync.as_mut()).await
+    else {
+        panic!("expected a genuine SQLite comparison");
+    };
+    assert!(!plan.default_rows.is_empty());
+    let verify_request = Request::VerifyRecovery {
+        job_id: receipt.id.clone(),
+        state_version: receipt.state_version.unwrap(),
+        source: RecoveryEndpoint::from(source),
+        target: RecoveryEndpoint::from(destination),
+    };
+    assert!(!schema.begin_job(AdapterJob::NativeDataSync {
+        epoch: 32,
+        request: verify_request.clone()
+    }));
+    assert!(sync.begin_job(AdapterJob::NativeDataSync {
+        epoch: 32,
+        request: verify_request
+    }));
+    let AdapterDelivery::NativeDataSync {
+        epoch: 32,
+        result: Ok(Response::RecoveryVerified(receipt)),
+    } = worker_response(sync.as_mut()).await
+    else {
+        panic!("expected verified typed recovery receipt");
+    };
+    assert_eq!(receipt.id, ui_id.as_str());
+    assert_eq!(
+        receipt.recovery_verdict,
+        Some(UiVerdict::RequireManualReview)
+    );
+    assert!(receipt.state_version.unwrap() > ui_pending.state_version.get());
+    // Recovery cannot resurrect a review minted before acknowledgement.
+    assert!(sync.begin_job(AdapterJob::NativeDataSync {
+        epoch: 33,
+        request: Request::Preview {
+            plan: plan.plan,
+            rows: plan.default_rows,
+        }
+    }));
+    let AdapterDelivery::NativeDataSync {
+        epoch: 33,
+        result: Err(message),
+    } = worker_response(sync.as_mut()).await
+    else {
+        panic!("old plan must be refused");
+    };
+    assert!(message.contains("expired"));
+    drop(sync);
+    drop(schema);
+    drop(adapter);
+    let reopened = super::super::apply::jobs_host(directory.path())
+        .await
+        .unwrap();
+    let verified = reopened.details(ctx, ui_id).await.unwrap();
+    assert_eq!(
+        verified.recovery.as_ref().unwrap().verdict,
+        JobRecoveryVerdict::RequireManualReview
+    );
+    assert_eq!(Some(verified.state_version.get()), receipt.state_version);
+    let records = reopened
+        .list(
+            ctx,
+            datazen::jobs::job::JobFilter {
+                organization_id: ctx.organization_id.clone(),
+                states: Vec::new(),
+                owner: Some(super::super::apply::job_owner(ctx)),
+                after: None,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap();
+    let prepared = records
+        .iter()
+        .find(|record| {
+            record.view.kind == PREPARE_KIND
+                && record.view.job_id.as_str().starts_with("sync-prepare-")
+                && record.view.job_id.as_str() != "sync-prepare-interrupted"
+        })
+        .unwrap();
+    let prepared = reopened
+        .details(ctx, prepared.view.job_id.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        prepared.recovery_targets,
+        selected_pair(source, destination)
+    );
+    assert_eq!(prepared.recovery_policy.as_deref(), Some("verify-only"));
     for (path, bytes) in files {
         assert_eq!(
             std::fs::read(path).unwrap(),
@@ -393,232 +575,5 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     }
 }
 
-#[tokio::test]
-#[ignore = "requires a fresh isolated local PostgreSQL Data Sync fixture"]
-async fn restart_recovers_only_exact_postgres_database_and_schema_without_writes() {
-    use datazen_driver_api::Value;
-    let port: u16 = std::env::var("DATAZEN_SYNC_SCOPE_TEST_PG_PORT")
-        .expect("isolated fixture port")
-        .parse()
-        .expect("TCP port");
-    let directory = tempfile::tempdir().unwrap();
-    let repo = Arc::new(
-        FileConnectionRepository::open(&directory.path().join("connections.json")).unwrap(),
-    );
-    let service = ConnectionService::new(repo);
-    let registry = host_registry();
-    let driver = registry.get(&"postgresql".into()).await.unwrap();
-
-    let mut endpoints = Vec::new();
-    let mut configs = Vec::new();
-    for (id, database, schema, read_only) in [
-        ("source", "datazen_sync_actual", "qa_source", true),
-        (
-            "target",
-            "datazen_sync_destination",
-            "qa_selected_target",
-            false,
-        ),
-    ] {
-        // Both profiles default to a different database. The isolated marker
-        // is checked before using either profile or verifying selected scopes.
-        let config: ConnectionConfig = serde_json::from_value(serde_json::json!({
-            "id": id, "name": id, "databaseType": "postgresql",
-            "database": "datazen_sync_default",
-            "schema": "public", "host": "127.0.0.1", "port": port,
-            "username": "datazen_e2e",
-            "password": std::env::var("DATAZEN_SYNC_SCOPE_TEST_PG_PASSWORD").ok(),
-            "readOnly": read_only,
-        }))
-        .unwrap();
-        let handle = driver.connect(&config).await.unwrap();
-        let marker = driver
-            .query(&handle, "SELECT marker FROM public.rune_e2e_fixture")
-            .await
-            .unwrap();
-        assert_eq!(
-            marker.rows,
-            [vec![Some(Value::String(
-                "datazen-sync-scope-fixture".into()
-            ))]]
-        );
-        driver.disconnect(handle).await.unwrap();
-        service
-            .save(&crate::host_connection_scope(), config.clone())
-            .await
-            .unwrap();
-        let scope = NativeSqlScope {
-            engine: "postgresql".into(),
-            database: database.into(),
-            schema: Some(schema.into()),
-        };
-        let catalog = super::super::compare::catalog(
-            &service,
-            &registry,
-            TransferChoice {
-                connection_id: id.into(),
-                requested_scope: Some(scope.clone()),
-                table: Some("records".into()),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(catalog.sql_scope.as_ref(), Some(&scope));
-        endpoints.push(TransferEndpoint {
-            explicit_scope: true,
-            connection_id: id.into(),
-            table: "records".into(),
-            identity: catalog.identity,
-            sql_scope: catalog.sql_scope,
-        });
-        configs.push(config);
-    }
-    let [source, destination] = endpoints.as_slice() else {
-        panic!("fixture endpoints")
-    };
-    async fn notes(
-        driver: &dyn datazen_driver_api::DatabaseDriver,
-        config: &ConnectionConfig,
-        database: &str,
-        schema: &str,
-    ) -> Vec<Vec<Option<Value>>> {
-        let mut config = config.clone();
-        config.database = Some(database.into());
-        config.schema = Some(schema.into());
-        config.read_only = true;
-        let handle = driver.connect(&config).await.unwrap();
-        // Schema names are constants from this isolated fixture, not user input.
-        let rows = driver
-            .query(
-                &handle,
-                &format!("SELECT note FROM {schema}.records ORDER BY id"),
-            )
-            .await
-            .unwrap()
-            .rows;
-        driver.disconnect(handle).await.unwrap();
-        rows
-    }
-    let scopes = [
-        (
-            "datazen_sync_actual",
-            "qa_source",
-            vec!["same", "scoped-update", "scoped-insert"],
-        ),
-        (
-            "datazen_sync_destination",
-            "qa_selected_target",
-            vec!["same", "old"],
-        ),
-        ("datazen_sync_default", "public", vec!["decoy-default"]),
-        (
-            "datazen_sync_default",
-            "qa_target",
-            vec!["decoy-target-default"],
-        ),
-        ("datazen_sync_actual", "public", vec!["decoy-actual-public"]),
-        (
-            "datazen_sync_destination",
-            "public",
-            vec!["decoy-destination-public"],
-        ),
-    ];
-    for (database, schema, expected) in &scopes {
-        assert_eq!(
-            notes(driver.as_ref(), &configs[0], database, schema).await,
-            expected
-                .iter()
-                .map(|note| vec![Some(Value::String((*note).into()))])
-                .collect::<Vec<_>>()
-        );
-    }
-
-    let ctx = crate::host_request_context();
-    let jobs = super::super::apply::jobs_host(directory.path())
-        .await
-        .unwrap();
-    let id = interrupted(
-        &jobs,
-        "pg-apply-interrupted",
-        APPLY_KIND,
-        super::super::apply::job_owner(ctx),
-        selected_pair(source, destination),
-        true,
-    )
-    .await;
-    let mut absent_schema = destination.clone();
-    absent_schema.sql_scope.as_mut().unwrap().schema = Some("no_such_recovery_schema".into());
-    let absent = interrupted(
-        &jobs,
-        "pg-apply-missing-schema",
-        APPLY_KIND,
-        super::super::apply::job_owner(ctx),
-        selected_pair(source, &absent_schema),
-        true,
-    )
-    .await;
-    drop(jobs);
-    let jobs = super::super::apply::jobs_host(directory.path())
-        .await
-        .unwrap();
-    let absent_before = jobs.details(ctx, absent.clone()).await.unwrap();
-    assert_eq!(
-        verify(
-            &jobs,
-            &service,
-            &registry,
-            absent.clone(),
-            absent_before.state_version,
-            source,
-            &absent_schema
-        )
-        .await
-        .unwrap_err(),
-        SCOPE_MISMATCH
-    );
-    assert_eq!(jobs.details(ctx, absent).await.unwrap(), absent_before);
-    let pending = jobs.details(ctx, id.clone()).await.unwrap();
-    let mut same_profile_wrong_scope = destination.clone();
-    same_profile_wrong_scope.sql_scope.as_mut().unwrap().schema = Some("public".into());
-    assert_eq!(
-        verify(
-            &jobs,
-            &service,
-            &registry,
-            id.clone(),
-            pending.state_version,
-            source,
-            &same_profile_wrong_scope
-        )
-        .await
-        .unwrap_err(),
-        SCOPE_MISMATCH
-    );
-    let mut wrong_physical = destination.clone();
-    wrong_physical.identity.clone_from(&source.identity);
-    assert_eq!(
-        verify(
-            &jobs,
-            &service,
-            &registry,
-            id.clone(),
-            pending.state_version,
-            source,
-            &wrong_physical
-        )
-        .await
-        .unwrap_err(),
-        SCOPE_MISMATCH
-    );
-    assert_eq!(jobs.details(ctx, id.clone()).await.unwrap(), pending);
-    assert_manual_review(&jobs, &service, &registry, &id, source, destination).await;
-    for (database, schema, expected) in &scopes {
-        assert_eq!(
-            notes(driver.as_ref(), &configs[0], database, schema).await,
-            expected
-                .iter()
-                .map(|note| vec![Some(Value::String((*note).into()))])
-                .collect::<Vec<_>>()
-        );
-    }
-}
+#[path = "tests/postgres.rs"]
+mod postgres;

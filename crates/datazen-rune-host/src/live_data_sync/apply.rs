@@ -229,9 +229,14 @@ async fn open(
             .flatten()
             .ok_or(SCOPE_CHANGED)?;
         if live_identity != reviewed.identity
-            || super::compare::reviewed_server_scope(driver.as_ref(), &config, reviewed)
-                .as_ref()
-                .ok()
+            || super::compare::reviewed_server_scope(
+                driver.as_ref(),
+                &config,
+                scope,
+                reviewed.explicit_scope,
+            )
+            .as_ref()
+            .ok()
                 != Some(scope)
         {
             return Err(SCOPE_CHANGED);
@@ -593,11 +598,23 @@ fn project_result(details: &JobDetails, reason: Option<FailureReason>) -> ApplyR
     }
 }
 
-fn terminal_receipt(details: &JobDetails) -> Option<ApplyJobReceipt> {
+pub(super) fn terminal_receipt(details: &JobDetails) -> Option<ApplyJobReceipt> {
     if !details.job.state.is_terminal() {
         return None;
     }
     let mut receipt = job_receipt(&details.job);
+    receipt.state_version = Some(details.state_version.get());
+    receipt.recovery_verdict = details.recovery.as_ref().map(|recovery| {
+        use datazen::jobs::job::JobRecoveryVerdict as Core;
+        use datazen_ui_api::native_data_sync::JobRecoveryVerdict as Ui;
+        match recovery.verdict {
+            Core::NotExecuted => Ui::NotExecuted,
+            Core::PendingVerification => Ui::PendingVerification,
+            Core::ResumeAfterVerify => Ui::ResumeAfterVerify,
+            Core::Reject => Ui::Reject,
+            Core::RequireManualReview => Ui::RequireManualReview,
+        }
+    });
     if let Some(counter) = details
         .domain_results
         .iter()
@@ -624,6 +641,8 @@ pub(super) fn job_receipt(job: &datazen::jobs::domain::job::JobView) -> ApplyJob
         state,
         committed: job.progress.committed.0,
         cancel_requested: job.cancel_requested,
+        state_version: None,
+        recovery_verdict: None,
     }
 }
 

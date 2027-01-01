@@ -104,6 +104,9 @@ impl Session {
         if matches!(request, Request::Compare { .. } | Request::Discard) {
             state.discard();
         }
+        if matches!(request, Request::VerifyRecovery { .. }) && state.applying.is_some() {
+            return None;
+        }
         if matches!(request, Request::Apply { .. }) {
             if state.applying.is_some() {
                 return None;
@@ -213,6 +216,33 @@ impl Session {
                 }
                 state.plan = Some(plan);
                 Ok(Response::Compared(comparison))
+            }
+            Request::VerifyRecovery {
+                job_id,
+                state_version,
+                source,
+                target,
+            } => {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(CANCELLED.into());
+                }
+                let jobs = ports.jobs.ok_or(JOBS_UNAVAILABLE)?;
+                let details = recovery::verify(
+                    jobs,
+                    ports.connections,
+                    registry,
+                    datazen::shared::id::JobId::new(job_id),
+                    datazen::shared::id::JobStateVersion::new(state_version),
+                    &source,
+                    &target,
+                )
+                .await?;
+                // An old review is not authority after recovery verification.
+                // Never let a subsequent Apply re-use it.
+                self.discard();
+                apply::terminal_receipt(&details)
+                    .map(Response::RecoveryVerified)
+                    .ok_or_else(|| JOBS_UNAVAILABLE.to_owned())
             }
             Request::Discard => Ok(Response::Discarded),
             Request::Apply {

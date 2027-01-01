@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::{
-    native_migration_profiles::SyncOptions as MigrationOptions, native_transfer::TransferEndpoint,
+    native_migration_profiles::SyncOptions as MigrationOptions,
+    native_transfer::{NativeSqlScope, TransferCatalog, TransferEndpoint},
     native_transfer_scope::SourceSelection,
 };
 
@@ -79,6 +80,38 @@ pub struct MappingInspection {
     pub incompatible_reason: Option<String>,
 }
 
+/// A user-selected namespace for read-only recovery. Unlike a table
+/// transfer, recovery does not invent or require a selected table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryEndpoint {
+    pub explicit_scope: bool,
+    pub connection_id: String,
+    pub identity: String,
+    pub sql_scope: Option<NativeSqlScope>,
+}
+
+impl From<&TransferCatalog> for RecoveryEndpoint {
+    fn from(catalog: &TransferCatalog) -> Self {
+        Self {
+            explicit_scope: catalog.choice.requested_scope.is_some(),
+            connection_id: catalog.choice.connection_id.clone(),
+            identity: catalog.identity.clone(),
+            sql_scope: catalog.sql_scope.clone(),
+        }
+    }
+}
+
+impl From<&TransferEndpoint> for RecoveryEndpoint {
+    fn from(endpoint: &TransferEndpoint) -> Self {
+        Self {
+            explicit_scope: endpoint.explicit_scope,
+            connection_id: endpoint.connection_id.clone(),
+            identity: endpoint.identity.clone(),
+            sql_scope: endpoint.sql_scope.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     InspectMappings {
@@ -113,6 +146,12 @@ pub enum Request {
         review: String,
         confirm_delete: bool,
     },
+    VerifyRecovery {
+        job_id: String,
+        state_version: u64,
+        source: RecoveryEndpoint,
+        target: RecoveryEndpoint,
+    },
     Discard,
 }
 
@@ -124,6 +163,7 @@ pub enum Response {
     Page(Page),
     Preview(Preview),
     Applied(ApplyResult),
+    RecoveryVerified(ApplyJobReceipt),
     Discarded,
 }
 
@@ -200,6 +240,30 @@ pub struct ApplyResult {
     pub remaining: Option<Comparison>,
 }
 
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum JobRecoveryVerdict {
+        NotExecuted => "notExecuted",
+        PendingVerification => "pendingVerification",
+        ResumeAfterVerify => "resumeAfterVerify",
+        Reject => "reject",
+        RequireManualReview => "requireManualReview",
+    }
+}
+
+impl JobRecoveryVerdict {
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "notExecuted" => Some(Self::NotExecuted),
+            "pendingVerification" => Some(Self::PendingVerification),
+            "resumeAfterVerify" => Some(Self::ResumeAfterVerify),
+            "reject" => Some(Self::Reject),
+            "requireManualReview" => Some(Self::RequireManualReview),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyJobReceipt {
     pub id: String,
@@ -207,6 +271,10 @@ pub struct ApplyJobReceipt {
     pub state: crate::JobState,
     pub committed: u64,
     pub cancel_requested: bool,
+    /// Terminal details carry the exact durable CAS version. Live progress
+    /// alone does not claim a recovery snapshot.
+    pub state_version: Option<u64>,
+    pub recovery_verdict: Option<JobRecoveryVerdict>,
 }
 
 #[cfg(test)]

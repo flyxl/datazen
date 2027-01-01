@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
     native_data_sync::{
-        ApplyJobReceipt, ApplyResult, Comparison, MappingInspection, Operation, Page, Preview,
-        Request, Response, TableEditorMetadata, TablePair, PAGE_SIZE,
+        ApplyJobReceipt, ApplyResult, Comparison, JobRecoveryVerdict, MappingInspection, Operation,
+        Page, Preview, RecoveryEndpoint, Request, Response, TableEditorMetadata, TablePair,
+        PAGE_SIZE,
     },
     native_transfer_scope::SourceSelection,
     AdapterJob, DataSyncExecutionOutcome,
@@ -36,6 +37,7 @@ pub(crate) struct FormalSync {
     pub enable_delete_open: bool,
     delete_review: Option<String>,
     pub cancel_requested: bool,
+    pub recovery_notice: bool,
     focus_result: bool,
     epoch: u64,
     pending: Option<RequestKind>,
@@ -57,10 +59,21 @@ enum RequestKind {
     },
     Preview,
     Apply,
+    VerifyRecovery {
+        job_id: String,
+        state_version: u64,
+    },
     Discard,
 }
 
 impl FormalSync {
+    pub(crate) fn verifying_recovery_job(&self) -> Option<&str> {
+        match self.pending.as_ref() {
+            Some(RequestKind::VerifyRecovery { job_id, .. }) => Some(job_id),
+            _ => None,
+        }
+    }
+
     pub fn comparing(&self) -> bool {
         matches!(self.pending, Some(RequestKind::Compare))
     }
@@ -529,6 +542,78 @@ impl AppState {
         }
     }
 
+    pub(crate) fn verify_formal_sync_recovery(
+        &mut self,
+        job_id: String,
+        state_version: Option<u64>,
+    ) {
+        if !self.desktop.supports_native_data_sync() {
+            return;
+        }
+        let focus = format!("data-sync-verify-recovery-{job_id}");
+        if self.native_transfer.formal_sync.busy() {
+            self.native_transfer.formal_sync.show_error(
+                "Wait for the current Data Sync operation to finish.".into(),
+                focus,
+            );
+            return;
+        }
+        let current = self.native_transfer.sync_jobs.iter().any(|job| {
+            job.id == job_id
+                && job.state_version == state_version
+                && job.recovery_verdict == Some(JobRecoveryVerdict::PendingVerification)
+        });
+        let Some(state_version) = state_version.filter(|_| current) else {
+            self.native_transfer.formal_sync.show_error(
+                "The Data Sync recovery candidate is unavailable or has changed.".into(),
+                focus,
+            );
+            return;
+        };
+        let selected = self.native_sync_catalogs().map(|(source, target)| {
+            (
+                RecoveryEndpoint::from(source),
+                RecoveryEndpoint::from(target),
+            )
+        });
+        let Some((source, target)) = selected else {
+            self.native_transfer
+                .formal_sync
+                .show_error(t("migrationJob.recoverySelectEndpoints").to_owned(), focus);
+            return;
+        };
+        self.request_formal_sync(Request::VerifyRecovery {
+            job_id,
+            state_version,
+            source,
+            target,
+        });
+    }
+
+    pub(crate) fn read_formal_sync_jobs(&mut self, result: Result<Vec<ApplyJobReceipt>, String>) {
+        let native = &mut self.native_transfer;
+        match result {
+            Ok(mut jobs) => {
+                // The child worker processes catalog / job requests serially.
+                // Adopt its authoritative recent order, but never replace a
+                // newer known verification version with an older receipt.
+                for job in &mut jobs {
+                    if let Some(newer) = native
+                        .sync_jobs
+                        .iter_mut()
+                        .find(|old| old.id == job.id && old.state_version > job.state_version)
+                    {
+                        std::mem::swap(job, newer);
+                    }
+                }
+                jobs.truncate(5);
+                native.sync_jobs = jobs;
+                native.sync_jobs_error = None;
+            }
+            Err(error) => native.sync_jobs_error = Some(error),
+        }
+    }
+
     fn request_formal_sync(&mut self, request: Request) {
         let form = &mut self.native_transfer.formal_sync;
         if form.busy() {
@@ -538,6 +623,7 @@ impl AppState {
         let epoch = form.epoch;
         form.cancel_requested = false;
         form.operation_error = None;
+        form.recovery_notice = false;
         form.pending = Some(match &request {
             Request::InspectMappings { .. } => RequestKind::InspectMappings,
             Request::InspectTable { table, .. } => RequestKind::Inspect(table.clone()),
@@ -551,6 +637,14 @@ impl AppState {
                 RequestKind::Preview
             }
             Request::Apply { .. } => RequestKind::Apply,
+            Request::VerifyRecovery {
+                job_id,
+                state_version,
+                ..
+            } => RequestKind::VerifyRecovery {
+                job_id: job_id.clone(),
+                state_version: *state_version,
+            },
             Request::Discard => RequestKind::Discard,
         });
         if !self
@@ -588,6 +682,15 @@ impl AppState {
         };
         form.cancel_requested = false;
         form.active_job = None;
+        if let RequestKind::VerifyRecovery { job_id, .. } = &request {
+            if !matches!(&result, Err(_) | Ok(Response::RecoveryVerified(_))) {
+                form.show_error(
+                    "Unexpected Data Sync recovery response.".into(),
+                    format!("data-sync-verify-recovery-{job_id}"),
+                );
+                return;
+            }
+        }
         match result {
             Ok(Response::InspectedMappings(mappings)) => {
                 form.mapping_inspections = Some(mappings);
@@ -660,6 +763,38 @@ impl AppState {
                 }
                 form.result = Some(result);
             }
+            Ok(Response::RecoveryVerified(job)) => {
+                let RequestKind::VerifyRecovery {
+                    job_id,
+                    state_version,
+                } = request
+                else {
+                    return;
+                };
+                if job.id == job_id
+                    && job
+                        .state_version
+                        .is_some_and(|version| version > state_version)
+                    && job.recovery_verdict == Some(JobRecoveryVerdict::RequireManualReview)
+                {
+                    record_terminal_job(&mut native.sync_jobs, &job);
+                    // Recovery verifies endpoints, not old row effects. Retire
+                    // any existing review and require a new comparison.
+                    form.retire_comparison();
+                    if matches!(
+                        native.step,
+                        MigrationStep::Compare | MigrationStep::Preview | MigrationStep::Result
+                    ) {
+                        native.step = MigrationStep::Objects;
+                    }
+                    form.recovery_notice = true;
+                } else {
+                    form.show_error(
+                        "The Data Sync recovery candidate is unavailable or has changed.".into(),
+                        format!("data-sync-verify-recovery-{job_id}"),
+                    );
+                }
+            }
             Ok(Response::Discarded) => {}
             Err(error) => {
                 let focus = match request {
@@ -688,6 +823,9 @@ impl AppState {
                         form.retire_comparison();
                         "native-sync-compare".to_owned()
                     }
+                    RequestKind::VerifyRecovery { job_id, .. } => {
+                        format!("data-sync-verify-recovery-{job_id}")
+                    }
                     RequestKind::Discard => "data-sync-back".to_owned(),
                 };
                 form.show_error(error, focus);
@@ -698,7 +836,9 @@ impl AppState {
 
 fn record_terminal_job(jobs: &mut Vec<ApplyJobReceipt>, job: &ApplyJobReceipt) {
     if let Some(existing) = jobs.iter_mut().find(|known| known.id == job.id) {
-        *existing = job.clone();
+        if job.state_version >= existing.state_version {
+            *existing = job.clone();
+        }
     } else {
         jobs.insert(0, job.clone());
         jobs.truncate(5);

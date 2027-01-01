@@ -20,7 +20,10 @@ mod transfer;
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 const MINIMUM: (f32, f32) = (960.0, 640.0);
 
-struct WindowAdapter;
+#[derive(Default)]
+struct WindowAdapter {
+    recovery_jobs: Option<std::rc::Rc<std::cell::RefCell<Vec<AdapterJob>>>>,
+}
 datazen_ui_api::default_desktop_ports!(WindowAdapter, except TransferPort);
 
 impl datazen_ui_api::ports::ConnectionPort for WindowAdapter {
@@ -78,7 +81,11 @@ impl datazen_ui_api::ports::TransferPort for WindowAdapter {
 
 impl DesktopAdapter for WindowAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
-        assert!(matches!(job, AdapterJob::ReadNativeMigrationHistory { .. }));
+        if let Some(jobs) = &self.recovery_jobs {
+            jobs.borrow_mut().push(job);
+        } else {
+            assert!(matches!(job, AdapterJob::ReadNativeMigrationHistory { .. }));
+        }
         true
     }
 }
@@ -104,7 +111,7 @@ fn catalog(id: &str) -> TransferCatalog {
 
 fn state(tool: NativeTool, step: MigrationStep) -> AppState {
     let mut state = AppState::default();
-    state.desktop = Box::new(WindowAdapter);
+    state.desktop = Box::new(WindowAdapter::default());
     state.active = Section::Tools;
     let draft = &mut state.native_transfer;
     draft.tool = tool;
@@ -386,4 +393,101 @@ fn sync_delete_requires_explicit_approval_after_cancelling_and_reopening() {
     click(&mut rt, "data-sync-enable-delete-confirm");
     assert!(rt.state.native_transfer.profiles.sync_options.delete);
     assert!(!has(&rt, "data-sync-enable-delete-dialog"));
+}
+
+#[test]
+fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_retires_review() {
+    use datazen_ui_api::{
+        native_data_sync::{ApplyJobReceipt, JobRecoveryVerdict, RecoveryEndpoint, Request, Response},
+        AdapterDelivery, JobState,
+    };
+    let mut s = reviewed_sync(Preview);
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    // Select only the two namespaces, with no table required for recovery.
+    for side in [&mut s.native_transfer.source, &mut s.native_transfer.target] {
+        side.catalog.as_mut().unwrap().choice.table = None;
+    }
+    let receipt = ApplyJobReceipt {
+        id: "restart-candidate".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
+        committed: 9_007_199_254_740_993, cancel_requested: false,
+        state_version: Some(9_007_199_254_740_995),
+        recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
+    };
+    let mut not_executed = receipt.clone();
+    not_executed.id = "queued-before-restart".into();
+    not_executed.recovery_verdict = Some(JobRecoveryVerdict::NotExecuted);
+    s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt.clone(), not_executed])));
+    let expected_source = RecoveryEndpoint::from(s.native_transfer.source.catalog.as_ref().unwrap());
+    let expected_target = RecoveryEndpoint::from(s.native_transfer.target.catalog.as_ref().unwrap());
+    let mut rt = mount(s, (880.0, 600.0), false);
+    node(&rt, "data-sync-pending-hint");
+    node(&rt, "data-sync-not-executed-hint");
+    assert!(!has(&rt, "data-sync-verify-recovery-queued-before-restart"));
+    click(&mut rt, "data-sync-verify-recovery-restart-candidate");
+    let epoch = match requests.borrow().as_slice() {
+        [AdapterJob::NativeDataSync {
+            epoch,
+            request: Request::VerifyRecovery { job_id, state_version, source, target },
+        }] => {
+            assert_eq!(job_id, &receipt.id);
+            assert_eq!(Some(*state_version), receipt.state_version);
+            assert_eq!(source, &expected_source);
+            assert_eq!(target, &expected_target);
+            *epoch
+        }
+        other => panic!("expected only read-only recovery request, got {}", other.len()),
+    };
+    assert!(!node(&rt, "data-sync-verify-recovery-restart-candidate").focusable);
+    let mut verified = receipt.clone();
+    verified.state_version = Some(receipt.state_version.unwrap() + 1);
+    verified.recovery_verdict = Some(JobRecoveryVerdict::RequireManualReview);
+    rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
+        epoch: epoch.wrapping_sub(1), result: Ok(Response::RecoveryVerified(verified.clone())),
+    });
+    assert_eq!(rt.state.native_transfer.sync_jobs[0], receipt);
+    rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
+        epoch, result: Ok(Response::RecoveryVerified(verified.clone())),
+    });
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
+    assert!(rt.state.native_transfer.formal_sync.comparison.is_none());
+    assert!(rt.state.native_transfer.formal_sync.preview.is_none());
+    assert!(rt.state.native_transfer.step == Objects);
+    assert!(!has(&rt, "data-sync-verify-recovery-restart-candidate"));
+    assert!(!has(&rt, "data-sync-pending-hint"));
+    assert!(has_text(&rt, t("migrationJob.recoveryManualReview")));
+    assert_eq!(requests.borrow().len(), 1);
+
+    // A stale read result cannot replace the persisted newer receipt, and a
+    // later successful refresh clears the existing hydration error.
+    rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Err("hydration red".into())));
+    rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt])));
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
+    assert!(rt.state.native_transfer.sync_jobs_error.is_none());
+    assert!(!has(&rt, "data-sync-verify-recovery-restart-candidate"));
+}
+
+#[test]
+fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
+    use datazen_ui_api::{
+        native_data_sync::{ApplyJobReceipt, JobRecoveryVerdict},
+        AdapterDelivery, JobState,
+    };
+    let mut s = state(SyncPreview, Endpoints);
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    s.native_transfer.target.install_import_catalog(None);
+    s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![ApplyJobReceipt {
+        id: "missing-endpoints".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
+        committed: 0, cancel_requested: false, state_version: Some(2),
+        recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
+    }])));
+    let mut rt = mount(s, MINIMUM, false);
+    click(&mut rt, "data-sync-verify-recovery-missing-endpoints");
+    assert!(requests.borrow().is_empty());
+    assert_eq!(rt.state.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
+        t("migrationJob.recoverySelectEndpoints"));
+    assert!(!rt.state.native_transfer.formal_sync.busy());
 }

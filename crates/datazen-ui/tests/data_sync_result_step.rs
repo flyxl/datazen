@@ -37,6 +37,8 @@ fn execution(outcome: DataSyncExecutionOutcome, cancelled: bool) -> DataSyncExec
             state: datazen_ui_api::JobState::Cancelled,
             committed: 0,
             cancel_requested: true,
+            state_version: None,
+            recovery_verdict: None,
         }),
         remaining: None,
     }

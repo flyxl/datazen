@@ -44,6 +44,7 @@ fn details(
             progress: progress(7),
         },
         recovery_verdict: verdict,
+        state_version: Some(1),
         domain_counters: domain_committed
             .map(|value| {
                 vec![DomainCounter {

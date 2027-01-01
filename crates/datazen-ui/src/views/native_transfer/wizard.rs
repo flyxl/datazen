@@ -99,6 +99,9 @@ pub(crate) fn view(
     let status = match tool {
         NativeTool::Transfer => "",
         NativeTool::SchemaDiff => t("common.schemaDiff"),
+        NativeTool::SyncPreview if native.formal_sync.recovery_notice => {
+            t("migrationJob.recoveryManualReview")
+        }
         NativeTool::SyncPreview => t("common.dataSync"),
     };
     let footer = StatusBar::new(format!("{}-status-bar", tool.wizard().prefix))

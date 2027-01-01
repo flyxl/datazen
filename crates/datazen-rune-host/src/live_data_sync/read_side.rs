@@ -7,7 +7,10 @@ use datazen::{
     migration::data_sync::{check_table_gate, require_data_sync_family},
 };
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableSchema, TableType};
-use datazen_ui_api::{native_data_sync::TablePair, native_transfer::TransferEndpoint};
+use datazen_ui_api::{
+    native_data_sync::TablePair,
+    native_transfer::{NativeSqlScope, TransferEndpoint},
+};
 
 use super::compare::{reviewed_server_scope, supported_engine};
 
@@ -26,12 +29,28 @@ impl ReadSide {
         registry: &DriverRegistry,
         endpoint: &TransferEndpoint,
     ) -> Result<Self, String> {
-        let mut config = match &endpoint.sql_scope {
-            None => super::super::live_transfer::profile(service, &endpoint.connection_id).await?,
-            Some(_) => {
-                super::super::transfer_support::read_profile(service, &endpoint.connection_id)
-                    .await?
-            }
+        Self::open_scope(
+            service,
+            registry,
+            &endpoint.connection_id,
+            &endpoint.identity,
+            endpoint.explicit_scope,
+            endpoint.sql_scope.as_ref(),
+        )
+        .await
+    }
+
+    pub(super) async fn open_scope(
+        service: &ConnectionService,
+        registry: &DriverRegistry,
+        connection_id: &str,
+        identity: &str,
+        explicit_scope: bool,
+        sql_scope: Option<&NativeSqlScope>,
+    ) -> Result<Self, String> {
+        let mut config = match sql_scope {
+            None => super::super::live_transfer::profile(service, connection_id).await?,
+            Some(_) => super::super::transfer_support::read_profile(service, connection_id).await?,
         };
         crate::live_tunnels::require_direct_native_connection(&config)?;
         let engine = config.database_type.clone();
@@ -42,14 +61,15 @@ impl ReadSide {
             .get(&engine)
             .await
             .ok_or("The Data Sync driver is unavailable.")?;
-        let (database, schema) = match &endpoint.sql_scope {
-            Some(_) if !local_db::supports(&engine) => {
-                let current = reviewed_server_scope(driver.as_ref(), &config, endpoint)?;
+        let (database, schema) = match sql_scope {
+            Some(reviewed) if !local_db::supports(&engine) => {
+                let current =
+                    reviewed_server_scope(driver.as_ref(), &config, reviewed, explicit_scope)?;
                 config.database = Some(current.database.clone());
                 config.schema.clone_from(&current.schema);
                 (current.database, current.schema)
             }
-            None if local_db::supports(&engine) && !endpoint.explicit_scope => {
+            None if local_db::supports(&engine) && !explicit_scope => {
                 (local_db::CATALOG.into(), None)
             }
             _ => return Err("Select a database and schema for Data Sync.".into()),
@@ -65,7 +85,7 @@ impl ReadSide {
             .await
             .ok()
             .flatten()
-            .is_some_and(|actual| actual == endpoint.identity);
+            .is_some_and(|actual| actual == identity);
         if !verified {
             let _ = driver.disconnect(handle).await;
             return Err("The selected database identity changed. Select it again.".into());
@@ -116,15 +136,23 @@ pub(super) fn distinct_endpoints(
     source_endpoint: &TransferEndpoint,
     target_endpoint: &TransferEndpoint,
 ) -> Result<(), String> {
-    if source_endpoint.identity == target_endpoint.identity
-        && source_endpoint
-            .sql_scope
-            .as_ref()
-            .and_then(|scope| scope.schema.as_ref())
-            == target_endpoint
-                .sql_scope
-                .as_ref()
-                .and_then(|scope| scope.schema.as_ref())
+    distinct_scopes(
+        &source_endpoint.identity,
+        source_endpoint.sql_scope.as_ref(),
+        &target_endpoint.identity,
+        target_endpoint.sql_scope.as_ref(),
+    )
+}
+
+pub(super) fn distinct_scopes(
+    source_identity: &str,
+    source_scope: Option<&NativeSqlScope>,
+    target_identity: &str,
+    target_scope: Option<&NativeSqlScope>,
+) -> Result<(), String> {
+    if source_identity == target_identity
+        && source_scope.and_then(|scope| scope.schema.as_ref())
+            == target_scope.and_then(|scope| scope.schema.as_ref())
     {
         return Err("Select different source and target database or schema scopes.".into());
     }

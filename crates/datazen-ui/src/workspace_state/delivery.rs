@@ -138,20 +138,7 @@ impl AppState {
             AdapterDelivery::NativeDataSyncJobProgress { epoch, job } => {
                 self.update_formal_sync_job(epoch, job)
             }
-            AdapterDelivery::NativeDataSyncJobsRead(result) => {
-                let native = &mut self.native_transfer;
-                match result {
-                    Ok(jobs) => {
-                        for job in jobs {
-                            if !native.sync_jobs.iter().any(|known| known.id == job.id) {
-                                native.sync_jobs.push(job);
-                            }
-                        }
-                        native.sync_jobs.truncate(5);
-                    }
-                    Err(error) => native.sync_jobs_error = Some(error),
-                }
-            }
+            AdapterDelivery::NativeDataSyncJobsRead(result) => self.read_formal_sync_jobs(result),
             AdapterDelivery::NativeDataSyncExplained { epoch, result } => {
                 self.finish_data_sync_explanation(epoch, result)
             }

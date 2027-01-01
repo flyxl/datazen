@@ -1,13 +1,17 @@
 """Headless Native Data Sync workflows against an isolated PostgreSQL pair."""
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
+import subprocess
+import time
 import unittest
 import uuid
 
 import run as native
-from scenarios import desktop_backdrop, open_tool_steps, tap
+from scenarios import desktop_backdrop, open_tool_steps, tap, visible
 from tcp_sql import DisposableSql
 
 
@@ -425,6 +429,190 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
         self.assertEqual(target.query(f"SELECT id || '|' || value FROM public.{table} ORDER BY id;"),
                          "1|a\n2|b\n3|c")
         self.assertEqual(target.query(f"SELECT last_value FROM public.{entered};"), "1")
+
+
+    @unittest.skipUnless(os.name == "posix", "requires a controlled POSIX fixture subprocess")
+    def test_postgres_interrupted_sync_verifies_only_original_endpoints_after_restart(self):
+        source, target, table = self.fixture_pair()
+        # DisposableSql already verified the private TCP fixture markers. The
+        # generated relation contains no externally supplied SQL identifiers.
+        select = f"SELECT id || '|' || value FROM public.{table} ORDER BY id;"
+        source_before, target_before = source.query(select), target.query(select)
+        job_store = self.root / "rune-data-sync-jobs.sqlite"
+        child_window = "data-sync-singleton"
+        backdrop = desktop_backdrop(self.root)
+        open_steps = open_tool_steps(.5, .9, "data-sync")
+        endpoints = [
+            *open_steps,
+            tap(1.7, "data-sync-source-connection-field-trigger"),
+            tap(2.0, "option0"),
+            tap(4.0, "data-sync-target-connection-field-trigger"),
+            tap(4.3, "option1"),
+        ]
+
+        def persisted(job_id=None):
+            if not job_store.exists():
+                return []
+            # Only read the isolated local job store. No job state simulation
+            # or write is used in this full-process interruption witness.
+            with closing(sqlite3.connect(f"{job_store.as_uri()}?mode=ro", uri=True, timeout=2)) as db:
+                rows = db.execute("""
+                    SELECT j.job_id, j.kind, j.state, j.state_version,
+                           j.progress_json, j.plan_json, d.recovery_json
+                    FROM jobs j LEFT JOIN job_result_details d USING(job_id)
+                    ORDER BY j.job_id
+                """).fetchall()
+            return [row for row in rows if job_id is None or row[0] == job_id]
+
+        def wait_for(predicate, timeout, description, child=None):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if child is not None:
+                    self.assertIsNone(child.poll(), "Native exited before the interruption witness")
+                value = predicate()
+                if value:
+                    return value
+                time.sleep(.2)
+            self.fail(description)
+
+        # SHARE is compatible with the real read-only comparison and preview,
+        # but blocks the target writer's ROW EXCLUSIVE lock. Hold it from an
+        # independently opened fixture-only session until the Native process
+        # has actually exited.
+        lock_env = {**os.environ, "PGPASSWORD": target.password}
+        lock_args = [target.cli, "-X", "-qAt", "-w", "-v", "ON_ERROR_STOP=1",
+                     "-h", "127.0.0.1", "-p", str(target.port), "-U", target.user,
+                     "-d", target.database]
+        script = self.root / "interrupt-input.json"
+        tree = self.root / "interrupted-tree.json"
+        script.write_text(json.dumps([
+            *endpoints,
+            tap(8.5, "data-sync-next"), tap(9.9, "data-sync-next"),
+            tap(18.5, "native-sync-compare"), tap(26.0, "data-sync-next"),
+            tap(29.0, "data-sync-execute"),
+        ]), encoding="utf-8")
+        command = [
+            str(native.BINARY), "--script", str(script), "--tree", str(tree),
+            "--size", "1000x700", "--scale", "1", "--realtime", "--at", "150",
+            "--fps", "15", "--desktop", str(backdrop), "--window", child_window,
+            "--theme", THEME,
+        ]
+        locked = (
+            "SELECT count(*) FROM pg_locks WHERE granted AND mode='ShareLock' AND "
+            "database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND "
+            f"relation=to_regclass('public.{table}');"
+        )
+        active_write = (
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname=current_database() AND pid<>pg_backend_pid() AND state='active' "
+            f"AND query LIKE '%{table}%' "
+            "AND (upper(query) LIKE '%UPDATE%' OR upper(query) LIKE '%INSERT%')"
+        )
+        waiting_write = active_write + " AND wait_event_type='Lock';"
+        with subprocess.Popen(lock_args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=lock_env, text=True) as locker:
+            try:
+                locker.stdin.write(f"BEGIN; LOCK TABLE public.{table} IN SHARE MODE;\n")
+                locker.stdin.flush()
+                wait_for(lambda: target.query(locked) == "1", 15, "fixture lock was not granted")
+                with subprocess.Popen(command, cwd=self.root, env=self.env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+                    try:
+                        def blocked_job():
+                            try:
+                                candidates = [row for row in persisted()
+                                              if row[1:3] == ("dataSyncApply", "running")]
+                            except sqlite3.OperationalError:
+                                return None
+                            if len(candidates) == 1 and int(target.query(waiting_write)) > 0:
+                                return candidates[0]
+                            return None
+                        running = wait_for(blocked_job, 180,
+                                           "No real blocked target DML and running durable apply",
+                                           child)
+                        job_id = running[0]
+                        plan = json.loads(running[5])
+                        self.assertEqual([entry["connectionId"] for entry in plan["recoveryTargets"]],
+                                         ["sync-source", "sync-target"])
+                        self.assertTrue(all(
+                            any(value.startswith("physical:") for value in entry["objectIds"])
+                            for entry in plan["recoveryTargets"]
+                        ))
+                        # Terminate only the specific Native child started by
+                        # this isolated test, after observing actual target DML.
+                        child.kill()
+                        self.assertNotEqual(child.wait(timeout=10), 0)
+                        if self.artifacts:
+                            (self.artifacts / "recovery-interruption-witness.json").write_text(
+                                json.dumps({
+                                    "jobId": job_id, "durableStateBeforeTermination": "running",
+                                    "targetDmlObservedWaitingForLock": True,
+                                    "nativeExit": child.returncode,
+                                }, indent=2), encoding="utf-8",
+                            )
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait(timeout=10)
+            finally:
+                if locker.poll() is None:
+                    locker.stdin.write("ROLLBACK;\n\\q\n")
+                    locker.stdin.flush()
+                    locker.stdin.close()
+                    try:
+                        locker.wait(timeout=15)
+                    finally:
+                        if locker.poll() is None:
+                            locker.kill()
+                            locker.wait(timeout=10)
+
+        wait_for(lambda: target.query(active_write + ";") == "0", 15,
+                 "interrupted target statement did not release the fixture lock")
+        self.assertEqual(source.query(select), source_before)
+        self.assertEqual(target.query(select), target_before)
+        ids_before = {row[0] for row in persisted()}
+
+        def replay(actions, until, snap_name):
+            snap = self.parity_snapshot(snap_name)
+            return self.replay(actions, until=until, timeout=240, fps=15,
+                               size="1000x700", desktop=backdrop, window=child_window,
+                               theme=THEME, snap=snap)
+
+        verify = f"data-sync-verify-recovery-{job_id}"
+        opened = replay(open_steps, 4.0, "recovery-pending.png")
+        self.expect_rendered(opened, key="data-sync-pending-hint")
+        self.expect_rendered(opened, key=verify)
+        pending = persisted(job_id)[0]
+        self.assertEqual(pending[2], "failed")
+        self.assertEqual(json.loads(pending[6])["verdict"], "pendingVerification")
+        # Swap the two valid, independently backed profiles. Even though
+        # their schemas are identical, the endpoint order/identity is wrong.
+        swapped = [*open_steps,
+                   tap(1.7, "data-sync-source-connection-field-trigger"), tap(2.0, "option1"),
+                   tap(4.0, "data-sync-target-connection-field-trigger"), tap(4.3, "option0")]
+        rejected = replay([*swapped, tap(10.5, verify)], 13.0, "recovery-wrong-endpoints.png")
+        self.expect_rendered(rejected, key="data-sync-error-dialog")
+        self.expect_rendered(rejected, text="Select the original source and target scopes for Data Sync recovery.")
+        self.assertEqual(persisted(job_id)[0], pending)
+        self.assertEqual(target.query(select), target_before)
+
+        verified = replay([*endpoints, tap(10.5, verify)], 14.0, "recovery-manual-review.png")
+        self.expect_rendered(verified, text="Recovery evidence was recorded. Compare current data before applying anything.")
+        self.assertFalse(visible(verified, key=verify))
+        self.assertFalse(visible(verified, key="data-sync-pending-hint"))
+        receipt = persisted(job_id)[0]
+        self.assertEqual(receipt[2], "failed")
+        self.assertGreater(receipt[3], pending[3])
+        self.assertEqual(receipt[4], pending[4], "verification cannot invent progress")
+        self.assertEqual(json.loads(receipt[6]), {
+            "verdict": "requireManualReview", "reasonCode": "syncEffectsRequireFreshComparison",
+        })
+        self.assertEqual({row[0] for row in persisted()}, ids_before, "verification never dispatches another job")
+        self.assertEqual(source.query(select), source_before)
+        self.assertEqual(target.query(select), target_before)
+        restarted = replay(open_steps, 4.0, "recovery-persisted.png")
+        self.assertFalse(visible(restarted, key=verify))
+        self.assertEqual(persisted(job_id)[0], receipt)
 
 
 if __name__ == "__main__":

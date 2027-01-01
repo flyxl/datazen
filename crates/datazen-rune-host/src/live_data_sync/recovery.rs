@@ -22,10 +22,13 @@ use datazen::{
         id::{JobId, JobStateVersion},
     },
 };
-use datazen_ui_api::native_transfer::TransferEndpoint;
+use datazen_ui_api::{
+    native_data_sync::RecoveryEndpoint,
+    native_transfer::{NativeSqlScope, TransferEndpoint},
+};
 use sha2::{Digest, Sha256};
 
-use super::read_side::{comparison_family, distinct_endpoints, ReadSide};
+use super::read_side::{comparison_family, distinct_scopes, ReadSide};
 
 const UNAVAILABLE: &str = "The Data Sync recovery candidate is unavailable or has changed.";
 const SCOPE_MISMATCH: &str = "Select the original source and target scopes for Data Sync recovery.";
@@ -38,23 +41,29 @@ const LEGACY_SCOPE: &str =
 pub(super) fn target(
     endpoint: &TransferEndpoint,
 ) -> Result<(String, JobRecoveryTarget), &'static str> {
-    if endpoint.identity.trim().is_empty() {
+    scope_target(
+        &endpoint.connection_id,
+        &endpoint.identity,
+        endpoint.sql_scope.as_ref(),
+    )
+}
+
+fn scope_target(
+    connection_id: &str,
+    identity: &str,
+    sql_scope: Option<&NativeSqlScope>,
+) -> Result<(String, JobRecoveryTarget), &'static str> {
+    if identity.trim().is_empty() {
         return Err(SCOPE_MISMATCH);
     }
-    let database = endpoint
-        .sql_scope
-        .as_ref()
-        .map(|scope| scope.database.as_str());
-    let schema = endpoint
-        .sql_scope
-        .as_ref()
-        .and_then(|scope| scope.schema.as_deref());
+    let database = sql_scope.map(|scope| scope.database.as_str());
+    let schema = sql_scope.and_then(|scope| scope.schema.as_deref());
     let scope =
         Sha256::digest(serde_json::to_vec(&(database, schema)).map_err(|_| SCOPE_MISMATCH)?);
     let scope_id = format!("scope:{scope:x}");
-    let physical = Sha256::digest(endpoint.identity.as_bytes());
+    let physical = Sha256::digest(identity.as_bytes());
     let recovery = JobRecoveryTarget {
-        connection_id: endpoint.connection_id.clone(),
+        connection_id: connection_id.to_owned(),
         object_ids: vec![scope_id.clone(), format!("physical:{physical:x}")],
     };
     Ok((scope_id, recovery))
@@ -66,8 +75,8 @@ pub(super) async fn verify(
     registry: &DriverRegistry,
     job_id: JobId,
     expected_version: JobStateVersion,
-    source: &TransferEndpoint,
-    destination: &TransferEndpoint,
+    source: &RecoveryEndpoint,
+    destination: &RecoveryEndpoint,
 ) -> Result<JobDetails, String> {
     let ctx = crate::host_request_context();
     let record = jobs
@@ -94,7 +103,20 @@ pub(super) async fn verify(
     {
         return Err(UNAVAILABLE.into());
     }
-    let targets = [target(source)?.1, target(destination)?.1];
+    let targets = [
+        scope_target(
+            &source.connection_id,
+            &source.identity,
+            source.sql_scope.as_ref(),
+        )?
+        .1,
+        scope_target(
+            &destination.connection_id,
+            &destination.identity,
+            destination.sql_scope.as_ref(),
+        )?
+        .1,
+    ];
     if details.recovery_targets.len() != 2
         || details.recovery_targets.iter().any(|target| {
             !target
@@ -108,12 +130,34 @@ pub(super) async fn verify(
     if details.recovery_targets != targets {
         return Err(SCOPE_MISMATCH.into());
     }
-    distinct_endpoints(source, destination)?;
+    distinct_scopes(
+        &source.identity,
+        source.sql_scope.as_ref(),
+        &destination.identity,
+        destination.sql_scope.as_ref(),
+    )?;
     // Use newly opened read-only resources, with the same driver identity
     // check as the existing Data Sync comparison. Never open the writer/admit
     // or dispatch an apply job. Keep both handles alive until verification ends.
-    let source = ReadSide::open(connections, registry, source).await?;
-    let result = match ReadSide::open(connections, registry, destination).await {
+    let source = ReadSide::open_scope(
+        connections,
+        registry,
+        &source.connection_id,
+        &source.identity,
+        source.explicit_scope,
+        source.sql_scope.as_ref(),
+    )
+    .await?;
+    let result = match ReadSide::open_scope(
+        connections,
+        registry,
+        &destination.connection_id,
+        &destination.identity,
+        destination.explicit_scope,
+        destination.sql_scope.as_ref(),
+    )
+    .await
+    {
         Ok(destination) => {
             let result = async {
                 comparison_family(&source, &destination)?;

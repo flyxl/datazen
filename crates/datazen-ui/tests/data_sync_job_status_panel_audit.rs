@@ -34,6 +34,7 @@ fn details(job_id: &str, state: JobState, verdict: Option<JobRecoveryVerdict>) -
             },
         },
         recovery_verdict: verdict,
+        state_version: Some(1),
         domain_counters: Vec::new(),
     }
 }
