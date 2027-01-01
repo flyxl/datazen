@@ -60,7 +60,9 @@ describe('Rune Web real profile mutations', () => {
     expect(await dispatch('listConnectionDrivers', undefined)).toEqual({ postgresql: 5432 });
     const viewer = setup('viewer');
     expect(await viewer.dispatch('listConnectionDrivers', undefined)).toEqual({});
-    expect(await viewer.dispatch('listConnections', '')).toContain('profile-a');
+    expect(await viewer.dispatch('listConnections', undefined)).toEqual([
+      { id: 'profile-a', name: 'Old', engine: 'postgresql', host: 'fixture.local' },
+    ]);
   });
 
   it('creates through an authorized write-only draft, without opening a session', async () => {

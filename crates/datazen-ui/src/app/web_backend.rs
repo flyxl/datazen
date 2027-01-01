@@ -224,13 +224,8 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         self.request_driver_catalog();
         if !self.listing_pending {
             self.listing_pending = true;
-            self.enqueue("listConnections", String::new(), |result| {
-                let result = result.and_then(reply_text).and_then(|reply| {
-                    serde_json::from_str::<Vec<ConnectionReply>>(&reply)
-                        .map(|rows| rows.into_iter().map(ConnectionProfile::from).collect())
-                        .map_err(|_| "The server returned an invalid connection list.".into())
-                });
-                Some(AdapterDelivery::ConnectionsListed(result))
+            self.enqueue_value("listConnections", JsValue::UNDEFINED, |result| {
+                Some(AdapterDelivery::ConnectionsListed(result.and_then(connection_profiles)))
             });
         }
         true
@@ -622,23 +617,28 @@ impl DesktopAdapter for WebAdapter {
     }
 }
 
-#[derive(Deserialize)]
-struct ConnectionReply {
-    id: String,
-    name: String,
-    engine: String,
-    host: Option<String>,
-}
-
-impl From<ConnectionReply> for ConnectionProfile {
-    fn from(reply: ConnectionReply) -> Self {
-        Self {
-            id: reply.id,
-            name: reply.name,
-            engine: reply.engine,
-            host: reply.host,
-        }
-    }
+/// Read the already-decoded display projection into the existing shared DTO.
+/// Reject malformed FFI values rather than inventing a connection identity.
+fn connection_profiles(reply: JsValue) -> Result<Vec<ConnectionProfile>, String> {
+    let invalid = || "The server returned an invalid connection list.".to_owned();
+    let rows = reply.dyn_into::<Array>().map_err(|_| invalid())?;
+    rows.iter()
+        .map(|row| {
+            let field = |name: &str| Reflect::get(&row, &name.into()).map_err(|_| invalid());
+            let required = |name| field(name)?.as_string().ok_or_else(invalid);
+            let host = field("host")?;
+            Ok(ConnectionProfile {
+                id: required("id")?,
+                name: required("name")?,
+                engine: required("engine")?,
+                host: if host.is_null() || host.is_undefined() {
+                    None
+                } else {
+                    Some(host.as_string().ok_or_else(invalid)?)
+                },
+            })
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]

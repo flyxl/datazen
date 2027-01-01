@@ -220,7 +220,9 @@ function setup(
 describe('Rune Web data adapter', () => {
   it('loads the catalog and forwards unchanged query bytes and exact filter integers', async () => {
     const { dispatch, commands, fetcher } = setup();
-    expect(await dispatch('listConnections', '')).toContain('"id":"profile-a"');
+    expect(await dispatch('listConnections', undefined)).toEqual([
+      { id: 'profile-a', name: 'Fixture', engine: 'sqlite', host: null },
+    ]);
     expect(await dispatch('openConnection', 'profile-a')).toContain('"dbSessionId":"session-a"');
     expect(await dispatch('readTable', wireRead)).toBe(wirePage);
     const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807'));

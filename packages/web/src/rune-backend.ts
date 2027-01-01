@@ -426,17 +426,17 @@ export function createRuneDispatch(
         return renameConnection(client, argument);
       case 'listConnections': {
         const profiles = await client.listConnections();
-        return JSON.stringify(
-          profiles
-            .filter((profile) => profile.enabled)
-            .map((profile) => ({
-              id: profile.connectionId,
-              name: profile.name,
-              engine: profile.driverId,
-              host:
-                typeof profile.publicOptions.host === 'string' ? profile.publicOptions.host : null,
-            })),
-        );
+        // This is already the shared display projection, not another wire
+        // JSON document. The WASM adapter reads the four values directly.
+        return profiles
+          .filter((profile) => profile.enabled)
+          .map((profile) => ({
+            id: profile.connectionId,
+            name: profile.name,
+            engine: profile.driverId,
+            host:
+              typeof profile.publicOptions.host === 'string' ? profile.publicOptions.host : null,
+          }));
       }
       case 'openConnection': {
         const connectionId = stringArgument(argument);
