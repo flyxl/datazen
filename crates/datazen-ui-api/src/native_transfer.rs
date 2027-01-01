@@ -324,6 +324,10 @@ pub struct NativeSyncPreview {
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;
 
+/// Existing settings keys for the real Host migration-limitations service.
+pub const SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY: &str = "datazen:schema-diff-limitations-dismissed";
+pub const TRANSFER_LIMITATIONS_DISMISSED_KEY: &str = "datazen:transfer-limitations-dismissed";
+
 wire_enum! {
     /// Operation scopes used by the persisted migration run history.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

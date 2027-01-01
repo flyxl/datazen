@@ -56,3 +56,19 @@ fn transfer_write_modes_share_type_and_keep_core_wire_and_destructive_rule() {
         assert!(serde_json::from_str::<NativeSqlFileWriteMode>(invalid).is_err());
     }
 }
+
+#[test]
+fn migration_limitations_keep_the_existing_public_persistence_keys() {
+    assert_eq!(
+        crate::SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY,
+        "datazen:schema-diff-limitations-dismissed"
+    );
+    assert_eq!(
+        crate::TRANSFER_LIMITATIONS_DISMISSED_KEY,
+        "datazen:transfer-limitations-dismissed"
+    );
+    assert_ne!(
+        crate::SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY,
+        crate::TRANSFER_LIMITATIONS_DISMISSED_KEY
+    );
+}

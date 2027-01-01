@@ -258,3 +258,87 @@ fn startup_document_preserves_the_former_strict_and_ordinary_read_boundaries() {
     std::fs::create_dir(&path).unwrap();
     equivalent(&path); // Deterministic non-NotFound I/O error, even as root.
 }
+
+#[test]
+fn migration_limitations_read_and_write_only_the_exact_real_file_markers() {
+    use datazen_ui_api::{
+        native_transfer::MigrationOperation, SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY as DIFF,
+        TRANSFER_LIMITATIONS_DISMISSED_KEY as TRANSFER,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let path = settings_path(root.path());
+    assert!(!migration_limitations_dismissed(
+        root.path(),
+        MigrationOperation::DataTransfer
+    ));
+    assert!(!migration_limitations_dismissed(
+        root.path(),
+        MigrationOperation::SchemaDiff
+    ));
+    assert!(!path.exists());
+    for value in [
+        serde_json::json!("1 "),
+        serde_json::json!("true"),
+        serde_json::json!("0"),
+        serde_json::json!(""),
+        serde_json::json!("yes"),
+        serde_json::json!(1),
+        serde_json::json!(true),
+        serde_json::Value::Null,
+    ] {
+        let document = serde_json::json!({(DIFF):value, (TRANSFER):value, "other":{"keep":true}});
+        let bytes = serde_json::to_vec(&document).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(!migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::DataTransfer
+        ));
+        assert!(!migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::SchemaDiff
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        dismiss_migration_limitations(root.path(), MigrationOperation::DataTransfer);
+        assert!(migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::DataTransfer
+        ));
+        assert!(!migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::SchemaDiff
+        ));
+        let after_transfer = read_log_document(root.path()).unwrap();
+        assert_eq!(after_transfer[TRANSFER], "1");
+        assert_eq!(after_transfer[DIFF], value);
+        assert_eq!(after_transfer["other"], document["other"]);
+        dismiss_migration_limitations(root.path(), MigrationOperation::SchemaDiff);
+        assert!(migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::SchemaDiff
+        ));
+        let closed = std::fs::read(&path).unwrap();
+        dismiss_migration_limitations(root.path(), MigrationOperation::DataSync);
+        assert!(!migration_limitations_dismissed(
+            root.path(),
+            MigrationOperation::DataSync
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), closed);
+    }
+}
+
+#[test]
+fn migration_limitations_fail_closed_without_overwriting_a_malformed_document() {
+    use datazen_ui_api::native_transfer::MigrationOperation;
+    let root = tempfile::tempdir().unwrap();
+    let path = settings_path(root.path());
+    let bytes = b"malformed-settings-fixture";
+    std::fs::write(&path, bytes).unwrap();
+    for tool in [
+        MigrationOperation::DataTransfer,
+        MigrationOperation::SchemaDiff,
+    ] {
+        assert!(!migration_limitations_dismissed(root.path(), tool));
+        dismiss_migration_limitations(root.path(), tool);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}

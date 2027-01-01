@@ -128,7 +128,6 @@ pub mod dashboard_types;
 mod data_sync_bars;
 mod data_table_bits;
 mod database_types;
-mod dismiss_prefs;
 mod driver_capabilities;
 mod epoch_time;
 mod export_data;
@@ -158,7 +157,6 @@ mod object_filter;
 mod relation_columns;
 mod relation_prediction;
 mod schema_changing_sql;
-mod schema_diff_limitations_prefs;
 mod selection_actions;
 mod settings_api;
 mod sql_bind_params;
@@ -174,7 +172,6 @@ mod table_structure;
 mod tabs;
 mod theme_editor_colors;
 mod theme_tokens;
-mod transfer_limitations_prefs;
 mod wapp_bridge;
 // `pub mod` — the second public module: the T211 types aggregate (the
 // `types/index.ts` port) is the family's ONE import surface, so its module
@@ -349,7 +346,6 @@ pub use database_types::{
     DatabaseTypeMeta, DbIconInfo, EscapeSqlValue, PopularityValue, SqlValueEscaper, SshTunnelAddr,
     DB_TYPE_POPULARITY_ORDER, DEFAULT_MAX_DATABASE_INDEX,
 };
-pub use dismiss_prefs::{create_dismiss_prefs, DismissPrefs, SessionLocalStorage};
 pub use driver_capabilities::{
     capabilities_for_db_session, has_schema_level, relation_schema_for, supports_offset,
     CapabilityAnswer, SessionCapabilitiesEntry,
@@ -446,10 +442,8 @@ pub use schema_changing_sql::{
     mask_semicolons_in_literals, split_sql_statements, sql_contains_data_modifying,
     sql_contains_schema_changing_ddl, sql_may_mutate_schema,
 };
-pub use schema_diff_limitations_prefs::{
-    clear_schema_diff_limitations_dismissed, create_schema_diff_limitations_dismiss_prefs,
-    is_schema_diff_limitations_dismissed, set_schema_diff_limitations_dismissed,
-    SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY,
+pub use native_transfer::{
+    SCHEMA_DIFF_LIMITATIONS_DISMISSED_KEY, TRANSFER_LIMITATIONS_DISMISSED_KEY,
 };
 pub use selection_actions::{RowSelection, SelectionOpts};
 pub use server_status_trends::{
@@ -537,11 +531,6 @@ pub use theme_pack_apply::{
 pub use theme_tokens::{
     build_theme_snapshot, ThemeSnapshot, ThemeSnapshotInput, THEME_SNAPSHOT_VERSION, THEME_TOKENS,
     THEME_TOKENS_DOM_GAP,
-};
-pub use transfer_limitations_prefs::{
-    clear_transfer_limitations_dismissed, create_transfer_limitations_dismiss_prefs,
-    is_transfer_limitations_dismissed, set_transfer_limitations_dismissed,
-    TRANSFER_LIMITATIONS_DISMISSED_KEY,
 };
 pub use types::{
     is_valid_mcp_server_id, AppSettings, ChangedColumnDiff, CheckConstraintDiffEntry,
