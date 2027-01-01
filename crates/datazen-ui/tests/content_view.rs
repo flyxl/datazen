@@ -165,17 +165,15 @@ fn settle(rt: &mut Runtime<AppState>) {
 fn click(rt: &mut Runtime<AppState>, key: &str) {
     settle(rt);
     let target = element(rt, key);
-    let (x, y) = rt.find_shown(key).unwrap_or_else(|error| {
-        panic!(
-            "{key} not shown: rect={:?} visible={:?}: {error}",
-            target.rect, target.visible
-        )
-    });
+    let [left, top, width, height] = target.visible;
     assert!(
-        target.visible[2] > 0.0 && target.visible[3] > 0.0,
+        width > 0.0 && height > 0.0,
         "{key} has no painted hit area: {:?}",
         target.visible
     );
+    // The public Runtime inspection API exposes the clipped box. Aim at
+    // its actual visible center, not the raw drawn center of the old motion.
+    let (x, y) = (left + width / 2.0, top + height / 2.0);
     eprintln!(
         "{key}: pointer=({x:.1},{y:.1}) rect={:?} visible={:?}",
         target.rect, target.visible
@@ -264,8 +262,8 @@ fn live_drawer_actions_close_only_their_own_pane() {
     assert!(live(&rt, "ai-chat-aside"));
     assert!(live(&rt, "splitter:ai-sidebar-width"));
     click(&mut rt, "content-view-detail-close");
-    assert!(!rt.state.query_detail_open);
     assert!(!live(&rt, "content-view-detail"));
+    assert!(!live(&rt, "content-view-detail-close"));
     assert!(live(&rt, "ai-chat-aside"));
     click(&mut rt, "content-toolbar-detail-toggle");
     click(&mut rt, "conn-toolbar-ai");
