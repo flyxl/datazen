@@ -29,6 +29,7 @@ pub(super) struct LegacyFake {
     pub(super) disconnect_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     connect_fails: bool,
     disconnect_fails: bool,
+    disconnect_paused: Option<Arc<tokio::sync::Notify>>,
     /// What a `query` command answers, when a test needs a real buffered
     /// result instead of the echo payload.
     buffered_query: Option<MultiQueryResult>,
@@ -43,6 +44,7 @@ impl LegacyFake {
             disconnect_calls: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             connect_fails: false,
             disconnect_fails: false,
+            disconnect_paused: None,
             buffered_query: None,
         }
     }
@@ -74,6 +76,10 @@ impl DatabaseDriver for LegacyFake {
     async fn disconnect(&self, _: ConnectionHandle) -> Result<(), DriverError> {
         self.disconnect_calls
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Some(paused) = &self.disconnect_paused {
+            paused.notify_one();
+            std::future::pending::<()>().await;
+        }
         if self.disconnect_fails {
             return Err(DriverError::ConnectionFailed("stuck".into()));
         }
@@ -193,6 +199,7 @@ struct CountingBudget {
     released: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     permit_seq: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     refuse: bool,
+    refuse_release: bool,
 }
 
 #[async_trait]
@@ -220,7 +227,16 @@ impl BudgetPort for CountingBudget {
         })
     }
 
-    async fn release_physical_connections(&self, _: &BudgetPermit) -> Result<(), ResourceError> {
+    async fn release_physical_connections(
+        &self,
+        permit: &BudgetPermit,
+    ) -> Result<(), ResourceError> {
+        if self.refuse_release {
+            return Err(ResourceError::BudgetDenied {
+                requested: permit.physical_connections,
+                reason: "test budget refuses release".into(),
+            });
+        }
         self.released
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.outstanding
@@ -624,6 +640,120 @@ async fn an_unconfirmed_close_does_not_report_the_charge_as_recovered() {
         0,
         "an unconfirmed close must not claim the budget came back"
     );
+}
+
+#[tokio::test]
+async fn an_unconfirmed_close_never_turns_into_a_confirmed_repeat() {
+    let fake = LegacyFake {
+        disconnect_fails: true,
+        ..LegacyFake::new()
+    };
+    let disconnects = fake.disconnect_calls.clone();
+    let provider = adapter(fake);
+    let budget = Arc::new(CountingBudget::default());
+    let handle = provider
+        .acquire_resource(&acquire_request(), &port(&budget))
+        .await
+        .expect("acquire succeeds");
+
+    for _ in 0..2 {
+        assert_eq!(
+            provider.close_resource(&handle).await.unwrap(),
+            CloseDisposition::CloseUnconfirmed
+        );
+        assert!(!handle.is_closed());
+        assert!(provider.connection_handle(&handle).is_err());
+        assert_eq!(
+            budget.outstanding.load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        assert_eq!(budget.released.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+    assert_eq!(
+        provider.open_resource_count(),
+        1,
+        "retain the actual resource and charge"
+    );
+    assert_eq!(
+        disconnects.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "a legacy disconnect retry is not proof that the socket closed"
+    );
+}
+
+#[tokio::test]
+async fn a_dropped_close_future_keeps_the_actual_charge_and_refuses_reuse() {
+    let paused = Arc::new(tokio::sync::Notify::new());
+    let fake = LegacyFake {
+        disconnect_paused: Some(paused.clone()),
+        ..LegacyFake::new()
+    };
+    let disconnects = fake.disconnect_calls.clone();
+    let provider = adapter(fake);
+    let budget = Arc::new(CountingBudget::default());
+    let handle = provider
+        .acquire_resource(&acquire_request(), &port(&budget))
+        .await
+        .unwrap();
+
+    let mut closing = Box::pin(provider.close_resource(&handle));
+    tokio::select! {
+        _ = &mut closing => panic!("the driver has not confirmed service closure"),
+        _ = paused.notified() => {}
+    }
+    assert!(provider.connection_handle(&handle).is_err());
+    drop(closing);
+    assert_eq!(
+        provider.close_resource(&handle).await.unwrap(),
+        CloseDisposition::CloseUnconfirmed
+    );
+    assert!(!handle.is_closed());
+    assert_eq!(provider.open_resource_count(), 1);
+    assert_eq!(
+        budget.outstanding.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(disconnects.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn physical_close_without_budget_release_cannot_be_confirmed() {
+    let fake = LegacyFake::new();
+    let disconnects = fake.disconnect_calls.clone();
+    let provider = adapter(fake);
+    let budget = Arc::new(CountingBudget {
+        refuse_release: true,
+        ..Default::default()
+    });
+    let handle = provider
+        .acquire_resource(&acquire_request(), &port(&budget))
+        .await
+        .unwrap();
+
+    assert!(provider.close_resource(&handle).await.is_err());
+    assert_eq!(
+        provider.close_resource(&handle).await.unwrap(),
+        CloseDisposition::CloseUnconfirmed
+    );
+    assert!(!handle.is_closed());
+    assert!(provider.connection_handle(&handle).is_err());
+    assert_eq!(provider.open_resource_count(), 1);
+    assert_eq!(
+        budget.outstanding.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(disconnects.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_never_held_resource_is_not_a_confirmed_close() {
+    let provider = adapter(LegacyFake::new());
+    let handle = ResourceHandle::issue("legacy-fake", "never-held", 7);
+    assert!(matches!(
+        provider.close_resource(&handle).await,
+        Err(ResourceError::InvalidResourceState { .. })
+    ));
+    assert!(!handle.is_closed());
 }
 
 #[tokio::test]

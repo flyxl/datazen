@@ -92,6 +92,7 @@ struct LiveResource {
     /// Retained from `acquire_resource` so `close_resource` can release the
     /// charge exactly once.
     budget: Arc<dyn BudgetPort>,
+    close_started: bool,
 }
 
 /// A [`ResourceProvider`] view over an existing, unmigrated [`DatabaseDriver`].
@@ -288,6 +289,7 @@ impl LegacyResourceAdapter {
         let resource_key = handle.resource_key().to_string();
         lock(&self.live)
             .get(&resource_key)
+            .filter(|live| !live.close_started)
             .map(|live| live.connection.clone())
             .ok_or_else(|| ResourceError::InvalidResourceState {
                 resource_key,
@@ -409,6 +411,7 @@ impl ResourceProvider for LegacyResourceAdapter {
                 connection,
                 permit,
                 budget: Arc::clone(budget),
+                close_started: false,
             },
         );
         Ok(handle)
@@ -618,147 +621,52 @@ impl ResourceProvider for LegacyResourceAdapter {
         Ok(ResetDisposition::Discard)
     }
 
-    /// Idempotent close. The resource is taken out of the map *before* the
-    /// driver is asked to disconnect, so a repeated close cannot release the
-    /// same budget twice. An unconfirmed close reports `CloseUnconfirmed` and
-    /// does **not** claim the budget was recovered
-    /// (`connection-management.md` §7.5).
-    ///
-    /// # Why this flow is not shared with the driver-owned providers
-    ///
-    /// Five sites implement "take, disconnect, release on success only":
-    /// this one, `postgres/src/resource/provider/contract.rs`,
-    /// `redis/src/resource/provider/contract.rs`, and
-    /// `sqlite/src/resource.rs` / `mysql/src/resource.rs`. Measured, they are
-    /// three contracts wearing one shape, and only `postgres` and `redis` are
-    /// the same one:
-    ///
-    /// - `postgres` / `redis`: `disconnect` errors become
-    ///   `Ok(CloseUnconfirmed)`, the budget stays charged, the handle is not
-    ///   marked closed, and `handle.is_closed()` lets a later call tell "already
-    ///   closed" (`Ok(Closed)`) from "never held"
-    ///   (`Err(InvalidResourceState)`).
-    ///
-    ///   That "not marked closed" half has **no test that can fail**, and the
-    ///   next person to touch it needs to know that *before* they try to write
-    ///   one:
-    ///
-    ///   1. The arm is not merely unreached today, it is **untestable as
-    ///      constructed** — there is no seam. `postgres` calls
-    ///      `driver.disconnect_impl(...)`, a `pub(crate)` *inherent* method
-    ///      (`connection.rs:444`), so it is not even a trait call that a test
-    ///      double could intercept; and both providers store the **concrete**
-    ///      driver (`Arc<PostgresDriver>` / `Arc<RedisDriver>`), so there is no
-    ///      `Arc<dyn DatabaseDriver>` substitution point either. Reaching this
-    ///      arm needs a production design change, not a test.
-    ///   2. So "mark closed only on a *confirmed* close" is unverified in both
-    ///      crates. Moving `handle.mark_closed()` onto the unconfirmed arm —
-    ///      the tempting one-line edit — fails **silently**: the handle would
-    ///      claim to be closed after a close that was not confirmed, the retry
-    ///      would answer `Ok(Closed)`, the budget would never be released, and
-    ///      the entire suite would stay green. Measured: that mutation turns
-    ///      `cargo test -p datazen-driver-postgres` EXIT=0 with 194 passed and
-    ///      0 failed.
-    ///   3. The trap is to read "it cannot fail right now" as "someone will make
-    ///      it failable and then test it". For `postgres` that is exactly
-    ///      backwards: its one genuinely fallible call is the `ROLLBACK` at
-    ///      `connection.rs:449`, whose error is discarded by `let _ =`. Adding a
-    ///      `?` there is a one-character change that turns the arm live in
-    ///      production and leaves it with **zero** test signal — a real budget
-    ///      leak, reported as clean. If a `?` is ever added, the test has to
-    ///      land in the same commit; adding the `?` alone is the failure mode
-    ///      this note exists to prevent.
-    ///
-    ///   The two drivers get there by different routes, which is why neither
-    ///   one's dead arm can be reasoned about from the other's: `postgres`
-    ///   throws away a real failure, `redis` never had one to throw away.
-    /// - This adapter: identical budget discipline, but it keeps **no** record of
-    ///   confirmed closes at all, so a missing key is always `Ok(Closed)` and the
-    ///   never-held case is simply not expressible.
-    /// - `sqlite` / `mysql`: `disconnect` errors become
-    ///   `Err(ResourceError::Driver(_))`, not `CloseUnconfirmed`, and a
-    ///   successful disconnect can still return `CloseUnconfirmed` when the
-    ///   caller left a transaction open — a third outcome the two above never
-    ///   produce.
-    ///
-    /// What would be left to share is roughly a dozen lines: one `check`, one
-    /// `remove`, and one `release_physical_connections` behind a match. Getting
-    /// them behind a generic in driver-api means passing the absent-key policy,
-    /// the disconnect-error mapping, the mark-closed step, the take step and
-    /// the disconnect itself as parameters — more surface than the code it
-    /// replaces, with the budget-release invariant (the part actually worth
-    /// sharing) still written out once per site. So the flow stays duplicated
-    /// and this comment carries the reasoning instead of a helper that hides
-    /// which contract each site chose.
-    ///
-    /// What *is* shared is the rule itself, and it is asserted in each
-    /// driver's own tests.
-    ///
-    /// `redis` already extracted its part as a private `take_for_close`
-    /// (`redis/src/resource/provider.rs`). That is not a counterexample,
-    /// but both obvious readings of it are wrong. It deduplicates nothing:
-    /// it has exactly one caller (`provider/contract.rs:339`), and it was
-    /// pulled out to give two invariants a name — remove from `live` before
-    /// touching the socket, and a `None` backed by `handle.is_closed()` means
-    /// idempotent, never a second release. The same code inline would be
-    /// equally correct and just less likely to be read as a rule.
-    ///
-    /// And it is not parameter-free: it takes `handle` and `operation` from
-    /// the caller, `operation` being the literal `"close_resource"` at the one
-    /// call site. What it has no parameters for is *policy* — the absent-key
-    /// behaviour is hardcoded in its body, so there is only one thing to
-    /// express. Cross-crate, policy joins those as parameters, which is what
-    /// makes such a helper mostly parameters.
-    ///
-    /// Revisit when a fourth site appears with exactly the `postgres`/`redis`
-    /// policy — that is, when one policy has a second place to serve. Not
-    /// merely when someone has extracted one somewhere.
+    /// Retain the actual handle and charge until disconnect and budget release
+    /// both succeed. Mark the row closing before awaiting either operation:
+    /// concurrent/repeated closes and new borrows must not treat it as live.
+    /// Unlike a migrated provider, the legacy disconnect API cannot verify a
+    /// previously interrupted or unconfirmed close; never retry it blindly.
     async fn close_resource(
         &self,
         handle: &ResourceHandle,
     ) -> Result<CloseDisposition, ResourceError> {
         handle.check(&self.driver_id, self.runtime_epoch)?;
-        let taken = {
-            let mut live = lock(&self.live);
-            live.remove(handle.resource_key())
-        };
-        let Some(live) = taken else {
-            // Already closed: idempotent, and no second budget release.
+        if handle.is_closed() {
             return Ok(CloseDisposition::Closed);
+        }
+        let (connection, budget, permit) = {
+            let mut live = lock(&self.live);
+            let resource = live.get_mut(handle.resource_key()).ok_or_else(|| {
+                ResourceError::InvalidResourceState {
+                    resource_key: handle.resource_key().into(),
+                    operation: "close_resource".into(),
+                    state: "resource is not held; closure is unconfirmed".into(),
+                }
+            })?;
+            if resource.close_started {
+                return Ok(CloseDisposition::CloseUnconfirmed);
+            }
+            resource.close_started = true;
+            (
+                resource.connection.clone(),
+                Arc::clone(&resource.budget),
+                resource.permit.clone(),
+            )
         };
 
-        if let Err(err) = self.driver.disconnect(live.connection).await {
+        if self.driver.disconnect(connection).await.is_err() {
             tracing::warn!(
                 driver = %self.driver_id,
-                resource_key = %handle.resource_key(),
-                error = %err,
-                "legacy adapter close unconfirmed; budget is not reported as recovered"
+                "legacy adapter close unconfirmed; resource and permit retained"
             );
             return Ok(CloseDisposition::CloseUnconfirmed);
         }
 
-        // Only now is the resource actually gone, so the charge is released —
-        // once, and only once.
-        live.budget
-            .release_physical_connections(&live.permit)
-            .await
-            .map_err(|err| {
-                tracing::error!(
-                    driver = %self.driver_id,
-                    resource_key = %handle.resource_key(),
-                    error = %err,
-                    "resource closed but its budget charge could not be released"
-                );
-                err
-            })?;
-        // Recorded only on a confirmed close, the way `postgres` and `redis`
-        // do. Without it `is_closed()` is permanently false here and
-        // `close_handle`'s idempotent-success branch is unreachable in
-        // production: the host is fail-closed on `Err` (the lease stays parked,
-        // un-pooled) and would stay parked over a close that already happened.
-        // The `CloseUnconfirmed` arm above deliberately leaves it false, so an
-        // unconfirmed close is never read as "already closed".
+        budget.release_physical_connections(&permit).await?;
+        // Publish confirmation before removing the retained row so concurrent
+        // callers see either an in-progress close or its confirmed receipt.
         handle.mark_closed();
+        lock(&self.live).remove(handle.resource_key());
         Ok(CloseDisposition::Closed)
     }
 
