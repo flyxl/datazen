@@ -422,6 +422,110 @@ class TableQuickLookJourneys:
         self.assertFalse(visible(committed, key="pending-changes-bar"))
         self.assertEqual(self._bulk_detail_rows(), [(1, "bulk", 0), (2, "", 0), (3, "bulk", 0)])
 
+    def _real_mixed_bulk_pending_setup(self):
+        self._bulk_detail_fixture("third")
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE customers SET score=id*10")
+
+        def rows():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT id,note,score FROM customers ORDER BY id").fetchall()
+
+        initial = [(1, "first", 10), (2, "", 20), (3, "third", 30)]
+        self.assertEqual(rows(), initial)
+        options = {"size": "1440x900", "theme": "light", "fps": 15, "timeout": 180}
+        base_steps = [
+            *OPEN,
+            tap(4.4, "cell-0-3"), key(4.75, "Enter"),
+            tap(5.0, "grid-editor"), key(5.25, "a", cmd=True),
+            {"t": 5.5, "type": "paste", "text": "99"}, key(6.0, "Enter"),
+            tap(6.6, "cell-0-0"), tap(7.1, "content-toolbar-detail-toggle"),
+            tap(7.7, "rownum-0"), {"t": 8.2, "hold": "cmd"},
+            tap(8.5, "rownum-2"), {"t": 8.9, "hold": ""},
+        ]
+        base = self.replay(base_steps, until=9.5, **options)
+        self.expect_rendered(base, key="pending-cells-count", text="1 cells changed")
+        self.expect_rendered(base, text="99", within="cell-0-3")
+        self.expect_rendered(base, key="detail-panel-editing-rows", text="Editing 2 rows")
+        self.expect_rendered(base, key="detail-owned-field-2-text", text="third")
+        offer = "detail-owned-field-2-edit"
+        self.expect_rendered(base, key=offer)
+        search = self._prefix_key(base, "detail-panel-search-input-")
+        self.assertEqual(rows(), initial)
+        return rows, initial, options, base_steps, offer, search
+
+    def test_real_table_detail_bulk_selection_controls_cancel_before_blur(self):
+        """Selecting a cell or all rows invalidates the old inline ticket before blur."""
+        rows, initial, options, base_steps, offer, search = self._real_mixed_bulk_pending_setup()
+        opened = [
+            *base_steps, tap(9.8, offer), key(10.25, "a", cmd=True),
+            {"t": 10.55, "type": "paste", "text": "cancel-this-bulk"},
+        ]
+        for target, all_rows in (("cell-1-1", False), ("table-data-select-all", True)):
+            with self.subTest(target=target):
+                changed = self.replay([*opened, tap(11.1, target)], until=11.8,
+                                      checkpoints=(10.9,), **options)
+                editing = json.loads((self.root / "tree.0.json").read_text(encoding="utf-8"))
+                inline_key = self._prefix_key(editing, "detail-panel-inline-2-")
+                self.assertEqual(self._one(editing, inline_key).get("text"), "cancel-this-bulk")
+                self.assertFalse(visible(changed, key=inline_key))
+                # Preserve the genuine older pending cell; never copy the rejected draft.
+                self.expect_rendered(changed, key="pending-cells-count", text="1 cells changed")
+                self.expect_rendered(changed, text="99", within="cell-0-3")
+                self.expect_rendered(changed, text="first", within="cell-0-2")
+                self.expect_rendered(changed, text="third", within="cell-2-2")
+                if all_rows:
+                    self.expect_rendered(changed, key="detail-panel-editing-rows", text="Editing 3 rows")
+                    self.assertTrue(visible(changed, text="3/3 selected", within="table-grid-selection-bar"))
+                    self.assertFalse(visible(changed, key=offer))
+                    self.assertEqual(self._focused(changed), ["table-data-select-all"])
+                else:
+                    self.assertFalse(visible(changed, key="detail-panel-editing-rows"))
+                    self.assertEqual(self._focused(changed), ["data-grid-scroll"])
+                self.assertEqual(rows(), initial)
+
+    def test_real_mixed_scalar_and_copied_text_batch_refuses_all_and_retains_drafts(self):
+        rows, initial, options, base_steps, offer, search = self._real_mixed_bulk_pending_setup()
+        staged_steps = [
+            *base_steps, tap(9.8, offer), key(10.25, "a", cmd=True),
+            {"t": 10.55, "type": "paste", "text": "mixed-bulk"}, tap(11.1, search),
+        ]
+        staged = self.replay(staged_steps, until=11.8, **options)
+        self.expect_rendered(staged, key="pending-cells-count", text="3 cells changed")
+        self.expect_rendered(staged, key="detail-owned-field-2-staged-text", text="mixed-bulk")
+        self.expect_rendered(staged, text="99", within="cell-0-3")
+        self.expect_rendered(staged, text="mixed-bulk", within="cell-0-2")
+        self.expect_rendered(staged, text="mixed-bulk", within="cell-2-2")
+        self.assertEqual(rows(), initial, "stage-only changes must not write")
+
+        preview_steps = [*staged_steps, tap(12.2, "pending-preview")]
+        preview = self.replay(preview_steps, until=13.9, **options)
+        self.expect_rendered(preview, key="pending-preview-error")
+        self.assertFalse(visible(preview, key="pending-plan-dialog"))
+        self.expect_rendered(preview, key="pending-cells-count", text="3 cells changed")
+        self.expect_rendered(preview, text="99", within="cell-0-3")
+        self.expect_rendered(preview, text="mixed-bulk", within="cell-0-2")
+        self.expect_rendered(preview, text="mixed-bulk", within="cell-2-2")
+        self.assertEqual(rows(), initial, "mixed preview rejects without writing any member")
+
+        rejected_steps = [*preview_steps, tap(14.3, "pending-commit")]
+        rejected = self.replay(rejected_steps, until=16.6, **options)
+        self.expect_rendered(rejected, key="table-status-error")
+        self.expect_rendered(rejected, key="pending-cells-count", text="3 cells changed")
+        self.expect_rendered(rejected, text="99", within="cell-0-3")
+        self.expect_rendered(rejected, text="mixed-bulk", within="cell-0-2")
+        self.expect_rendered(rejected, text="mixed-bulk", within="cell-2-2")
+        self.assertEqual(rows(), initial, "mixed explicit Commit refuses the whole group atomically")
+
+        rolled = self.replay([*rejected_steps, tap(17.0, "pending-rollback")], until=18.1, **options)
+        self.assertFalse(visible(rolled, key="pending-changes-bar"))
+        self.assertFalse(visible(rolled, key="table-status-error"))
+        self.expect_rendered(rolled, text="10", within="cell-0-3")
+        self.expect_rendered(rolled, text="first", within="cell-0-2")
+        self.expect_rendered(rolled, text="third", within="cell-2-2")
+        self.assertEqual(rows(), initial)
+
     def test_real_table_detail_bulk_clear_and_ambiguous_selection(self):
         """An empty string and SQL NULL stay distinct; no implicit all-row edit."""
         self._bulk_detail_fixture(None)
