@@ -11,10 +11,8 @@
 //! The picker itself is stateless: the host owns the columns and the
 //! selection in its `S` (React's `columns` / `selected` props and the
 //! four callbacks become function pointers into `S`, the same shape as
-//! `QueryArtifactExport`). The production consumers are the two export
-//! dialogs (not yet wired); until then the component tests are the only
-//! callers, so reusable API items carry per-item `#[allow(dead_code)]`
-//! (not a module-wide blanket).
+//! `QueryArtifactExport`). Production consumers are the actual navigator
+//! and DataTable export dialogs.
 //!
 //! ## Keys (prefix defaults to `export-column-picker`)
 //!

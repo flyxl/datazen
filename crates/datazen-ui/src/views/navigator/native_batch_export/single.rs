@@ -14,7 +14,7 @@ use rune::{El, FileDialogOptions, FileDialogResult, Tx};
 
 use crate::{
     components::connection::batch_export_dialog::DataExportCapability,
-    components::export::export_column_picker::{ExportColumnPicker, ExportColumnPickerColumn},
+    components::export::export_column_picker::ExportColumnPicker,
     i18n::t,
     views::export_dialog::{
         self as dialog, ExportAction, ExportColumn, ExportResult, ExportScope, ExportVm,
@@ -350,20 +350,8 @@ fn footer_action(state: &mut AppState, action: ExportAction, tx: &mut Tx) {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let form = &state.navigator_single_export.form;
-    let columns = form
-        .columns
-        .iter()
-        .map(|column| {
-            let choice = ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
-            if column.is_primary_key {
-                choice.primary_key()
-            } else {
-                choice
-            }
-        })
-        .collect();
     let picker = ExportColumnPicker::new(
-        columns,
+        form.picker_columns(),
         |state: &AppState, name| {
             state
                 .navigator_single_export
@@ -383,7 +371,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         form,
         Some(Rc::new(form_action)),
         Some(Rc::new(footer_action)),
-        Some(picker),
+        picker,
         dark,
         layer,
     );

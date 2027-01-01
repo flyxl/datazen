@@ -10,6 +10,7 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
+use datazen_ui::components::export::ExportColumnPicker;
 use datazen_ui::views::export_dialog::{
     build, ExportAction, ExportColumn, ExportScope, ExportVm,
 };
@@ -52,7 +53,17 @@ impl AuditScene {
 fn view(s: &AuditScene, _cx: &mut Cx<AuditScene>) -> El {
     let mut layer = Vec::new();
     let actions: Rc<dyn Fn(&mut AuditScene, ExportAction)> = Rc::new(|_s, _a| {});
-    build::<AuditScene>(&s.vm, Some(actions), s.dark, &mut layer);
+    let picker = ExportColumnPicker::new(
+        s.vm.picker_columns(),
+        |state: &AuditScene, name| state.vm.selected_cols.iter().any(|column| column == name),
+        |state: &mut AuditScene, name| state.vm.toggle_column(&name),
+        |state| state.vm.select_all(),
+        |state| state.vm.clear_all(),
+        |state| state.vm.reset_default(),
+    )
+    .key(format!("{ROOT}-columns"))
+    .build(s, s.dark);
+    build::<AuditScene>(&s.vm, Some(actions), picker, s.dark, &mut layer);
     col().w_full().h_full().children(layer)
 }
 

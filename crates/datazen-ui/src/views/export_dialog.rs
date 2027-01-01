@@ -8,21 +8,16 @@
 //! [`ExportAction`]s; the host executes the export and feeds [`ExportResult`]s
 //! back. No fake IPC, no threads.
 //!
-//! ## Reuse / stand-ins (removal stages)
-//!
-//! `DataFormat` and `DataExportCapability` are reused from
-//! `components::connection::batch_export_dialog`. `ExportColumnPicker` and the
-//! provided-data fetcher / Rust exporter have no Rune port: the picker is
-//! rendered locally with `ui::toggle::Checkbox` and the host owns the export
-//! execution. Remove those stand-ins when their ports land.
+//! The actual navigator export and DataTable export both mount the shared
+//! `ExportColumnPicker`. The caller owns its selected-column state and
+//! supplies the real picker; the host executes the export and returns results.
 //!
 //! ## Keys
 //!
-//! T223's pinned slot keys: `content-view-export-dialog` with `-body`,
-//! `-context`, `-confirm`, `-cancel`, `-close`. Added: `-format`, `-scope`,
-//! `-format-disabled-reason-<i>`, `-columns`, `-column-<name>`, `-select-all`,
-//! `-clear-all`, `-reset-default`, `-summary`, `-error`, `-success`, `-aborted`,
-//! `-cancel-export`.
+//! Actual dialog keys: `content-view-export-dialog` with `-body`,
+//! `-format`, `-scope`, `-format-disabled-reason-<i>`, `-summary`, `-error`,
+//! `-success`, `-aborted`, `-confirm`, `-cancel`, `-close`, and
+//! `-cancel-export`. The shared picker's prefix is `<root>-columns`.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;
@@ -31,11 +26,10 @@ use crate::components::connection::batch_export_dialog::{DataExportCapability, D
 use crate::components::data_table::data_export_dialog_options::{
     format_availability, ARRAY_EXPORT_FORMATS,
 };
-use crate::ui::bind_action as emit_action;
+use crate::components::export::export_column_picker::ExportColumnPickerColumn;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::select::Select;
-use crate::ui::toggle::Checkbox;
 
 pub(crate) const ROOT: &str = "content-view-export-dialog";
 
@@ -228,6 +222,21 @@ impl ExportVm {
             || (!self.columns.is_empty() && self.selected_cols.is_empty())
     }
 
+    /// Shared picker descriptors in the table's original column order.
+    pub fn picker_columns(&self) -> Vec<ExportColumnPickerColumn> {
+        self.columns
+            .iter()
+            .map(|column| {
+                let choice = ExportColumnPickerColumn::new(&column.name).with_type(&column.data_type);
+                if column.is_primary_key {
+                    choice.primary_key()
+                } else {
+                    choice
+                }
+            })
+            .collect()
+    }
+
     pub fn toggle_column(&mut self, name: &str) {
         if let Some(index) = self.selected_cols.iter().position(|item| item == name) {
             self.selected_cols.remove(index);
@@ -335,20 +344,21 @@ fn emit<S: 'static>(
 pub fn build<S: 'static>(
     vm: &ExportVm,
     on_action: Option<ActionFn<S>>,
+    column_picker: El,
     dark: bool,
     layer: &mut Vec<El>,
 ) {
     let on_footer = on_action.clone().map(|on_action| {
         Rc::new(move |state: &mut S, action, _: &mut Tx| on_action(state, action)) as ActionTx<S>
     });
-    build_tx(vm, on_action, on_footer, None, dark, layer);
+    build_tx(vm, on_action, on_footer, column_picker, dark, layer);
 }
 
 pub(crate) fn build_tx<S: 'static>(
     vm: &ExportVm,
     on_action: Option<ActionFn<S>>,
     on_footer: Option<ActionTx<S>>,
-    column_picker: Option<El>,
+    column_picker: El,
     dark: bool,
     layer: &mut Vec<El>,
 ) {
@@ -455,7 +465,7 @@ pub(crate) fn build_tx<S: 'static>(
 fn build_body<S: 'static>(
     vm: &ExportVm,
     on_action: &Option<ActionFn<S>>,
-    column_picker: Option<El>,
+    column_picker: El,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -581,7 +591,7 @@ fn build_body<S: 'static>(
     };
 
     // Column picker.
-    body = body.child(column_picker.unwrap_or_else(|| build_column_picker(vm, on_action, dark)));
+    body = body.child(column_picker);
 
     // Summary.
     let counts = if vm.navigator && vm.total_rows.is_none() {
@@ -615,62 +625,4 @@ fn build_body<S: 'static>(
             body.child(CopyableError::new(format!("{ROOT}-error"), vm.error.clone()).build::<S>(k));
     }
     body
-}
-
-fn build_column_picker<S: 'static>(
-    vm: &ExportVm,
-    on_action: &Option<ActionFn<S>>,
-    dark: bool,
-) -> El {
-    let mut picker = layout::flexible_stack(format!("{ROOT}-columns"), 4.0);
-    let selected_all = !vm.columns.is_empty() && vm.selected_cols.len() == vm.columns.len();
-    let action = if selected_all {
-        "common.deselectAll"
-    } else {
-        "common.selectAll"
-    };
-    picker = picker.child(
-        layout::full_row(format!("{ROOT}-columns-actions"))
-            .gap(8.0)
-            .child(text(t("export.selectColumns")).wrap())
-            .child(
-                text(t(action))
-                    .key(format!(
-                        "{ROOT}-{}",
-                        if selected_all {
-                            "clear-all"
-                        } else {
-                            "select-all"
-                        }
-                    ))
-                    .role("button")
-                    .focusable(true)
-                    .on_press(emit_action(
-                        on_action,
-                        if selected_all {
-                            ExportAction::ClearAll
-                        } else {
-                            ExportAction::SelectAll
-                        },
-                    )),
-            ),
-    );
-    for column in &vm.columns {
-        let checked = vm.selected_cols.contains(&column.name);
-        let mut checkbox = Checkbox::new(format!("{ROOT}-column-{}", column.name), checked)
-            .label(column.name.clone());
-        if let Some(callback) = on_action.clone() {
-            let name = column.name.clone();
-            checkbox = checkbox
-                .on_toggle(move |s: &mut S| callback(s, ExportAction::ToggleColumn(name.clone())));
-        }
-        picker = picker.child(checkbox.build(&kit(dark)));
-    }
-    picker.child(
-        text(t("export.resetColumns"))
-            .key(format!("{ROOT}-reset-default"))
-            .role("button")
-            .focusable(true)
-            .on_press(emit_action(on_action, ExportAction::ResetDefault)),
-    )
 }

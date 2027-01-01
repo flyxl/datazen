@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
+use datazen_ui::components::export::ExportColumnPicker;
 use datazen_ui::i18n::t;
 use datazen_ui::views::export_dialog::{
     build, ExportAction, ExportColumn, ExportResult, ExportScope, ExportStatus, ExportVm,
@@ -59,7 +60,29 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             }
             let _ = &actions;
         });
-    build::<Scene>(&s.vm, Some(callback), s.dark, &mut layer);
+    let picker = ExportColumnPicker::new(
+        s.vm.picker_columns(),
+        |state: &Scene, name| state.vm.selected_cols.iter().any(|column| column == name),
+        |state: &mut Scene, name| {
+            state.vm.toggle_column(&name);
+            state.actions.borrow_mut().push(ExportAction::ToggleColumn(name));
+        },
+        |state| {
+            state.vm.select_all();
+            state.actions.borrow_mut().push(ExportAction::SelectAll);
+        },
+        |state| {
+            state.vm.clear_all();
+            state.actions.borrow_mut().push(ExportAction::ClearAll);
+        },
+        |state| {
+            state.vm.reset_default();
+            state.actions.borrow_mut().push(ExportAction::ResetDefault);
+        },
+    )
+    .key(format!("{ROOT}-columns"))
+    .build(s, s.dark);
+    build::<Scene>(&s.vm, Some(callback), picker, s.dark, &mut layer);
     col().w_full().h_full().children(layer)
 }
 
@@ -296,7 +319,9 @@ fn form_pins_keys_and_buttons_emit_actions() {
         &format!("{ROOT}-format-trigger"),
         &format!("{ROOT}-scope-trigger"),
         &format!("{ROOT}-columns"),
-        &format!("{ROOT}-column-id"),
+        &format!("{ROOT}-columns-column-id-checkbox"),
+        &format!("{ROOT}-columns-column-id-pk"),
+        &format!("{ROOT}-columns-column-id-type"),
         &format!("{ROOT}-summary"),
         &format!("{ROOT}-confirm"),
         &format!("{ROOT}-cancel"),
@@ -310,7 +335,38 @@ fn form_pins_keys_and_buttons_emit_actions() {
     assert_eq!(actions, vec![ExportAction::Export, ExportAction::Close]);
 }
 
-// --- 4. slot composition + geometry -----------------------------------------
+#[test]
+fn real_shared_picker_keeps_selected_keys_and_column_order() {
+    let mut vm = base_vm();
+    vm.navigator = true;
+    vm.is_desktop = true;
+    vm.scope = ExportScope::EntireTable;
+    vm.columns.push(column("email", false));
+    let mut rt = runtime(scene(vm, true), DESIGN);
+
+    click(&mut rt, &format!("{ROOT}-columns-clear-all"));
+    assert!(rt.state.vm.selected_cols.is_empty());
+    assert!(rt.state.vm.export_disabled());
+    click(&mut rt, &format!("{ROOT}-columns-column-email-checkbox"));
+    assert_eq!(rt.state.vm.selected_cols, ["email"]);
+    let update = rt.state.vm.format_options().into_iter()
+        .find(|option| option.format == DataFormat::SqlUpdate).unwrap();
+    assert_eq!(update.reason_key, Some("export.formatDisabledNoKey"));
+
+    click(&mut rt, &format!("{ROOT}-columns-column-id-name"));
+    assert!(rt.state.vm.selected_cols.iter().any(|column| column == "id"));
+    let update = rt.state.vm.format_options().into_iter()
+        .find(|option| option.format == DataFormat::SqlUpdate).unwrap();
+    assert!(!update.disabled);
+    click(&mut rt, &format!("{ROOT}-columns-reset-default"));
+    assert_eq!(rt.state.vm.selected_cols, ["id", "email"]);
+    assert_eq!(rt.state.actions.borrow().as_slice(), &[
+        ExportAction::ClearAll, ExportAction::ToggleColumn("email".into()),
+        ExportAction::ToggleColumn("id".into()), ExportAction::ResetDefault,
+    ]);
+}
+
+// --- 4. real form composition + geometry -------------------------------------
 
 #[test]
 fn real_export_dialog_requests_work_without_faking_a_completion() {
