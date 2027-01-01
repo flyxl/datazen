@@ -18,8 +18,14 @@ fn invalid() -> ApiError {
 }
 
 pub fn validate_direct_network_draft(draft: &ProfileDraft) -> Result<(), ApiError> {
-    if draft.name.trim().is_empty()
-        || draft.driver_id.trim().is_empty()
+    if draft.name.trim().is_empty() {
+        return Err(invalid());
+    }
+    validate_direct_network_endpoint(draft)
+}
+
+fn validate_direct_network_endpoint(draft: &ProfileDraft) -> Result<(), ApiError> {
+    if draft.driver_id.trim().is_empty()
         || draft.initial_namespace.catalog.is_some()
         || !draft.initial_namespace.path.is_empty()
         || draft
@@ -77,6 +83,25 @@ pub fn direct_network_config(
     id: String,
 ) -> Result<ConnectionConfig, ApiError> {
     validate_direct_network_draft(draft)?;
+    network_config_fields(draft, id)
+}
+
+/// Same direct-network input contract as a saved profile, except that testing
+/// does not require a display name or persist a profile. The supplied id is
+/// the unique identity of this temporary configuration, not a catalog id.
+pub fn direct_network_probe_config(
+    draft: &ProfileDraft,
+    transient_id: String,
+) -> Result<ConnectionConfig, ApiError> {
+    validate_direct_network_endpoint(draft)?;
+    let mut config = network_config_fields(draft, transient_id)?;
+    config.connection_timeout = 4;
+    config.max_pool_size = 1;
+    config.read_only = true;
+    Ok(config)
+}
+
+fn network_config_fields(draft: &ProfileDraft, id: String) -> Result<ConnectionConfig, ApiError> {
     // Decode the open HTTP options at the boundary into the same existing
     // driver configuration (including its existing defaults). The executable
     // config is not a second wire/store DTO.

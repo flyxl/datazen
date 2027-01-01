@@ -64,6 +64,7 @@ use datazen_driver_api::session as ds;
 use datazen_driver_api::{DatabaseDriver, DriverCategory, QueryExecutionId};
 
 mod lifecycle;
+mod probe;
 use lifecycle::{read_rows, write_rows, CloseObligation};
 
 /// 执行结果发布钩子（与桌面 `ResultPublisher` 同形状）：块/语句元数据经它
