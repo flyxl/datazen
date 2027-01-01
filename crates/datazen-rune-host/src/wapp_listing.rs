@@ -93,8 +93,11 @@ pub(crate) fn read_native_theme_pack(
 }
 
 #[cfg(unix)]
+mod summary;
+
+#[cfg(unix)]
 mod unix {
-    use super::WappSummary;
+    use super::{summary::from_core, WappSummary};
     use datazen::workspace_apps::{
         is_valid_wapp_id,
         manager::{LoadedWapp, ENABLED_MARKER_FILE},
@@ -156,11 +159,7 @@ mod unix {
     pub(super) fn read_list(data_dir: &Path) -> Result<Vec<WappSummary>, ()> {
         read_loaded(data_dir)?
             .into_iter()
-            .map(|wapp| {
-                let projection = OriginalSummary::from(&wapp);
-                let json = serde_json::to_value(projection).map_err(|_| ())?;
-                serde_json::from_value::<WappSummary>(json).map_err(|_| ())
-            })
+            .map(|wapp| from_core(OriginalSummary::from(&wapp)))
             .collect()
     }
 
