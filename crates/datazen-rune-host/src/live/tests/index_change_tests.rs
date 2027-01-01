@@ -1,3 +1,4 @@
+use datazen_ui_api::ports::{PreferencesPort, SchemaPort};
 use super::*;
 
 fn target(adapter: &LiveAdapter) -> datazen_ui_api::NativeStructureTarget {

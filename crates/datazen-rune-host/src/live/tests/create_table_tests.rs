@@ -1,3 +1,4 @@
+use datazen_ui_api::ports::{QueryPort, SchemaPort};
 use super::*;
 use datazen_ui_api::native_create_table::{Column, Index, Request};
 

@@ -1,3 +1,4 @@
+use datazen_ui_api::ports::QueryPort;
 use super::*;
 use datazen_ui_api::native_query_tool_metadata::{
     QualifiedRelation, ReadData, ReadError, ReadKind, ReadRequest, RelationKind,
