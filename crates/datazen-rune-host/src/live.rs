@@ -34,16 +34,16 @@ use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, T
 use datazen::workflow::application::registry::WorkflowRegistry;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility};
 use datazen_driver_api::filters::{FilterCondition, SortCondition};
-use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableType, Value as Cell};
+use datazen_driver_api::{ConnectionHandle, DatabaseDriver, Value as Cell};
 use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_kv::{KvProbeError, KvRead, KvReply};
 use datazen_ui_api::ports::{ConnectionPort, PreferencesPort, TunnelPort};
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
-    ConnectionProbeError, ConnectionProfile, DashboardWidget, DatabaseNode, DesktopAdapter,
+    ConnectionProbeError, ConnectionProfile, DashboardWidget, DesktopAdapter,
     KeymapAction, KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
     NativeQueryScriptPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
-    QueryExecutionStats, SchemaNode, Snippet, TablePage, TableStructure, ValueSearchHit, Workflow,
+    QueryExecutionStats, Snippet, TablePage, TableStructure, ValueSearchHit, Workflow,
     WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
 };
 use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
@@ -119,6 +119,7 @@ mod job_admission;
 mod navigator_objects;
 mod navigator_values;
 mod sql_admission;
+mod sql_catalog;
 mod sql_jobs;
 mod table_filters;
 mod table_schema_receipt;
@@ -3531,75 +3532,17 @@ async fn open_connection_config(
             error.to_string()
         }
     };
-    let databases = match driver.get_databases(&handle).await {
-        Ok(databases) => databases,
+    let sql_catalog::Snapshot {
+        catalog,
+        databases,
+        table_targets,
+    } = match sql_catalog::read(driver.as_ref(), &handle).await {
+        Ok(snapshot) => snapshot,
         Err(error) => {
             let _ = driver.disconnect(handle).await;
             return Err(catalog_error(error));
         }
     };
-
-    let mut nodes = Vec::new();
-    let mut table_targets = LiveTableTargets::default();
-    for database in &databases {
-        let tables = match driver.get_tables(&handle, database, None).await {
-            Ok(tables) => tables,
-            Err(error) => {
-                let _ = driver.disconnect(handle).await;
-                return Err(catalog_error(error));
-            }
-        };
-        for table in &tables {
-            table_targets.remember(database, table);
-        }
-        let mut schemas: Vec<String> = driver
-            .get_schemas(&handle, database)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| {
-                let mut names: Vec<String> = tables
-                    .iter()
-                    .filter_map(|table| table.schema.clone())
-                    .collect();
-                names.sort();
-                names.dedup();
-                names
-            });
-        if schemas.is_empty() {
-            schemas.push(database.clone());
-        }
-        let single = schemas.len() == 1;
-        let schema_nodes = schemas
-            .into_iter()
-            .map(|schema| {
-                let mut node = SchemaNode {
-                    name: schema,
-                    tables: Vec::new(),
-                    views: Vec::new(),
-                };
-                for table in tables.iter().filter(|table| {
-                    !table.name.is_empty()
-                        && table
-                            .schema
-                            .as_ref()
-                            .map_or(single, |name| *name == node.name)
-                }) {
-                    let names = match table.table_type {
-                        TableType::View | TableType::MaterializedView => &mut node.views,
-                        TableType::Table | TableType::SystemTable => &mut node.tables,
-                    };
-                    names.push(table.name.clone());
-                    table_targets.remember_export_relation(database, &node.name, table);
-                }
-                node
-            })
-            .collect();
-        nodes.push(DatabaseNode {
-            name: database.clone(),
-            schemas: schema_nodes,
-        });
-    }
 
     // A new session invalidates the old one's cached schemas.
     schemas.lock().expect("the schema lock").clear();
@@ -3709,7 +3652,7 @@ async fn open_connection_config(
             },
         )
         .await?;
-    Ok(Catalog { databases: nodes })
+    Ok(catalog)
 }
 
 #[cfg(unix)]
