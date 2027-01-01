@@ -148,9 +148,20 @@ pub struct Preview {
     pub apply_unavailable: Option<String>,
 }
 
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DataSyncExecutionOutcome {
+        NotStarted => "not_started",
+        Committed => "committed",
+        PartiallyApplied => "partially_applied",
+        RolledBack => "rolled_back",
+        Unknown => "unknown",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyResult {
-    pub outcome: crate::DataSyncExecutionOutcome,
+    pub outcome: DataSyncExecutionOutcome,
     pub message: Option<String>,
     pub inserted: u64,
     pub updated: u64,

@@ -37,3 +37,28 @@ fn real_review_row_retains_original_root_type_and_full_nullable_payload() {
     let operation: Operation = review.change.operation;
     assert_eq!(operation, Operation::Update);
 }
+
+#[test]
+fn real_apply_outcome_preserves_all_existing_root_spellings_and_receipts() {
+    use DataSyncExecutionOutcome as Outcome;
+    for (outcome, spelling) in [
+        (Outcome::NotStarted, "not_started"),
+        (Outcome::Committed, "committed"),
+        (Outcome::PartiallyApplied, "partially_applied"),
+        (Outcome::RolledBack, "rolled_back"),
+        (Outcome::Unknown, "unknown"),
+    ] {
+        let root: crate::DataSyncExecutionOutcome = outcome;
+        assert_eq!(root.as_str(), spelling);
+        let receipt = ApplyResult {
+            outcome: root,
+            message: None,
+            inserted: 0,
+            updated: 0,
+            deleted: 0,
+            job: None,
+            remaining: None,
+        };
+        assert_eq!(receipt.outcome, outcome);
+    }
+}

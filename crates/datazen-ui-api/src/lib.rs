@@ -126,7 +126,6 @@ mod context_items;
 mod dangerous_sql;
 pub mod dashboard_types;
 mod data_sync_bars;
-mod data_sync_run_state;
 mod data_table_bits;
 mod database_types;
 mod dismiss_prefs;
@@ -306,7 +305,7 @@ pub use connection_views::{
     NodeContextMenuPayload, ObjectKind, TableContextInput, TableSqlActionKind,
 };
 pub use context_items::{split_context_items, ContextItem, ContextKind, SplitContextItems};
-pub use native_data_sync::{DataSyncOperation, DataSyncRowChange, PAGE_SIZE};
+pub use native_data_sync::{DataSyncExecutionOutcome, DataSyncOperation, DataSyncRowChange, PAGE_SIZE};
 pub use epoch_time::iso_from_epoch_ms;
 pub use mcp_types::{
     mcp_qualified_name, McpHttpResponse, WebMcpConnectedServer, WebMcpServerConfig, WebMcpToolInfo,
@@ -342,10 +341,6 @@ pub use data_sync_bars::{
     KEY_SELECTED_ROWS, KEY_TARGET_READ_ONLY, PATH_DIRECT_KEY, PATH_IR_KEY, PATH_TEST_ID,
     READ_ONLY_CLASS, START_DISABLED_TEST_ID, START_TEST_ID, SUPPORTED_CLASS, UNSUPPORTED_CLASS,
     USE_TRANSFER_HINT_KEY,
-};
-pub use data_sync_run_state::{
-    DataSyncConflict, DataSyncExecutionOutcome, DataSyncExecutionResult, DataSyncRunState,
-    SetAction, DATA_SYNC_RUN_STATE_GAP, DATA_SYNC_RUN_STATE_SURFACE,
 };
 // The T188 filter vocabulary: the aggregate (`types/index`) re-exports
 // everything `types/filters.ts` declares, so the crate root carries the
