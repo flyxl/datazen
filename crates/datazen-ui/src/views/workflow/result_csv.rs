@@ -250,6 +250,7 @@ impl AppState {
 }
 
 #[cfg(test)]
+#[path = "result_csv/tests.rs"]
 mod tests;
 
 #[cfg(test)]
