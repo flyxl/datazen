@@ -334,14 +334,14 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
     };
     content.child(match detail {
         Ok(NativeDashboardQueryRunDetail::Table(table)) => {
-            super::native_selected::query_history_table(table, k)
+            super::retained_table::query_history_table(table, k)
         }
         Ok(NativeDashboardQueryRunDetail::Chartable {
             table,
             current_config,
             preferred_display,
         }) => match super::query_result_chart::history_chart_model(table, current_config) {
-            None => super::native_selected::query_history_table(table, k),
+            None => super::retained_table::query_history_table(table, k),
             Some(model) => {
                 let show_chart = open
                     .chart_preference
@@ -360,7 +360,7 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                             &model, dark, None,
                         ))
                 } else {
-                    super::native_selected::query_history_table(table, k)
+                    super::retained_table::query_history_table(table, k)
                 };
                 col()
                     .w_full()

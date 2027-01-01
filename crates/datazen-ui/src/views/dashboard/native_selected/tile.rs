@@ -1,5 +1,6 @@
 //! A tile reads only the saved artifact owned by its source. Opening the
 //! dashboard must not request a refresh or execute an attached workflow.
+use super::super::retained_table::{captured_table, query_view_table};
 use super::*;
 use crate::ui::button::KeyedButton;
 use crate::views::{dashboard, dashboards_workflows};

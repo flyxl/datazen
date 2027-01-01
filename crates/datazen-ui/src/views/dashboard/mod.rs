@@ -35,5 +35,6 @@ pub(super) mod native_widget_edit;
 mod native_workflow_widget;
 mod query_refresh;
 pub(crate) mod query_result_chart;
+mod retained_table;
 
 pub(super) mod native_rename;

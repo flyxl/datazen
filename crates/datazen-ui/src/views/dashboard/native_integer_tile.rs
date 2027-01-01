@@ -374,7 +374,7 @@ pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Ki
                 return body.child(if is_chart(w) {
                     chart(data, config.as_ref(), dark)
                 } else {
-                    super::native_selected::integer_table(data, k)
+                    super::retained_table::integer_table(data, k)
                 });
             }
         }
@@ -458,7 +458,7 @@ pub(super) fn overlay(
             if is_chart(w) && mode == TileViewMode::Chart {
                 chart(data, config.as_ref(), dark)
             } else {
-                super::native_selected::integer_table(data, k)
+                super::retained_table::integer_table(data, k)
             }
         };
         drawer = drawer.typed_table(&render);
