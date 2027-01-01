@@ -1467,6 +1467,67 @@ class SqlSelectionJourneys:
         self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_native_large_real_sqlite_catalog_and_columns_rank_exactly_eight(self):
+        """Real 200-table/200-column completion: quoted-first rank, no SQL execution."""
+        original = self.sql_fixture_before()
+        # Reverse physical creation order ensures the catalog's arrival order
+        # cannot determine the top eight labels under either quote policy.
+        with closing(sqlite3.connect(self.db)) as db:
+            for i in reversed(range(200)):
+                db.execute(f'CREATE TABLE "rank_{i:03}" (id INTEGER)')
+            columns = ", ".join(f'"col_{i:03}" INTEGER' for i in reversed(range(200)))
+            db.execute(f'CREATE TABLE "wide_payload" ({columns})')
+            db.commit()
+            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE name LIKE 'rank_%'").fetchone(), (200,))
+            self.assertEqual(len(db.execute("PRAGMA table_info(wide_payload)").fetchall()), 200)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({"ui": {"language": "en", "themeMode": "light"},
+                                       "editorCompletionQuotePolicy": "both"}), encoding="utf-8")
+        settings_before = settings.read_bytes(), settings.stat().st_mtime_ns
+        db_before = self.db.read_bytes()
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(6, "home-quick-new-query"),
+                 tap(7, "sql-editor-scroll"), key(7.25, "a", cmd=True)]
+        ctrl_space = {"type": "key", "name": " ", "code": "Space", "base": " ", "ctrl": True}
+        table_sql = "SELECT * FROM rank_"
+        col_prefix = "SELECT w.col_"
+        column_sql = col_prefix + " FROM wide_payload w"
+        cases = (
+            ("tables", table_sql, [*route, {"t": 7.5, "type": "paste", "text": table_sql},
+                                  {"t": 8.7, **ctrl_space}],
+             [f'"main"."rank_{i:03}"' for i in range(8)],
+             'SELECT * FROM "main"."rank_000"'),
+            ("columns", column_sql, [*route, {"t": 7.5, "type": "paste", "text": column_sql},
+                                    key(8.0, "Home"),
+                                    *(key(8.1 + i * .03, "Right") for i in range(len(col_prefix))),
+                                    {"t": 8.7, **ctrl_space}],
+             [f'"col_{i:03}"' for i in range(8)],
+             'SELECT w."col_000" FROM wide_payload w'),
+        )
+        for name, draft, offered_steps, expected, accepted in cases:
+            final = self.replay([*offered_steps, key(10.9, "Tab")], until=12.0,
+                                size="1440x900", theme="light", timeout=120, checkpoints=(10.5,))
+            offered = json.loads((self.root / "tree.0.json").read_bytes())
+            if self.artifacts:
+                (self.artifacts / f"large-completion-{name}-offered.tree.json").write_bytes(
+                    (self.root / "tree.0.json").read_bytes())
+            expect_sql_document(self, offered, draft)
+            for i, label in enumerate(expected):
+                self.expect_rendered(offered, text=label, within=f"sql-completion-item-{i}")
+            self.assertFalse(visible(offered, key="sql-completion-item-8"))
+            self.assertTrue(visible(offered, key="sql-completion"))
+            expect_sql_document(self, final, accepted)
+            self.assertFalse(visible(final, key="sql-completion"))
+            self.assertFalse(visible(final, key="result-workspace"))
+            self.assertFalse((self.root / "query-history.json").exists())
+            self.assertEqual(self.db.read_bytes(), db_before)
+            self.assertEqual((settings.read_bytes(), settings.stat().st_mtime_ns), settings_before)
+            self.assertEqual(self.sql_customer_rows(), original)
+            for suffix in ("-wal", "-shm", "-journal"):
+                self.assertFalse(self.db.with_name(self.db.name+suffix).exists())
+
     def test_native_sqlite_running_query_exposes_then_retires_sql_cancel(self):
         """SE-STMT-040/041: a real long SQLite run shows and then drops stop state."""
         original = self.sql_fixture_before()
