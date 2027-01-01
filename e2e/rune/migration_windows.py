@@ -207,12 +207,6 @@ class MigrationWindowJourneys:
 
         initial = [[(1, "existing scoped target")], [(2, "existing control target")]]
         self.assertEqual(stored(), initial)
-        before_execute = {}
-
-        def observe_review():
-            before_execute["rows"] = stored()
-            before_execute["source_unchanged"] = self.db.read_bytes() == source_before
-
         actions = [
             *open_tool_steps(.5, .9, "data-transfer"),
             tap(1.8, "data-transfer-source-connection-field-trigger"), tap(2.1, "option1"),
@@ -233,17 +227,18 @@ class MigrationWindowJourneys:
             tap(24.0, "data-transfer-mapping-table-item-a_records"),
             {"t": 27.0, "type": "wheel", "key": "migration-wizard-scroll", "dy": -500},
             tap(28.5, "data-transfer-next"),
-            {"t": 34.0, "type": "mark", "name": "recordset-review", "key": "data-transfer-execute"},
-            tap(35.0, "data-transfer-execute"),
         ]
-        finished = self.replay(
-            actions, until=41.0, timeout=240, size="1440x900", fps=15,
-            desktop=desktop_backdrop(self.root), window="data-transfer-singleton",
-            checkpoints=(12.2, 18.1, 23.4, 28.1, 33.2, 40.2), theme=THEME,
-            marker_callbacks={"recordset-review": observe_review},
+        # The virtual desktop replay does not emit the single-window stock
+        # stdout marks. Stop at a real rendered review and independently
+        # inspect both databases before a second identical journey applies.
+        backdrop = desktop_backdrop(self.root)
+        reviewed = self.replay(
+            actions, until=34.0, timeout=240, size="1440x900", fps=15,
+            desktop=backdrop, window="data-transfer-singleton",
+            checkpoints=(12.2, 18.1, 23.4, 28.1), theme=THEME,
         )
-        mapping, edited, control, restored, reviewed, result = [
-            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(6)
+        mapping, edited, control, restored = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(4)
         ]
         self.expect_rendered(mapping, key="data-transfer-source-scope-a_records")
         self.expect_rendered(edited, key="data-transfer-recordset-editor")
@@ -260,8 +255,13 @@ class MigrationWindowJourneys:
         self.expect_rendered(reviewed, text="z_control → z_control (insert)")
         self.expect_rendered(reviewed, text='Source recordset: ORDER BY "id" ASC LIMIT 2')
         self.expect_rendered(reviewed, text="Estimated rows: —")
-        self.assertEqual(before_execute, {"rows": initial, "source_unchanged": True})
-        self.expect_rendered(result, key="data-transfer-result")
+        self.assertEqual(stored(), initial, "real reviewed source scope must not write target rows")
+        self.assertEqual(self.db.read_bytes(), source_before)
+        finished = self.replay(
+            [*actions, tap(35.0, "data-transfer-execute")], until=41.0,
+            timeout=240, size="1440x900", fps=15,
+            desktop=backdrop, window="data-transfer-singleton", theme=THEME,
+        )
         self.expect_rendered(finished, key="data-transfer-result")
         self.assertEqual(stored(), [
             [(1, "existing scoped target"), (start, "first exact"), (start + 1, "second exact")],
