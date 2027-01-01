@@ -74,7 +74,26 @@ impl SourceFilter {
         quote: char,
         start_index: usize,
         column_type: F,
+        placeholder: P,
+    ) -> Result<(Option<String>, Vec<Value>), TransferError>
+    where
+        P: FnMut(usize, Option<&str>) -> Result<String, TransferError>,
+        F: Fn(&str) -> Option<String>,
+    {
+        let (predicate, params) =
+            self.build_predicate(quote, start_index, column_type, placeholder, false)?;
+        Ok((predicate.map(|sql| format!("WHERE {sql}")), params))
+    }
+
+    /// A prefix-free predicate for composition with a recordset. Group
+    /// disjunctions before attaching range bounds with AND.
+    pub(super) fn build_predicate<P, F>(
+        &self,
+        quote: char,
+        start_index: usize,
+        column_type: F,
         mut placeholder: P,
+        group_disjunction: bool,
     ) -> Result<(Option<String>, Vec<Value>), TransferError>
     where
         P: FnMut(usize, Option<&str>) -> Result<String, TransferError>,
@@ -92,8 +111,14 @@ impl SourceFilter {
             &mut placeholder,
             TransferError::validation,
         )?;
-        let joiner = joiner(payload.logic);
-        Ok((Some(format!("WHERE {}", parts.join(joiner))), params))
+        let predicate = parts.join(joiner(payload.logic));
+        let predicate = if group_disjunction && payload.logic == FilterLogic::Or && parts.len() > 1
+        {
+            format!("({predicate})")
+        } else {
+            predicate
+        };
+        Ok((Some(predicate), params))
     }
 
     /// Human-readable preview with anonymous placeholders. Values remain

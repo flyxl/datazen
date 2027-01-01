@@ -914,3 +914,219 @@ fn parse_scoped_row_count_rejects_shapes_and_clamps_to_the_limit() {
         3
     );
 }
+
+/// Reproduces the same covered row set used by review count and transfer scan,
+/// against actual SQLite rather than a mock that returns a fixed row list.
+#[tokio::test]
+async fn transfer_disjunction_is_grouped_before_recordset_bounds() {
+    use datazen_driver_sqlite::SqliteDriver;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("or-range.sqlite");
+    std::fs::File::create(&path).unwrap();
+    let config: ConnectionConfig = serde_json::from_value(serde_json::json!({
+        "id":"transfer-or-range-fixture","name":"transfer OR range fixture",
+        "databaseType":"sqlite","database":path,
+    }))
+    .unwrap();
+    let driver = SqliteDriver::new();
+    let handle = driver.connect(&config).await.unwrap();
+    driver
+        .execute(
+            &handle,
+            "CREATE TABLE fixture (id INTEGER PRIMARY KEY, note TEXT)",
+        )
+        .await
+        .unwrap();
+    driver
+        .execute(
+            &handle,
+            "INSERT INTO fixture VALUES (1,'a'),(2,'b'),(3,'a'),(4,'b'),(5,'neither')",
+        )
+        .await
+        .unwrap();
+    let schema = driver
+        .get_table_schema(&handle, "fixture", "main", None)
+        .await
+        .unwrap();
+    let filter = SourceFilter(serde_json::json!({
+        "filters":[
+            {"column":"note","operator":"eq","value":"a"},
+            {"column":"note","operator":"eq","value":"b"}
+        ],
+        "logic":"or"
+    }));
+    let recordset: TransferRecordset = serde_json::from_value(serde_json::json!({
+        "orderBy":"id",
+        "start":{"value":2,"inclusive":true},
+        "end":{"value":4,"inclusive":false}
+    }))
+    .unwrap();
+    let scope =
+        build_source_scope_for_driver(&schema, Some(&filter), Some(&recordset), &driver).unwrap();
+    let mut scan = "SELECT id FROM fixture".to_owned();
+    scope.append_to(&mut scan);
+    let rows = driver
+        .query_with_params(&handle, &scan, &scope.params)
+        .await
+        .unwrap()
+        .rows;
+    let endpoint = Endpoint {
+        db_session_id: "fixture".into(),
+        database: "main".into(),
+        schema: None,
+    };
+    let count_sql = count_scoped_rows_sql(&driver, &endpoint, "fixture", &scope);
+    let count_rows = driver
+        .query_with_params(&handle, &count_sql, &scope.count_params)
+        .await
+        .unwrap()
+        .rows;
+    let count = parse_scoped_row_count(count_rows[0][0].as_ref(), None).unwrap();
+    assert_eq!(
+        (rows, count),
+        (
+            vec![vec![Some(Value::Integer(2))], vec![Some(Value::Integer(3))]],
+            2
+        ),
+        "review and scan must both honor all range bounds; generated scan {scan}"
+    );
+    // Confirm the unchanged paths, using the same database and exact bind
+    // values rather than only asserting a string-shaped SQL preview.
+    let and = SourceFilter(serde_json::json!({
+        "filters":[
+            {"column":"note","operator":"eq","value":"a"},
+            {"column":"id","operator":"gte","value":2}
+        ],
+        "logic":"and"
+    }));
+    let single = SourceFilter(serde_json::json!({
+        "filters":[{"column":"note","operator":"eq","value":"b"}],
+        "logic":"or"
+    }));
+    let empty = SourceFilter(serde_json::json!({"filters":[]}));
+    for (filter, bounds, expected) in [
+        (Some(&filter), None, vec![1, 2, 3, 4]),
+        (Some(&and), Some(&recordset), vec![3]),
+        (Some(&single), Some(&recordset), vec![2]),
+        (Some(&empty), Some(&recordset), vec![2, 3]),
+        (None, None, vec![1, 2, 3, 4, 5]),
+    ] {
+        let scope = build_source_scope_for_driver(&schema, filter, bounds, &driver).unwrap();
+        let mut query = "SELECT id FROM fixture".to_owned();
+        scope.append_to(&mut query);
+        if bounds.is_none() {
+            query.push_str(" ORDER BY id");
+        }
+        let rows = driver
+            .query_with_params(&handle, &query, &scope.params)
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(
+            rows,
+            expected
+                .into_iter()
+                .map(|id| vec![Some(Value::Integer(id))])
+                .collect::<Vec<_>>()
+        );
+    }
+
+    // Run the actual one-way Transfer engine, using a different disposable
+    // SQLite file as its target. Neither a mocked driver nor manual INSERTs
+    // stand in for the production copy path.
+    use crate::migration::data_transfer::{
+        execute_transfer_data, inspect_tables, TableMapping, TransferJob, TransferMode,
+        ValueFormatter, WriteMode,
+    };
+    use std::collections::HashMap;
+
+    let target_path = dir.path().join("or-range-target.sqlite");
+    std::fs::File::create(&target_path).unwrap();
+    let mut target_config = config.clone();
+    target_config.id = "transfer-or-range-target-fixture".into();
+    target_config.database = Some(target_path.to_str().unwrap().into());
+    let target_handle = driver.connect(&target_config).await.unwrap();
+    driver
+        .execute(
+            &target_handle,
+            "CREATE TABLE fixture (id INTEGER PRIMARY KEY, note TEXT)",
+        )
+        .await
+        .unwrap();
+    let target_schema = driver
+        .get_table_schema(&target_handle, "fixture", "main", None)
+        .await
+        .unwrap();
+    let mut mapping = TableMapping::auto("fixture");
+    mapping.source_filter = Some(filter);
+    mapping.recordset = Some(recordset);
+    let job = TransferJob {
+        source: endpoint,
+        target: Some(Endpoint {
+            db_session_id: "fixture-target".into(),
+            database: "main".into(),
+            schema: None,
+        }),
+        sql_file_target: None,
+        mode: TransferMode::Data,
+        write_mode: WriteMode::Insert,
+        tables: vec![mapping],
+        options: Default::default(),
+    };
+    let source_tables = driver.get_tables(&handle, "main", None).await.unwrap();
+    let target_tables = driver
+        .get_tables(&target_handle, "main", None)
+        .await
+        .unwrap();
+    let source_schemas = HashMap::from([("fixture".into(), schema)]);
+    let target_schemas = HashMap::from([("fixture".into(), target_schema)]);
+    let inspected = inspect_tables(
+        &source_tables,
+        &target_tables,
+        &job.tables,
+        &source_schemas,
+        &target_schemas,
+        job.mode,
+        &HashMap::from([("fixture".into(), count)]),
+    );
+    let result = execute_transfer_data(
+        &driver,
+        &handle,
+        &driver,
+        &target_handle,
+        &job,
+        &inspected,
+        &source_schemas,
+        &ValueFormatter::SameFamily,
+        None,
+        false,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.rows_inserted, 2);
+    assert!(!result.partial && !result.cancelled);
+    assert_eq!(
+        driver
+            .query(&target_handle, "SELECT id, note FROM fixture ORDER BY id")
+            .await
+            .unwrap()
+            .rows,
+        vec![
+            vec![Some(Value::Integer(2)), Some(Value::String("b".into()))],
+            vec![Some(Value::Integer(3)), Some(Value::String("a".into()))],
+        ]
+    );
+    driver.disconnect(target_handle).await.unwrap();
+    assert_eq!(
+        driver
+            .query(&handle, "SELECT id FROM fixture")
+            .await
+            .unwrap()
+            .rows
+            .len(),
+        5
+    );
+    driver.disconnect(handle).await.unwrap();
+}

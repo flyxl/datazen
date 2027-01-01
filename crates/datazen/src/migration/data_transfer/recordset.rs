@@ -295,12 +295,18 @@ where
     let mut where_parts = Vec::new();
     if let Some(source_filter) = source_filter {
         source_filter.validate(schema)?;
-        let (where_sql, filter_params) =
-            source_filter.build_where_typed(quote, 1, &column_type, |index, data_type| {
-                placeholder(index, data_type)
-            })?;
-        if let Some(where_sql) = where_sql {
-            where_parts.push(where_sql.trim_start_matches("WHERE ").to_string());
+        let has_range = recordset.is_some_and(|range| {
+            range.start.is_some()
+                || range.end.is_some()
+                || range
+                    .tuple_range
+                    .as_ref()
+                    .is_some_and(|tuple| tuple.start.is_some() || tuple.end.is_some())
+        });
+        let (predicate, filter_params) =
+            source_filter.build_predicate(quote, 1, &column_type, &mut placeholder, has_range)?;
+        if let Some(predicate) = predicate {
+            where_parts.push(predicate);
         }
         params.extend(filter_params);
     }
