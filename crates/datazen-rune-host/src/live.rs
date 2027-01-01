@@ -3215,9 +3215,7 @@ impl LiveAdapter {
                                 Ok(datazen_ui_api::ToolbarFavoritesSnapshot {
                                     owner,
                                     root_instance,
-                                    rows: rows.into_iter().map(|row| datazen_ui_api::ToolbarFavoriteRow {
-                                        favorite: row.favorite, artifact: row.artifact, version: row.version,
-                                    }).collect(),
+                                    rows,
                                 })
                             })();
                             #[cfg(not(target_os = "linux"))]

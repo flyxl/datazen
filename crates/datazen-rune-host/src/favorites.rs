@@ -21,12 +21,6 @@ const MAX_SCAN_DEPTH: usize = 16;
 /// Crockford base32: digits plus uppercase letters, minus `I`, `L`, `O`, `U`.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// The favorite's own metadata as the file carries it.
-#[derive(Debug, Clone)]
-struct StoredFavorite {
-    spec: FavoriteSpec,
-}
-
 /// The favorites store: the root directory is the truth; every write lands
 /// in a file, every read walks the tree.
 pub struct FileFavorites {
@@ -61,8 +55,8 @@ impl FileFavorites {
         let mut out = Vec::new();
         let mut skipped = Vec::new();
         walk(&self.root, 0, &mut out, &mut skipped);
-        out.sort_by(|a, b| b.spec.id.cmp(&a.spec.id));
-        out.into_iter().map(|stored| stored.spec).collect()
+        out.sort_by(|a, b| b.id.cmp(&a.id));
+        out
     }
 
     /// Save a new favorite and return its id.
@@ -185,7 +179,7 @@ fn is_safe_stem(stem: &str) -> bool {
 }
 
 /// One walk of the favorites tree. Unreadable files are skipped, not fatal.
-fn walk(dir: &Path, depth: usize, out: &mut Vec<StoredFavorite>, skipped: &mut Vec<String>) {
+fn walk(dir: &Path, depth: usize, out: &mut Vec<FavoriteSpec>, skipped: &mut Vec<String>) {
     if depth > MAX_SCAN_DEPTH {
         skipped.push(dir.display().to_string());
         return;
@@ -228,13 +222,11 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<StoredFavorite>, skipped: &mut V
             .filter(|title| !title.trim().is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| stem.to_owned());
-        out.push(StoredFavorite {
-            spec: FavoriteSpec {
-                id: stem.to_owned(),
-                connection,
-                title,
-                sql: parsed.body,
-            },
+        out.push(FavoriteSpec {
+            id: stem.to_owned(),
+            connection,
+            title,
+            sql: parsed.body,
         });
     }
 }

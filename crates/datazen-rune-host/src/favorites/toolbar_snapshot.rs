@@ -1,8 +1,9 @@
 //! Bounded Linux-only read of one connection's Favorites from the existing root.
 //! This snapshot is not an authority to rename/delete any filesystem entry.
+//! Rows carry opaque identities, not paths, device/inode fields or foreign SQL.
 
 use super::{is_safe_stem, parse_metadata_line, FileFavorites};
-use datazen_ui_api::FavoriteSpec;
+use datazen_ui_api::{FavoriteSpec, ToolbarFavoriteRow};
 use rustix::fs::{open, openat, openat2, Dir, Mode, OFlags, ResolveFlags};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
@@ -40,14 +41,6 @@ pub(crate) enum ReadError {
     RootChanged,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct ToolbarFavorite {
-    pub(crate) favorite: FavoriteSpec,
-    /// Opaque identities: no path, device/inode fields or foreign SQL escape.
-    pub(crate) artifact: [u8; 32],
-    pub(crate) version: [u8; 32],
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     node: (u64, u64),
@@ -74,7 +67,7 @@ struct Scan<'a> {
     dirs: usize,
     body: usize,
     ids: BTreeSet<String>,
-    rows: Vec<ToolbarFavorite>,
+    rows: Vec<ToolbarFavoriteRow>,
 }
 
 fn meta(file: &File) -> Result<Metadata, ReadError> {
@@ -132,7 +125,7 @@ impl FileFavorites {
     pub(crate) fn toolbar_snapshot(
         &self,
         connection: &str,
-    ) -> Result<([u8; 32], Vec<ToolbarFavorite>), ReadError> {
+    ) -> Result<([u8; 32], Vec<ToolbarFavoriteRow>), ReadError> {
         if connection.trim().is_empty() {
             return Err(ReadError::Invalid);
         }
@@ -285,7 +278,7 @@ impl Scan<'_> {
             artifact.update(value.to_le_bytes());
         }
         artifact.update(id.as_bytes());
-        self.rows.push(ToolbarFavorite {
+        self.rows.push(ToolbarFavoriteRow {
             favorite: FavoriteSpec {
                 id: id.to_owned(),
                 connection: self.connection.to_owned(),
@@ -382,5 +375,28 @@ mod tests {
         let mut cursor = Cursor::new(bytes);
         assert!(matches!(read_header(&mut cursor), Err(ReadError::Bounds)));
         assert_eq!(cursor.position(), META_LIMIT as u64 + 1);
+    }
+
+    #[test]
+    fn wire_rows_keep_the_scoped_favorite_and_opaque_identities() {
+        let root = tempfile::tempdir().unwrap();
+        let store = FileFavorites::open(root.path()).unwrap();
+        let id = store.add("local", "Saved query", "SELECT 1").unwrap();
+        store.add("other", "Other query", "SELECT 2").unwrap();
+        let (root_id, rows) = store.toolbar_snapshot("local").unwrap();
+        assert_eq!(rows.len(), 1);
+        let expected = store.list().into_iter().find(|row| row.id == id).unwrap();
+        assert_eq!(rows[0].favorite, expected);
+        assert_ne!(rows[0].artifact, [0; 32]);
+        assert_ne!(rows[0].version, [0; 32]);
+        let (same_root, same_rows) = store.toolbar_snapshot("local").unwrap();
+        assert_eq!(root_id, same_root);
+        assert!(same_rows == rows);
+        store.rename(&id, "Renamed query").unwrap();
+        let (_, changed) = store.toolbar_snapshot("local").unwrap();
+        assert_eq!(changed[0].favorite.title, "Renamed query");
+        assert_eq!(changed[0].favorite.sql, rows[0].favorite.sql);
+        assert_ne!(changed[0].version, rows[0].version);
+        assert!(store.toolbar_snapshot("missing").unwrap().1.is_empty());
     }
 }

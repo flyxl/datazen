@@ -22,7 +22,7 @@ class FavoritesJourney:
         statement = "SELECT customer_name FROM customers WHERE id=2;"
         title = "SQLite favorite"
         favorites = self.root / "favorites"
-        editor = [*query_steps(statement)[:-1], tap(8.5, "editor-save-button")]
+        editor = [*query_steps(statement)[:-1], tap(8.5, "editor-favorite-button")]
 
         dialog = self.replay(editor, until=9.6)
         self.expect_rendered(dialog, key="query-favorite-dialog")

@@ -1,6 +1,15 @@
-# Rune 精简交接 · 第 272 轮
+# Rune 精简交接 · 第 273 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（272）基线与父提交为 `c5b659a87`。下一轮为 273，第 280 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`。本轮生产改动基线为 `322af9f3`，父提交为 `60ad46cf`（用户确认的统一 DTO 和 JSON 边界[实施方案](rune-refactor/rune-plan.md)）。下一轮为 274；按用户最新要求每五轮做 Tauri 0.3.0 同场景截图对照，下一节点 275。代码减半目标仍在进行。
+
+## 第 273 轮完成的工作
+
+- Favorites 普通列表直接构建并排序 `FavoriteSpec`，移除仅包一层 `spec` 的 `StoredFavorite`；Linux scope scanner 直接构建既有 `ToolbarFavoriteRow`，Host 投递时移交 rows，移除 `ToolbarFavorite` 镜像及逐行重装配。保留连接归属、扫描限制、文件锚定和版本/身份校验，未修改 UI 行为。
+- 原生 E2E 收藏按钮已独立于保存 SQL 文件。仅修正现有 `favorites.py` 中过时的 `editor-save-button` 为 `editor-favorite-button`；旧二进制（322af9f）用新入口实际完成保存/恢复/执行，候选重复通过，未删减行为断言。
+- LOC 同一审计口径：322af9f 三 crate `323,711`（UI 219,159 / API 29,127 / Host 75,425），本轮 `323,697`（Host 75,411），净减 14 行。冻结早期外围归属成本 +2,432 行后 `326,129`，累计减 146,149 行（30.946%），距严格上限 236,138 仍差 **89,991** 行。原始脚本调整值 280,040 包括旧 Tauri 及其他不相关删除，不用作减半成绩；前轮表格保留历史口径。没有独立微基准，不宣称本轮获得可测量的提速。
+- 验证：Rust 1.101.0，固定 Rune 子模块。基线 Native 冷构建 7m32s；候选 `cargo build --locked -p datazen-rune-host --bin datazen-native` 44.64s，二进制 SHA-256 `66d9af5727c61352a248e15d2cb46b7c41260df8a3b63d0add56493b25687110`。`cargo test --locked -p datazen-rune-host --lib favorites::` 8/8；DDD（31 个生产 crate）与平台依赖门禁（86 成员）均通过；真实隔离 SQLite Native 默认 E2E 4/4（浏览、收藏恢复执行、分页、编辑回滚），独立 `table_data_export_light.py` 2/2（取消无写入、真实导出/失败提示）。均为 Linux offscreen，不是实际 Tauri 视觉对照。
+- 已备好官方 Tauri 0.3.0 Linux deb，但云端连 AF_UNIX socket 创建都返回 EPERM，Xvfb 无法监听。该视觉门禁尚未通过；第 275 轮需合规恢复真实桌面条件后对比，不能用 offscreen 树或 DOM 替代。
+- 下一轮优先结构级数据链路改造：`table_browsing/api.rs` 标准 query/get_table_schema 的 JSON 解包、`live.rs::SessionRunner` 与 `structured_conditions` 的 JSON DTO 往返，复用共同强类型契约，先做真实 SQLite 路径再推广适用驱动；涉及具体驱动才补对应服务库。其余链路从相邻模块审查并排序，避免再长期停留在十几行的机械去重。
 
 ## 从干净检出开始
 
