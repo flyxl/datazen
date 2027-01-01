@@ -13,8 +13,7 @@ use crate::{
     state_def::AppState,
     types::Section,
     views::query::query_transaction_modals::{
-        self, QueryTransactionHostPort, QueryTransactionModalAction as Action,
-        QueryTransactionModalsVm,
+        self, LiveAction, QueryTransactionModalAction as Action,
     },
 };
 
@@ -356,27 +355,25 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if unclosed.is_none() && aborted.is_none() {
         return;
     }
-    let vm = QueryTransactionModalsVm {
-        tx_unclosed_open: unclosed.is_some(),
-        tx_aborted_open: aborted.is_some(),
-        tx_aborted_detail: aborted.map(|(_, request)| request.detail.clone()),
-        tx_busy: state.native_query_transactions.rollback.is_some(),
-    };
     let token = unclosed
         .map(|(token, _)| Rc::clone(token))
         .or_else(|| aborted.map(|(token, _)| Rc::clone(token)));
     let Some(token) = token else {
         return;
     };
-    let host = QueryTransactionHostPort::default();
-    query_transaction_modals::build_live(
-        &vm,
-        None,
-        &host,
-        dark,
-        layer,
-        Some(Rc::new(move |s: &mut AppState, action, tx| {
-            s.handle_transaction_modal_action(&token, action, tx);
-        })),
-    );
+    let live_action: LiveAction<AppState> = Rc::new(move |s, action, tx| {
+        s.handle_transaction_modal_action(&token, action, tx);
+    });
+    if unclosed.is_some() {
+        query_transaction_modals::build_unclosed(dark, layer, live_action.clone());
+    }
+    if let Some((_, request)) = aborted {
+        query_transaction_modals::build_aborted(
+            &request.detail,
+            state.native_query_transactions.rollback.is_some(),
+            dark,
+            layer,
+            live_action,
+        );
+    }
 }

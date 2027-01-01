@@ -1,6 +1,6 @@
 //! T510: `QueryTransactionModals` — exact dialog copy, modal options/actions,
 //! busy/empty gating and rect geometry at both window sizes in both themes.
-//! Every control dispatches through the injected host port; no fake IPC.
+//! Every control invokes the same live Tx-bound component the real owners mount.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -9,26 +9,42 @@ use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::query::query_transaction_modals::{
-    build, can_save_favorite, FavoriteNameDialogVm, QueryTransactionHostPort,
-    QueryTransactionModalAction as Action, QueryTransactionModalsVm, ABORTED_KEY, BODY_KEY,
-    CANCEL_KEY, CONFIRM_KEY, DETAIL_KEY, FAVORITE_CANCEL_KEY, FAVORITE_KEY, ROLLBACK_KEY, SAVE_KEY,
-    SKIP_KEY, SQL_KEY, TITLE_INPUT_KEY, UNCLOSED_KEY,
+    build_aborted, build_favorite, build_unclosed, can_save_favorite, LiveAction,
+    QueryTransactionModalAction as Action, ABORTED_KEY, BODY_KEY, CANCEL_KEY, CONFIRM_KEY,
+    DETAIL_KEY, FAVORITE_CANCEL_KEY, FAVORITE_KEY, ROLLBACK_KEY, SAVE_KEY, SKIP_KEY, SQL_KEY,
+    TITLE_INPUT_KEY, UNCLOSED_KEY,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
 const NARROW: (f32, f32) = (640.0, 480.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
+// Fixture inputs only; the live renderers do not stage or own a duplicate form.
+#[derive(Clone, Default)]
+struct TransactionScenario {
+    tx_unclosed_open: bool,
+    tx_aborted_open: bool,
+    tx_aborted_detail: Option<String>,
+    tx_busy: bool,
+}
+
+#[derive(Clone, Default)]
+struct FavoriteScenario {
+    open: bool,
+    favorite_name: rune::TextEdit,
+    favorite_dialog_sql: String,
+}
+
 #[derive(Clone)]
 struct Scene {
-    vm: QueryTransactionModalsVm,
-    favorite: Option<FavoriteNameDialogVm>,
+    vm: TransactionScenario,
+    favorite: Option<FavoriteScenario>,
     actions: Rc<RefCell<Vec<Action>>>,
     dark: bool,
 }
 
-fn vm() -> QueryTransactionModalsVm {
-    QueryTransactionModalsVm {
+fn vm() -> TransactionScenario {
+    TransactionScenario {
         tx_unclosed_open: true,
         tx_aborted_open: true,
         tx_aborted_detail: Some("transaction aborted".to_owned()),
@@ -36,19 +52,15 @@ fn vm() -> QueryTransactionModalsVm {
     }
 }
 
-fn favorite() -> FavoriteNameDialogVm {
-    FavoriteNameDialogVm {
+fn favorite() -> FavoriteScenario {
+    FavoriteScenario {
         open: true,
         favorite_name: rune::TextEdit::new("My query".to_owned()),
         favorite_dialog_sql: "SELECT 1".to_owned(),
     }
 }
 
-fn scene(
-    vm: QueryTransactionModalsVm,
-    favorite: Option<FavoriteNameDialogVm>,
-    dark: bool,
-) -> Scene {
+fn scene(vm: TransactionScenario, favorite: Option<FavoriteScenario>, dark: bool) -> Scene {
     Scene {
         vm,
         favorite,
@@ -60,15 +72,33 @@ fn scene(
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let actions = s.actions.clone();
-    let host = QueryTransactionHostPort {
-        on_action: Some(Rc::new(move |_s: &mut Scene, action| {
-            actions.borrow_mut().push(action)
-        })),
-        favorite_name_edit: Some(Rc::new(|s: &mut Scene| {
-            &mut s.favorite.as_mut().unwrap().favorite_name
-        })),
-    };
-    build(&s.vm, s.favorite.as_ref(), &host, s.dark, &mut layer);
+    let action: LiveAction<Scene> = Rc::new(move |_s, action, _tx| {
+        actions.borrow_mut().push(action);
+    });
+    if s.vm.tx_unclosed_open {
+        build_unclosed(s.dark, &mut layer, action.clone());
+    }
+    if s.vm.tx_aborted_open {
+        build_aborted(
+            s.vm.tx_aborted_detail.as_deref().unwrap_or_default(),
+            s.vm.tx_busy,
+            s.dark,
+            &mut layer,
+            action.clone(),
+        );
+    }
+    if let Some(favorite) = s.favorite.as_ref().filter(|favorite| favorite.open) {
+        build_favorite(
+            &favorite.favorite_name,
+            &favorite.favorite_dialog_sql,
+            Rc::new(|s: &mut Scene| &mut s.favorite.as_mut().unwrap().favorite_name),
+            0,
+            false,
+            s.dark,
+            &mut layer,
+            action,
+        );
+    }
     col().w_full().h_full().children(layer)
 }
 
@@ -185,14 +215,14 @@ fn each_modal_option_routes_through_the_host() {
 
     // Favorite: save and cancel.
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        scene(TransactionScenario::default(), Some(favorite()), true),
         DESIGN,
     );
     click(&mut rt, SAVE_KEY);
     assert_eq!(*rt.state.actions.borrow(), [Action::FavoriteSave]);
 
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        scene(TransactionScenario::default(), Some(favorite()), true),
         DESIGN,
     );
     click(&mut rt, FAVORITE_CANCEL_KEY);
@@ -228,7 +258,7 @@ fn busy_abort_actions_and_blank_favorite_are_gated() {
     let mut blank = favorite();
     blank.favorite_name = rune::TextEdit::new("   ".to_owned());
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(blank), true),
+        scene(TransactionScenario::default(), Some(blank), true),
         MIN,
     );
     assert!(has_key(&rt, TITLE_INPUT_KEY));
@@ -243,8 +273,8 @@ fn busy_abort_actions_and_blank_favorite_are_gated() {
 fn closed_dialogs_mount_nothing() {
     let rt = runtime(
         scene(
-            QueryTransactionModalsVm::default(),
-            Some(FavoriteNameDialogVm::default()),
+            TransactionScenario::default(),
+            Some(FavoriteScenario::default()),
             true,
         ),
         MIN,
@@ -310,7 +340,7 @@ use rune::{Key, KeyEvent, Mods};
 #[test]
 fn audit_enter_in_favorite_title_saves() {
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        scene(TransactionScenario::default(), Some(favorite()), true),
         DESIGN,
     );
     let (x, y) = rt
@@ -337,7 +367,7 @@ fn audit_enter_in_blank_favorite_title_does_not_save() {
     let mut blank = favorite();
     blank.favorite_name = rune::TextEdit::new("   ".to_owned());
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(blank), true),
+        scene(TransactionScenario::default(), Some(blank), true),
         DESIGN,
     );
     let (x, y) = rt
@@ -391,7 +421,7 @@ fn audit_dialog_close_controls_route_to_cancel_actions() {
     assert_eq!(*rt.state.actions.borrow(), [Action::AbortedSkip]);
 
     let mut rt = runtime(
-        scene(QueryTransactionModalsVm::default(), Some(favorite()), true),
+        scene(TransactionScenario::default(), Some(favorite()), true),
         DESIGN,
     );
     let key = format!("{FAVORITE_KEY}-close");

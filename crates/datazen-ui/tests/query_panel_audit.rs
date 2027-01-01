@@ -20,7 +20,8 @@ struct Scene {
     cancels: usize,
     strategy: strategy::ExecutionStrategyAskVm,
     choice: Option<strategy::ExecutionStrategyAction>,
-    transaction: transaction::QueryTransactionModalsVm,
+    tx_unclosed_open: bool,
+    tx_aborted_open: bool,
     decision: Option<transaction::QueryTransactionModalAction>,
 }
 
@@ -38,11 +39,14 @@ fn view(s: &Scene, cx: &mut Cx<Scene>) -> El {
         dark,
         &mut layer,
     );
-    let host = transaction::QueryTransactionHostPort {
-        on_action: Some(Rc::new(|s: &mut Scene, action| s.decision = Some(action))),
-        favorite_name_edit: None,
-    };
-    transaction::build(&s.transaction, None, &host, dark, &mut layer);
+    let action: transaction::LiveAction<Scene> =
+        Rc::new(|s, action, _tx| s.decision = Some(action));
+    if s.tx_unclosed_open {
+        transaction::build_unclosed(dark, &mut layer, action.clone());
+    }
+    if s.tx_aborted_open {
+        transaction::build_aborted("", false, dark, &mut layer, action);
+    }
     col().w_full().h_full().children(status).children(layer)
 }
 
@@ -179,8 +183,8 @@ fn dialogs_fit_both_window_sizes_and_palettes_and_dispatch_the_right_action() {
             ] {
                 let mut scene = Scene::default();
                 match action {
-                    Some(ConfirmUnclosed) => scene.transaction.tx_unclosed_open = true,
-                    Some(AbortedRollback) => scene.transaction.tx_aborted_open = true,
+                    Some(ConfirmUnclosed) => scene.tx_unclosed_open = true,
+                    Some(AbortedRollback) => scene.tx_aborted_open = true,
                     _ => scene.strategy = ask(),
                 }
                 let mut rt = runtime(scene, dark, size);

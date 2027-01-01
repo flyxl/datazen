@@ -5,7 +5,7 @@ use crate::ui::prelude::*;
 use crate::ui::dialog::Dialog;
 
 use super::LiveAction;
-use super::{emit, footer_button, QueryTransactionHostPort, QueryTransactionModalAction as Action};
+use super::{footer_button, QueryTransactionModalAction as Action};
 
 pub const UNCLOSED_KEY: &str = "query-tx-unclosed-modal";
 pub const BODY_KEY: &str = "query-tx-unclosed-body";
@@ -14,12 +14,7 @@ pub const CONFIRM_KEY: &str = "query-tx-unclosed-confirm";
 
 /// React: `Dialog` with `query.inTransaction` in the body, a ghost cancel and a
 /// primary confirm. "Cancel" is also the close/Escape action.
-pub fn build<S: 'static>(
-    host: &QueryTransactionHostPort<S>,
-    dark: bool,
-    layer: &mut Vec<El>,
-    live_action: Option<LiveAction<S>>,
-) {
+pub fn build<S: 'static>(dark: bool, layer: &mut Vec<El>, live_action: LiveAction<S>) {
     let k = kit(dark);
     let dialog = Dialog::new(UNCLOSED_KEY, t("query.txUnclosedTitle"))
         .open(true)
@@ -34,7 +29,6 @@ pub fn build<S: 'static>(
             "query.txUnclosedCancel",
             ButtonVariant::Ghost,
             false,
-            host,
             Action::CancelUnclosed,
             k,
             live_action.clone(),
@@ -44,18 +38,11 @@ pub fn build<S: 'static>(
             "query.txUnclosedConfirm",
             ButtonVariant::Contrast,
             false,
-            host,
             Action::ConfirmUnclosed,
             k,
             live_action.clone(),
         ));
-    if let Some(live_action) = live_action {
-        dialog
-            .on_close_tx(move |state: &mut S, tx| live_action(state, Action::CancelUnclosed, tx))
-            .build(k, layer);
-    } else {
-        dialog
-            .on_close(emit(host, Action::CancelUnclosed))
-            .build(k, layer);
-    }
+    dialog
+        .on_close_tx(move |state: &mut S, tx| live_action(state, Action::CancelUnclosed, tx))
+        .build(k, layer);
 }

@@ -10,8 +10,7 @@ use crate::{
     query_editor_tabs::QueryEditorViewport,
     state_def::AppState,
     views::query::query_transaction_modals::{
-        build_live_favorite, can_save_favorite, FavoriteNameDialogVm, QueryTransactionHostPort,
-        QueryTransactionModalAction,
+        build_favorite, can_save_favorite, QueryTransactionModalAction,
     },
 };
 
@@ -197,26 +196,16 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let epoch = form.epoch;
-    let favorite = FavoriteNameDialogVm {
-        open: true,
-        favorite_name: form.name.clone(),
-        favorite_dialog_sql: draft.sql.clone(),
-    };
-    let host = QueryTransactionHostPort {
-        on_action: None,
-        favorite_name_edit: Some(Rc::new(|s: &mut AppState| {
-            &mut s.native_query_favorite.name
-        })),
-    };
-    build_live_favorite(
-        &favorite,
-        &host,
+    build_favorite(
+        &form.name,
+        &draft.sql,
+        Rc::new(|s: &mut AppState| &mut s.native_query_favorite.name),
         epoch,
         form.save_failed,
         dark,
         layer,
-        Some(Rc::new(move |s: &mut AppState, action, tx| {
-            s.handle_query_favorite_action(epoch, action, tx)
-        })),
+        Rc::new(move |s: &mut AppState, action, tx| {
+            s.handle_query_favorite_action(epoch, action, tx);
+        }),
     );
 }

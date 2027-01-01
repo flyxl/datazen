@@ -5,10 +5,7 @@ use crate::ui::prelude::*;
 use crate::ui::dialog::Dialog;
 
 use super::LiveAction;
-use super::{
-    emit, footer_button, QueryTransactionHostPort, QueryTransactionModalAction as Action,
-    QueryTransactionModalsVm,
-};
+use super::{footer_button, QueryTransactionModalAction as Action};
 
 pub const ABORTED_KEY: &str = "query-tx-aborted-modal";
 pub const DETAIL_KEY: &str = "query-tx-aborted-detail";
@@ -18,11 +15,11 @@ pub const ROLLBACK_KEY: &str = "query-tx-aborted-rollback";
 /// React: a `<pre>` with the abort detail (danger-coloured, capped height), a
 /// ghost Skip and a danger Roll back — both disabled while `txBusy`.
 pub fn build<S: 'static>(
-    vm: &QueryTransactionModalsVm,
-    host: &QueryTransactionHostPort<S>,
+    detail: &str,
+    busy: bool,
     dark: bool,
     layer: &mut Vec<El>,
-    live_action: Option<LiveAction<S>>,
+    live_action: LiveAction<S>,
 ) {
     let k = kit(dark);
     let mut dialog = Dialog::new(ABORTED_KEY, t("query.txAbortedTitle"))
@@ -33,29 +30,26 @@ pub fn build<S: 'static>(
         .width(576.0)
         .footer_height(61.0)
         .body_max_height(280.0);
-    if let Some(detail) = vm.tx_aborted_detail.as_deref() {
-        if !detail.is_empty() {
-            dialog = dialog.child(
-                text(detail.to_owned())
-                    .key(DETAIL_KEY)
-                    .font(rune::TextStyle::new(11.0, 400.0).lh(16.5).mono())
-                    .color(k.c.danger.fg)
-                    .px(8.0)
-                    .py(8.0)
-                    .framed(k, k.radius.sm, k.c.surface_base)
-                    .max_h(160.0)
-                    .clip_soft(0.0)
-                    .wrap_anywhere(),
-            );
-        }
+    if !detail.is_empty() {
+        dialog = dialog.child(
+            text(detail.to_owned())
+                .key(DETAIL_KEY)
+                .font(rune::TextStyle::new(11.0, 400.0).lh(16.5).mono())
+                .color(k.c.danger.fg)
+                .px(8.0)
+                .py(8.0)
+                .framed(k, k.radius.sm, k.c.surface_base)
+                .max_h(160.0)
+                .clip_soft(0.0)
+                .wrap_anywhere(),
+        );
     }
     dialog = dialog
         .footer(footer_button(
             SKIP_KEY,
             "query.txAbortedSkip",
             ButtonVariant::Ghost,
-            vm.tx_busy,
-            host,
+            busy,
             Action::AbortedSkip,
             k,
             live_action.clone(),
@@ -64,19 +58,12 @@ pub fn build<S: 'static>(
             ROLLBACK_KEY,
             "query.txAbortedRollback",
             ButtonVariant::Danger,
-            vm.tx_busy,
-            host,
+            busy,
             Action::AbortedRollback,
             k,
             live_action.clone(),
         ));
-    if let Some(live_action) = live_action {
-        dialog
-            .on_close_tx(move |state: &mut S, tx| live_action(state, Action::AbortedSkip, tx))
-            .build(k, layer);
-    } else {
-        dialog
-            .on_close(emit(host, Action::AbortedSkip))
-            .build(k, layer);
-    }
+    dialog
+        .on_close_tx(move |state: &mut S, tx| live_action(state, Action::AbortedSkip, tx))
+        .build(k, layer);
 }
