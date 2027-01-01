@@ -56,6 +56,64 @@ fn measured<T>(run: impl FnOnce() -> T) -> (T, usize, usize) {
 }
 
 #[test]
+fn actual_presentation_cache_key_hit_allocation_baseline() {
+    use datazen_ui::support::value_presentation::contracts::ColumnSource;
+    use datazen_ui::support::value_presentation::presentation_plan::{
+        compute_presentation_plan_cache_key, PresentationPlanCacheKeyInput, PresentationPlanColumn,
+    };
+
+    // Same warmed source/config/locale and 200 columns, as in the live
+    // hook's cache hit. Prepare the input and the previous key outside
+    // measurement. This measures only the actual key builder/comparison,
+    // not grid poll, input Vec construction, or renderer/plan execution.
+    let names: Vec<_> = (0..200)
+        .map(|i| format!("fixture_column_{i:03}_long_name"))
+        .collect();
+    let columns = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| PresentationPlanColumn {
+            name,
+            data_type: match i % 5 {
+                0 => Some("timestamptz"),
+                1 => Some("numeric(12,2)"),
+                2 => Some("text"),
+                3 => None,
+                _ => Some(""),
+            },
+            cell_type: None,
+            hints: None,
+        })
+        .collect();
+    let input = PresentationPlanCacheKeyInput {
+        source: Some(ColumnSource {
+            connection_id: "fixture-connection",
+            database: Some(""),
+            namespace: None,
+            table: "fixture_table",
+            column: "",
+        }),
+        columns,
+        config_revision: 11,
+        contribution_revision: 3,
+        locale: "en-US",
+        local_time_zone: "Asia/Shanghai",
+        columns_revision: None,
+    };
+    let previous = compute_presentation_plan_cache_key(&input);
+    let (equal, count, bytes) =
+        measured(|| black_box(compute_presentation_plan_cache_key(black_box(&input)) == previous));
+    assert!(equal, "the real warmed key must not invalidate the plan");
+    assert!(
+        count > 0 && bytes > 0,
+        "record the current real JSON cache cost"
+    );
+    eprintln!(
+        "actual legacy presentation key hit (200 columns): {count} allocations/{bytes} bytes"
+    );
+}
+
+#[test]
 fn saving_one_column_does_not_clone_large_untouched_settings() {
     let source = source_base();
     let column = "epoch_ms";
