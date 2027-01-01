@@ -23,7 +23,6 @@ pub(crate) struct LivePromptSettings {
     pending: Option<Pending>,
     clock: f64,
     error: Option<String>,
-    reset_plan: Option<PromptScenario>,
     edit_focus: Option<PromptScenario>,
 }
 
@@ -43,11 +42,14 @@ impl AppState {
             // stale dialogs/edits. Its serial never resets.
             self.prompt_settings.editor = PromptSettingsSectionState::new();
             self.prompt_settings.error = None;
-            self.prompt_settings.reset_plan = None;
             self.prompt_settings.edit_focus = None;
             self.prompt_settings.pending = None;
             if active {
-                self.start_prompt_change(NativePromptChange::List);
+                let request = self
+                    .prompt_settings
+                    .editor
+                    .native_request(NativePromptChange::List);
+                self.start_prompt_request(request);
             } else {
                 self.prompt_settings.epoch = self.prompt_settings.epoch.saturating_add(1);
             }
@@ -73,12 +75,13 @@ impl AppState {
         }
         ui.editor = PromptSettingsSectionState::new();
         ui.editor.set_driver_type(driver);
-        self.start_prompt_change(NativePromptChange::List);
+        let request = ui.editor.native_request(NativePromptChange::List);
+        self.start_prompt_request(request);
     }
 
-    fn start_prompt_change(&mut self, change: NativePromptChange) {
+    fn start_prompt_request(&mut self, request: NativePromptRequest) {
         let ui = &mut self.prompt_settings;
-        if !ui.mounted || ui.pending.is_some() {
+        if !ui.mounted || ui.pending.is_some() || request.driver != ui.editor.driver_type {
             return;
         }
         let Some(epoch) = ui.epoch.checked_add(1) else {
@@ -86,14 +89,10 @@ impl AppState {
             return;
         };
         ui.epoch = epoch;
-        let pending = match &change {
+        let pending = match &request.change {
             NativePromptChange::List => Pending::List,
             NativePromptChange::Save { scenario, .. } => Pending::Save(*scenario),
             NativePromptChange::Reset { scenario } => Pending::Reset(*scenario),
-        };
-        let request = NativePromptRequest {
-            driver: ui.editor.driver_type.clone(),
-            change,
         };
         ui.editor.feedback_until = None;
         ui.error = None;
@@ -170,7 +169,8 @@ impl AppState {
             scenario: prompt.scenario,
             system: editor.edit_system.text.clone(),
         };
-        self.start_prompt_change(change);
+        let request = editor.native_request(change);
+        self.start_prompt_request(request);
     }
 
     fn ask_native_prompt_reset(&mut self, idx: usize) {
@@ -179,23 +179,15 @@ impl AppState {
         if ui.pending.is_some() || ui.editor.confirm.is_open() {
             return;
         }
-        let Some(scenario) = ui.editor.prompts.get(idx).map(|prompt| prompt.scenario) else {
-            return;
-        };
-        if !ui.editor.can_reset(scenario) {
-            return;
-        }
         // This click runs after the view's locale scope has been restored.
         // Resolve the warning and dialog title in the same locale as the card.
         let _ = crate::i18n::with_language(language, || ui.editor.begin_reset(idx));
-        ui.reset_plan = Some(scenario);
     }
 
     pub(crate) fn retire_native_prompt_confirmation(&mut self) {
         let ui = &mut self.prompt_settings;
         ui.editor.confirm.pending = None;
         ui.editor.pending_reset = None;
-        ui.reset_plan = None;
     }
 
     fn answer_native_prompt_reset(&mut self, epoch: u64, dialog: u64, ok: bool) {
@@ -203,16 +195,15 @@ impl AppState {
             return;
         }
         let ui = &mut self.prompt_settings;
-        if !ui.mounted || ui.epoch != epoch || ui.pending.is_some() || ui.reset_plan.is_none() {
+        if !ui.mounted || ui.epoch != epoch || ui.pending.is_some() {
             return;
         }
-        if ui.editor.confirm.answer(dialog, ok) != Some(ok) {
+        let Some(plan) = ui.editor.answer_reset_plan(dialog, ok) else {
             return;
-        }
-        ui.editor.pending_reset = None;
-        let plan = ui.reset_plan.take();
-        if let Some(scenario) = plan.filter(|_| ok) {
-            self.start_prompt_change(NativePromptChange::Reset { scenario });
+        };
+        // Move the reviewed request itself, including its original scope.
+        if matches!(&plan.change, NativePromptChange::Reset { .. }) {
+            self.start_prompt_request(plan);
         }
     }
 }
@@ -223,7 +214,7 @@ pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut
     if !state.in_settings_section("prompts")
         || !ui.mounted
         || ui.pending.is_some()
-        || ui.reset_plan.is_none()
+        || ui.editor.pending_reset.is_none()
         || !ui.editor.confirm.is_open()
     {
         return;
@@ -544,13 +535,41 @@ mod tests {
             state.set_settings_section("general");
             assert!(!state.prompt_settings.editor.confirm.is_open());
             assert!(state.prompt_settings.editor.pending_reset.is_none());
-            assert!(state.prompt_settings.reset_plan.is_none());
+            assert!(
+                requests.borrow().is_empty(),
+                "retiring the typed plan dispatches nothing"
+            );
             state.answer_native_prompt_reset(12, retired, true);
             state.set_settings_section("prompts");
         });
         settle(&mut rt);
         assert!(rt.find(OK).is_none());
         assert!(requests.borrow().is_empty());
+        press(&mut rt, ASK);
+        let scoped = rt.state.prompt_settings.editor.confirm.pending_id;
+        assert_eq!(
+            rt.state.prompt_settings.editor.pending_reset,
+            Some(NativePromptRequest {
+                driver: "*".into(),
+                change: NativePromptChange::Reset {
+                    scenario: PromptScenario::Nl2sql
+                },
+            })
+        );
+        rt.update(|state, _| {
+            state
+                .prompt_settings
+                .editor
+                .set_driver_type("different-fixture-scope");
+            state.answer_native_prompt_reset(12, scoped, true);
+            state.prompt_settings.editor.set_driver_type("*");
+        });
+        settle(&mut rt);
+        assert!(
+            requests.borrow().is_empty(),
+            "a reviewed reset cannot target a different scope"
+        );
+
         press(&mut rt, ASK);
         let current = rt.state.prompt_settings.editor.confirm.pending_id;
         rt.state.answer_native_prompt_reset(12, retired, true);

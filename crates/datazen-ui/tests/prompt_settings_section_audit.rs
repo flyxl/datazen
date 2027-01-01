@@ -9,6 +9,7 @@
 use std::rc::Rc;
 
 use datazen_ui::commands::ai::wire::{PromptInfo, PromptScenario, PromptSource};
+use datazen_ui_api::native_prompts::{NativePromptChange, NativePromptRequest};
 use rune::{col, El, Env, Runtime, TextEdit};
 
 use datazen_ui::views::prompt_settings_section::{
@@ -228,12 +229,24 @@ fn the_reset_gates_on_the_confirm() {
         "the dialog opens, no request yet"
     );
     assert!(state.confirm.is_open());
+    assert_eq!(
+        state.pending_reset,
+        Some(NativePromptRequest {
+            driver: "postgres".into(),
+            change: NativePromptChange::Reset {
+                scenario: PromptScenario::Chat
+            },
+        })
+    );
     // A cancelled confirm removes nothing.
     assert!(state.resolve_reset(false, 100.0).is_none());
+    assert!(state.pending_reset.is_none());
     assert!(!state.confirm.is_open());
     assert_eq!(state.feedback(100.5), None, "no feedback on cancel");
     // A confirmed one proceeds with the removal + the resetDone line.
     assert!(state.begin_reset(0).is_none());
+    // The old standalone contract captured scope before confirmation.
+    state.set_driver_type("mysql");
     let request = state
         .resolve_reset(true, 200.0)
         .expect("the removal proceeds");

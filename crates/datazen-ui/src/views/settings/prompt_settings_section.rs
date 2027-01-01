@@ -57,6 +57,8 @@ use std::rc::Rc;
 use crate::ui::prelude::*;
 use rune::{el, text_input, Cursor, Phase, ScrollSpec, TextEdit};
 
+use datazen_ui_api::native_prompts::{NativePromptChange, NativePromptRequest};
+
 use crate::commands::ai::wire::{
     prompt_list_request, prompt_remove_override_request, prompt_set_override_request, PromptInfo,
     PromptOverrideEntry, PromptScenario, PromptSource,
@@ -122,9 +124,9 @@ pub struct PromptSettingsSectionState {
     pub open_driver_select: bool,
     /// The reset confirm's dialog state.
     pub confirm: ConfirmDialogState,
-    /// The reset awaiting the confirm's answer (the request
-    /// `begin_reset` armed).
-    pub pending_reset: Option<crate::commands::ai::AiRequest>,
+    /// The typed reset awaiting the confirm's answer, with the exact scope
+    /// captured when the dialog opened.
+    pub pending_reset: Option<NativePromptRequest>,
 }
 
 impl PromptSettingsSectionState {
@@ -223,7 +225,9 @@ impl PromptSettingsSectionState {
         if !self.can_reset(prompt.scenario) {
             return None;
         }
-        let request = prompt_remove_override_request(&self.driver_type, prompt.scenario);
+        self.pending_reset = Some(self.native_request(NativePromptChange::Reset {
+            scenario: prompt.scenario,
+        }));
         let _ = self.confirm.open(ConfirmOptionsVm {
             title: t("settings.prompts.reset").to_owned(),
             message: t("settings.prompts.resetConfirm").to_owned(),
@@ -234,24 +238,32 @@ impl PromptSettingsSectionState {
             code_preview: None,
             description: None,
         });
-        self.pending_reset = Some(request);
         None
+    }
+
+    pub(super) fn native_request(&self, change: NativePromptChange) -> NativePromptRequest {
+        NativePromptRequest {
+            driver: self.driver_type.clone(),
+            change,
+        }
+    }
+
+    pub(super) fn answer_reset_plan(&mut self, id: u64, ok: bool) -> Option<NativePromptRequest> {
+        self.confirm.answer(id, ok)?;
+        self.pending_reset.take().filter(|_| ok)
     }
 
     /// The confirm answered: `true` proceeds with the removal (the
     /// resetDone feedback arms), `false` cancels. Either way the
     /// dialog closes (the `handleClose` both buttons run).
     pub fn resolve_reset(&mut self, ok: bool, now: f64) -> Option<crate::commands::ai::AiRequest> {
-        let answered = self.confirm.answer_pending(ok);
-        if answered != Some(ok) {
-            // A stale answer (a superseded request): nothing.
+        let plan = self.answer_reset_plan(self.confirm.pending_id, ok)?;
+        let NativePromptChange::Reset { scenario } = plan.change else {
             return None;
-        }
-        if !ok {
-            self.pending_reset = None;
-            return None;
-        }
-        let request = self.pending_reset.take()?;
+        };
+        // Compatibility for the standalone render audit; the real settings
+        // route dispatches the typed plan directly after the window modal.
+        let request = prompt_remove_override_request(&plan.driver, scenario);
         self.feedback_key = Some("settings.prompts.resetDone");
         self.feedback_until = Some(now + PROMPT_FEEDBACK_WINDOW);
         Some(request)
