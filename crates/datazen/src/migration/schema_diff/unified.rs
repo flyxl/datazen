@@ -468,13 +468,7 @@ pub fn build_unified_schema_diff_plan_with_source_scope(
             match rendered {
                 Ok(statement) => statements.push(PlanStatement {
                     sql: statement.sql,
-                    risk: match statement.risk {
-                        datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                        datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                        datazen_driver_api::MigrationRisk::Destructive => {
-                            StatementRisk::Destructive
-                        }
-                    },
+                    risk: rendered_risk(statement.risk),
                     rollback_sql: statement.rollback_sql,
                     summary: statement.summary,
                     requires_transaction: false,

@@ -1,8 +1,8 @@
 //! Build SchemaDiffPlan from table schema pairs.
 
 use super::types::{
-    normalize_dialect, resolve_table_for_dialect, ColumnSnapshot, PlanRequirement, PlanStatement,
-    RollbackCompleteness, SchemaDiffPlan, StatementRisk, TypeSuggestion,
+    normalize_dialect, rendered_risk, resolve_table_for_dialect, ColumnSnapshot, PlanRequirement,
+    PlanStatement, RollbackCompleteness, SchemaDiffPlan, StatementRisk, TypeSuggestion,
 };
 use datazen_driver_api::{SchemaMigration, TableSchema};
 use std::collections::{HashMap, HashSet};
@@ -1267,11 +1267,7 @@ fn plan_single_table(
         let key = op.key();
         match op.render_with(renderer.as_ref()) {
             Ok(stmt) => {
-                let mut risk = match stmt.risk {
-                    datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                    datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                    datazen_driver_api::MigrationRisk::Destructive => StatementRisk::Destructive,
-                };
+                let mut risk = rendered_risk(stmt.risk);
                 if destructive_narrowing.contains(&key) {
                     risk = StatementRisk::Destructive;
                 }

@@ -1,4 +1,5 @@
 use super::*;
+use super::super::types::StatementRisk;
 use datazen_driver_api::{
     MigrationOperation as DriverOperation, MigrationRisk, MigrationStatement,
 };

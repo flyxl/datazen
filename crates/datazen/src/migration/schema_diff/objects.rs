@@ -7,8 +7,8 @@
 use super::object_identity::{SchemaObjectIdentity, SequenceDependencyUsage};
 use super::operations::MigrationOperation;
 use super::types::{
-    normalize_dialect, PlanRequirement, PlanStatement, RollbackCompleteness, SchemaDiffPlan,
-    StatementRisk,
+    normalize_dialect, rendered_risk, PlanRequirement, PlanStatement, RollbackCompleteness,
+    SchemaDiffPlan,
 };
 use datazen_driver_api::{
     validate_object_definition_with_identity, validate_sequence_definition_with_identity,
@@ -478,11 +478,7 @@ pub fn build_view_migration_plan_with_components(
         let driver_operation = operation.to_driver_api();
         match renderer.render(&driver_operation) {
             Ok(statement) => {
-                let risk = match statement.risk {
-                    datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                    datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                    datazen_driver_api::MigrationRisk::Destructive => StatementRisk::Destructive,
-                };
+                let risk = rendered_risk(statement.risk);
                 statements.push(PlanStatement {
                     sql: statement.sql,
                     risk,
@@ -803,11 +799,7 @@ pub fn build_routine_trigger_migration_plan_with_components(
         }
         match renderer.render(&driver_operation) {
             Ok(statement) => {
-                let risk = match statement.risk {
-                    datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                    datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                    datazen_driver_api::MigrationRisk::Destructive => StatementRisk::Destructive,
-                };
+                let risk = rendered_risk(statement.risk);
                 statements.push(PlanStatement {
                     sql: statement.sql,
                     risk,
@@ -1044,11 +1036,7 @@ pub fn build_sequence_migration_plan_with_components(
         }
         match renderer.render(&driver_operation) {
             Ok(statement) => {
-                let risk = match statement.risk {
-                    datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                    datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                    datazen_driver_api::MigrationRisk::Destructive => StatementRisk::Destructive,
-                };
+                let risk = rendered_risk(statement.risk);
                 statements.push(PlanStatement {
                     sql: statement.sql,
                     risk,
@@ -1282,11 +1270,7 @@ pub fn build_type_migration_plan_with_components(
         }
         match renderer.render(&driver_operation) {
             Ok(statement) => {
-                let risk = match statement.risk {
-                    datazen_driver_api::MigrationRisk::Additive => StatementRisk::Additive,
-                    datazen_driver_api::MigrationRisk::Rewrite => StatementRisk::Rewrite,
-                    datazen_driver_api::MigrationRisk::Destructive => StatementRisk::Destructive,
-                };
+                let risk = rendered_risk(statement.risk);
                 statements.push(PlanStatement {
                     sql: statement.sql,
                     risk,

@@ -138,13 +138,23 @@ pub struct TableColumnDiff {
     pub table_options: Option<TableOptionsDiff>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum StatementRisk {
-    Additive,
-    Destructive,
-    Rewrite,
+// The SQL and Schema Diff statement risks retain the same Rust discriminants and wire spelling.
+pub use datazen_driver_api::StatementRisk;
+
+/// Driver renderer categories have a different public discriminant order.
+/// Convert explicitly; callers may still promote risks for specific operations.
+pub(super) fn rendered_risk(risk: datazen_driver_api::MigrationRisk) -> StatementRisk {
+    use datazen_driver_api::MigrationRisk;
+    match risk {
+        MigrationRisk::Additive => StatementRisk::Additive,
+        MigrationRisk::Rewrite => StatementRisk::Rewrite,
+        MigrationRisk::Destructive => StatementRisk::Destructive,
+    }
 }
+
+#[cfg(test)]
+#[path = "statement_risk_tests.rs"]
+mod statement_risk_tests;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
