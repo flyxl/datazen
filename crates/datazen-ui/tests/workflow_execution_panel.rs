@@ -90,7 +90,7 @@ fn click(rt: &mut Runtime<PanelState>, key: &str) {
 fn step(id: &str, status: WorkflowStepStatus) -> StepExecutionResult {
     StepExecutionResult {
         step_id: id.to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status,
         result: None,
         execution_time_ms: 5,
@@ -264,6 +264,11 @@ fn all_four_status_marks_take_their_own_element_and_colour() {
         let rt = probe(run(vec![step("s", status)]));
         let key = format!("{PREFIX}-step-0-{suffix}");
         assert!(has_key(&rt, &key), "status {status:?} mounts {key}");
+        match status {
+            WorkflowStepStatus::Success => assert_eq!(element(&rt, &key).text.as_deref(), Some("✓")),
+            WorkflowStepStatus::Failed => assert_eq!(element(&rt, &key).text.as_deref(), Some("✗")),
+            _ => assert!(element(&rt, &key).text.is_none(), "status must use its icon"),
+        }
         // The other marks do not mount for this step.
         for other in ["status", "status-skip", "status-clock"] {
             if other != suffix {
@@ -304,7 +309,7 @@ fn type_and_connection_chips_are_selective() {
     // Without a type or a connection neither chip mounts.
     let bare = StepExecutionResult {
         step_id: "bare".to_owned(),
-        step_type: None,
+        step_type: String::new(),
         status: WorkflowStepStatus::Success,
         result: None,
         execution_time_ms: 0,
@@ -333,7 +338,7 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
     // A step with neither SQL nor error shows neither.
     let clean = StepExecutionResult {
         step_id: "clean".to_owned(),
-        step_type: None,
+        step_type: String::new(),
         status: WorkflowStepStatus::Success,
         result: None,
         execution_time_ms: 0,
@@ -350,7 +355,7 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
     // A failing step with SQL and an error shows both.
     let dirty = StepExecutionResult {
         step_id: "dirty".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Failed,
         result: None,
         execution_time_ms: 3,
@@ -372,7 +377,7 @@ fn sql_error_and_ai_blocks_render_only_when_present() {
     // An AI step with a result shows it; missing or null render nothing.
     let ai = |result: Option<serde_json::Value>| StepExecutionResult {
         step_id: "ai".to_owned(),
-        step_type: Some("ai".to_owned()),
+        step_type: "ai".to_owned(),
         status: WorkflowStepStatus::Success,
         result,
         execution_time_ms: 0,
@@ -404,7 +409,7 @@ fn data_step(rows: serde_json::Value, columns: Option<serde_json::Value>) -> Ste
     }
     StepExecutionResult {
         step_id: "data".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(result),
         execution_time_ms: 10,
@@ -680,53 +685,6 @@ fn the_panel_fits_both_window_sizes_with_no_horizontal_overflow() {
 
 #[test]
 fn the_helper_slice_matches_react_semantics() {
-    // from_step_results: the honest projection of the lite report.
-    let lite = vec![
-        datazen_ui_api::WorkflowStepResult {
-            step: "SELECT 1".into(),
-            ok: true,
-            summary: "ok".into(),
-        },
-        datazen_ui_api::WorkflowStepResult {
-            step: "apply plan".into(),
-            ok: false,
-            summary: "refused".into(),
-        },
-    ];
-    let vm = WorkflowExecutionResult::from_step_results(&lite);
-    assert!(!vm.success);
-    assert_eq!(vm.steps.len(), 2);
-    assert_eq!(vm.steps[0].step_id, "SELECT 1");
-    assert_eq!(vm.steps[0].status, WorkflowStepStatus::Success);
-    assert_eq!(vm.steps[0].error, None);
-    assert_eq!(vm.steps[1].status, WorkflowStepStatus::Failed);
-    assert_eq!(vm.steps[1].error.as_deref(), Some("refused"));
-    assert_eq!(vm.total_time_ms, 0);
-    assert!(vm.final_output.is_empty());
-    assert!(vm.error.is_none());
-
-    // The status ladder: unknown strings are failures.
-    assert_eq!(
-        WorkflowStepStatus::from_str("success"),
-        WorkflowStepStatus::Success
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("skipped"),
-        WorkflowStepStatus::Skipped
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("timed_out"),
-        WorkflowStepStatus::TimedOut
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("failed"),
-        WorkflowStepStatus::Failed
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("bogus"),
-        WorkflowStepStatus::Failed
-    );
-
     // Column extraction: declared columns win, then object keys.
     let declared = json!({
         "columns": [{ "name": "a", "dataType": "integer" }],

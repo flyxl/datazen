@@ -1,22 +1,10 @@
-//! T174 (the tasklist's `windows/workflow/workflowStepResultUtils.tsx` port,
-//! segment-2): the step-result helpers — the `StepStatusIcon` paint ladder,
-//! the `extractStepColumnNames` branch order, and the
-//! `stepToStatementResult` conversion with its two null guards, React's
-//! `ColumnInfo` assembly (`dataType || 'text'`, `nullable: true`) and its
-//! object/array row modes — plus the status-string parse, the preview
-//! projection and the chartability slice the execution-result panel
-//! consumes.
-//!
-//! React ships no test for this file; these probes pin the port against the
-//! 59-line source directly. The panel's own consumption slice stays pinned in
-//! `workflow_execution_panel.rs`.
+//! The canonical step contract and borrowed workflow result projections.
 
 use serde_json::{json, Value};
 
-use datazen_ui::ui::kit::kit;
 use datazen_ui::views::{
     extract_step_column_names, step_rows,
-    step_to_statement_result, ColumnInfo, StatusInk, StepColumn, StepExecutionResult,
+    step_to_statement_result, ColumnInfo, StepColumn, StepExecutionResult,
     WorkflowStepStatus,
 };
 
@@ -26,7 +14,7 @@ use datazen_ui::views::{
 fn step(result: Option<Value>) -> StepExecutionResult {
     StepExecutionResult {
         step_id: "step".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result,
         execution_time_ms: 7,
@@ -36,89 +24,40 @@ fn step(result: Option<Value>) -> StepExecutionResult {
     }
 }
 
-// ---- StepStatusIcon: the paint ladder ----------------------------------------
-
 #[test]
-fn step_status_icons_paint_the_four_status_ladder_and_the_unknown_falls_back_to_red() {
-    // React's `StepStatusIcon`: ✓ green, ⏭ yellow, ⏱ yellow, and everything
-    // else ✗ red — one glyph and one ink per rung.
-    let ladder = [
-        (WorkflowStepStatus::Success, "✓", StatusInk::Success),
-        (WorkflowStepStatus::Skipped, "⏭", StatusInk::Warning),
-        (WorkflowStepStatus::TimedOut, "⏱", StatusInk::Warning),
-        (WorkflowStepStatus::Failed, "✗", StatusInk::Danger),
-    ];
-    for (status, glyph, ink) in ladder {
-        assert_eq!(status.icon_glyph(), glyph, "{status:?} renders React's glyph");
-        assert_eq!(status.icon_ink(), ink, "{status:?} paints React's ink");
+fn views_use_the_original_api_report_and_its_typed_workflow_statuses() {
+    for (wire, status) in [
+        ("success", WorkflowStepStatus::Success),
+        ("failed", WorkflowStepStatus::Failed),
+        ("skipped", WorkflowStepStatus::Skipped),
+        ("timed_out", WorkflowStepStatus::TimedOut),
+    ] {
+        let decoded = serde_json::from_value::<datazen_ui_api::StepStatus>(json!(wire)).unwrap();
+        assert_eq!(decoded, status);
+        assert_eq!(serde_json::to_value(decoded).unwrap(), json!(wire));
     }
-    // An unnamed status parses into the failure bucket and paints its ladder.
-    let unknown = WorkflowStepStatus::from_str("bogus");
-    assert_eq!(unknown.icon_glyph(), "✗");
-    assert_eq!(unknown.icon_ink(), StatusInk::Danger);
+    for invalid in ["bogus", ""] {
+        assert!(serde_json::from_value::<WorkflowStepStatus>(json!(invalid)).is_err());
+    }
 
-    // The ink resolves through the kit's semantic palette — the very tokens
-    // the execution-result panel paints its own ✓/✗ with, in both
-    // appearances; no raw oklch literal enters the port.
-    for dark in [true, false] {
-        let palette = &kit(dark).c;
-        assert_eq!(
-            StatusInk::Success.color(dark),
-            palette.success.fg,
-            "green maps onto the palette's success token"
-        );
-        assert_eq!(
-            StatusInk::Warning.color(dark),
-            palette.warning.fg,
-            "yellow maps onto the palette's warning token"
-        );
-        assert_eq!(
-            StatusInk::Danger.color(dark),
-            palette.danger.fg,
-            "red maps onto the palette's danger token"
-        );
-    }
-    // The three rungs are distinct colours in both appearances — a real
-    // ladder, not three names for one ink.
-    for dark in [true, false] {
-        let inks = [
-            StatusInk::Success.color(dark),
-            StatusInk::Warning.color(dark),
-            StatusInk::Danger.color(dark),
-        ];
-        for i in 0..inks.len() {
-            for j in (i + 1)..inks.len() {
-                assert_ne!(inks[i], inks[j], "dark={dark}: rungs {i} and {j} differ");
-            }
-        }
-    }
-}
-
-#[test]
-fn the_status_ladder_parses_the_four_contract_strings() {
+    let report = datazen_ui_api::WorkflowExecutionResult {
+        success: true,
+        final_output: "finished".into(),
+        steps: vec![step(Some(json!({"columns": [{"name": "id"}], "rows": [[9007199254740993_u64]]})))],
+        total_time_ms: 42,
+        error: None,
+    };
+    let steps = report.steps.as_ptr();
+    let report: datazen_ui::views::WorkflowExecutionResult = report;
+    assert_eq!(report.steps.as_ptr(), steps);
+    assert_eq!(report.steps[0].step_type, "query");
+    let rows = step_rows(&report.steps[0]).expect("the original values are present");
+    assert!(rows.is_chartable());
     assert_eq!(
-        WorkflowStepStatus::from_str("success"),
-        WorkflowStepStatus::Success
+        step_to_statement_result(&report.steps[0]).unwrap().rows[0][0]
+            .as_ref().and_then(Value::as_u64),
+        Some(9007199254740993),
     );
-    assert_eq!(
-        WorkflowStepStatus::from_str("failed"),
-        WorkflowStepStatus::Failed
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("skipped"),
-        WorkflowStepStatus::Skipped
-    );
-    assert_eq!(
-        WorkflowStepStatus::from_str("timed_out"),
-        WorkflowStepStatus::TimedOut
-    );
-    // Anything the contract does not name is the failure bucket — the same
-    // bucketing `StepStatusIcon`'s red ✗ applies to unknown statuses.
-    assert_eq!(
-        WorkflowStepStatus::from_str("bogus"),
-        WorkflowStepStatus::Failed
-    );
-    assert_eq!(WorkflowStepStatus::from_str(""), WorkflowStepStatus::Failed);
 }
 
 // ---- extractStepColumnNames: the branch order --------------------------------

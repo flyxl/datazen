@@ -4,15 +4,43 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use crate::state_def::AppState;
 use crate::views::workflow_page::{first_shown_index, WorkflowPanel};
-use crate::views::WorkflowExecutionResult;
 use datazen_ui_api::{
-    AdapterJob, NativeWorkflowRun, WorkflowStepResult, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    AdapterJob, NativeWorkflowRun, StepExecutionResult, StepStatus, WorkflowExecutionResult,
+    WorkflowStepResult, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
 use serde_json::Value;
 
 pub(crate) enum WorkflowRunReply {
     Saved(Result<NativeWorkflowRun, String>),
     Legacy(Result<Vec<WorkflowStepResult>, String>),
+}
+
+// Only the admitted legacy reply needs a projection. An actual saved run
+// moves its canonical report straight into the panel's shared result.
+fn legacy_summary_report(summaries: &[WorkflowStepResult]) -> WorkflowExecutionResult {
+    WorkflowExecutionResult {
+        success: summaries.iter().all(|step| step.ok),
+        final_output: String::new(),
+        steps: summaries
+            .iter()
+            .map(|step| StepExecutionResult {
+                step_id: step.step.clone(),
+                step_type: String::new(),
+                status: if step.ok {
+                    StepStatus::Success
+                } else {
+                    StepStatus::Failed
+                },
+                result: None,
+                execution_time_ms: 0,
+                error: (!step.ok).then(|| step.summary.clone()),
+                connection_name: None,
+                sql_executed: None,
+            })
+            .collect(),
+        total_time_ms: 0,
+        error: None,
+    }
 }
 
 struct InFlight {
@@ -147,11 +175,7 @@ impl AppState {
                 if saved_id.as_ref() == Some(&answer.workflow_id)
                     && self.workflow_saved_panel_ids.get(&id) == saved_id.as_ref() =>
             {
-                Some((
-                    WorkflowExecutionResult::from_native_report(answer.report),
-                    answer.summaries,
-                    answer.history_run_id,
-                ))
+                Some((answer.report, answer.summaries, answer.history_run_id))
             }
             WorkflowRunReply::Saved(Ok(_)) => {
                 self.workflow_operation_error =
@@ -163,7 +187,7 @@ impl AppState {
                 None
             }
             WorkflowRunReply::Legacy(Ok(summaries)) => Some((
-                WorkflowExecutionResult::from_step_results(&summaries),
+                legacy_summary_report(&summaries),
                 summaries,
                 None,
             )),

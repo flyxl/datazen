@@ -424,7 +424,7 @@ fn the_step_detail_table_and_chart_view_wiring() {
     // is seeded the way the wiring's typed answer would fill it).
     let step = StepExecutionResult {
         step_id: "report".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [
@@ -1529,7 +1529,7 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     // with a result, and a columned but row-less query step.
     let report = StepExecutionResult {
         step_id: "report".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [
@@ -1548,7 +1548,7 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     };
     let ai = StepExecutionResult {
         step_id: "ai".to_owned(),
-        step_type: Some("ai".to_owned()),
+        step_type: "ai".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({"result": "the model's answer"})),
         execution_time_ms: 9,
@@ -1558,7 +1558,7 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
     };
     let dry = StepExecutionResult {
         step_id: "dry".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [{"name": "label", "dataType": "text"}],
@@ -1666,7 +1666,7 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         .collect();
     let step = StepExecutionResult {
         step_id: "wide".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [
@@ -2185,7 +2185,7 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     // with an error, and a data-less AI step.
     let rich = StepExecutionResult {
         step_id: "rich".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [
@@ -2204,7 +2204,7 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     };
     let failed = StepExecutionResult {
         step_id: "failed".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Failed,
         result: None,
         execution_time_ms: 3,
@@ -2214,7 +2214,7 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     };
     let ai = StepExecutionResult {
         step_id: "ai".to_owned(),
-        step_type: Some("ai".to_owned()),
+        step_type: "ai".to_owned(),
         status: WorkflowStepStatus::Success,
         result: None,
         execution_time_ms: 9,
@@ -2226,7 +2226,7 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
     // `hasData && chartable` conjunction keeps its toggle away too.
     let words = StepExecutionResult {
         step_id: "words".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [{"name": "label", "dataType": "text"}],
@@ -2317,7 +2317,7 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
     // the number of loaded rows. Only declarations become column badges.
     let declared = StepExecutionResult {
         step_id: "counted".to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "rows_count": 123,
@@ -2429,7 +2429,7 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
 
     let step = |id: &str, status: WorkflowStepStatus| StepExecutionResult {
         step_id: id.to_owned(),
-        step_type: Some("query".to_owned()),
+        step_type: "query".to_owned(),
         status,
         result: None,
         execution_time_ms: 1,
@@ -2996,7 +2996,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     rt.poll = Some(datazen_ui::app_poll);
     let step = |id: &str, name: &str| StepExecutionResult {
         step_id: id.into(),
-        step_type: Some("query".into()),
+        step_type: "query".into(),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
             "columns": [{"name":"label"}, {"name":"n"}, {"name":"empty"}],

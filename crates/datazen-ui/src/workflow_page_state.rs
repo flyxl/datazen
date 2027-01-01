@@ -260,10 +260,7 @@ impl AppState {
             return;
         }
         let (created_at, result) = match self.desktop.get_native_workflow_history(history_id) {
-            Ok(Some(run)) => (
-                run.created_at,
-                crate::views::WorkflowExecutionResult::from_native_report(run.result),
-            ),
+            Ok(Some(run)) => (run.created_at, run.result),
             Ok(None) => {
                 self.workflow_feedback = format!("history entry not found: {history_id}");
                 return;

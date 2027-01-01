@@ -146,7 +146,7 @@ fn detail_result() -> WorkflowExecutionResult {
         final_output: String::new(),
         steps: vec![StepExecutionResult {
             step_id: "s1".to_owned(),
-            step_type: None,
+            step_type: String::new(),
             status: WorkflowStepStatus::Success,
             result: None,
             execution_time_ms: 5,

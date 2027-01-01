@@ -1,10 +1,7 @@
 use super::*;
 use crate::types::Section;
 use crate::views::workflow_page::WorkflowRunPanel;
-use datazen_ui_api::{
-    AdapterDelivery, NativeWorkflowRun, StepExecutionResult, StepStatus,
-    WorkflowExecutionResult as WireReport,
-};
+use datazen_ui_api::AdapterDelivery;
 
 fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
     NativeWorkflowRun {
@@ -15,7 +12,7 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
             ok: true,
             summary: "fixture row".into(),
         }],
-        report: WireReport {
+        report: WorkflowExecutionResult {
             success: true,
             final_output: "complete".into(),
             total_time_ms: 4,
@@ -53,8 +50,7 @@ fn run(id: &str, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel 
 fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
     let mut state = AppState::default();
     state.active = Section::Workflows;
-    let visible: Arc<_> =
-        WorkflowExecutionResult::from_native_report(report("visible-saved", 1).report).into();
+    let visible: Arc<_> = report("visible-saved", 1).report.into();
     state.workflow_panels = vec![
         run("owner", None),
         run("visible", Some(Arc::clone(&visible))),
@@ -92,6 +88,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     assert!(!state.workflow_panel_is_running("visible"));
 
     let reply = report("owner-saved", 2);
+    let source_steps = reply.report.steps.as_ptr();
     let source_rows = reply.report.steps[0].result.as_ref().unwrap()["rows"]
         .as_array()
         .unwrap()
@@ -104,6 +101,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     let accepted = owner.result.as_ref().unwrap();
     let (last, _) = state.workflow_runs.latest.as_ref().unwrap();
     assert!(Arc::ptr_eq(accepted, last));
+    assert_eq!(accepted.steps.as_ptr(), source_steps, "delivery moves the original API DTO");
     assert_eq!(
         accepted.steps[0].result.as_ref().unwrap()["rows"]
             .as_array()
@@ -215,4 +213,36 @@ fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
             &visible
         ));
     }
+}
+
+#[test]
+fn accepted_legacy_summary_remains_a_report_without_inventing_step_data() {
+    let (mut state, _) = two_panels();
+    state.workflow_runs.pending.as_mut().unwrap().saved_id = None;
+    state.deliver_host_job(AdapterDelivery::WorkflowRun {
+        generation: 42,
+        results: Ok(vec![
+            WorkflowStepResult { step: "SELECT 1".into(), ok: true, summary: "ok".into() },
+            WorkflowStepResult { step: "apply plan".into(), ok: false, summary: "refused".into() },
+        ]),
+    });
+    let report = state.latest_workflow_report().expect("legacy reply is mounted");
+    assert!(!report.success);
+    assert_eq!(report.steps.len(), 2);
+    assert_eq!(report.steps[0].step_id, "SELECT 1");
+    assert_eq!(report.steps[0].status, StepStatus::Success);
+    assert_eq!(report.steps[0].error, None);
+    assert_eq!(report.steps[1].status, StepStatus::Failed);
+    assert_eq!(report.steps[1].error.as_deref(), Some("refused"));
+    assert_eq!(report.total_time_ms, 0);
+    assert!(report.final_output.is_empty());
+    assert!(report.error.is_none());
+    for step in &report.steps {
+        assert!(step.step_type.is_empty());
+        assert!(step.result.is_none());
+        assert!(step.connection_name.is_none());
+        assert!(step.sql_executed.is_none());
+        assert_eq!(step.execution_time_ms, 0);
+    }
+    assert!(!state.workflow_run_is_pending());
 }

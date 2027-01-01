@@ -10,7 +10,7 @@ fn a_retired_history_report_cannot_update_the_next_reports_same_step() {
         error: None,
         steps: vec![StepExecutionResult {
             step_id: "same-step".into(),
-            step_type: Some("query".into()),
+            step_type: "query".into(),
             status: WorkflowStepStatus::Success,
             result: Some(serde_json::json!([{"v": 5}])),
             execution_time_ms: 3,

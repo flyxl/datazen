@@ -1,9 +1,9 @@
-use crate::icons::{ICON_ARROW_DOWN_UP, ICON_CLOCK};
+use crate::icons::ICON_ARROW_DOWN_UP;
 use crate::state_def::AppState;
 use crate::ui::prelude::*;
 use crate::views::workflow::page_model::{WorkflowPanel, WorkflowStepOrder};
 use crate::views::workflow::step_result_utils::{
-    StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus,
+    reported_step_type, step_status_mark, StepExecutionResult, WorkflowExecutionResult,
 };
 use rune::Color;
 
@@ -159,7 +159,7 @@ fn step_tab(
             true
         });
     tab = tab.child(step_status_mark(
-        step,
+        step.status,
         format!("workflow-step-{}-status", step.step_id),
         k,
     ));
@@ -178,7 +178,7 @@ fn step_tab(
             })
             .shrink(),
     );
-    if let Some(step_type) = step.step_type.as_deref() {
+    if let Some(step_type) = reported_step_type(step) {
         tab = tab.child(
             text(format!("[{step_type}]"))
                 .key(format!("workflow-step-{}-type", step.step_id))
@@ -192,16 +192,4 @@ fn step_tab(
         );
     }
     tab
-}
-
-pub(super) fn step_status_mark(step: &StepExecutionResult, key: impl Into<String>, k: &Kit) -> El {
-    let (mark, ink) = match step.status {
-        WorkflowStepStatus::Success => (text("✓").font(k.ty.text_xsmall), k.c.success.fg),
-        WorkflowStepStatus::Failed => (text("✗").font(k.ty.text_xsmall), k.c.danger.fg),
-        WorkflowStepStatus::Skipped => {
-            (icon(&crate::icons::ICON_SKIP_FORWARD, 12.0), k.c.warning.fg)
-        }
-        WorkflowStepStatus::TimedOut => (icon(&ICON_CLOCK, 12.0), k.c.danger.fg),
-    };
-    mark.key(key.into()).color(ink).shrink()
 }

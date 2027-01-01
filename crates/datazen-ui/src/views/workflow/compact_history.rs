@@ -277,9 +277,7 @@ impl AppState {
         match record {
             Ok(Some(run)) if run.id == id => {
                 panel.error = None;
-                panel.detail = Some(HistoryDetail::new(
-                    WorkflowExecutionResult::from_native_report(run.result),
-                ));
+                panel.detail = Some(HistoryDetail::new(run.result));
             }
             Ok(_) => panel.error = Some(t("workflows.history.empty").to_owned()),
             Err(error) => panel.error = Some(error),

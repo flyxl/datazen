@@ -57,12 +57,11 @@ use std::rc::Rc;
 use rune::{el, ScrollSpec, Transition};
 
 use super::step_result_utils::{
-    js_string, step_rows, StepExecutionResult, StepRows, WorkflowExecutionResult,
-    WorkflowStepStatus,
+    js_string, reported_step_type, step_rows, step_status_mark, StepExecutionResult, StepRows,
+    WorkflowExecutionResult, WorkflowStepStatus,
 };
 use crate::icons::{
-    ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
-    ICON_SKIP_FORWARD, ICON_TABLE,
+    ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_TABLE,
 };
 
 mod chart;
@@ -269,28 +268,12 @@ fn step_row<S: 'static>(
     } else {
         (&ICON_CHEVRON_RIGHT, ctx.step(index, "-glyph-right"))
     };
-    // The status mark: text ✓/✗ where the font pool shapes it, lucide
-    // skip-forward / clock where it cannot (see the module docs). The text
-    // marks inherit the row's `text-xs` (the kit's text_xsmall), matching
-    // the 12pt icons beside them.
-    let status = match step.status {
-        WorkflowStepStatus::Success => text("✓".to_owned())
-            .key(ctx.step(index, "-status"))
-            .font(k.ty.text_xsmall)
-            .color(k.c.success.fg)
-            .shrink(),
-        WorkflowStepStatus::Failed => typography::error_caption(k, "✗".to_owned())
-            .key(ctx.step(index, "-status"))
-            .shrink(),
-        WorkflowStepStatus::Skipped => icon(&ICON_SKIP_FORWARD, 12.0)
-            .key(ctx.step(index, "-status-skip"))
-            .color(k.c.warning.fg)
-            .shrink(),
-        WorkflowStepStatus::TimedOut => icon(&ICON_CLOCK, 12.0)
-            .key(ctx.step(index, "-status-clock"))
-            .color(k.c.danger.fg)
-            .shrink(),
+    let status_suffix = match step.status {
+        WorkflowStepStatus::Skipped => "-status-skip",
+        WorkflowStepStatus::TimedOut => "-status-clock",
+        _ => "-status",
     };
+    let status = step_status_mark(step.status, ctx.step(index, status_suffix), k);
 
     let mut row_el = layout::full_row(ctx.step(index, "-row"))
         .shrink()
@@ -320,7 +303,7 @@ fn step_row<S: 'static>(
                 .min_w(0.0)
                 .truncate(),
         );
-    row_el.push_some(step.step_type.as_ref(), |step_type| {
+    row_el.push_some(reported_step_type(step), |step_type| {
         typography::faint_caption(k, format!("[{step_type}]"))
             .key(ctx.step(index, "-type"))
             .shrink()
@@ -423,7 +406,7 @@ fn step_body<S: 'static>(
     }
 
     // React: `step.stepType === 'ai' && step.result?.result != null`.
-    if step.step_type.as_deref() == Some("ai") {
+    if step.step_type == "ai" {
         if let Some(ai) = step
             .result
             .as_ref()

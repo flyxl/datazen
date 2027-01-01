@@ -4,7 +4,7 @@ use serde_json::json;
 fn step(result: Value) -> StepExecutionResult {
     StepExecutionResult {
         step_id: "query".into(),
-        step_type: Some("query".into()),
+        step_type: "query".into(),
         status: WorkflowStepStatus::Success,
         result: Some(result),
         execution_time_ms: 6,
@@ -104,4 +104,22 @@ fn thousand_row_display_projection_retains_every_original_cell() {
     assert_eq!(borrowed_cells, N * 4);
     assert_eq!(owned_copies, N * 4);
     assert_eq!(borrowed.len(), N);
+}
+
+#[test]
+fn the_shared_status_presenter_uses_real_semantic_colors_in_both_themes() {
+    for dark in [false, true] {
+        let k = crate::ui::kit::kit(dark);
+        for (status, ink) in [
+            (WorkflowStepStatus::Success, k.c.success.fg),
+            (WorkflowStepStatus::Skipped, k.c.warning.fg),
+            (WorkflowStepStatus::Failed, k.c.danger.fg),
+            (WorkflowStepStatus::TimedOut, k.c.danger.fg),
+        ] {
+            assert_eq!(step_status_ink(status, k), ink);
+        }
+        assert_ne!(k.c.success.fg, k.c.warning.fg);
+        assert_ne!(k.c.success.fg, k.c.danger.fg);
+        assert_ne!(k.c.warning.fg, k.c.danger.fg);
+    }
 }

@@ -1,10 +1,10 @@
-use super::{result_csv, steps::step_status_mark};
+use super::result_csv;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_TABLE_PROPERTIES};
 use crate::state_def::AppState;
 use crate::ui::prelude::*;
 use crate::views::workflow::page_model::WorkflowPanel;
 use crate::views::workflow::step_result_utils::{
-    js_string, step_rows, StepExecutionResult, StepRows,
+    js_string, reported_step_type, step_rows, step_status_mark, StepExecutionResult, StepRows,
 };
 use rune::{Color, ScrollSpec};
 
@@ -51,12 +51,12 @@ pub(super) fn step_detail_view(
                 .shrink()
                 .truncate(),
         );
-    header.push_some(step.step_type.as_deref(), |step_type| {
+    header.push_some(reported_step_type(step), |step_type| {
         typography::faint_caption(k, format!("[{step_type}]"))
             .key("workflow-step-detail-type")
             .shrink()
     });
-    header = header.child(step_status_mark(step, "workflow-step-detail-status", k));
+    header = header.child(step_status_mark(step.status, "workflow-step-detail-status", k));
     header.push_some(step.connection_name.as_deref(), |connection| {
         typography::accent_caption(k, connection.to_owned())
             .key("workflow-step-detail-connection")
@@ -140,7 +140,7 @@ pub(super) fn step_detail_view(
     }
 
     // The AI step's result text.
-    if step.step_type.as_deref() == Some("ai") {
+    if step.step_type == "ai" {
         if let Some(result) = step
             .result
             .as_ref()
@@ -212,7 +212,7 @@ pub(super) fn step_detail_view(
     } else if let Some(result) = result.as_ref().filter(|_| has_data) {
         view.extend_children(result_csv::status(state, k));
         view = view.child(step_table(result, k));
-    } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
+    } else if step.step_type == "query" && step_error.is_none() {
         view = view.child(
             layout::vertical_pane("workflow-step-no-result")
                 .center()
