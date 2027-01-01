@@ -4,6 +4,7 @@ Only the operating-system save dialog response is scripted. The actual
 navigator, typed selection, host job and ZIP writer are exercised.
 """
 import csv
+import hashlib
 import io
 import json
 import re
@@ -56,7 +57,7 @@ class NavigatorBatchExportJourney:
         menu = self.replay(entry, until=4.3, size=size, theme="light", fps=15)
         item_pattern = re.compile(r"/(navigator-(?:sqlite-database|batch-export-menu)-item\d+)/")
         choices = [node for node in menu["elements"]
-                   if node.get("text") == "Batch Export"
+                   if node.get("text") == "Export…"
                    and item_pattern.search(node["path"]) and not node.get("exiting")]
         self.assertEqual(len(choices), 1, "live database must expose exactly one Batch Export")
         action = item_pattern.search(choices[0]["path"]).group(1)
@@ -68,8 +69,28 @@ class NavigatorBatchExportJourney:
             tap(6.4, f"{DIALOG}-mode-group-item-1"),  # Data only; CSV + zip remain defaults.
             tap(7.2, EXPORT),
             {"t": 8.0, "type": "file-dialog-cancel"},
+        ]
+        # Probe the genuine system-picker cancellation before executing either job.
+        cancelled = self.replay(steps, until=8.7, size=size, theme="light", fps=15)
+        self.expect_rendered(cancelled, key=EXPORT)
+        self.assertFalse(visible(cancelled, key=f"{DIALOG}-success"))
+        self.assertFalse(visible(cancelled, key=f"{DIALOG}-error"))
+        self.assertFalse(output.exists(), "picker cancellation creates no archive")
+        self.assertEqual(occupied.read_bytes(), b"pre-existing export must survive")
+        steps += [
             tap(9.2, EXPORT),
             {"t": 10.0, "type": "file-dialog", "path": str(occupied)},
+        ]
+        occupied_attempt = self.replay(steps, until=12.4, size=size, theme="light", fps=15)
+        self.assertEqual(
+            hashlib.sha256(occupied.read_bytes()).hexdigest(),
+            hashlib.sha256(b"pre-existing export must survive").hexdigest(),
+            "the existing destination changed (overwrite is not authorized by this picker receipt)",
+        )
+        self.expect_rendered(occupied_attempt, key=f"{DIALOG}-error")
+        self.assertFalse(visible(occupied_attempt, key=f"{DIALOG}-success"))
+        self.assertFalse(output.exists())
+        steps += [
             tap(13.0, EXPORT),
             {"t": 13.8, "type": "file-dialog", "path": str(output)},
             tap(18.0, f"{DIALOG}-footer-close"),
