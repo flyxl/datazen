@@ -660,8 +660,10 @@ class TcpSqlJourneys:
         executed = self.replay([
             *query_steps(first, "e2e-tcp-sql"), *fill(10.2, "sql-editor-scroll", second),
             tap(13.5, "sql-run"), tap(15.4, "query-library-history-toggle"),
-        ], until=18)
-        self.expect_rendered(executed, text="qh_marker_b", within="result-workspace")
+        ], until=18, checkpoints=(14.8,))
+        before_opening_archive = json.loads(self.root.joinpath("tree.0.json").read_text())
+        self.expect_rendered(before_opening_archive, text="qh_marker_b", within="result-workspace")
+        self.expect_rendered(executed, text=second.rstrip(";"), within="query-history-panel")
         path = self.root / "query-history.json"
         persisted = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -673,7 +675,7 @@ class TcpSqlJourneys:
         panel = "query-history-panel"
         current, all_db = "history-scope-current", "history-scope-all"
         selector = "query-history-search"
-        opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(3.8, "conn-toolbar-new-query"),
+        opened = [tap(.5, "conn-open-e2e-tcp-sql"), tap(3.8, "home-quick-new-query"),
                   tap(5.0, "query-library-history-toggle")]
 
         def selected(root, control):
@@ -706,7 +708,8 @@ class TcpSqlJourneys:
         choose_all = [*opened, tap(6.8, all_db)]
         all_view = self.replay(choose_all, until=8.0)
         self.assertTrue(selected(all_view, all_db))
-        self.expect_rendered(all_view, key="history-group-label", text=database.database, within=panel)
+        self.expect_rendered(all_view, key="history-group-label", within=panel)
+        self.expect_rendered(all_view, text=f"{database.database} (2)", within="history-group-label")
         self.assertEqual(markers(all_view), (True, True))
 
         matched = [*choose_all, *fill(8.0, selector, "QH_MARKER_B")]
