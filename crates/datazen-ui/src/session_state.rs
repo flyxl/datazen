@@ -845,5 +845,20 @@ mod lazy_catalog_tests {
         assert_eq!(state.table.bound_table_tabs.get(&id), Some(&new));
         assert!(jobs.borrow().iter().any(|job| matches!(job,
             AdapterJob::ReadBoundTable { target, .. } if *target == new)));
+        let old = NativeStructureTarget { session: 8, ..new.clone() };
+        let read = state.table.active.bound_table.as_ref().unwrap().0;
+        let structure = state.schema.bound_structure.as_ref().unwrap().0;
+        assert_eq!(state.table.table_loading, Some(read));
+        let error_before = state.table.table_read_error.clone();
+        state.deliver_host_job(AdapterDelivery::BoundTable {
+            generation: read, target: old.clone(), result: Err("retired same profile read".into()),
+        });
+        state.deliver_host_job(AdapterDelivery::BoundStructure {
+            generation: structure, target: old, result: Err("retired same profile structure".into()),
+        });
+        assert_eq!(state.table.table_loading, Some(read));
+        assert_eq!(state.table.table_read_error, error_before);
+        assert!(state.table.active.bound_table.as_ref().is_some_and(|(g,t,b)| *g == read && t == &new && !b.completed));
+        assert!(state.schema.bound_structure.as_ref().is_some_and(|(g,t,b)| *g == structure && t == &new && b.is_none()));
     }
 }

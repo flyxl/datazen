@@ -175,21 +175,52 @@ fn synchronous_replacement_drops_the_superseded_grid() {
 #[test]
 fn disconnect_does_not_reuse_result_ids_or_deliver_the_old_receipt() {
     let mut state = AppState::default();
+    state.connection.desktop_connection = Some("same".into());
+    state.connection.navigator_value_search_session_generation = Some(3);
+    state.table.read_generation = 3;
     state.open_query_tab("Before disconnect").unwrap();
     let old_generation = state.next_query_generation();
     let old_result = state.ensure_query_result_tab_for_generation(old_generation);
     state.bind_query_result_delivery(old_generation);
     state.query.query_loading = Some(old_generation);
     state.disconnect();
+    assert!(state.connection.desktop_connection.is_none());
+    assert!(state.connection.navigator_value_search_session_generation.is_none());
 
-    state.open_query_tab("After disconnect").unwrap();
-    let new_result = state.add_query_result_tab(None);
+    let reconnect = state.next_read_generation();
+    state.connection.connect_loading = Some(reconnect);
+    state.deliver_host_job(AdapterDelivery::ConnectionOpened {
+        generation: reconnect,
+        id: "same".into(),
+        catalog: Ok(Catalog { databases: vec![] }),
+    });
+    assert_eq!(state.connection.desktop_connection.as_deref(), Some("same"));
+    assert_eq!(state.connection.navigator_value_search_session_generation, Some(reconnect));
+    assert_ne!(reconnect, 3);
+    let new_tab = state.open_query_tab("After disconnect").unwrap();
+    let new_generation = state.next_query_generation();
+    let new_result = state.ensure_query_result_tab_for_generation(new_generation);
+    state.bind_query_result_delivery(new_generation);
+    state.query.query_loading = Some(new_generation);
+    state.query.native_query = Some(crate::native_query_close::NativeQuery::new(
+        new_generation, new_tab, "SELECT 'fresh marker'".into(),
+    ));
     state.deliver_host_job(completed_page(old_generation, "retired result"));
+    state.deliver_host_job(AdapterDelivery::QueryStopRejected { generation: old_generation });
+    state.deliver_host_job(AdapterDelivery::QueryTerminal { generation: old_generation });
     assert_ne!(new_result, old_result);
     assert_eq!(state.query.active_editor.results.tabs.len(), 1);
     assert_eq!(state.query.active_editor.results.tabs[0].id, new_result);
     assert!(state.query.active_editor.results.grid.is_none());
+    assert_eq!(state.tabs.selected().unwrap().id, new_tab);
+    assert_eq!(state.query.query_loading, Some(new_generation));
+    assert!(state.native_query_running_in(new_tab));
+    state.deliver_host_job(completed_page(new_generation, "current marker"));
+    assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "current marker");
+    assert_eq!(state.query.active_editor.results.selected, Some(new_result));
     assert!(state.query.query_loading.is_none());
+    state.deliver_host_job(completed_page(old_generation, "retired result"));
+    assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "current marker");
 }
 
 #[test]

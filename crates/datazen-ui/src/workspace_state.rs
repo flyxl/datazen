@@ -411,6 +411,8 @@ mod bound_structure_tests {
         };
         state.deliver_host_job(delivery(8, old, "wrong connection"));
         state.deliver_host_job(delivery(7, target.clone(), "wrong generation"));
+        let retired_same_profile = NativeStructureTarget { session: 1, ..target.clone() };
+        state.deliver_host_job(delivery(8, retired_same_profile, "retired same profile"));
         assert!(state.schema.bound_structure.as_ref().unwrap().2.is_none());
         state.deliver_host_job(delivery(8, target.clone(), "exact"));
         state.deliver_host_job(delivery(8, target, "duplicate"));
