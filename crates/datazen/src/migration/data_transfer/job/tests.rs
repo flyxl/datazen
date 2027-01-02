@@ -75,6 +75,7 @@ struct State {
     commit_error_without_effect: bool,
     preamble_error: bool,
     insert_error: bool,
+    insert_error_on_call: Option<usize>,
 }
 
 fn committed_two_column_rows(batches: &[Vec<Value>]) -> Vec<Vec<Value>> {
@@ -317,7 +318,7 @@ impl DatabaseDriver for FakeDb {
             state.execute_calls += 1;
             state.write_sqls.push(sql.to_string());
             state.pending.push(params.to_vec());
-            if state.insert_error {
+            if state.insert_error || state.insert_error_on_call == Some(state.execute_calls) {
                 return Err(DriverError::TransactionError("controlled insert response failure".into()));
             }
         }

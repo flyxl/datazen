@@ -8,6 +8,7 @@ enum Fault {
     TargetSecondCommitUnknown,
     TargetSecondCommitUnknownUnchanged,
     SourceCloseBeforeWrite,
+    OffsetCheckpointInvalidatedAfterKnownRollback,
     SourceCloseUnknown,
     EmptyTruncateUnknown,
     ConfirmedTargetRollback,
@@ -24,11 +25,16 @@ struct Receipt {
 }
 
 async fn run_case(fault: Fault) -> Receipt {
-    let source_schema = schema_with_snapshot(&["id", "name"]);
+    let mut source_schema = schema_with_snapshot(&["id", "name"]);
+    if matches!(fault, Fault::OffsetCheckpointInvalidatedAfterKnownRollback) {
+        source_schema.columns[0].data_type = "TEXT".into();
+    }
     let mut target_schema = source_schema.clone();
     let source = Arc::new(FakeDb {
         rows: if matches!(fault, Fault::EmptyTruncateUnknown | Fault::SourceCloseBeforeWrite) {
             vec![]
+        } else if matches!(fault, Fault::OffsetCheckpointInvalidatedAfterKnownRollback) {
+            (1..=6).map(|id| vec![Some(Value::String(id.to_string())), Some(Value::String(format!("v{id}")))]).collect()
         } else {
             six_rows()
         },
@@ -53,6 +59,7 @@ async fn run_case(fault: Fault) -> Receipt {
                 _ => None,
             },
             commit_error_without_effect: matches!(fault, Fault::TargetSecondCommitUnknownUnchanged),
+            insert_error_on_call: matches!(fault, Fault::OffsetCheckpointInvalidatedAfterKnownRollback).then_some(2),
             identity_error: matches!(fault, Fault::ConfirmedTargetRollback),
             ..Default::default()
         }),
@@ -67,7 +74,7 @@ async fn run_case(fault: Fault) -> Receipt {
     }
     let names = if matches!(
         fault,
-        Fault::TargetSecondCommitUnknown | Fault::TargetSecondCommitUnknownUnchanged | Fault::SourceCloseUnknown
+        Fault::TargetSecondCommitUnknown | Fault::TargetSecondCommitUnknownUnchanged | Fault::SourceCloseUnknown | Fault::OffsetCheckpointInvalidatedAfterKnownRollback
     ) {
         vec!["a_first", "z_later"]
     } else {
@@ -99,7 +106,7 @@ async fn run_case(fault: Fault) -> Receipt {
         TransferFreezeBody {
             job,
             mapping_fingerprint: "fixture-real-handler-mapping".into(),
-            recovery_policy: if matches!(fault, Fault::EmptyTruncateUnknown) {
+            recovery_policy: if matches!(fault, Fault::EmptyTruncateUnknown | Fault::OffsetCheckpointInvalidatedAfterKnownRollback) {
                 "forbidAutoResume"
             } else {
                 "resumeAfterVerify"
@@ -369,4 +376,28 @@ async fn eligible_handler_never_upgrades_restrictive_persisted_policy() {
     assert!(matches!(actual.handler.verify_recovery(&checkpoint), RecoveryVerdict::ResumeAfterVerify {..}));
     checkpoint.verification_evidence.extend(["unknown-commit".into(), "target-verified".into(), "cleanup-unconfirmed".into()]);
     assert!(matches!(actual.handler.verify_recovery(&checkpoint), RecoveryVerdict::RequireManualReview {..}));
+}
+
+#[tokio::test]
+async fn later_invalidated_checkpoint_rejection_retains_actual_prior_ack_and_fence() {
+    let actual = run_case(Fault::OffsetCheckpointInvalidatedAfterKnownRollback).await;
+    assert_eq!(actual.result.state, JobState::Failed);
+    assert_eq!(actual.result.effect_outcome, EffectOutcome::PartiallyApplied);
+    assert_eq!(actual.result.progress.attempted.get(), 4);
+    assert_eq!(actual.result.progress.committed.get(), 2);
+    assert_eq!(actual.result.progress.unknown.get(), 0);
+    assert_eq!(actual.details.commit_boundaries.len(), 1);
+    assert_eq!(actual.details.commit_boundaries[0].batch_id.as_deref(), Some("a_first#b0"));
+    assert_eq!(actual.checkpoint.as_ref().unwrap().committed.len(), 1);
+    assert!(actual.details.domain_results.iter().any(crate::migration::data_transfer::job::is_transfer_recovery_fenced));
+    let target = actual.target.state.lock().unwrap();
+    assert_eq!((target.execute_calls, target.commit_calls, target.rollback_calls), (2, 1, 1));
+    assert_eq!(committed_two_column_rows(&target.committed), vec![
+        vec![Value::String("1".into()), Value::String("v1".into())],
+        vec![Value::String("2".into()), Value::String("v2".into())],
+    ]);
+    assert!(target.pending.is_empty());
+    assert!(target.write_sqls.iter().all(|sql| !sql.contains("z_later")));
+    let source = actual.source.state.lock().unwrap();
+    assert!(source.source_queries.iter().all(|(sql, _)| sql.contains("OFFSET ") && !sql.contains("z_later")));
 }

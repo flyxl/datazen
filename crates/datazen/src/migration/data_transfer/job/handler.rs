@@ -786,6 +786,21 @@ impl DataTransferHandler {
                             }
                         }
                         Err(error) => {
+                            if checkpoint.is_invalidated() {
+                                tracing::warn!(
+                                    source_table = table.source_table.as_str(),
+                                    target_table = table.target_table.as_str(),
+                                    reason = %error,
+                                    "bounded transfer refused an invalidated checkpoint"
+                                );
+                                recovery_fenced = true;
+                                if matches!(error, TransferError::Cancelled(_)) {
+                                    any_cancelled = true;
+                                } else {
+                                    any_failed = true;
+                                }
+                                break;
+                            }
                             // 取消是既成事实：管道用 Cancelled 错误上抛时，不能降级成失败
                             // 态——§7 要求已确认的那部分保留在边界里。
                             if matches!(error, TransferError::Cancelled(_)) {
