@@ -11,56 +11,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use datazen_ui_api::{WebMcpConnectedServer, WebMcpToolInfo};
 use rune::TextEdit;
 
-/// React `McpClientStatus` (types/index.ts) — one connected server.
-/// The api crate's [`WebMcpConnectedServer`] is the identical wire
-/// shape (`serverId` / `serverName` / `toolsCount`).
-pub type McpClientStatus = WebMcpConnectedServer;
-
-/// React `McpToolInfo` — one tool a connected server exposes. The api
-/// crate's [`WebMcpToolInfo`] is the identical wire shape.
-pub type McpToolInfo = WebMcpToolInfo;
-
-// ---------------------------------------------------------------------------
-// The config view-model (React `McpServerConfig`)
-// ---------------------------------------------------------------------------
-
-/// `transport: 'stdio'` — the React union's only member today; one
-/// value so a second member is an explicit change.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum McpTransport {
-    #[default]
-    Stdio,
-}
-
-impl McpTransport {
-    /// The React literal (`'stdio'`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpTransport::Stdio => "stdio",
-        }
-    }
-}
-
-crate::state_macros::state_with_defaults! {
-    /// React `McpServerConfig` (types/index.ts, the settings-store shape
-    /// persisted under `mcpClientServers`). `command` is a plain `String`
-    /// (React's `command?: string` — `EMPTY_DRAFT` carries `''`).
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct McpServerConfigVm {
-        pub id: String,
-        pub name: String,
-        pub transport: McpTransport = McpTransport::Stdio,
-        pub command: String,
-        pub args: Vec<String>,
-        pub env: BTreeMap<String, String>,
-        pub enabled: bool = true,
-        /// When false, tools from this server are excluded from AI Chat.
-        pub enabled_for_ai: bool = true,
-    }
-}
+/// The live Native client snapshot and saved configuration are already the
+/// UI's contracts. Web's separate wire shapes remain in the API crate.
+pub use datazen_ui_api::{
+    McpClientStatus, McpServerConfig as McpServerConfigVm, McpServerTransport as McpTransport,
+    McpToolInfo,
+};
 
 /// `isValidMcpServerId`: `^[a-zA-Z0-9_-]+$` (non-empty) — the same
 /// rule the desktop `validate_mcp_server_id` mirrors.
@@ -141,12 +99,12 @@ impl McpServerFormDraft {
             McpServerFormDraft {
                 id: TextEdit::new(config.id.clone()),
                 name: TextEdit::new(config.name.clone()),
-                command: TextEdit::new(config.command.clone()),
-                args: TextEdit::new(config.args.join("\n")),
+                command: TextEdit::new(config.command.as_deref().unwrap_or_default()),
+                args: TextEdit::new(config.args.as_deref().unwrap_or_default().join("\n")),
                 enabled: config.enabled,
-                enabled_for_ai: config.enabled_for_ai,
+                enabled_for_ai: config.enabled_for_ai.unwrap_or(true),
             },
-            env_to_rows(&config.env),
+            config.env.as_ref().map(env_to_rows).unwrap_or_default(),
         )
     }
 }
@@ -375,18 +333,19 @@ impl McpClientSectionState {
                 }
             },
             transport: McpTransport::Stdio,
-            command: self.draft.command.text.clone(),
-            args: self
-                .draft
-                .args
-                .text
-                .split('\n')
-                .map(|line| line.trim().to_owned())
-                .filter(|line| !line.is_empty())
-                .collect(),
-            env: rows_to_env(&self.env_rows),
+            command: Some(self.draft.command.text.clone()),
+            args: Some(
+                self.draft
+                    .args
+                    .text
+                    .split('\n')
+                    .map(|line| line.trim().to_owned())
+                    .filter(|line| !line.is_empty())
+                    .collect(),
+            ),
+            env: Some(rows_to_env(&self.env_rows)),
             enabled: self.draft.enabled,
-            enabled_for_ai: self.draft.enabled_for_ai,
+            enabled_for_ai: Some(self.draft.enabled_for_ai),
         };
         let next = match &self.editing_id {
             Some(editing) => self

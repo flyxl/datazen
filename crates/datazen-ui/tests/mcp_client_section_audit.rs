@@ -9,21 +9,25 @@
 
 use std::rc::Rc;
 
-use datazen_ui_api::WebMcpToolInfo;
+use datazen_ui_api::McpToolInfo;
 use rune::{col, El, Env, Runtime, TextEdit};
 
 use datazen_ui::views::mcp_client_section::McpClientSection;
 use datazen_ui::views::mcp_client_section_state::{
     env_to_rows, is_valid_mcp_server_id, rows_to_env, EnvRowEdit, McpClientSectionState,
-    McpServerConfigVm, SavePlan,
+    McpServerConfigVm, McpTransport, SavePlan,
 };
 
 fn config(id: &str, name: &str, enabled: bool) -> McpServerConfigVm {
     McpServerConfigVm {
         id: id.to_owned(),
         name: name.to_owned(),
+        transport: McpTransport::Stdio,
+        command: Some(String::new()),
+        args: Some(Vec::new()),
+        env: Some(Default::default()),
         enabled,
-        ..Default::default()
+        enabled_for_ai: Some(true),
     }
 }
 
@@ -36,12 +40,12 @@ fn server(
     datazen_ui::views::mcp_client_section_state::McpClientStatus {
         server_id: id.to_owned(),
         server_name: name.to_owned(),
-        tool_count: tools,
+        tools_count: tools,
     }
 }
 
-fn tool(server_id: &str, tool_name: &str) -> WebMcpToolInfo {
-    WebMcpToolInfo {
+fn tool(server_id: &str, tool_name: &str) -> McpToolInfo {
+    McpToolInfo {
         server_id: server_id.to_owned(),
         server_name: server_id.to_owned(),
         tool_name: tool_name.to_owned(),
@@ -313,8 +317,18 @@ fn the_save_walk_validates_in_order_and_builds_verbatim() {
         config.name, "existing",
         "the empty name falls back to the id"
     );
-    assert_eq!(config.args, ["--one", "--two", "--three"]);
-    assert_eq!(config.env.get("A").map(String::as_str), Some("1"));
+    assert_eq!(
+        config.args.as_deref(),
+        Some(&["--one".to_owned(), "--two".to_owned(), "--three".to_owned()][..])
+    );
+    assert_eq!(
+        config
+            .env
+            .as_ref()
+            .and_then(|env| env.get("A"))
+            .map(String::as_str),
+        Some("1")
+    );
     assert!(state.saving, "saving is armed");
     assert_eq!(state.save_error, None);
     // Editing replaces in place; the count does not grow.
@@ -531,8 +545,15 @@ fn the_add_form_walks_the_full_path() {
     let config = next.iter().find(|config| config.id == "my-server").unwrap();
     assert_eq!(config.id, "my-server");
     assert_eq!(config.name, "my-server", "the empty name falls back");
-    assert_eq!(config.args, ["--stdio"]);
-    assert_eq!(config.env.get("DEBUG").map(String::as_str), Some("1"));
+    assert_eq!(config.args.as_deref(), Some(&["--stdio".to_owned()][..]));
+    assert_eq!(
+        config
+            .env
+            .as_ref()
+            .and_then(|env| env.get("DEBUG"))
+            .map(String::as_str),
+        Some("1")
+    );
 }
 
 /// The duplicate guard surfaces inline; editing keeps the id frozen.

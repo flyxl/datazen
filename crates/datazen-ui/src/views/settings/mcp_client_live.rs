@@ -3,41 +3,25 @@
 use std::rc::Rc;
 
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, McpServerConfig, McpServerTransport, NativeMcpClientAction,
+    AdapterDelivery, AdapterJob, McpServerConfig, NativeMcpClientAction,
     NativeMcpClientInventoryError, NativeMcpClientSnapshot,
 };
 use rune::{tok, El, TextEdit};
 
 use super::mcp_client_section::McpClientSection;
 use super::mcp_client_section_state::{
-    McpClientSectionState, McpClientStatus as VisibleMcpClientStatus, McpServerConfigVm,
-    McpTransport, SavePlan,
+    McpClientSectionState, McpClientStatus as VisibleMcpClientStatus, SavePlan,
 };
 use crate::{types::Section, AppState};
 
-fn from_config(config: McpServerConfig) -> McpServerConfigVm {
-    McpServerConfigVm {
-        id: config.id,
-        name: config.name,
-        transport: McpTransport::Stdio,
-        command: config.command.unwrap_or_default(),
-        args: config.args.unwrap_or_default(),
-        env: config.env.unwrap_or_default(),
-        enabled: config.enabled,
-        enabled_for_ai: config.enabled_for_ai.unwrap_or(true),
-    }
-}
-
-fn to_config(config: &McpServerConfigVm) -> McpServerConfig {
-    McpServerConfig {
-        id: config.id.clone(),
-        name: config.name.clone(),
-        transport: McpServerTransport::Stdio,
-        command: Some(config.command.clone()),
-        args: Some(config.args.clone()),
-        env: Some(config.env.clone()),
-        enabled: config.enabled,
-        enabled_for_ai: Some(config.enabled_for_ai),
+/// Keep the previous editor's explicit defaults without replacing the
+/// authoritative saved DTO or cloning any existing strings/collections.
+fn materialize_defaults(configs: &mut [McpServerConfig]) {
+    for config in configs {
+        config.command.get_or_insert_default();
+        config.args.get_or_insert_default();
+        config.env.get_or_insert_default();
+        config.enabled_for_ai.get_or_insert(true);
     }
 }
 
@@ -45,9 +29,10 @@ pub(crate) fn enter(state: &mut AppState) {
     state.native_mcp_client = McpClientSectionState::default();
     state.native_mcp_inventory = None;
     match state.desktop.read_native_mcp_client_configs() {
-        Ok(configs) => {
+        Ok(mut configs) => {
             state.native_mcp_client.available = true;
-            state.native_mcp_client.saved_configs = configs.into_iter().map(from_config).collect();
+            materialize_defaults(&mut configs);
+            state.native_mcp_client.saved_configs = configs;
             queue_action(state, NativeMcpClientAction::Refresh);
         }
         Err(error) => {
@@ -110,8 +95,8 @@ pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 /// receipt, in the same connected-server order. Do not clone configurations
 /// (which can contain private environment values) to derive this plan.
 fn reconnect_actions(
-    previous: &[McpServerConfigVm],
-    next: &[McpServerConfigVm],
+    previous: &[McpServerConfig],
+    next: &[McpServerConfig],
     connected: &[VisibleMcpClientStatus],
 ) -> Vec<NativeMcpClientAction> {
     let mut actions = Vec::new();
@@ -128,11 +113,9 @@ fn reconnect_actions(
     actions
 }
 
-fn save_configs(state: &mut AppState, next: Vec<McpServerConfigVm>) -> bool {
-    match state
-        .desktop
-        .save_native_mcp_client_configs(next.iter().map(to_config).collect())
-    {
+fn save_configs(state: &mut AppState, mut next: Vec<McpServerConfig>) -> bool {
+    materialize_defaults(&mut next);
+    match state.desktop.save_native_mcp_client_configs(next.clone()) {
         Ok(()) => {
             let section = &mut state.native_mcp_client;
             let actions = reconnect_actions(&section.saved_configs, &next, &section.mcp_servers);
@@ -231,31 +214,8 @@ pub(crate) fn deliver(
     section.mcp_connecting_server_id = None;
     match result {
         Ok(snapshot) => {
-            section.deliver_servers(
-                snapshot
-                    .servers
-                    .into_iter()
-                    .map(|server| datazen_ui_api::WebMcpConnectedServer {
-                        server_id: server.server_id,
-                        server_name: server.server_name,
-                        tool_count: server.tools_count,
-                    })
-                    .collect(),
-            );
-            section.deliver_tools(
-                snapshot
-                    .tools
-                    .into_iter()
-                    .map(|tool| datazen_ui_api::WebMcpToolInfo {
-                        server_id: tool.server_id,
-                        server_name: tool.server_name,
-                        tool_name: tool.tool_name,
-                        qualified_name: tool.qualified_name,
-                        description: tool.description,
-                        input_schema: tool.input_schema,
-                    })
-                    .collect(),
-            );
+            section.deliver_servers(snapshot.servers);
+            section.deliver_tools(snapshot.tools);
             if let NativeMcpClientAction::Connect(id) = &action {
                 section.mcp_server_errors.remove(id);
             }
@@ -542,10 +502,15 @@ mod tests {
 
     #[test]
     fn reconnect_plan_preserves_live_order_and_uses_only_changed_or_disabled_ids() {
-        let config = |id: &str, enabled: bool| McpServerConfigVm {
+        let config = |id: &str, enabled: bool| McpServerConfig {
             id: id.into(),
+            name: String::new(),
+            transport: datazen_ui_api::McpServerTransport::Stdio,
+            command: Some(String::new()),
+            args: Some(Vec::new()),
+            env: Some(Default::default()),
             enabled,
-            ..Default::default()
+            enabled_for_ai: Some(true),
         };
         let previous = vec![
             config("same", true),
@@ -561,7 +526,7 @@ mod tests {
             config("already-disabled", false),
             config("new", true),
         ];
-        next[1].command = "synthetic-updated-command".into();
+        next[1].command = Some("synthetic-updated-command".into());
         let connected = [
             "removed",
             "same",
@@ -574,7 +539,7 @@ mod tests {
         .map(|id| VisibleMcpClientStatus {
             server_id: id.into(),
             server_name: id.into(),
-            tool_count: 1,
+            tools_count: 1,
         })
         .collect::<Vec<_>>();
         use NativeMcpClientAction::{Connect, Disconnect};
@@ -595,13 +560,17 @@ mod tests {
 
     #[test]
     fn refused_config_save_retains_draft_inventory_and_schedules_no_actions() {
-        let original = McpServerConfigVm {
+        let original = McpServerConfig {
             id: "fixture".into(),
             name: "Fixture".into(),
-            command: "synthetic-unused-command".into(),
-            ..Default::default()
+            transport: datazen_ui_api::McpServerTransport::Stdio,
+            command: Some("synthetic-unused-command".into()),
+            args: Some(Vec::new()),
+            env: Some(Default::default()),
+            enabled: true,
+            enabled_for_ai: Some(true),
         };
-        let configs = Rc::new(RefCell::new(vec![to_config(&original)]));
+        let configs = Rc::new(RefCell::new(vec![original.clone()]));
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.desktop = Box::new(Fixture {
@@ -614,7 +583,7 @@ mod tests {
         section.mcp_servers = vec![VisibleMcpClientStatus {
             server_id: original.id.clone(),
             server_name: original.name.clone(),
-            tool_count: 1,
+            tools_count: 1,
         }];
         section.start_edit("fixture");
         section.draft.command = TextEdit::new("synthetic-updated-unused-command");
@@ -645,3 +614,6 @@ mod tests {
         exercise_actual_settings_route(true);
     }
 }
+
+#[cfg(test)]
+mod canonical_tests;

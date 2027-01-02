@@ -612,7 +612,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         trigger =
             trigger.child(k.base_text(server.server_name.clone(), TextStyle::new(14.0, 400.0)));
         trigger = trigger.child(k.muted_text(
-            format!("({} {})", server.tool_count, t("mcpClient.tools")),
+            format!("({} {})", server.tools_count, t("mcpClient.tools")),
             TextStyle::new(12.0, 400.0),
         ));
         trigger =
