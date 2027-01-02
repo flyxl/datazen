@@ -484,3 +484,5 @@ async fn real_sqlite_engine_ends_up_empty_after_a_kernel_cancel() {
         "the rows the gate let through were rolled back by a real SQLite ROLLBACK, not by a fake dropping a Vec"
     );
 }
+
+mod recovery_receipts;
