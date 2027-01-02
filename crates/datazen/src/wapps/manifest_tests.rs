@@ -586,3 +586,48 @@ fn rejects_read_only_tool_that_is_not_a_query_or_missing_permission() {
     let err = validate_manifest(&manifest, dir.path()).unwrap_err();
     assert!(err.contains("command:invoke"), "unexpected: {err}");
 }
+
+#[test]
+fn legacy_rune_manifest_fixture_uses_the_canonical_kernel_wire() {
+    let wire = serde_json::json!({
+        "id": "acme.quick-notes",
+        "name": "Quick Notes",
+        "version": "1.2.0",
+        "apiVersion": WAPP_API_VERSION,
+        "description": "Notes in a workspace page",
+        "icon": "assets/icon.png",
+        "entry": "dist/index.html",
+        "contributes": {
+            "pages": [{"id": "notes", "title": "Notes", "showIn": "workspace"}],
+            "themes": [{"id": "slate", "name": "Slate", "tokensCss": "themes/slate/tokens.css",
+                "modes": ["light", "dark"], "editorJson": "themes/slate/editor.json"}]
+        },
+        "permissions": ["context:connections"],
+        "ai": {"tools": [{"name": "search_notes", "description": "Search the notes",
+            "readOnly": true, "command": "query", "connection": "primary",
+            "inputSchema": {"type": "object"}}]}
+    });
+    let manifest = parsed(&wire.to_string());
+    assert_eq!(manifest.api_version, WAPP_API_VERSION);
+    assert!(manifest.author.is_none());
+    assert_eq!(manifest.permissions, [Permission::ContextConnections]);
+    assert_eq!(manifest.contributes.pages[0].show_in, "workspace");
+    assert_eq!(manifest.contributes.themes[0].modes, ["light", "dark"]);
+    let ai = &manifest.ai.as_ref().unwrap().tools[0];
+    assert_eq!(ai.description, "Search the notes");
+    assert_eq!(ai.command, "query");
+    assert!(ai.input.is_null());
+    let canonical = serde_json::to_value(&manifest).unwrap();
+    assert_eq!(canonical["apiVersion"], 2);
+    assert_eq!(canonical["contributes"]["pages"][0]["showIn"], "workspace");
+    assert_eq!(
+        canonical["contributes"]["themes"][0]["tokensCss"],
+        "themes/slate/tokens.css"
+    );
+    assert_eq!(canonical["ai"]["tools"][0]["inputSchema"]["type"], "object");
+    assert!(canonical.get("author").unwrap().is_null());
+    assert_eq!(parsed(&canonical.to_string()), manifest);
+    let mut unknown = wire;
+    unknown["contributes"]["pages"][0]["unsupported"] = serde_json::json!(true);
+    assert!(parse_manifest(&unknown.to_string()).is_err());
+}

@@ -31,62 +31,6 @@ fn the_permission_literals_match_the_kernel_renames() {
 }
 
 #[test]
-fn a_manifest_round_trips_the_kernel_wire_shape() {
-    let manifest = WappManifest {
-        id: "acme.quick-notes".into(),
-        name: "Quick Notes".into(),
-        version: "1.2.0".into(),
-        api_version: WAPP_API_VERSION,
-        author: None,
-        description: Some("Notes in a workspace page".into()),
-        icon: Some("assets/icon.png".into()),
-        entry: Some("dist/index.html".into()),
-        contributes: WappContributions {
-            pages: vec![WappPageContribution {
-                id: "notes".into(),
-                title: "Notes".into(),
-                icon: None,
-                show_in: "workspace".into(),
-            }],
-            themes: vec![WappThemeContribution {
-                id: "slate".into(),
-                name: "Slate".into(),
-                tokens_css: "themes/slate/tokens.css".into(),
-                modes: vec!["light".into(), "dark".into()],
-                preview_image: None,
-                editor_json: Some("themes/slate/editor.json".into()),
-                charts_json: None,
-                icons_dir: None,
-            }],
-        },
-        permissions: vec![WappPermission::ContextConnections],
-        backend: None,
-        ai: Some(WappAiContribution {
-            tools: vec![WappAiTool {
-                name: "search_notes".into(),
-                description: Some("Search the notes".into()),
-                read_only: true,
-                command: WappAiToolCommand::Query,
-                connection: "primary".into(),
-                database: None,
-                input_schema: BTreeMap::from([("type".into(), serde_json::json!("object"))]),
-                input: None,
-            }],
-        }),
-    };
-    let wire = encode(&manifest);
-    assert_eq!(wire["apiVersion"], serde_json::json!(2));
-    assert_eq!(wire["contributes"]["pages"][0]["showIn"], "workspace");
-    assert_eq!(wire["ai"]["tools"][0]["inputSchema"]["type"], "object");
-    assert!(
-        wire.get("author").is_none(),
-        "an absent optional stays absent"
-    );
-    let back: WappManifest = decode(wire);
-    assert_eq!(back, manifest);
-}
-
-#[test]
 fn a_summary_round_trips_with_the_enabled_flag() {
     let summary = WappSummary {
         id: "acme.quick-notes".into(),
