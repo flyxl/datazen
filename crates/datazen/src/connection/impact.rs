@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "workflow")]
 use crate::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -79,6 +80,7 @@ impl ConnectionImpact {
 
 /// Enumerates declared target references rather than scanning arbitrary SQL/YAML
 /// text. Reports a default declaration even when every step currently overrides it.
+#[cfg(feature = "workflow")]
 pub fn workflow_reference_roles(def: &WorkflowDefinition, connection_id: &str) -> Vec<String> {
     if connection_id.is_empty() {
         return Vec::new();
@@ -98,6 +100,7 @@ pub fn workflow_reference_roles(def: &WorkflowDefinition, connection_id: &str) -
     roles
 }
 
+#[cfg(feature = "workflow")]
 fn collect_steps(steps: &[WorkflowStep], base: &str, id: &str, output: &mut Vec<String>) {
     for (index, step) in steps.iter().enumerate() {
         let path = format!("{base}[{index}]");
@@ -121,6 +124,16 @@ fn collect_steps(steps: &[WorkflowStep], base: &str, id: &str, output: &mut Vec<
 mod tests {
     use super::*;
 
+    #[test]
+    fn default_reference_coverage_remains_unknown_without_workflow() {
+        let impact = ConnectionImpact::default();
+        assert!(impact.references.is_empty());
+        assert!(!impact.is_complete());
+        assert!(ReferenceKind::ALL.into_iter().all(|kind|
+            impact.coverage.get(&kind) == Some(&ReferenceCoverage::Unsupported)));
+    }
+
+    #[cfg(feature = "workflow")]
     #[test]
     fn typed_targets_only_and_unknown_coverage() {
         let def: WorkflowDefinition = serde_json::from_value(serde_json::json!({
