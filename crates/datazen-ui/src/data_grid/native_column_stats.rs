@@ -79,7 +79,7 @@ pub(super) fn open(state: &mut AppState, lease: HeaderLease, display: u32, tx: &
         state
             .column_stats
             .hook
-            .on_stream_error(revision, t("columnStats.error"));
+            .finish_native(revision, Err(t("columnStats.error").to_owned()));
     }
     tx.focus(
         format!("{DIALOG}-close"),

@@ -1,29 +1,14 @@
-
 use serde_json::json;
 
-use datazen_ui::components::data_table::column_stats_dialog::{ColumnStatsStatus, StatsValue};
-use datazen_ui::hooks::use_column_stats::{
-    ColumnStatsHook, ColumnStatsRequest, ColumnStatsTable, build_column_stats_sql,
-    is_averagable_type, parse_column_stats_row,
+use datazen_ui::components::data_table::column_stats_dialog::StatsValue;
+use datazen_ui::hooks::use_column_stats::parse_column_stats_row;
+use datazen_ui_api::native_column_stats::{
+    build_column_stats_sql, is_averagable_type, ColumnStatsTable,
 };
-
-fn request<'a>() -> ColumnStatsRequest<'a> {
-    ColumnStatsRequest {
-        table: ColumnStatsTable {
-            database_type: "postgresql",
-            schema: Some("public"),
-            table_name: "orders",
-            quote_char: '"',
-        },
-        db_session_id: "session-1",
-        database: "shop",
-    }
-}
 
 fn row(cells: &[serde_json::Value]) -> Vec<serde_json::Value> {
     cells.to_vec()
 }
-
 
 #[test]
 fn the_sql_is_dialect_quoted_schema_qualified_and_positional() {
@@ -105,7 +90,13 @@ fn the_row_parser_is_positional_and_null_honest() {
     assert_eq!(stats.avg, StatsValue::Null);
     assert!(!stats.supports_avg);
 
-    let stringy = row(&[json!("1000"), json!(" 994 "), json!("n/a"), json!(null), json!(null)]);
+    let stringy = row(&[
+        json!("1000"),
+        json!(" 994 "),
+        json!("n/a"),
+        json!(null),
+        json!(null),
+    ]);
     let stats = parse_column_stats_row(Some(&stringy), false);
     assert_eq!(stats.row_count, Some(1000));
     assert_eq!(stats.non_null_count, Some(994));
@@ -122,109 +113,4 @@ fn the_row_parser_is_positional_and_null_honest() {
     let stats = parse_column_stats_row(None, false);
     assert_eq!(stats.row_count, None);
     assert_eq!(stats.null_count, None);
-}
-
-
-#[test]
-fn open_streams_the_aggregate_then_reports_ready() {
-    let mut hook = ColumnStatsHook::new();
-    assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
-
-    let stream = hook.open(&request(), "price", Some("numeric(10,2)"));
-    assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
-    assert_eq!(hook.state().column.as_deref(), Some("price"));
-    assert_eq!(
-        stream.sql,
-        "SELECT COUNT(*) AS row_count, COUNT(\"orders\".\"price\") AS non_null_count, \
-         COUNT(DISTINCT \"orders\".\"price\") AS distinct_count, MIN(\"orders\".\"price\") AS min_value, \
-         MAX(\"orders\".\"price\") AS max_value, AVG(\"orders\".\"price\") AS avg_value FROM \"public\".\"orders\""
-    );
-    assert_eq!(stream.db_session_id, "session-1");
-    assert!(!stream.apply_result_limit);
-    assert!(!stream.record_history);
-    assert_eq!(stream.database, "shop");
-    assert_eq!(stream.schema.as_deref(), Some("public"));
-    assert!(stream.include_avg);
-
-    hook.on_rows(
-        1,
-        &[vec![
-            json!(1_000_000),
-            json!(999_994),
-            json!(7),
-            json!("a"),
-            json!("z"),
-            json!(19.5),
-        ]],
-    );
-    assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
-    let stats = hook.state().stats.as_ref().expect("the aggregates");
-    assert_eq!(stats.row_count, Some(1_000_000));
-    assert_eq!(stats.null_count, Some(6));
-    assert_eq!(stats.avg, StatsValue::Number(19.5));
-    hook.on_stream_done(1);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
-}
-
-#[test]
-fn text_columns_omit_avg() {
-    let mut hook = ColumnStatsHook::new();
-    let stream = hook.open(&request(), "note", Some("text"));
-    assert!(!stream.sql.contains("AVG"));
-    assert!(stream.sql.contains("COUNT(DISTINCT \"orders\".\"note\")"));
-    assert!(!stream.include_avg);
-}
-
-#[test]
-fn a_rejected_stream_reports_the_error() {
-    let mut hook = ColumnStatsHook::new();
-    hook.open(&request(), "note", Some("integer"));
-    hook.on_stream_error(1, "avg(text) does not exist");
-    assert_eq!(hook.state().status, ColumnStatsStatus::Error);
-    assert!(hook.state().error.as_deref().unwrap_or_default().contains("avg(text)"));
-    assert_eq!(hook.state().column.as_deref(), Some("note"));
-    assert!(hook.state().stats.is_none());
-}
-
-#[test]
-fn a_superseded_request_lands_nowhere() {
-    let mut hook = ColumnStatsHook::new();
-    hook.open(&request(), "price", Some("integer"));
-    let second = hook.open(&request(), "note", Some("text"));
-
-    hook.on_rows(2, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
-    assert_eq!(hook.state().column.as_deref(), Some("note"));
-
-    hook.on_rows(1, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
-    hook.on_stream_done(1);
-    assert_eq!(hook.state().column.as_deref(), Some("note"));
-    assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
-    let _ = second;
-}
-
-#[test]
-fn dismiss_forgets_and_late_answers_reopen_nothing() {
-    let mut hook = ColumnStatsHook::new();
-    hook.open(&request(), "price", Some("integer"));
-    hook.dismiss();
-    assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
-    assert!(hook.state().column.is_none());
-
-    hook.on_rows(1, &[vec![json!(5), json!(5), json!(1), json!("x"), json!("x")]]);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
-    hook.on_stream_done(1);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
-}
-
-#[test]
-fn an_empty_stream_is_an_error_never_zeros() {
-    let mut hook = ColumnStatsHook::new();
-    hook.open(&request(), "price", Some("integer"));
-    hook.on_rows(1, &[]);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
-    hook.on_stream_done(1);
-    assert_eq!(hook.state().status, ColumnStatsStatus::Error);
-    assert!(hook.state().error.as_deref().unwrap_or_default().contains("empty"));
-    assert!(hook.state().stats.is_none());
 }

@@ -676,3 +676,33 @@ class TableQuickLookJourneys:
         self.assertEqual(self._focused(escaped), ["data-grid-scroll"])
         self.assertEqual(self._rows(), original)
         self.assertEqual((settings.read_bytes(), self.store.read_bytes()), original_bytes)
+
+    def test_native_column_stats_text_and_empty_numeric_table_without_history_or_writes(self):
+        settings = self._quick_look_fixture()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE empty_stats(id INTEGER PRIMARY KEY, score INTEGER)")
+        before = (self.db.read_bytes(), settings.read_bytes(), self.store.read_bytes())
+        options = {"size": "960x640", "theme": "light"}
+        cases = (
+            (OPEN, 1, "customer_name", ["2", "2", "0", "2", "fixture-ada", "fixture-lin"], False),
+            ((tap(.5, "conn-open-e2e-sqlite"), tap(3, "tree-table-empty_stats")),
+             1, "score", ["0", "0", "0", "0", "—", "—", "—"], True),
+        )
+        for opened, raw, column, values, avg in cases:
+            with self.subTest(column=column):
+                steps = [*opened, right_click(4.8, raw), tap(5.4, "table-column-freeze-item5")]
+                result = self.replay(steps, until=6.8, **options)
+                self.expect_rendered(result, key="column-stats-dialog-title", text=f"Column Stats — {column}")
+                for index, value in enumerate(values):
+                    self.expect_rendered(result, key=f"column-stats-dialog-cell-{index}-value", text=value)
+                self.assertEqual(visible(result, key="column-stats-dialog-cell-6-value"), avg)
+                self.assertEqual(visible(result, key="column-stats-dialog-avg-note"), not avg)
+                escaped = self.replay([*steps, key(6.9, "Escape")], until=7.6, **options)
+                self.assertFalse(visible(escaped, key="column-stats-dialog"))
+                self.assertEqual(self._focused(escaped), ["data-grid-scroll"])
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT customer_name FROM customers ORDER BY id").fetchall(), [("fixture-ada",), ("fixture-lin",)])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM empty_stats").fetchone(), (0,))
+        history = self.root / "query-history.json"
+        self.assertFalse(history.exists() and json.loads(history.read_text(encoding="utf-8")))
+        self.assertEqual((self.db.read_bytes(), settings.read_bytes(), self.store.read_bytes()), before)

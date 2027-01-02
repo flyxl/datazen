@@ -1,8 +1,6 @@
-
 use crate::components::data_table::column_stats_dialog::{
     ColumnStats, ColumnStatsState, ColumnStatsStatus, StatsValue,
 };
-
 
 pub use datazen_ui_api::native_column_stats::{
     build_column_stats_sql, is_averagable_type, ColumnStatsTable, AVERAGABLE_TYPES,
@@ -75,30 +73,10 @@ pub fn parse_column_stats_row(row: Option<&[serde_json::Value]>, include_avg: bo
     }
 }
 
-
-pub struct ColumnStatsRequest<'a> {
-    pub table: ColumnStatsTable<'a>,
-    pub db_session_id: &'a str,
-    pub database: &'a str,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnStatsStream {
-    pub sql: String,
-    pub include_avg: bool,
-    pub db_session_id: String,
-    pub database: String,
-    pub schema: Option<String>,
-    pub record_history: bool,
-    pub apply_result_limit: bool,
-}
-
 #[derive(Default)]
 pub struct ColumnStatsHook {
     state: ColumnStatsState,
     revision: u64,
-    include_avg: bool,
-    resolved: bool,
 }
 
 impl ColumnStatsHook {
@@ -110,34 +88,12 @@ impl ColumnStatsHook {
         &self.state
     }
 
-    pub fn open(
-        &mut self,
-        request: &ColumnStatsRequest<'_>,
-        column: &str,
-        column_type: Option<&str>,
-    ) -> ColumnStatsStream {
-        let include_avg = is_averagable_type(column_type);
-        let sql = build_column_stats_sql(&request.table, column, include_avg);
-        self.begin(column);
-        self.include_avg = include_avg;
-        ColumnStatsStream {
-            sql,
-            include_avg,
-            db_session_id: request.db_session_id.to_owned(),
-            database: request.database.to_owned(),
-            schema: request.table.schema.map(str::to_owned),
-            record_history: false,
-            apply_result_limit: false,
-        }
-    }
-
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
     pub(crate) fn begin(&mut self, column: &str) -> u64 {
         self.revision = self.revision.wrapping_add(1);
-        self.resolved = false;
         self.state = ColumnStatsState {
             status: ColumnStatsStatus::Loading,
             column: Some(column.to_owned()),
@@ -155,61 +111,167 @@ impl ColumnStatsHook {
         if revision != self.revision {
             return;
         }
-        match result {
-            Ok(stats) => {
-                self.include_avg = stats.include_avg;
-                self.on_rows(revision, &[stats.row]);
-            }
-            Err(error) => self.on_stream_error(revision, &error),
-        }
-    }
-
-    pub fn on_rows(&mut self, revision: u64, rows: &[Vec<serde_json::Value>]) {
-        if revision != self.revision {
-            return;
-        }
-        let Some(first_row) = rows.first() else {
-            return;
+        let (status, stats, error) = match result {
+            Ok(delivery) => (
+                ColumnStatsStatus::Ready,
+                Some(parse_column_stats_row(
+                    Some(&delivery.row),
+                    delivery.include_avg,
+                )),
+                None,
+            ),
+            Err(message) => (ColumnStatsStatus::Error, None, Some(message)),
         };
         self.state = ColumnStatsState {
-            status: ColumnStatsStatus::Ready,
-            stats: Some(parse_column_stats_row(Some(first_row), self.include_avg)),
-            error: None,
+            status,
+            stats,
+            error,
             column: self.state.column.clone(),
-        };
-        self.resolved = true;
-    }
-
-    pub fn on_stream_done(&mut self, revision: u64) {
-        if revision != self.revision {
-            return;
-        }
-        if self.resolved {
-            return;
-        }
-        self.state = ColumnStatsState {
-            status: ColumnStatsStatus::Error,
-            column: self.state.column.clone(),
-            stats: None,
-            error: Some("empty aggregate result".to_owned()),
-        };
-    }
-
-    pub fn on_stream_error(&mut self, revision: u64, message: &str) {
-        if revision != self.revision {
-            return;
-        }
-        self.state = ColumnStatsState {
-            status: ColumnStatsStatus::Error,
-            column: self.state.column.clone(),
-            stats: None,
-            error: Some(message.to_owned()),
         };
     }
 
     pub fn dismiss(&mut self) {
         self.revision = self.revision.wrapping_add(1);
-        self.resolved = false;
         self.state = ColumnStatsState::default();
+    }
+}
+
+#[cfg(test)]
+mod native_delivery_tests {
+    use super::*;
+    use datazen_ui_api::native_column_stats::NativeColumnStats;
+    use serde_json::json;
+
+    fn numeric() -> NativeColumnStats {
+        NativeColumnStats {
+            row: vec![
+                json!(1_000_000),
+                json!(999_994),
+                json!(7),
+                json!("a"),
+                json!("z"),
+                json!(19.5),
+            ],
+            include_avg: true,
+        }
+    }
+
+    fn text() -> NativeColumnStats {
+        NativeColumnStats {
+            row: vec![json!(5), json!(4), json!(2), json!("x"), json!("z")],
+            include_avg: false,
+        }
+    }
+
+    #[test]
+    fn native_delivery_reports_loading_and_ready_aggregate() {
+        let mut hook = ColumnStatsHook::new();
+        assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
+        let revision = hook.begin("price");
+        assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
+        assert_eq!(hook.state().column.as_deref(), Some("price"));
+        hook.finish_native(revision, Ok(numeric()));
+        assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
+        let stats = hook
+            .state()
+            .stats
+            .as_ref()
+            .expect("the actual delivered aggregates");
+        assert_eq!(stats.row_count, Some(1_000_000));
+        assert_eq!(stats.non_null_count, Some(999_994));
+        assert_eq!(stats.null_count, Some(6));
+        assert_eq!(stats.distinct_count, Some(7));
+        assert_eq!(stats.avg, StatsValue::Number(19.5));
+        assert!(stats.supports_avg);
+    }
+
+    #[test]
+    fn native_text_delivery_omits_avg() {
+        let mut hook = ColumnStatsHook::new();
+        let revision = hook.begin("note");
+        hook.finish_native(revision, Ok(text()));
+        let stats = hook.state().stats.as_ref().unwrap();
+        assert!(!stats.supports_avg);
+        assert_eq!(stats.avg, StatsValue::Null);
+        assert_eq!(stats.row_count, Some(5));
+        assert_eq!(stats.null_count, Some(1));
+        assert_eq!(stats.min, StatsValue::Text("x".into()));
+        assert_eq!(stats.max, StatsValue::Text("z".into()));
+    }
+
+    #[test]
+    fn a_rejected_native_delivery_reports_the_error() {
+        let mut hook = ColumnStatsHook::new();
+        let revision = hook.begin("note");
+        hook.finish_native(revision, Err("avg(text) does not exist".into()));
+        assert_eq!(hook.state().status, ColumnStatsStatus::Error);
+        assert_eq!(
+            hook.state().error.as_deref(),
+            Some("avg(text) does not exist")
+        );
+        assert_eq!(hook.state().column.as_deref(), Some("note"));
+        assert!(hook.state().stats.is_none());
+    }
+
+    #[test]
+    fn a_superseded_native_delivery_lands_nowhere() {
+        let mut hook = ColumnStatsHook::new();
+        let first = hook.begin("price");
+        let second = hook.begin("note");
+        assert_ne!(first, second);
+        hook.finish_native(first, Ok(numeric()));
+        assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
+        assert_eq!(hook.state().column.as_deref(), Some("note"));
+        hook.finish_native(second, Ok(text()));
+        let expected = hook.state().clone();
+        hook.finish_native(first, Ok(numeric()));
+        hook.finish_native(first, Err("late error".into()));
+        assert_eq!(hook.state(), &expected);
+        assert_eq!(hook.state().status, ColumnStatsStatus::Ready);
+    }
+
+    #[test]
+    fn dismiss_forgets_and_late_native_deliveries_reopen_nothing() {
+        let mut hook = ColumnStatsHook::new();
+        let revision = hook.begin("price");
+        hook.dismiss();
+        assert_eq!(hook.state().status, ColumnStatsStatus::Idle);
+        assert!(hook.state().column.is_none());
+        hook.finish_native(revision, Ok(numeric()));
+        hook.finish_native(revision, Err("late error".into()));
+        assert_eq!(hook.state(), &ColumnStatsState::default());
+    }
+
+    #[test]
+    fn missing_native_aggregate_is_an_error_not_a_zero_row_count() {
+        let mut hook = ColumnStatsHook::new();
+        let failed = hook.begin("price");
+        assert_eq!(hook.state().status, ColumnStatsStatus::Loading);
+        hook.finish_native(failed, Err("The column stats query failed.".into()));
+        assert_eq!(hook.state().status, ColumnStatsStatus::Error);
+        assert!(hook.state().stats.is_none());
+        let empty_table = hook.begin("price");
+        hook.finish_native(
+            empty_table,
+            Ok(NativeColumnStats {
+                row: vec![
+                    json!(0),
+                    json!(0),
+                    json!(0),
+                    json!(null),
+                    json!(null),
+                    json!(null),
+                ],
+                include_avg: true,
+            }),
+        );
+        let stats = hook.state().stats.as_ref().unwrap();
+        assert_eq!(stats.row_count, Some(0));
+        assert_eq!(stats.non_null_count, Some(0));
+        assert_eq!(stats.null_count, Some(0));
+        assert_eq!(stats.distinct_count, Some(0));
+        assert_eq!(stats.min, StatsValue::Null);
+        assert_eq!(stats.max, StatsValue::Null);
+        assert_eq!(stats.avg, StatsValue::Null);
     }
 }
