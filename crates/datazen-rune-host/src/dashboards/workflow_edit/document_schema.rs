@@ -79,7 +79,7 @@ pub(super) fn require_fields(value: &Value, allowed: &[&str]) -> Result<(), Erro
     Ok(())
 }
 
-fn valid_create_variable_name(name: &str) -> bool {
+pub(super) fn valid_create_variable_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= 128
         && bytes

@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use datazen::connection::application::ConnectionService;
 use datazen::connection::domain::profile::{ProfileRecord, ProfileRepository, ProfileScope};
 use datazen::connection::domain::ConnectionScope;
+use datazen::execution::target::NamespaceTarget as HostNamespaceTarget;
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::PortError;
 use datazen::shared::id::{ConfigRevision, ConnectionId, CredentialRevision, IdempotencyKey, SecretRef};

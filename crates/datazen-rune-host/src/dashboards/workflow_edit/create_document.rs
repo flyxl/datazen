@@ -29,7 +29,7 @@ fn validate_create(id: &str, draft: &Draft) -> Result<(), Error> {
     validate_create_variables(draft)
 }
 
-fn serialize_create_draft(id: &str, draft: &Draft) -> Result<String, Error> {
+pub(super) fn serialize_create_draft(id: &str, draft: &Draft) -> Result<String, Error> {
     let mut document = Value::Mapping(serde_yaml::Mapping::new());
     set(&mut document, "version", string("1"))?;
     set(&mut document, "id", string(id))?;

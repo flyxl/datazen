@@ -10,7 +10,7 @@ mod document_schema;
 mod draft_document;
 #[path = "workflow_edit/step_edit.rs"]
 mod step_edit;
-use create_document::create_document;
+use create_document::{create_document, serialize_create_draft};
 use document_schema::{has_opaque_reference, optional, require_fields, set, string};
 use draft_document::{
     can_append_variable, can_edit_variable_metadata, projection, removable_variable_rows,

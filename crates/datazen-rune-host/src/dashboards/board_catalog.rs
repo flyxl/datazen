@@ -18,7 +18,7 @@ impl FileDashboardStore {
         Self::native_board_in(&current)
     }
 
-    fn native_board_in(
+    pub(super) fn native_board_in(
         document: &DashboardDocument,
     ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
         match document.dashboards.as_slice() {

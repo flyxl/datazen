@@ -1,8 +1,8 @@
 //! Project existing YAML and apply edits without replacing unrepresented fields.
 
 use super::document_schema::{
-    has_opaque_reference, optional, require_fields, set, string, validate_create_variables,
-    validate_variable_bindings, CREATE_FIELDS,
+    has_opaque_reference, optional, require_fields, set, string, valid_create_variable_name,
+    validate_create_variables, validate_variable_bindings, CREATE_FIELDS,
 };
 use super::{bounded_text, step_edit, valid_id, yaml, Error, Input, Value, WorkflowDefinitionRecord,
     WorkflowVisibility, MAX_STEPS, YAML_MAX};
