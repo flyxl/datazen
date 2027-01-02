@@ -2,7 +2,15 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第314轮指定实绩与未完成闸（2027-01-02，当前权威状态）
+## 第315轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确当前9f29a1c5（ab5d451 → 五候选8b98dee → 仅test import net0），真实去重−212（Sync枚举−48 / MCP−53 / Grid死highlight−111），局部性能正确性成本+33（ComparisonStorage metadata+19 / artifact decoder+14）。UI214,878 / UIAPI25,418 / Host77,495＝317,791（−212），外围7,986（+33），**严格325,777（−179），距236,138仍需净减89,639**；基线472,278累计净少146,501（约31.02%）。测试、搬移、未验独立候选不计，不将性能成本、SOURCE-only或局部测量当整体节省。
+
+详见[交接台账](../rune-simplify-handoff.md)。169唯一指定正式actual PASS，2老Host PG opt-in声明ignored未运行，0最终失败；Native/WASM相同production check与当前Pro兼容实际绿。14唯一实际（默认SQLite/script/export/dashboard/Grid/MCP12 + 独立WGSL验证专用Data Sync2，精确大int范围profile/取消确认Delete/只读SQL Preview，真实独立无写），不声称默认detached、PG/MySQL新库/Server实际/完整浏览器。三次首次实际linker SIGBUS均exit101且无该次测试，原raw保留，经精确资源回收同源实际恢复。两独立局部性能见证4测试另列，真实metadata单调用10,000行alloc42,244→24/申请3,616,593→1,834B、输出及完整readback逐字节一致；decoder scalar/mixed等同输出，非端到端速度/RSS。最终aggregate304d7f85…。
+
+视觉闸仍开放：仅S0 Light-en/Dark-zh当前2真实对照310同PNG/tree，Tauri305已知20px换行差异仍在。用户要求**比较实际受影响页面而非固定反复S0**。缺少Grid/Find/Filter、SQL Script/Export、MCP审批、Data Sync/Transfer/Schema Diff Wizard、Settings语言/AI、Navigator/Connection、Dashboard/Workflow、Onboarding S1+等累计受影响界面的同场景Tauri 0.3.0真实基线/视觉对照；真实功能、tree结构与geometry不能替代完整视觉，不虚报全部视觉通过。本轮无新Mac图；按实际变化建立后续截图矩阵，保留既有差异。全量Pro/React功能与现行覆盖、真实Web/browser、全平台包及低优先隔夜断连仍未完成；不能按未验代码减量宣布全局目标完成。
+
+## 第314轮指定实绩与未完成闸（历史验收）
 
 精确当前 c6b771e5（安全段发布 c7719a9 → 六顺序pick a4f7491 → Navigator canonical import net0），真实五项共享/归属：Execution契约−54、表catalog−20、Language review−65、Navigator−46、Onboarding−139（wire tests0）。UI215,042 / UIAPI25,432 / Host77,529＝318,003（−281），外围7,953（−43），**严格325,956（−324），距236,138仍需净减89,818**；基线472,278累计净少146,322（约30.98%），此前313安全成本+181独立保留。纯搬移、测试、无关删除、不验候选不计，未宣称whole-request耗时/RSS改善。
 

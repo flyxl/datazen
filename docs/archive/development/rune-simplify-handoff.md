@@ -1,3 +1,40 @@
+# Rune 精简交接 · 第 315 轮（指定功能与局部性能门禁完成；受影响页面视觉仍开放）
+
+本轮基于发布 ab5d4515663b2a0e0dc9a21296fae85c9b6bb26f，五个独立候选顺序合流，25个后像逐一一致（production 8b98dee443329b6f4dd1986ec3a14d0bb1587fcb，tree94bb07b4…；freeze f5039e4968ef19c43b0d7840513d3aa6c3485033f5cd0d619de187f11073b6dc）。实际最终源码 **9f29a1c504efd63f2210b874a59d383413d2aaa0**，tree61531703cfa752edef72a3667451fdf4bc3425c0，仅新增独立测试import、逆向恢复旧test body逐字节一致，production无变、计数0（proof ba140a04…）。Cargo.lock、Rune 10a7c6727、私有Pro c5c7be3f 不变，E2E155个原始Git blobs不变。不同候选据精确归属并行，不合并未验下轮候选。
+
+| 精确合流/原候选 | 本轮真实归属及规范生产Rust变化 |
+| --- | --- |
+| 1a166e8（8dc01db） | SQL纯契约共用MatchingStrategy / LargeValueMode / ConflictPolicy，Core旧验证与错误语义、UIAPI wire/Host真实profile defaults仍相同；去Host枚举逐项转换及重复词汇。−48（三crate−49、外围+1）。 |
+| cbd968b（bd6cd9c） | MCP审批保留真实canonical typed request及session/approval owner，退役重复UI request/操作及目标数据镜像；凭据展示遮蔽、payload、取消/确认、焦点与真实只按审批范围写入保留。−53。 |
+| a01234a（bfee08d） | 退役从未实际设置非空值的旧DataGrid cell-hit/highlight状态、导航与palette分支；实际Result Find按行过滤、字面空格/Unicode、ReplaceNext/All、原始行索引/选择、现有SQL Editor Find为不同所有者且不动。七文件精确变换，旧死行为测试改为真实所有者断言，其他断言不删。−111。 |
+| adac225（db0c47d） | Data Sync实际ComparisonStorage摘要只投影真实元数据、不先深clone整行后丢弃；四次独立计数改同一遍扫描，raw unchanged_count与包含显式unchanged的聚合仍分别准确，持久化/streaming/owner lease/组织范围/恢复无改。+19性能成本。 |
+| 8b98dee（5a04eb9） | Core结果artifact一次拥有式scalar decode、真实compound/legacy serde fallback及错误兼容，table browsing/Host Query Script与Export用同一真实函数，不改变外部JSON契约、NULL、int64/float、Unicode和复合数据语义。+14性能成本。 |
+
+全规范三crate **UI215,042→214,878（−164）、UIAPI25,432→25,418（−14）、Host77,529→77,495（−34）**＝318,003→317,791（−212）。外围7,953→7,986（+33），严格 **325,956→325,777（−179）**，真实去重−212、局部性能成本+33；历史基线472,278累计净少146,501（约31.02%），距236,138仍需净减89,639。统计收据706589fb167d0c5fc7144d0e087791283f9632e5678eb3d19cfdf19b995df680；完整三crate规范计数及八个精确外围变更路径交叉核对，初次外围元数据cardinality误断（9→8）保留，只修元数据guard后计外围，不重复全三crate。纯搬移、测试、未验候选、无关删除不计，非Rust生产累计1,230物理行独立。+19/+14是性能证据成本而非减量收益。
+
+## 当前精确正式与真实验收
+
+- Native/WASM实际check（相同production 8b98，后继仅test import，1m31/32.51s）exit0，raw c972c260…/b0177955…。Pro 9f29/c5c7be3f实际兼容check exit0 72a05aa72424cd296cb1908f631affc4d2836fc6423a701d9689e52f92647db8，图7945c0f5f6d59f330990efbab2b9de347da65c726a40b60971f88c53282bbd97，非Pro实际或全平台包装。
+- 官方exact named注册171：**169个实际通过、0失败，2既有Host PG明示ignored未运行**。Core72（Data Sync model/profile/comparison_store45其中子进程独立锁/异常退出经父测试真实控制、owned decoder及table browsing），Host22（两个既有PG opt-in：postgres_sync_applies_only_a_sparse_reviewed_selection / postgres_sync_apply_reads_the_explicit_source_database_and_schema 不重复旧证据），共用UI grid/find24，独立MCP host21、MCP audit13、app approvals5、result_find_bar11、mounted query results find1＝51。正式进度18ea72c50c6294f1dc13dd2c8f97fdf52feda6e38dacd67328245d8c301243fe，按名称/实际list/封签/原断言/reader release核对；未选择filtered与旧已验PG不算本轮。分离Core child helper普通注册不是45个独立真实DB实验。
+- 三次首次真实链接均ld SIGBUS/exit101、无该次实际测试：默认raw 3e3454234053d9f678a5cf5acfcebb9ae5cd254bafb3e930bf1f46c1b6a3e771、MCP standalone auto demo raw ec6eecb8508252583f8f3c6e3fd5e2664768a0083f7d8f4def84a378ed149638、WGSL validation raw 66631a459bec3a5707d2503bc39a90fcc754dfab0c3d7ffac717ced7ef76357c。空间紧张但具体磁盘因果未证实；经独立授权只回收精确已无读者的旧可再生产物，保同源/旧raw/保护现用产品及依赖，随后同图warm实际默认8.31s、MCP正式21/21、WGSL7.19s恢复成功，不冒充首次绿。无修改源码/断言规避构建。 
+- 当前默认真实CE封签89c65ce1ffbde9ece73d1f1e1decd366230d06c8b9948cee319ab7276959e878，provenance31e8cebcf8e76ed42852ae5740d571f9b8a6b9110cf1072a2111c7e8f2b1d488，默认12个唯一实际通过：明确SQLite Run replacement witness1（614d722d…，不是新的加密PG credential）；SQL script独立结果、CSV只导出所选statement、typed JSON数据保持3（35a77339…）；Dashboard真实SQLite SQL widget持久化/refresh1（193ddde1…）；真实Result Find加载行过滤/active tab隔离与SQL focus/96行滚到最后一匹配3（1e7cf4fd…）；真实MCP展示遮蔽、键盘拒绝/focus、Stop无写、明确Allow once仅修改批准合成目标行4（a5b58560…），独立synthetic SQLite读回，不留真实token。旧默认74071实际证据保留后精确退役。当前默认12不额外累加replacement或同一UI控制。
+- 同一9f29源码仅额外 rune/wgsl-compiler、合法软件lavapipe的**验证专用**封签910991b710888e5e32439f873cf70a12259c5eab828c87409fb149d0fcca5eb1，provenance81443b2bd05ced8da0dcc0524c3586849b3b0ae4dedb3204a71360d802d72f85。两条stock Data Sync真实独立SQLite/配置验收（精确155-file archive manifest97459c16…，原方法/动作/size/timing/assert无改）：
+  - saved profile实际1/1 50.856s，receipt9293fe3d02f4214180efa2688abe6fd849c48b6e37109d115af4e6992cca5708、raw8b427af5…；旧profile无新增conflict字段时按既有默认恢复，精确大于2^53的类型化范围/过滤/limit、disabled table排除，真实Compare +1 insert/~1 update，独立DB及profile精确未写。
+  - Delete确认实际1/1 158.487s，receiptfe0d978483ab399a7f1bb7c2c2e4a7b8f46eb11d635c5299991fa9f43c1c767a、raw224daa28…；实际Cancel/再次Confirm、target-only筛选、页选择、DELETE SQL Preview，SQLite只读提示及禁用Execute，独立行保持原值。两条共四次真实replay、13个当前fresh checkpoints、独立source/target DB完整文件SHA/逻辑schema与rows/无WAL等sidecar、profile在前后全同；aggregate28ab580cefccba8b7236e40b16a44bc6c399f960562ed2f9cb178b878c303f48。并未执行DELETE或新真实PG。验证专用不是默认产品shader或完整功能平价；既有默认detached shader缺口与系统chooser豁免不冒充解决。
+- **指定实际14/14＝默认12+验证专用2（0最终失败）**。全部读者及隔离临时fixture终态释放后，授权精确退役验证ELF，receipt b1f42b7b0f7660c335c7a724ece90318b8d428fe2069cb27a43d16d1b23aa99f，原raw/receipt/默认当前ELF、Server和Pro/依赖保护。无新真实PostgreSQL/MySQL/全量Server运行/真实浏览器或全量驱动矩阵，旧313安全真实库与此前DuckDB未尝试覆盖缺口继续单列。
+
+## 局部性能证据（与正式/Native/视觉计数分离）
+
+- API decoder原5a04eb9同一新helper源码、明确匹配DriverAPI/serde依赖图的独立source-linked三测试3/3，receipt49961098892a243a2544f8534fd9d95e4c17e7b4c9b44935d3794aa8e050b616，raw904d8a88…。256×24 scalar fixture，旧逐cell serde→拥有式解析，分配请求84,689→1、申请8,226,414→8,184B；混合含compound fallback 87,761→24,577、7,570,342→1,790,456B，九对均精确内容等同，旧malformed/legacy接受边界和scalar/compound对照保留。这是decode阶段synthetic helper证据，不是新真实DB/Server或端到端UI速度。
+- Data Sync metadata独立一测试1/1，精确当前9f29默认normal Core rlib（Graph364/364 name+SVH，源db0c同blob，链接前后Core/DriverAPI/serde一致），actual public ComparisonStorage::summaries 与旧精确helper/map路径，10,000混合类型行、序列化1,766,189B实际在8MiB inline门槛内。分配请求含zeroed **42,244→24**，realloc0→0，申请 **3,616,593→1,834B**；实际metadata345B逐字节一致SHA d3ea39fd…、完整row page1,765,833B逐字节一致SHA2cb7c3b4…，计数[10000,2500,2500,2500,2502]、raw unchanged2，输入不变/full_load_calls0、无落盘。receipt8c91b29f69366fe277d5067446dfe78aee3a5f1cfd06def7fa3e5cc1de30b0a0。此量仅metadata投影调用；没有测量/宣称总应用耗时、SQL速度或RSS改善。两独立局部见证共4个真实test，不重复算入正式169或Native14。
+
+## 独立视觉实绩与受影响页面未完成闸
+
+- 本轮仅取得真实S0 Welcome默认当前ELF的Light-en/Dark-zh两张CPU single-window图及tree，与310同scene旧实际PNG/tree逐字节相同（changed pixels0；visual receipt4dce545436dcb1e2aad3d96d46779afcf2e47390b178fd4d62fe4c6770ae2b4a），使用305 Tauri 0.3.0实际Mac基线、960×720逻辑/DPR2。已知跨版本差异仍有Light英文import card约20px及下游卡片偏移、Dark中文sidebar介绍换行/分隔线约20px；非逐像素Tauri完全一致，单窗口也不代表detached窗口或整套布局。
+- **用户要求比较实际受改页面，不能用重复S0替代。** 311–315累计受影响页面缺少对应真实Tauri 0.3.0截图基线及同场景对比：Query/result Grid及Find、Filter/表编辑、SQL Script与Export、MCP确认/拒绝/Stop、Data Sync Setup/Objects/Compare/SQL Preview、Transfer/Schema Diff、Settings语言包/AI/相关设置、Navigator和连接页、Dashboard/Workflow以及Onboarding S1+实际Manual/Import/Sample/完成步骤等。保留已有真实功能/geometry/tree证据，但不是截图视觉覆盖；需后续取得同locale/theme/viewport和操作场景的Tauri基线、对照同源真实Rune窗口，记录实际差异与验收结果，不再固定只重复S0。本轮没有新Mac行动、没有整体视觉通过声明；完整浏览器/EP React功能与≥90%现行覆盖、全平台产品包仍开放，低优先隔夜断连未修。
+
+本轮最终完整聚合 **304d7f8553f308d6bf10805972879e337a67a8670b6d3dde8472d73a7d417883**，指定功能范围完成，不等于全产品或累计视觉验收。原首次实际链接红和精确恢复证据保留；169正式+2明示未跑、14唯一真实、2张S0真实截图、4局部测试分别计数，禁止把后续未验源码收益加入325,777。最终远端以实际正常推送核验为准。
+
 # Rune 精简交接 · 第 314 轮（指定正式及真实门禁完成）
 
 基于313安全段发布 c7719a9d866db6dfb92c108c39fe5a96c2389098，五个独立减量候选、六次顺序cherry-pick（含独立wire test-only）构成 a4f749153f8e1ed5d316931ce90463ad346175a3（tree 3449a75cc332731ff52de85b7983f8850929d299，40后像逐一核对）；仅Navigator owner import纠偏为最终 c6b771e54cc459578f1d4b47a71415c8b6e52b43（tree 3086377abacf44571b53f3ea96320cda12ec2c55，41路径）。安全/历史文档零交叠，Cargo.lock、Rune 10a7c6727、私有Pro c5c7be3f 和原E2E子树不变。**指定正式342 unique pass（340指定+2相关过滤附带），0当前正式失败/ignored；指定真实Native12个唯一方法实际通过（默认9、验证专用WGSL3）**。前次默认detached renderer、实际夹具失败保留，不等同默认产品所有窗口或完整视觉/浏览器/发布验收。远端发布以实际核验为准。
