@@ -9,7 +9,7 @@ use datazen_ui::components::ai::AiSafetyPreset;
 use datazen_ui::views::ai::use_model_profile_draft::{
     create_empty_profile, default_safety_gate, detect_safety_preset, is_local_endpoint,
     normalize_ai_providers, normalize_custom_protocol, provider_preset, provider_type_from_str,
-    DraftTab, FetchModelsRequest, ModelProfileDraft, SafetyPresetKey, SaveRequest,
+    DraftTab, ModelProfileDraft, SafetyPresetKey, SaveRequest,
     DEFAULT_MAX_TOKENS, PROVIDER_ORDER,
 };
 
@@ -252,7 +252,6 @@ fn create_empty_profile_seeds_from_the_open_ai_provider() {
 fn reseed_from_a_profile_clones_its_fields_and_resets_the_tab() {
     let mut draft = ModelProfileDraft::default();
     draft.tab = DraftTab::Safety;
-    draft.validate_ok_until = Some(10.0);
     draft.manual_model_input = true;
     let source = profile("p1", AiProviderType::OpenAi);
     draft.reseed(Some(&source), "ignored", &[]);
@@ -265,7 +264,6 @@ fn reseed_from_a_profile_clones_its_fields_and_resets_the_tab() {
     assert_eq!(draft.is_default, false);
     assert_eq!(draft.safety_gate, source.safety_gate);
     assert_eq!(draft.tab, DraftTab::Basic);
-    assert_eq!(draft.validate_ok_until, None);
     assert!(draft.manual_model_input);
 }
 
@@ -342,7 +340,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
     let mut draft = ModelProfileDraft::default();
     draft.reseed(None, "n1", &[]);
     draft.manual_model_input = true;
-    draft.validate_ok_until = Some(9.0);
     draft.model = TextEdit::new("typed".to_owned());
 
     draft.handle_provider_change(AiProviderType::Ollama, &[]);
@@ -351,7 +348,6 @@ fn provider_change_reseeds_the_provider_dependent_fields() {
     assert_eq!(draft.model.text, "llama3.2");
     assert_eq!(draft.safety_gate, default_safety_gate(SafetyPresetKey::LocalTrust));
     assert!(!draft.manual_model_input);
-    assert_eq!(draft.validate_ok_until, None);
     assert_eq!(draft.extra, None);
 
     draft.handle_provider_change(AiProviderType::Custom, &[]);
@@ -391,12 +387,9 @@ fn protocol_change_replaces_the_extra_wholesale() {
 }
 
 #[test]
-fn cli_path_edits_clear_the_validate_badge_and_merge_into_extra() {
+fn cli_path_edits_merge_into_extra() {
     let mut draft = ModelProfileDraft::default();
     draft.handle_provider_change(AiProviderType::OpenCode, &[]);
-    draft.validate_ok_until = Some(5.0);
-    draft.note_cli_path_edit();
-    assert_eq!(draft.validate_ok_until, None);
     draft.local_cli_path = TextEdit::new("/opt/opencode/bin".to_owned());
     assert_eq!(
         draft.effective_extra(),
@@ -404,36 +397,6 @@ fn cli_path_edits_clear_the_validate_badge_and_merge_into_extra() {
     );
 }
 
-
-#[test]
-fn fetch_models_guard_requires_an_endpoint_and_a_key() {
-    let mut draft = ModelProfileDraft::default();
-    draft.reseed(None, "n1", &[]);
-    assert_eq!(draft.fetch_models_request(&[]), None);
-    draft.endpoint = TextEdit::new("https://api.openai.com/v1".to_owned());
-    assert_eq!(draft.fetch_models_request(&[]), None);
-    draft.handle_provider_change(AiProviderType::Ollama, &[]);
-    let request = draft.fetch_models_request(&[]).unwrap();
-    assert_eq!(
-        request,
-        FetchModelsRequest {
-            protocol: "open_ai_compatible".to_owned(),
-            endpoint: "http://127.0.0.1:11434/v1".to_owned(),
-            api_key: "ollama".to_owned(),
-        }
-    );
-    draft.handle_provider_change(AiProviderType::DeepSeek, &[]);
-    draft.api_key = TextEdit::new(" sk-2 ".to_owned());
-    let request = draft.fetch_models_request(&[]).unwrap();
-    assert_eq!(request.protocol, "open_ai_responses");
-    assert_eq!(request.api_key, "sk-2");
-    draft.handle_provider_change(AiProviderType::Custom, &[]);
-    draft.endpoint = TextEdit::new("https://proxy.example.com".to_owned());
-    draft.api_key = TextEdit::new("sk-3".to_owned());
-    draft.handle_protocol_change("anthropic_compatible");
-    let request = draft.fetch_models_request(&[]).unwrap();
-    assert_eq!(request.protocol, "anthropic_compatible");
-}
 
 #[test]
 fn validate_payload_carries_the_raw_fields() {
@@ -455,19 +418,6 @@ fn validate_payload_carries_the_raw_fields() {
         Some(serde_json::json!({ "protocol": "open_ai_responses" }))
     );
 }
-
-#[test]
-fn note_validate_arms_the_three_second_badge() {
-    let mut draft = ModelProfileDraft::default();
-    assert!(!draft.validate_ok(0.0));
-    draft.note_validate(true, 10.0);
-    assert!(draft.validate_ok(10.0));
-    assert!(draft.validate_ok(12.9));
-    assert!(!draft.validate_ok(13.1), "past the 3s deadline the badge is gone");
-    draft.note_validate(false, 20.0);
-    assert!(!draft.validate_ok(20.0), "a failed validation never arms the badge");
-}
-
 
 #[test]
 fn apply_preset_swaps_the_whole_gate_and_setters_touch_one_field() {

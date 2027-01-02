@@ -1,33 +1,35 @@
 use serde_json::json;
 
 use datazen_ui::commands::ai as aic;
-use datazen_ui::commands::ai::wire::{
-    memory_update_request, prompt_list_request, prompt_remove_override_request,
-    prompt_set_override_request, E2eStubPolicy, PromptOverrideEntry, PromptScenario,
+use datazen_ui::commands::ai::wire::{PromptOverrideEntry, PromptScenario};
+use datazen_ui::views::prompt_settings_section::{
+    PromptSettingsSectionState, PROMPT_ALL_DRIVERS,
 };
+use datazen_ui_api::{native_prompts::NativePromptChange, AiMemoryUpdateInput};
 
 #[test]
-fn scalar_and_bag_shapers_match_the_react_literal() {
-    assert_eq!(
-        memory_update_request("m-1", &json!({"content":"x"})).value,
-        json!({ "id": "m-1", "patch": {"content": "x"} })
-    );
-    let request = memory_update_request("m-1", &json!({"content":"x"}));
-    assert_eq!(request.command, "ai_memory_update");
-    assert_eq!(request.stub, E2eStubPolicy::NativeOnly);
+fn typed_memory_patch_keeps_unspecified_fields_absent() {
+    let patch = AiMemoryUpdateInput {
+        content: Some("x".into()),
+        ..Default::default()
+    };
+    assert_eq!(serde_json::to_value(&patch).unwrap(), json!({"content": "x"}));
+    let decoded: AiMemoryUpdateInput = serde_json::from_value(json!({"content": "x"})).unwrap();
+    assert_eq!(decoded.content.as_deref(), Some("x"));
+    assert!(decoded.subject.is_none());
+    assert!(decoded.status.is_none());
 }
 
 #[test]
-fn null_normalizations_are_explicit_where_react_writes_them() {
-    assert_eq!(
-        prompt_list_request(None).value,
-        json!({ "driverType": null })
-    );
-    assert_eq!(
-        prompt_list_request(Some("sqlite")).value,
-        json!({ "driverType": "sqlite" })
-    );
-    assert_eq!(prompt_list_request(None).stub, E2eStubPolicy::NativeOnly);
+fn native_prompt_list_preserves_explicit_driver_scope() {
+    let mut state = PromptSettingsSectionState::new();
+    let all = state.native_request(NativePromptChange::List);
+    assert_eq!(all.driver, PROMPT_ALL_DRIVERS);
+    assert_eq!(all.change, NativePromptChange::List);
+    state.set_driver_type("sqlite");
+    let sqlite = state.native_request(NativePromptChange::List);
+    assert_eq!(sqlite.driver, "sqlite");
+    assert_eq!(sqlite.change, NativePromptChange::List);
 }
 
 #[test]
@@ -68,12 +70,21 @@ fn prompt_vocabulary_serializes_with_react_spellings() {
         system: "be brief".into(),
     };
     assert_eq!(
-        prompt_set_override_request(&entry).value,
-        json!({ "entry": { "driverType": "sqlite", "scenario": "nl2sql", "system": "be brief" } })
+        serde_json::to_value(entry).unwrap(),
+        json!({"driverType": "sqlite", "scenario": "nl2sql", "system": "be brief"})
     );
+    let mut state = PromptSettingsSectionState::new();
+    state.set_driver_type("sqlite");
     assert_eq!(
-        prompt_remove_override_request("sqlite", PromptScenario::Chat).value,
-        json!({ "driverType": "sqlite", "scenario": "chat" })
+        state.native_request(NativePromptChange::Reset {
+            scenario: PromptScenario::Chat,
+        }),
+        datazen_ui_api::native_prompts::NativePromptRequest {
+            driver: "sqlite".into(),
+            change: NativePromptChange::Reset {
+                scenario: PromptScenario::Chat,
+            },
+        }
     );
 }
 

@@ -27,7 +27,7 @@ struct Scene {
     fetching: bool,
     remote_models: Vec<ModelInfo>,
     providers: Vec<ProviderListItem>,
-    now: f64,
+    catalog_reachable: bool,
     validates: usize,
     saves: Vec<&'static str>,
 }
@@ -47,7 +47,7 @@ fn base() -> Scene {
         fetching: false,
         remote_models: Vec::new(),
         providers,
-        now: 100.0,
+        catalog_reachable: false,
         validates: 0,
         saves: Vec::new(),
     }
@@ -56,7 +56,6 @@ fn base() -> Scene {
 fn slots() -> ModelProfileFormSlots<Scene> {
     ModelProfileFormSlots {
         draft: |s: &Scene| &s.draft,
-        draft_mut: |s: &mut Scene| &mut s.draft,
         open: |s: &Scene| s.open,
         set_open: |s: &mut Scene, which| s.open = which,
         validating: |s: &Scene| s.validating,
@@ -64,7 +63,7 @@ fn slots() -> ModelProfileFormSlots<Scene> {
         fetching_remote_models: |s: &Scene| s.fetching,
         remote_models: |s: &Scene| &s.remote_models,
         providers: |s: &Scene| &s.providers,
-        validate_ok: |s: &Scene| s.draft.validate_ok(s.now),
+        validate_ok: |s: &Scene| s.catalog_reachable,
         on_set_tab: |s: &mut Scene, tab| s.draft.tab = tab,
         on_provider_change: |s: &mut Scene, provider_type| {
             s.draft.handle_provider_change(provider_type, &s.providers)

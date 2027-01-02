@@ -25,7 +25,7 @@ struct AuditState {
     fetching: bool,
     remote_models: Vec<ModelInfo>,
     providers: Vec<ProviderListItem>,
-    now: f64,
+    catalog_reachable: bool,
     saves: Vec<&'static str>,
     cancels: usize,
     fetches: usize,
@@ -76,7 +76,7 @@ impl AuditState {
             fetching: false,
             remote_models: Vec::new(),
             providers,
-            now: 100.0,
+            catalog_reachable: false,
             saves: Vec::new(),
             cancels: 0,
             fetches: 0,
@@ -101,7 +101,6 @@ impl AuditState {
 fn slots() -> ModelProfileFormSlots<AuditState> {
     ModelProfileFormSlots {
         draft: |s: &AuditState| &s.draft,
-        draft_mut: |s: &mut AuditState| &mut s.draft,
         open: |s: &AuditState| s.open,
         set_open: |s: &mut AuditState, which| s.open = which,
         validating: |s: &AuditState| s.validating,
@@ -109,7 +108,7 @@ fn slots() -> ModelProfileFormSlots<AuditState> {
         fetching_remote_models: |s: &AuditState| s.fetching,
         remote_models: |s: &AuditState| &s.remote_models,
         providers: |s: &AuditState| &s.providers,
-        validate_ok: |s: &AuditState| s.draft.validate_ok(s.now),
+        validate_ok: |s: &AuditState| s.catalog_reachable,
         on_set_tab: |s: &mut AuditState, tab| s.draft.tab = tab,
         on_provider_change: |s: &mut AuditState, provider_type| {
             s.draft.handle_provider_change(provider_type, &s.providers)
@@ -416,14 +415,12 @@ fn a_local_cli_provider_swaps_the_credentials_for_the_cli_fields() {
     assert!(!has(&rt, "ai-profile-form-fetch-models"));
     assert!(!has(&rt, "ai-profile-form-max-tokens"));
 
-    rt.update(|s, _| s.draft.validate_ok_until = Some(103.0));
-    settle(&mut rt);
-    assert!(has(&rt, "ai-profile-validate-check"));
+    assert!(!has(&rt, "ai-profile-validate-check"));
     type_into(&mut rt, "ai-local-cli-path", "/usr/local/bin/claude");
     assert_eq!(rt.state.draft.local_cli_path.text, "/usr/local/bin/claude");
     assert_eq!(
-        rt.state.draft.validate_ok_until, None,
-        "the badge died on the keystroke"
+        rt.state.draft.effective_extra().unwrap()["executablePath"],
+        "/usr/local/bin/claude"
     );
     assert!(!has(&rt, "ai-profile-validate-check"));
 
@@ -642,14 +639,14 @@ fn the_validate_label_walks_reacts_four_states() {
     press(&mut rt, "ai-profile-validate");
     assert_eq!(rt.state.validates, 1);
 
-    rt.update(|s, _| s.draft.validate_ok_until = Some(103.0));
+    rt.update(|s, _| s.catalog_reachable = true);
     settle(&mut rt);
     assert_eq!(
         button_label(&rt, "ai-profile-validate"),
         t("settings.ai.validated")
     );
     assert!(has(&rt, "ai-profile-validate-check"));
-    rt.update(|s, _| s.draft.validate_ok_until = Some(99.0));
+    rt.update(|s, _| s.catalog_reachable = false);
     settle(&mut rt);
     assert_eq!(
         button_label(&rt, "ai-profile-validate"),

@@ -26,7 +26,7 @@ struct AuditState {
     fetching: bool,
     remote_models: Vec<ModelInfo>,
     providers: Vec<ProviderListItem>,
-    now: f64,
+    catalog_reachable: bool,
     saved: Vec<String>,
     save_result: bool,
     closes: usize,
@@ -88,7 +88,7 @@ impl AuditState {
             fetching: false,
             remote_models: Vec::new(),
             providers,
-            now: 100.0,
+            catalog_reachable: false,
             saved: Vec::new(),
             save_result: true,
             closes: 0,
@@ -107,7 +107,6 @@ impl AuditState {
 fn form_slots() -> ModelProfileFormSlots<AuditState> {
     ModelProfileFormSlots {
         draft: |s: &AuditState| &s.draft,
-        draft_mut: |s: &mut AuditState| &mut s.draft,
         open: |s: &AuditState| s.open_select,
         set_open: |s: &mut AuditState, which| s.open_select = which,
         validating: |s: &AuditState| s.validating,
@@ -115,7 +114,7 @@ fn form_slots() -> ModelProfileFormSlots<AuditState> {
         fetching_remote_models: |s: &AuditState| s.fetching,
         remote_models: |s: &AuditState| &s.remote_models,
         providers: |s: &AuditState| &s.providers,
-        validate_ok: |s: &AuditState| s.draft.validate_ok(s.now),
+        validate_ok: |s: &AuditState| s.catalog_reachable,
         on_set_tab: |s: &mut AuditState, tab| s.draft.tab = tab,
         on_provider_change: |s: &mut AuditState, provider_type| {
             s.draft.handle_provider_change(provider_type, &s.providers)

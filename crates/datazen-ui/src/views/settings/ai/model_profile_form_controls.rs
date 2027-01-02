@@ -96,23 +96,15 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         field: LocalCliField,
         k: &Kit,
     ) -> El {
-        let draft_mut = self.slots.draft_mut;
-        let path_access = self.slots.cli_path_edit;
-        let workspace_access = self.slots.cli_workspace_edit;
-        let field_el = TextField::standard(key.to_owned(), edit)
-            .height(self.input_height())
-            .placeholder(placeholder);
-        let field_el = match field {
-            LocalCliField::Path => field_el.on_edit(move |state: &mut S| {
-                (draft_mut)(state).note_cli_path_edit();
-                (path_access)(state)
-            }),
-            LocalCliField::Workspace => field_el.on_edit(move |state: &mut S| {
-                (draft_mut)(state).note_cli_path_edit();
-                (workspace_access)(state)
-            }),
+        let access = match field {
+            LocalCliField::Path => self.slots.cli_path_edit,
+            LocalCliField::Workspace => self.slots.cli_workspace_edit,
         };
-        field_el.build(k.dark)
+        TextField::standard(key.to_owned(), edit)
+            .height(self.input_height())
+            .placeholder(placeholder)
+            .on_edit(move |state: &mut S| access(state))
+            .build(k.dark)
     }
 
     pub(super) fn select_field<'b>(

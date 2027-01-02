@@ -1,7 +1,5 @@
 
 
-use std::time::Duration;
-
 use rune::TextEdit;
 use serde_json::{json, Value};
 
@@ -10,7 +8,6 @@ use datazen_ui_api::{
     AiToolPermissionPolicy, ProviderListItem,
 };
 
-pub const VALIDATE_OK_FEEDBACK: Duration = Duration::from_millis(3000);
 pub const DEFAULT_MAX_TOKENS: u32 = 200_000;
 
 
@@ -112,19 +109,6 @@ pub enum DraftTab {
     Safety,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalCliPathField {
-    ExecutablePath,
-    WorkspaceDir,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FetchModelsRequest {
-    pub protocol: String,
-    pub endpoint: String,
-    pub api_key: String,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum SaveRequest {
     ConfirmHighRisk,
@@ -149,7 +133,6 @@ crate::state_macros::state_with_defaults! {
         pub is_default: bool,
         pub custom_protocol: String = "open_ai_compatible".to_owned(),
         pub manual_model_input: bool,
-        pub validate_ok_until: Option<f64>,
         pub show_high_risk_modal: bool,
         pub saving: bool,
     }
@@ -212,7 +195,6 @@ impl ModelProfileDraft {
             }
         }
         self.tab = DraftTab::Basic;
-        self.validate_ok_until = None;
     }
 
     pub fn fill_provider_defaults(&mut self, providers: &[ProviderListItem]) {
@@ -260,10 +242,6 @@ impl ModelProfileDraft {
 
     pub fn has_credentials(&self) -> bool {
         self.is_ollama() || self.is_local_cli() || !self.api_key.text.trim().is_empty()
-    }
-
-    pub fn validate_ok(&self, now: f64) -> bool {
-        self.validate_ok_until.is_some_and(|until| until > now)
     }
 
     pub fn max_tokens_value(&self) -> u32 {
@@ -332,47 +310,11 @@ impl ModelProfileDraft {
         self.local_cli_workspace = TextEdit::new(String::new());
         self.custom_protocol = protocol.to_owned();
         self.manual_model_input = false;
-        self.validate_ok_until = None;
     }
 
     pub fn handle_protocol_change(&mut self, value: &str) {
         self.custom_protocol = value.to_owned();
         self.extra = Some(json!({ "protocol": value }));
-    }
-
-    pub fn note_cli_path_edit(&mut self) {
-        self.validate_ok_until = None;
-    }
-
-    pub fn fetch_models_request(
-        &self,
-        providers: &[ProviderListItem],
-    ) -> Option<FetchModelsRequest> {
-        let endpoint = self.endpoint.text.trim();
-        if endpoint.is_empty() {
-            return None;
-        }
-        let api_key = match self.api_key.text.trim() {
-            "" if self.is_ollama() => "ollama",
-            "" => return None,
-            key => key,
-        };
-        let protocol = if self.is_custom() {
-            self.custom_protocol.clone()
-        } else {
-            normalize_custom_protocol(
-                &self
-                    .selected_provider(providers)
-                    .map(|p| p.default_protocol)
-                    .unwrap_or_default(),
-            )
-            .to_owned()
-        };
-        Some(FetchModelsRequest {
-            protocol,
-            endpoint: endpoint.to_owned(),
-            api_key: api_key.to_owned(),
-        })
     }
 
     pub fn validate_payload(&self) -> AiProviderConfig {
@@ -384,10 +326,6 @@ impl ModelProfileDraft {
             max_tokens: Some(self.max_tokens_value()),
             extra: self.effective_extra(),
         }
-    }
-
-    pub fn note_validate(&mut self, ok: bool, now: f64) {
-        self.validate_ok_until = ok.then_some(now + VALIDATE_OK_FEEDBACK.as_secs_f64());
     }
 
     pub fn apply_preset(&mut self, kind: SafetyPresetKey) {

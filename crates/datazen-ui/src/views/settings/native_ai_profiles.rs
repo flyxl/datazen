@@ -619,7 +619,6 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
         form: native_profile_slots! {
             native_ai_profiles.draft;
             reset_catalog: |s: &mut AppState| s.native_ai_profiles.retire_model_actions();
-            draft_mut: AppState::model_profile_dialog_draft,
             open: |s| s.native_ai_profiles.dropdown,
             set_open: |s, value| s.native_ai_profiles.dropdown = value,
             validating: |s| {
@@ -666,6 +665,64 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
 #[cfg(test)]
 mod binding_tests {
     use super::*;
+
+    #[test]
+    fn model_catalog_admission_uses_current_owner_and_approved_endpoint() {
+        use datazen_ui_api::AiProviderType;
+        let mut state = AppState::default();
+        let ui = &mut state.native_ai_profiles;
+        ui.draft.handle_provider_change(AiProviderType::Ollama, &[]);
+        ui.draft.api_key = TextEdit::new(String::new());
+        ui.draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
+        ui.draft.model = TextEdit::new("qa-local:large");
+        assert!(!ui.allows_local_models(false), "closed form has no authority");
+        ui.view.begin_add_model();
+        assert!(ui.allows_local_models(false));
+        assert!(ui.allows_local_models(true));
+
+        for invalid in [
+            "",
+            "http://localhost:11434/v1",
+            "https://api.openai.com/v1",
+            "https://example.invalid/127.0.0.1",
+        ] {
+            ui.draft.endpoint = TextEdit::new(invalid);
+            assert!(!ui.allows_local_models(false), "{invalid:?}");
+        }
+        ui.draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
+        ui.draft.api_key = TextEdit::new("synthetic-not-a-real-key");
+        assert!(!ui.allows_local_models(false));
+        assert!(!ui.allows_local_models(true));
+        ui.draft.api_key = TextEdit::new(String::new());
+        ui.draft.model = TextEdit::new(" invalid ");
+        assert!(ui.allows_local_models(false));
+        assert!(!ui.allows_local_models(true));
+
+        ui.draft.handle_provider_change(AiProviderType::Custom, &[]);
+        ui.draft.endpoint = TextEdit::new("https://example.invalid/v1");
+        ui.draft.api_key = TextEdit::new("synthetic-not-a-real-key");
+        assert!(!ui.allows_local_models(false));
+        assert!(!ui.allows_local_models(true));
+        assert!(ui.model_delivery.is_none(), "no automatic probe from draft edits");
+    }
+
+    #[test]
+    fn retiring_catalog_owner_clears_real_status_and_pending_receipt() {
+        let mut state = AppState::default();
+        let ui = &mut state.native_ai_profiles;
+        let (tx, rx) = std::sync::mpsc::channel();
+        ui.model_delivery = Some(rx);
+        ui.catalog_reachable = true;
+        ui.model_action_failed = true;
+        ui.model_validating = true;
+        ui.retire_model_actions();
+        assert!(!ui.catalog_reachable);
+        assert!(!ui.model_action_failed);
+        assert!(!ui.model_validating);
+        assert!(ui.model_delivery.is_none());
+        assert!(ui.fetched_models.is_empty());
+        assert!(tx.send(datazen_ui_api::native_ai_profiles::LocalModelReply::CatalogReachable).is_err());
+    }
 
     #[test]
     fn safety_edits_keep_the_catalog_valid_until_the_protocol_changes() {

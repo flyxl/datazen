@@ -1,6 +1,6 @@
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,48 +57,3 @@ pub struct StreamUsage {
 }
 
 pub use datazen_ui_api::StreamErrorPayload;
-
-
-pub fn memory_list_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_list", params.clone())
-}
-
-pub fn org_memory_list_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_org_memory_list", params.clone())
-}
-
-pub fn memory_search_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_search", params.clone())
-}
-
-pub fn memory_stats_request() -> AiRequest {
-    AiRequest::native("ai_memory_stats", json!({}))
-}
-
-pub fn memory_update_request(id: &str, patch: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_update", json!({ "id": id, "patch": patch }))
-}
-
-pub fn memory_delete_request(id: &str) -> AiRequest {
-    AiRequest::native("ai_memory_delete", json!({ "id": id }))
-}
-
-pub fn memory_export_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_export", params.clone())
-}
-
-
-pub fn prompt_list_request(driver_type: Option<&str>) -> AiRequest {
-    AiRequest::native("prompt_list", json!({ "driverType": driver_type }))
-}
-
-pub fn prompt_set_override_request(entry: &PromptOverrideEntry) -> AiRequest {
-    AiRequest::native("prompt_set_override", json!({ "entry": entry }))
-}
-
-pub fn prompt_remove_override_request(driver_type: &str, scenario: PromptScenario) -> AiRequest {
-    AiRequest::native(
-        "prompt_remove_override",
-        json!({ "driverType": driver_type, "scenario": scenario }),
-    )
-}

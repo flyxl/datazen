@@ -316,7 +316,6 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
     native_profile_slots! {
         ai_draft;
         reset_catalog: Journey::retire_catalog;
-        draft_mut: |s| &mut s.ai_draft,
         open: |s| s.ai_open,
         set_open: |s, value| s.ai_open = value,
         validating: |s| s.ai_catalog.pending == Some(true),

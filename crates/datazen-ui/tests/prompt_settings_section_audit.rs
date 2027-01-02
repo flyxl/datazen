@@ -1,13 +1,9 @@
 
 use std::rc::Rc;
 
-use datazen_ui::commands::ai::wire::{
-    prompt_list_request, prompt_remove_override_request, prompt_set_override_request,
-    PromptOverrideEntry,
-};
 use datazen_ui::hooks::confirm_dialog::ConfirmDialogHost;
 use datazen_ui_api::native_prompts::{
-    NativePromptChange, NativePromptRequest, NativePromptView, PromptInfo, PromptScenario,
+    NativePromptChange, NativePromptRequest, NativePromptView, PromptInfo, PromptOverrideEntry, PromptScenario,
     PromptSource,
 };
 use rune::{col, El, Env, Runtime, TextEdit};
@@ -219,24 +215,17 @@ fn the_scenario_variables_table_is_verbatim() {
 }
 
 #[test]
-fn the_list_request_maps_the_sentinel_to_null() {
+fn the_list_request_preserves_the_typed_scope_sentinel() {
     let state = PromptSettingsSectionState::new();
     assert_eq!(state.driver_type, "*");
     let request = state.native_request(NativePromptChange::List);
     assert_eq!(request.driver, "*");
     assert_eq!(request.change, NativePromptChange::List);
-    assert_eq!(
-        prompt_list_request(None).value["driverType"],
-        serde_json::Value::Null
-    );
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("postgres");
     let request = state.native_request(NativePromptChange::List);
     assert_eq!(request.driver, "postgres");
-    assert_eq!(
-        prompt_list_request(Some(&request.driver)).value["driverType"],
-        "postgres"
-    );
+    assert_eq!(request.change, NativePromptChange::List);
 }
 
 #[test]
@@ -256,13 +245,14 @@ fn the_save_builds_the_entry_and_arms_the_feedback() {
     assert_eq!(request.driver, "mysql", "the CURRENT filter rides");
     assert_eq!(*scenario, PromptScenario::Nl2sql);
     assert_eq!(system, "my override");
-    let wire = prompt_set_override_request(&PromptOverrideEntry {
+    let wire = serde_json::to_value(PromptOverrideEntry {
         driver_type: request.driver.clone(),
         scenario: *scenario,
         system: system.clone(),
-    });
-    assert_eq!(wire.value["entry"]["driverType"], "mysql");
-    assert_eq!(wire.value["entry"]["scenario"], "nl2sql");
+    }).unwrap();
+    assert_eq!(wire["driverType"], "mysql");
+    assert_eq!(wire["scenario"], "nl2sql");
+    assert_eq!(wire["system"], "my override");
     assert_eq!(state.editing_idx, Some(0), "no optimistic close");
     assert_eq!(state.feedback(100.0), None, "no optimistic success");
     accept_fixture_reply(&mut state, request, 100.0);
@@ -315,9 +305,6 @@ fn the_reset_gates_on_the_confirm() {
             scenario: PromptScenario::Chat
         }
     );
-    let wire = prompt_remove_override_request(&request.driver, PromptScenario::Chat);
-    assert_eq!(wire.value["driverType"], "postgres");
-    assert_eq!(wire.value["scenario"], "chat");
     assert_eq!(state.feedback(200.0), None, "no optimistic reset success");
     state.set_driver_type("postgres");
     accept_fixture_reply(&mut state, request, 200.0);

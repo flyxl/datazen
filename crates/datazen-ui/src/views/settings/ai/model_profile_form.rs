@@ -39,7 +39,6 @@ pub enum FormVariant {
 
 pub struct ModelProfileFormSlots<S: 'static> {
     pub draft: fn(&S) -> &ModelProfileDraft,
-    pub draft_mut: fn(&mut S) -> &mut ModelProfileDraft,
     pub open: fn(&S) -> Option<ModelFormSelect>,
     pub set_open: fn(&mut S, Option<ModelFormSelect>),
     pub validating: fn(&S) -> bool,
