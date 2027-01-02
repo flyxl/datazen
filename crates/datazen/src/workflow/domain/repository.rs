@@ -94,10 +94,22 @@ pub fn list_item_for(definition: &WorkflowDefinition) -> WorkflowListItem {
         name: definition.name.clone(),
         description: definition.description.clone(),
         variables: definition.variables.clone(),
-        scheduled: definition
-            .schedule
-            .as_ref()
-            .map(|schedule| schedule.enabled)
-            .unwrap_or(false),
+        scheduled: definition.schedule.as_ref().is_some_and(|schedule| schedule.enabled),
     }
 }
+
+/// Move the list columns out of a freshly decoded definition. Unlike the
+/// borrowed compatibility helper, the registry already owns this record.
+pub(crate) fn into_list_item(definition: WorkflowDefinition) -> WorkflowListItem {
+    WorkflowListItem {
+        id: definition.id,
+        name: definition.name,
+        description: definition.description,
+        variables: definition.variables,
+        scheduled: definition.schedule.is_some_and(|schedule| schedule.enabled),
+    }
+}
+
+#[cfg(test)]
+#[path = "repository/list_projection_tests.rs"]
+mod list_projection_tests;

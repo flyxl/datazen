@@ -7,7 +7,7 @@
 
 use super::super::domain::model::{WorkflowDefinition, WorkflowListItem, WorkflowVisibility};
 use super::super::domain::repository::{
-    decode_definition, encode_definition, list_item_for, validate_workflow_id,
+    decode_definition, encode_definition, into_list_item, validate_workflow_id,
 };
 pub use super::super::domain::repository::{
     WorkflowDefinitionRecord, WorkflowDefinitionRepository,
@@ -178,12 +178,7 @@ impl WorkflowRegistry {
         &self,
         scope: &OrganizationScope,
     ) -> Result<Vec<WorkflowListItem>, String> {
-        Ok(self
-            .list_definitions_checked(scope)
-            .await?
-            .into_iter()
-            .map(|definition| list_item_for(&definition))
-            .collect())
+        self.list_projected(scope, into_list_item).await
     }
 
     /// The user-visible definitions — the scheduler runs these.
@@ -195,6 +190,14 @@ impl WorkflowRegistry {
         &self,
         scope: &OrganizationScope,
     ) -> Result<Vec<WorkflowDefinition>, String> {
+        self.list_projected(scope, std::convert::identity).await
+    }
+
+    async fn list_projected<T>(
+        &self,
+        scope: &OrganizationScope,
+        mut project: impl FnMut(WorkflowDefinition) -> T,
+    ) -> Result<Vec<T>, String> {
         self.ensure_seeded(scope).await.inspect_err(|error| {
             tracing::warn!("Failed to seed workflows before list: {error}");
         })?;
@@ -205,7 +208,7 @@ impl WorkflowRegistry {
         Ok(records
             .into_iter()
             .filter_map(|record| match decode_record(record) {
-                Ok(definition) => Some(definition),
+                Ok(definition) => Some(project(definition)),
                 Err(error) => {
                     tracing::warn!("Failed to list workflow definitions: {error}");
                     None
@@ -274,6 +277,7 @@ fn decode_record(record: WorkflowDefinitionRecord) -> Result<WorkflowDefinition,
 mod tests {
     use super::*;
     use crate::workflow::domain::model::WorkflowSchedule;
+    use crate::workflow::domain::repository::list_item_for;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
