@@ -236,20 +236,17 @@ fn capability_split_has_no_rune_fork_and_rune_carries_the_desktop_superset() {
 
 #[test]
 fn is_desktop_build_is_a_compile_time_form_flag_in_both_assemblies() {
-    // React: a build-time `import.meta.env` constant with an explicit ban on
-    // runtime `__TAURI_INTERNALS__` probing (form-split §4.2).
-    assert!(
-        REACT_ENV.contains("export const IS_DESKTOP_BUILD"),
-        "the constant exists"
+    let react_code = REACT_ENV
+        .split_once("*/")
+        .map_or(REACT_ENV, |(_, code)| code)
+        .trim();
+    assert_eq!(
+        react_code, "export const IS_DESKTOP_BUILD = false;",
+        "React is now the browser form; its form constant must not be a runtime probe"
     );
     assert!(
-        REACT_ENV.contains("TAURI_ENV_PLATFORM"),
-        "built from the injected env flag"
-    );
-    assert!(
-        REACT_ENV.contains("`__TAURI_INTERNALS__` probing is")
-            && REACT_ENV.contains("banned (form-split"),
-        "runtime form sniffing must stay explicitly banned in the source doc"
+        !react_code.contains("__TAURI_INTERNALS__") && !react_code.contains("TAURI_ENV_PLATFORM"),
+        "the browser entry must not sniff the native host or old injected platform flag"
     );
 
     let _ = (datazen_ui::app_with_adapter, datazen_ui::run);
