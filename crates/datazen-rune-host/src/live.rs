@@ -1185,123 +1185,21 @@ impl LiveAdapter {
                                 result,
                             })
                         }
-                        HostJob::OpenConnection { generation, id } => {
-                            index_attachment_revision = None;
-                            let index_revision = worker_profiles.revision_of(&id);
-                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            retained_time_read.clear();
-                            let id_for_answer = id.clone();
-                            #[cfg(unix)]
-                            let bound_config = worker_delete_repository.as_ref().and_then(|repo| {
-                                let (ticket, config) = repo.open_with_saved_revision(
-                                    &crate::host_connection_scope(), &id,
-                                ).ok().flatten()?;
-                                let driver = runtime.block_on(registry.get(&config.database_type))?;
-                                (driver.driver_category() == datazen_driver_api::DriverCategory::Sql
-                                    || (datazen_driver_api::driver_is_key_value(&driver.driver_type()) && !repo.kv_recent_default_eligible()))
-                                    .then_some((ticket, config))
-                            });
-                            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                            let bound_config = worker_delete_repository.as_ref().and_then(|repo| {
-                                let (ticket, config) = repo.report_open_with_saved_revision(
-                                    &crate::host_connection_scope(), &id).ok().flatten()?;
-                                let driver = runtime.block_on(registry.get(&config.database_type))?;
-                                driver.supports_retained_report().then_some((ticket, config))
-                            }).or(bound_config);
-                            #[cfg(unix)]
-                            let (catalog, opened, recent_storage) = match bound_config {
-                                Some((ticket, config)) => (
-                                    runtime.block_on(open_connection_config(
-                                        Some(&worker_runtime),
-                                        &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
-                                    )),
-                                    Some(Arc::new(ticket)),
-                                    kv_recent::Storage::SessionOnly,
-                                ),
-                                None => {
-                                    let eligible = worker_delete_repository.as_ref()
-                                        .filter(|repo| repo.kv_recent_default_eligible());
-                                    match eligible.and_then(|repo| repo.read_kv_recent_profile(&id).ok()
-                                        .map(|(config, revision, ticket)| (Arc::clone(repo), config, revision, ticket))) {
-                                        Some((repo, config, revision, ticket)) => (
-                                            runtime.block_on(open_connection_config(
-                                                Some(&worker_runtime),
-                                                &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
-                                            )),
-                                            Some(ticket),
-                                            kv_recent::Storage::Opened {
-                                                repo, revision,
-                                            },
-                                        ),
-                                        None => (
-                                            runtime.block_on(open_connection(
-                                                Some(&worker_runtime),
-                                                &worker_service, &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
-                                            )),
-                                            None,
-                                            if eligible.is_some() { kv_recent::Storage::Unavailable } else { kv_recent::Storage::SessionOnly },
-                                        ),
-                                    }
-                                }
-                            };
-                            #[cfg(not(unix))]
-                            let catalog = runtime.block_on(open_connection(
-                                Some(&worker_runtime),
-                                &worker_service, &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
-                            ));
-                            if catalog.is_ok() && index_revision == worker_profiles.revision_of(&id_for_answer) {
-                                index_attachment_revision = Some((id_for_answer.clone(), generation, index_revision));
-                            }
-                            #[cfg(unix)]
-                            if catalog.is_ok() {
-                                recent.activated(recent_storage);
-                                // The handle was connected with the config read from
-                                // this very ticket. A post-open check only detects
-                                // invalidation; it does not infer provenance by path.
-                                let attachment = worker_session.lock().ok().and_then(|session| {
-                                    if session.generation != generation {
-                                        return None;
-                                    }
-                                    let owner = saved_delete_owner(&session)?;
-                                    Some((owner, file_close_owner(&session).is_some()))
-                                });
-                                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                                if let Ok(mut session) = worker_session.lock() {
-                                    session.opened_report_profile = opened.as_ref().filter(|ticket| {
-                                        session.retained_report_source.is_some()
-                                            && QueuedSqlAdmission::snapshot(&session).is_some_and(|owner|
-                                                owner.generation == generation && owner.connection == id_for_answer)
-                                            && worker_delete_repository.as_ref().is_some_and(|repo|
-                                                repo.report_open_ticket_current(&crate::host_connection_scope(), ticket)
-                                                    .unwrap_or(false))
-                                    }).cloned();
-                                }
-                                let bound = opened.zip(attachment).and_then(|(ticket, (owner, file_source))| {
-                                    let repo = worker_delete_repository.as_ref()?;
-                                    let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
-                                    (identical && owner.connection_id == id_for_answer).then_some((owner, ticket, file_source))
-                                });
-                                opened_profile = None;
-                                opened_other_delete_profile = None;
-                                if let Some((owner, ticket, file_source)) = bound {
-                                    if file_source {
-                                        opened_profile = Some((owner, ticket));
-                                    } else {
-                                        opened_other_delete_profile = Some((owner, ticket));
-                                    }
-                                }
-                                if let Ok(mut advertised) = worker_delete_owner.lock() {
-                                    *advertised = opened_profile.as_ref().or(opened_other_delete_profile.as_ref())
-                                        .map(|(owner, _)| owner.clone());
-                                }
-                            }
-                            #[cfg(unix)]
-                            {
-                                let current = worker_session.lock().ok().and_then(|live| object_filter_session(&live));
-                                object_filter.retire_if_changed(current.as_ref());
-                            }
-                            Deliver(AdapterDelivery::ConnectionOpened { generation, id: id_for_answer, catalog })
-                        }
+                        HostJob::OpenConnection { generation, id } =>
+                            session_lifecycle::open_delivery(
+                                &runtime, &worker_runtime, &worker_data_dir, &registry, &worker_session,
+                                &worker_schemas, &worker_service, &worker_profiles, &mut retained,
+                                &mut index_attachment_revision,
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                &mut retained_time_read,
+                                #[cfg(unix)] &worker_delete_repository,
+                                #[cfg(unix)] &mut opened_profile,
+                                #[cfg(unix)] &mut opened_other_delete_profile,
+                                #[cfg(unix)] &worker_delete_owner,
+                                #[cfg(unix)] &mut object_filter,
+                                #[cfg(unix)] &mut recent,
+                                generation, id,
+                            ),
                         HostJob::ValueSearch { generation, value, mode, session } => {
                             let hits = if session.allows(&worker_session) {
                                 runtime.block_on(value_search_scan(
