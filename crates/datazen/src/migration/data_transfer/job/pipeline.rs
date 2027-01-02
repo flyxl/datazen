@@ -383,6 +383,7 @@ pub async fn execute_bounded_table(
 
     let mut rows_inserted = 0u64;
     let mut terminal_error: Option<String> = None;
+    let mut stop_later_tables_reason = None;
     let mut was_cancelled = false;
     let mut target_transaction_attempted = false;
     let mut target_effect_committed = false;
@@ -396,6 +397,9 @@ pub async fn execute_bounded_table(
             terminal_error = Some(format!(
                 "resume execution lease could not be renewed; further writes are fenced: {error}"
             ));
+            stop_later_tables_reason = Some(
+                "not started because the resume execution lease could not be renewed and writes were fenced",
+            );
             break;
         }
         if context
@@ -859,7 +863,7 @@ pub async fn execute_bounded_table(
             ),
             cancelled: was_cancelled,
             confirmed_rows: rows_inserted,
-            stop_later_tables_reason: None,
+            stop_later_tables_reason,
         },
         boundaries,
         progress,

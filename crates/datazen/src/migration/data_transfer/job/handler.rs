@@ -132,7 +132,7 @@ impl TransferResumeCheckpoint for InMemoryTransferCheckpoint {
     }
 
     fn token(&self) -> Option<String> {
-        Some("in-memory-token".into())
+        (!self.invalidated).then(|| "in-memory-token".into())
     }
 
     fn has_table_progress(&self, source_table: &str) -> bool {
@@ -738,6 +738,16 @@ impl DataTransferHandler {
                             }
                             if o.result.result.outcome == Some(TableExecutionOutcome::Unknown) {
                                 any_unknown = true;
+                                break;
+                            }
+                            if let Some(reason) = o.result.stop_later_tables_reason {
+                                tracing::warn!(
+                                    source_table = table.source_table.as_str(),
+                                    target_table = table.target_table.as_str(),
+                                    reason,
+                                    "bounded transfer stopped later tables"
+                                );
+                                any_failed = true;
                                 break;
                             }
                         }
