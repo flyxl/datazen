@@ -430,7 +430,7 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
 
 #[test]
 fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
-    use datazen_ui_api::AdapterDelivery;
+    use datazen_ui_api::{AdapterDelivery, BuiltinLanguage};
     for (language, expected) in [
         (BuiltinLanguage::English, "The SSH tunnel could not be opened."),
         (BuiltinLanguage::SimplifiedChinese, "无法打开 SSH 隧道。"),
