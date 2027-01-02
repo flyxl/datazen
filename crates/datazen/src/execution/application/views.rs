@@ -454,3 +454,7 @@ mod tests {
         assert_eq!(format!("{token:?}"), "AttachmentToken(<redacted>)");
     }
 }
+
+#[cfg(test)]
+#[path = "views/wire_tests.rs"]
+mod wire_tests;
