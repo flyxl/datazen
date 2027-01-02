@@ -286,9 +286,9 @@ export function createRuneDispatch(
     const workspace = active;
     if (!workspace) throw new Error('Open a connection before running a query.');
     if (running) throw new Error('A query is still running.');
-    if (!Array.isArray(argument) || argument.length !== 5)
+    if (!Array.isArray(argument) || argument.length !== 6)
       throw new Error('Invalid Rune Web query request.');
-    const [generation, tab, scope, database, sql] = argument;
+    const [generation, tab, scope, database, sql, sink] = argument;
     if (
       !isCounter(generation) ||
       !isCounter(tab) ||
@@ -296,7 +296,8 @@ export function createRuneDispatch(
       typeof database !== 'string' ||
       !database ||
       typeof sql !== 'string' ||
-      !sql.trim()
+      !sql.trim() ||
+      typeof sink !== 'function'
     )
       throw new Error('Invalid Rune Web query request.');
     if (
@@ -345,17 +346,28 @@ export function createRuneDispatch(
       const execution = await waitForRuneExecution(client, receipt, current, EXECUTION_TIMEOUT_MS);
       if (active !== workspace) throw new Error(STALE_QUERY);
       if (execution.state !== 'succeeded') return { state: execution.state };
-      const chunks: Uint8Array[] = [];
+      let receiving = true;
       try {
-        for await (const bytes of readChunks(client, execution)) chunks.push(bytes);
+        for await (const bytes of readChunks(client, execution)) {
+          if (!receiving) continue;
+          if (active !== workspace || running !== query) {
+            receiving = false;
+            continue;
+          }
+          try {
+            receiving = sink(bytes, RESULT_ROWS) === true;
+          } catch {
+            receiving = false;
+          }
+        }
       } catch {
         // SQL was observed terminal even if the artifact could not be read.
         return { state: 'succeeded', artifactUnavailable: true };
       }
       if (active !== workspace) throw new Error(STALE_QUERY);
+      if (!receiving) return { state: 'succeeded', artifactUnavailable: true };
       return {
         state: execution.state,
-        chunks,
         truncated: execution.resultCompleteness === 'truncated',
         limit: RESULT_ROWS,
         elapsedMs: Math.round(performance.now() - started),

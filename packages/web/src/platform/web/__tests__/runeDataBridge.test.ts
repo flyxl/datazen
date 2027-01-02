@@ -36,8 +36,9 @@ function queryRequest(
   scope = 'session-a',
   database = 'main',
   tab = 1,
+  sink: (bytes: Uint8Array, limit: number) => boolean = () => true,
 ) {
-  return [generation, tab, scope, database, sql];
+  return [generation, tab, scope, database, sql, sink];
 }
 
 type Opening = {
@@ -64,6 +65,14 @@ async function openConnection(
   return opened!;
 }
 
+type QueryFixture = {
+  artifacts: Record<string, readonly string[]>;
+  state?: 'failed' | 'cancelled';
+  blockAt?: string;
+  failAt?: string;
+  badCountAt?: string;
+};
+
 function setup(
   failure?:
     | 'stale'
@@ -79,6 +88,7 @@ function setup(
     | 'wrongDatabase'
     | 'wrongOwner',
   currentProfile: () => Record<string, unknown> = () => profile,
+  queryFixture?: QueryFixture,
 ) {
   let cancelled = false;
   let admit = () => {};
@@ -92,6 +102,7 @@ function setup(
   const executes: string[] = [];
   const closes: string[] = [];
   const cancelledHandles: (typeof session.handle)[] = [];
+  const artifactReads: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input).replace('/api/v1', '');
     if (init?.method !== 'GET') {
@@ -158,6 +169,7 @@ function setup(
       } else {
         expect(body.expectedContextRevision).toBe('5');
         expect(body.call.input.readOnly).toBe(true);
+        if (command === 'query') expect(body.call.input.limit).toBe(1000);
         const pinned = sessions.get(sessionId!);
         expect(pinned).toBeDefined();
         expect(body.handle).toEqual(pinned?.handle);
@@ -188,8 +200,8 @@ function setup(
             ? cancelled
               ? 'cancelled'
               : 'running'
-            : 'succeeded',
-        artifactIds: [executionId],
+            : executionId === 'query' && queryFixture?.state ? queryFixture.state : 'succeeded',
+        artifactIds: executionId === 'query' && queryFixture ? Object.keys(queryFixture.artifacts) : [executionId],
         resultCompleteness: 'complete',
         ...(targets.has(executionId)
           ? {
@@ -204,6 +216,21 @@ function setup(
     }
     if (path.startsWith('/artifacts/')) {
       const artifactId = path.slice('/artifacts/'.length).split('?')[0];
+      const blocks = queryFixture?.artifacts[artifactId];
+      if (blocks) {
+        expect(init?.credentials).toBe('include');
+        const index = Number(new URLSearchParams(path.split('?')[1]).get('chunkIndex'));
+        const key = `${artifactId}:${index}`;
+        artifactReads.push(key);
+        expect(Number.isSafeInteger(index) && index >= 0 && index < blocks.length).toBe(true);
+        if (queryFixture?.blockAt === key) await admission;
+        if (queryFixture?.failAt === key) return Response.json({code:'Unauthenticated',message:'private fixture'}, {status:401});
+        return new Response(blocks[index], {headers:{
+          'content-type':'application/octet-stream',
+          'x-dz-total-chunks': String(queryFixture?.badCountAt === key ? blocks.length + 1 : blocks.length),
+          'x-dz-published-chunk-count':String(blocks.length),
+        }});
+      }
       const database = artifactId === 'archive' ? 'archive' : 'main';
       const data =
         artifactId === 'list_databases'
@@ -263,6 +290,7 @@ function setup(
     executes,
     closes,
     cancelledHandles,
+    artifactReads,
   };
 }
 
@@ -286,9 +314,15 @@ describe('Rune Web data adapter', () => {
     const reads = fetcher.mock.calls.filter(([url]) => String(url).includes('/connections'));
     expect(reads.map(([url]) => String(url))).toEqual(['/api/v1/connections', '/api/v1/connections/profile-a']);
     expect(await dispatch('readTable', wireRead)).toEqual(new TextEncoder().encode(wirePage));
-    const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807'));
-    const { chunks } = result as { chunks: Uint8Array[] };
-    expect(chunks).toEqual([new TextEncoder().encode(wireQuery)]);
+    const received: Uint8Array[] = [];
+    const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807', 12, 'session-a', 'main', 1, (bytes, limit) => {
+      expect(limit).toBe(1000);
+      received.push(bytes);
+      return true;
+    }));
+    expect(received).toEqual([new TextEncoder().encode(wireQuery)]);
+    expect(result).toMatchObject({state:'succeeded', limit:1000, truncated:false});
+    expect(result).not.toHaveProperty('chunks');
     expect(commands).toEqual(['list_databases', 'list_catalog', 'query']);
     const before = fetcher.mock.calls.length;
     await expect(dispatch('readTable', wireRead.replace('session-a', 'wrong'))).rejects.toThrow(
@@ -297,6 +331,88 @@ describe('Rune Web data adapter', () => {
     expect(fetcher.mock.calls).toHaveLength(before);
     await dispatch('closeSession', '');
     await expect(dispatch('readTable', wireRead)).rejects.toThrow('Open a connection');
+  });
+
+  it('delivers each authorized raw block before fetching the next block, without returning a retained array', async () => {
+    const blocks = [wireQuery, ...Array.from({length:15}, (_, i) => `${i}:${'x'.repeat(131072)}`)];
+    const {dispatch,artifactReads} = setup(undefined, () => profile, {artifacts:{ first: blocks.slice(0,8), second: blocks.slice(8) }});
+    await openConnection(dispatch);
+    let count = 0, total = 0, largest = 0;
+    const result = await dispatch('runQuery', queryRequest('SELECT 1', 12, 'session-a', 'main', 1, (bytes, limit) => {
+      expect(limit).toBe(1000);
+      expect(artifactReads).toHaveLength(count + 1);
+      expect(new TextDecoder().decode(bytes)).toBe(blocks[count++]);
+      total += bytes.byteLength;
+      largest = Math.max(largest, bytes.byteLength);
+      return true;
+    }));
+    expect(artifactReads).toEqual(['first','second'].flatMap(id => Array.from({length:8}, (_, i) => `${id}:${i}`)));
+    expect(count).toBe(16);
+    expect(total).toBe(blocks.reduce((sum,b) => sum + new TextEncoder().encode(b).byteLength,0));
+    expect(largest).toBe(Math.max(...blocks.map(b => new TextEncoder().encode(b).byteLength)));
+    expect(total).toBeGreaterThan(largest * 10);
+    expect(result).toMatchObject({state:'succeeded',limit:1000,truncated:false});
+    expect(result).not.toHaveProperty('chunks');
+    console.info(`incremental fixture: ${count} callbacks, total ${total} bytes, max delivered block ${largest} bytes; no returned array`);
+  });
+
+  it('continues all ordered artifact reads after a receiver rejects or throws', async () => {
+    for (const reject of [() => false, () => { throw new Error('private receiver error'); }]) {
+      const {dispatch,artifactReads} = setup(undefined, () => profile, {artifacts:{ first:[wireQuery,'tail-a'], second:['tail-b'] }});
+      await openConnection(dispatch);
+      const sink = vi.fn(reject);
+      await expect(dispatch('runQuery', queryRequest('SELECT 1', 12, 'session-a', 'main', 1, sink))).resolves.toEqual({state:'succeeded',artifactUnavailable:true});
+      expect(sink).toHaveBeenCalledTimes(1);
+      expect(artifactReads).toEqual(['first:0','first:1','second:0']);
+    }
+  });
+
+  it('does not let a privately latched parse failure hide later authorization or index failure', async () => {
+    for (const late of [{failAt:'second:0'}, {badCountAt:'first:1'}]) {
+      const {dispatch,artifactReads} = setup(undefined, () => profile, {artifacts:{ first:['not JSON','tail-a'], second:['tail-b'] },...late});
+      await openConnection(dispatch);
+      const sink = vi.fn((_bytes:Uint8Array, _limit:number) => true);
+      await expect(dispatch('runQuery', queryRequest('SELECT 1', 12, 'session-a', 'main', 1, sink))).resolves.toEqual({state:'succeeded',artifactUnavailable:true});
+      expect(new TextDecoder().decode(sink.mock.calls[0][0])).toBe('not JSON');
+      expect(artifactReads).toEqual('failAt' in late ? ['first:0','first:1','second:0'] : ['first:0','first:1']);
+      expect(sink).toHaveBeenCalledTimes('failAt' in late ? 2 : 1);
+    }
+  });
+
+  it('rejects absent or non-function receivers before a query session or execution request', async () => {
+    const {dispatch,fetcher,executes} = setup();
+    await openConnection(dispatch);
+    const before = fetcher.mock.calls.length;
+    for (const arg of [queryRequest('SELECT 1').slice(0,5), [...queryRequest('SELECT 1').slice(0,5),null]]) {
+      await expect(dispatch('runQuery',arg)).rejects.toThrow('Invalid Rune Web query request.');
+    }
+    expect(fetcher.mock.calls).toHaveLength(before);
+    expect(executes).toHaveLength(0);
+  });
+
+  it('does not call the receiver for failed or cancelled terminal execution', async () => {
+    for (const state of ['failed','cancelled'] as const) {
+      const {dispatch,artifactReads} = setup(undefined, () => profile, {artifacts:{ first:[wireQuery] },state});
+      await openConnection(dispatch);
+      const sink = vi.fn(() => true);
+      await expect(dispatch('runQuery',queryRequest('SELECT 1',12,'session-a','main',1,sink))).resolves.toEqual({state});
+      expect(artifactReads).toEqual([]);
+      expect(sink).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps reading the authorized tail but never calls the old receiver after its workspace is released', async () => {
+    const {dispatch,artifactReads,admit} = setup(undefined, () => profile, {artifacts:{ first:[wireQuery,'tail-a'],second:['tail-b'] },blockAt:'first:1'});
+    await openConnection(dispatch);
+    const sink = vi.fn(() => true);
+    const run = dispatch('runQuery',queryRequest('SELECT 1',12,'session-a','main',1,sink));
+    await vi.waitFor(() => expect(artifactReads).toEqual(['first:0','first:1']));
+    expect(sink).toHaveBeenCalledTimes(1);
+    await dispatch('closeSession','');
+    admit();
+    await expect(run).rejects.toThrow('session changed');
+    expect(sink).toHaveBeenCalledTimes(1);
+    expect(artifactReads).toEqual(['first:0','first:1','second:0']);
   });
 
   it('passes invalid UTF-8 bytes unchanged to the Rust table decoder', async () => {

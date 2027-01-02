@@ -16,7 +16,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use super::web_inventory::{creation_catalog::CreationCatalog, decode_workflow_history, decode_workflow_inventory, decode_workflow_report, InventoryRequest};
 use super::web_language_preference::LanguagePreference;
-use super::web_query::{collect_query_chunks, INVALID_RESULT};
+use super::web_query::{QueryCapture, INVALID_RESULT, NO_RESULT};
 use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
@@ -607,10 +607,12 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
         else {
             return false;
         };
+        let scope = session.to_owned();
+        drop(tables);
         let argument = Array::of5(
             &generation.into(),
             &tab.into(),
-            &session.into(),
+            &scope.as_str().into(),
             &target.database.into(),
             &sql.into(),
         );
@@ -618,11 +620,35 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
         let mailbox = self.mailbox.clone();
         mailbox.running.set(Some(generation));
         spawn_local(async move {
+            let capture = Rc::new(RefCell::new(QueryCapture::default()));
+            let callback_capture = Rc::clone(&capture);
+            let callback_mailbox = Rc::clone(&mailbox);
+            let callback_target = target.clone();
+            let callback_scope = scope.clone();
+            let sink = Closure::wrap(Box::new(move |bytes: JsValue, limit: JsValue| {
+                let Ok(mut receipt) = callback_capture.try_borrow_mut() else {
+                    return false;
+                };
+                if !query_receiver_current(&callback_mailbox, generation, &callback_target, &callback_scope) {
+                    *receipt = QueryCapture::default();
+                    return false;
+                }
+                receipt.accept(query_u32(&limit), || {
+                    bytes.dyn_into::<Uint8Array>()
+                        .map(|bytes| bytes.to_vec())
+                        .map_err(|_| INVALID_RESULT.to_owned())
+                });
+                true
+            }) as Box<dyn FnMut(JsValue, JsValue) -> bool>);
+            argument.push(sink.as_ref());
             let response = call(&dispatch, "runQuery", &argument).await;
+            drop(sink);
             if mailbox.running.get() != Some(generation) {
                 return;
             }
+            let current = query_receiver_current(&mailbox, generation, &target, &scope);
             mailbox.running.set(None);
+            let captured = std::mem::take(&mut *capture.borrow_mut());
             let result = response.and_then(|reply| {
                 let state = query_field(&reply, "state")?.as_string();
                 if !matches!(state.as_deref(), Some("succeeded" | "failed" | "cancelled")) {
@@ -635,7 +661,8 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
                     _ if query_field(&reply, "artifactUnavailable")?.as_bool() == Some(true) => {
                         Err("The server result could not be read.".into())
                     }
-                    _ => decode_query(reply),
+                    _ if !current => Err("The selected query session changed. Reopen the query.".into()),
+                    _ => decode_query(reply, captured),
                 }
             });
             let (page, execution_stats) = match result {
@@ -873,36 +900,32 @@ fn query_field(reply: &JsValue, field: &str) -> Result<JsValue, String> {
     Reflect::get(reply, &field.into()).map_err(|_| INVALID_RESULT.into())
 }
 
-fn query_counter(reply: &JsValue, field: &str) -> Result<u32, String> {
-    query_field(reply, field)?
-        .as_f64()
+fn query_u32(value: &JsValue) -> Option<u32> {
+    value.as_f64()
         .filter(|n| *n >= 0.0 && *n <= f64::from(u32::MAX) && n.fract() == 0.0)
         .map(|n| n as u32)
-        .ok_or_else(|| INVALID_RESULT.into())
 }
 
-fn decode_query(reply: JsValue) -> Result<(NativeQueryPage, QueryExecutionStats), String> {
-    let chunks = query_field(&reply, "chunks")?
-        .dyn_into::<Array>()
-        .map_err(|_| INVALID_RESULT)?;
-    if chunks.length() == 0 {
-        return Err("The server did not publish a query result.".into());
+fn query_counter(reply: &JsValue, field: &str) -> Result<u32, String> {
+    query_u32(&query_field(reply, field)?).ok_or_else(|| INVALID_RESULT.into())
+}
+
+fn query_receiver_current(mailbox: &Mailbox, generation: u32, target: &NativeQueryDatabase, scope: &str) -> bool {
+    mailbox.running.get() == Some(generation) && mailbox.tables.try_borrow().ok().is_some_and(|tables| {
+        tables.as_ref().and_then(|tables| tables.query_binding(target)) == Some(scope)
+    })
+}
+
+fn decode_query(reply: JsValue, captured: QueryCapture) -> Result<(NativeQueryPage, QueryExecutionStats), String> {
+    if !captured.has_chunks() {
+        return Err(NO_RESULT.into());
     }
     let limit = query_counter(&reply, "limit")?;
     let elapsed_ms = u64::from(query_counter(&reply, "elapsedMs")?);
     let truncated = query_field(&reply, "truncated")?
         .as_bool()
         .ok_or(INVALID_RESULT)?;
-    let (columns, rows, truncated) = collect_query_chunks(
-        chunks.iter().map(|chunk| {
-            chunk
-                .dyn_into::<Uint8Array>()
-                .map(|bytes| bytes.to_vec())
-                .map_err(|_| INVALID_RESULT.to_owned())
-        }),
-        limit,
-        truncated,
-    )?;
+    let (columns, rows, truncated) = captured.finish(limit, truncated)?;
     let total_rows = u32::try_from(rows.len()).map_err(|_| INVALID_RESULT)?;
     let rows = rows
         .into_iter()
