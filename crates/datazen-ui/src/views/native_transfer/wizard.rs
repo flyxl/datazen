@@ -21,6 +21,8 @@ use super::{
 };
 use MigrationStep::*;
 
+const SCHEMA_OBJECTS_ERROR_KEY: &str = "schema-diff-objects-selection-error";
+
 pub(crate) use super::wizard_chrome::TITLEBAR_HEIGHT;
 
 use super::{
@@ -231,7 +233,13 @@ fn objects(state: &AppState, dark: bool, width: f32) -> El {
             draft
                 .schema_error
                 .as_deref()
-                .map(|error| text(error).color(colors(dark).danger).wrap().role("status")),
+                .map(|error| {
+                    text(error)
+                        .key(SCHEMA_OBJECTS_ERROR_KEY)
+                        .color(colors(dark).danger)
+                        .wrap()
+                        .role("status")
+                }),
         )
 }
 
@@ -528,6 +536,7 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                         })
                         .to_owned(),
                     );
+                    tx.scroll_into_view_in("migration-wizard-scroll", SCHEMA_OBJECTS_ERROR_KEY);
                     return;
                 }
                 if !has_selected_tables && !has_selected_objects {
@@ -535,6 +544,7 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                         crate::i18n::with_language(locale, || t("schemaDiff.selectionRequired"))
                             .to_owned(),
                     );
+                    tx.scroll_into_view_in("migration-wizard-scroll", SCHEMA_OBJECTS_ERROR_KEY);
                     return;
                 }
                 state.tools.native_transfer.schema_error = None;
