@@ -143,9 +143,46 @@ fn the_selected_syntax_preset_paints_a_replaced_read_only_document() {
         DESIGN,
         true,
     );
+    let retired_keys = [
+        "sql-line-1",
+        "sql-line-2",
+        "sql-code-block-gutter-1",
+        "sql-code-block-gutter-2",
+    ];
+    for key in retired_keys {
+        assert!(has(&rt, key), "{key} initially belongs to the old document");
+    }
+    assert!(!element(&rt, "sql-code-block").focusable);
+
     rt.state.doc = "SELECT 2;".into();
     rt.invalidate();
+    let immediate = rt.frame_snapshot(0.0).snapshot;
+    assert!(has(&rt, "sql-line-0"));
+    assert!(has(&rt, "sql-code-block-gutter-0"));
+    assert!(immediate.commands.iter().any(|command| matches!(
+        command,
+        rune::PaintCommand::Text(run) if run.display == "SELECT 2;"
+    )));
+    for key in retired_keys {
+        assert!(!has(&rt, key), "{key} must not remain active after replacement");
+    }
+    assert!(!element(&rt, "sql-code-block").focusable);
+
+    let finish_motion = |runtime: &mut Runtime<Scene>| {
+        assert!(
+            (0..120).any(|_| !runtime.frame(1.0 / 60.0)),
+            "the document replacement must settle within two seconds of animation time"
+        );
+    };
+    finish_motion(&mut rt);
     let refreshed = rt.frame_snapshot(0.0).snapshot;
+    for key in retired_keys {
+        assert!(
+            rt.elements().iter().all(|element| element.key.as_deref() != Some(key)),
+            "{key} must be removed after its exit animation"
+        );
+    }
+
     let mut same = runtime(
         Scene {
             doc: "SELECT 2;".into(),
@@ -155,6 +192,7 @@ fn the_selected_syntax_preset_paints_a_replaced_read_only_document() {
         true,
     );
     same.invalidate();
+    finish_motion(&mut same);
     assert_eq!(
         refreshed.commands,
         same.frame_snapshot(0.0).snapshot.commands
