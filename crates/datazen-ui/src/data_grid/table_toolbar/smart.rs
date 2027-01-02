@@ -1,8 +1,6 @@
 use super::{Owner, Toolbar};
 use crate::{
-    components::ai::nl_filter_input::{
-        FilterCondition as PreviewFilter, NlFilterInput, NlFilterInputVm,
-    },
+    components::ai::nl_filter_input::{NlFilterInput, NlFilterInputVm},
     ui::kit::kit,
     AppState,
 };
@@ -21,7 +19,8 @@ pub(super) struct Smart {
     expanded: bool,
     focus: Option<&'static str>,
     waiting: Option<(u32, Receiver<Reply>)>,
-    parsed: Option<Vec<FilterCondition>>,
+    // Only the visible count survives; the actual grid owns the conditions.
+    parsed_count: Option<usize>,
     error: Option<String>,
 }
 
@@ -49,23 +48,10 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {
     let vm = NlFilterInputVm {
         is_configured: true,
         expanded: smart.expanded,
-        input: smart.input.text.clone(),
+        input: &smart.input.text,
         is_parsing: smart.waiting.is_some(),
-        parsed_filters: smart.parsed.as_ref().map(|filters| {
-            filters
-                .iter()
-                .map(|filter| PreviewFilter {
-                    column: filter.column.clone(),
-                    operator: filter.operator.as_str().into(),
-                    value: filter
-                        .value
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default(),
-                })
-                .collect()
-        }),
-        parse_error: smart.error.clone(),
+        parsed_count: smart.parsed_count,
+        parse_error: smart.error.as_deref(),
         ..Default::default()
     };
     let expand_owner = owner.clone();
@@ -97,7 +83,7 @@ fn parse(state: &mut AppState, owner: &Owner) {
         return;
     }
     smart.error = None;
-    smart.parsed = None;
+    smart.parsed_count = None;
     smart.waiting = state
         .desktop
         .begin_native_table_ai_filter(owner.target.clone(), prompt.to_owned(), language)
@@ -148,7 +134,7 @@ pub(super) fn poll(state: &mut AppState, owner: &Owner, tx: &mut Tx) -> bool {
                     .iter()
                     .all(|filter| state.grid.column_index(&filter.column).is_some()) =>
         {
-            state.grid.toolbar.smart.parsed = Some(filters.clone());
+            state.grid.toolbar.smart.parsed_count = Some(filters.len());
             super::super::filter_sql::apply_toolbar_conditions(state, filters);
         }
         Ok(filters) if filters.is_empty() => {

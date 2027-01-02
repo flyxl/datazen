@@ -186,7 +186,7 @@ fn the_empty_parse_applies_nothing() {
 
 #[derive(Clone, Default)]
 struct Probe {
-    vm: NlFilterInputVm,
+    vm: NlFilterInputVm<'static>,
     log: Vec<String>,
 }
 
@@ -293,13 +293,13 @@ fn the_four_status_lines_mount_by_state() {
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.expanded = true;
-    state.vm.parse_error = Some("解析失败".to_owned());
+    state.vm.parse_error = Some("解析失败");
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-input-error"));
 
     // The validation warning.
     state.vm.parse_error = None;
-    state.vm.validation_error = Some("筛选字段需要确认：email".to_owned());
+    state.vm.validation_error = Some("筛选字段需要确认：email");
     let rt = mount(state.clone(), (960.0, 640.0));
     let warning = keyed(&rt, "nl-filter-input-validation").expect("the warning mounts");
     assert_eq!(warning.role, "alert");
@@ -310,13 +310,17 @@ fn the_four_status_lines_mount_by_state() {
 
     // The no-filters note.
     state.vm.validation_error = None;
-    state.vm.parsed_filters = Some(Vec::new());
+    state.vm.parsed_count = None;
+    let rt = mount(state.clone(), (960.0, 640.0));
+    assert!(!has_key(&rt, "nl-filter-input-empty"));
+    assert!(!has_key(&rt, "nl-filter-input-parsed"));
+    state.vm.parsed_count = Some(0);
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-input-empty"));
     assert!(!has_key(&rt, "nl-filter-input-parsed"));
 
     // The parsed-count status (suppressed by a validation error).
-    state.vm.parsed_filters = Some(vec![filter("name"), filter("age")]);
+    state.vm.parsed_count = Some(2);
     let rt = mount(state.clone(), (960.0, 640.0));
     let status = keyed(&rt, "nl-filter-input-parsed").expect("the status mounts");
     assert_eq!(status.role, "status");
@@ -324,12 +328,17 @@ fn the_four_status_lines_mount_by_state() {
     assert!(text.contains("2"), "the count rides the status: {text}");
 
     // Suppressed by a validation error.
-    state.vm.validation_error = Some("warn".to_owned());
+    state.vm.validation_error = Some("warn");
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(
         !has_key(&rt, "nl-filter-input-parsed"),
         "a validation error suppresses the status"
     );
+    state.vm.parsed_count = Some(0);
+    let rt = mount(state, (960.0, 640.0));
+    assert!(has_key(&rt, "nl-filter-input-validation"));
+    assert!(has_key(&rt, "nl-filter-input-empty"));
+    assert!(!has_key(&rt, "nl-filter-input-parsed"));
 }
 
 #[test]
@@ -346,7 +355,7 @@ fn the_presses_reach_the_seams() {
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.expanded = true;
-    state.vm.input = "年龄大于 18".to_owned();
+    state.vm.input = "年龄大于 18";
     let mut rt = mount(state, (960.0, 640.0));
     click(&mut rt, "nl-filter-input-parse");
     assert_eq!(rt.state.log, vec!["parse".to_owned()]);
@@ -379,7 +388,7 @@ fn the_unwired_input_renders_the_model_text() {
     let mut state = Probe::default();
     state.vm.is_configured = true;
     state.vm.expanded = true;
-    state.vm.input = "年龄大于 18".to_owned();
+    state.vm.input = "年龄大于 18";
     let rt = mount(state.clone(), (960.0, 640.0));
     assert_eq!(
         text_of(&rt, "nl-filter-input-field"),
@@ -388,6 +397,6 @@ fn the_unwired_input_renders_the_model_text() {
 }
 
 /// Keeps the HashMap import honest: the host's panel slice map is the
-/// store's own; the component reads only its copied columns.
+/// store's own; the component reads only its borrowed status.
 #[allow(dead_code)]
 fn _no_panel_map_here(_: &HashMap<String, u8>) {}

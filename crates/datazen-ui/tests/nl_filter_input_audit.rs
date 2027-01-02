@@ -132,7 +132,7 @@ fn the_unknown_columns_sentence_is_the_packs_own_wording() {
 /// inside the minimum window.
 #[test]
 fn the_mounts_are_theme_stable_inside_the_minimum_window() {
-    fn keys(dark: bool, vm: &NlFilterInputVm) -> Vec<String> {
+    fn keys(dark: bool, vm: &NlFilterInputVm<'static>) -> Vec<String> {
         let state = Audit {
             vm: vm.clone(),
             dark,
@@ -149,7 +149,7 @@ fn the_mounts_are_theme_stable_inside_the_minimum_window() {
     let expanded = NlFilterInputVm {
         is_configured: true,
         expanded: true,
-        parsed_filters: Some(Vec::new()),
+        parsed_count: Some(0),
         ..Default::default()
     };
     assert_eq!(keys(true, &expanded), keys(false, &expanded));
@@ -222,7 +222,7 @@ fn the_parsing_word_and_the_clear_help_are_exact() {
 
 #[derive(Clone)]
 struct Audit {
-    vm: NlFilterInputVm,
+    vm: NlFilterInputVm<'static>,
     dark: bool,
     log: Vec<String>,
 }

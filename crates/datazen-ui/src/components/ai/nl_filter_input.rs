@@ -13,14 +13,14 @@
 //! | React | here |
 //! |---|---|
 //! | `useState(expanded)` / `useState(validationError)` | the VM's `expanded` / `validation_error` cells (the one-open-slot trade) |
-//! | `abortRef` + the `tableName` effect (42-47) | [`table_changed`] — a pure query the host applies (reset the abort cell on a table change) |
-//! | the `tableName` clear effect (36-40) | [`table_changed`]'s clear half — the host clears the nl-filter slice, the validation error, and the expanded flag |
-//! | `handleParse` (49-83) | [`NlFilterInput::on_parse`] — the host drives the store's parse seams (`begin_parse_filter` → `complete/fail_parse_filter`), then applies [`parsed_filter_outcome`] (the column validation and the set-filters write the port computes pure) |
+//! | `abortRef` + the `tableName` effect (42-47) | the live toolbar's owner reset on a table or session change |
+//! | the `tableName` clear effect (36-40) | the same owner reset clears the composer and its status |
+//! | `handleParse` (49-83) | [`NlFilterInput::on_parse`] — the live toolbar validates the typed reply against the current columns, then moves the conditions to the actual grid |
 //! | `useAiKeyboard(() => void handleParse())` (85) | the T124 port's [`AiKeyboardInput::on_key`] — Enter submits, Shift+Enter a newline, the composition respected |
 //! | `handleClear` (87-91) | [`NlFilterInput::on_clear`] — the host clears the store's nl slice and the panel's filters |
 //! | `openSettingsWindow('ai')` (103) | [`NlFilterInput::on_open_ai_settings`] — the ExplainPanel's seam precedent |
-//! | `useTableDataStore((s) => …columns)` (34) | the VM's `columns` (the host copies the panel's slice) |
-//! | the parse journey's context check (56-58) | [`parsed_filter_outcome`]'s `context` inputs — the same-table/same-session guard |
+//! | `useTableDataStore((s) => …columns)` (34) | the actual toolbar's lookup against the current grid columns; the rendering VM needs only a parsed count |
+//! | the parse journey's context check (56-58) | the live toolbar's exact owner and read-generation guards |
 //! | `ErrorBanner` (176) | the kit banner's plain variant (the filter editor's own ruling: `text-danger` is the plain variant's own colour) |
 //!
 //! ## Keys
@@ -43,11 +43,10 @@
 //! ## Documented deviations from React
 //!
 //! * **The parse journey is a two-phase seam.** The host runs the
-//!   async parse (the store's `begin/complete/fail_parse_filter`),
-//!   then hands the filters (or the failure) to
-//!   [`parsed_filter_outcome`] — the pure half (the unknown-column
-//!   validation, the context guard, the set-filters write) runs as a
-//!   pure computation the host applies.
+//!   async parse. The live toolbar validates the current owner, generation,
+//!   and columns before moving the typed filters to the grid. Only the
+//!   parsed count is retained for the composer status. The old pure React
+//!   comparison helpers below are not the live transport.
 //! * **`onMouseDown={e => e.preventDefault()}`** (the toolbar's
 //!   focus-keep) needs no counterpart: Rune's press does not move the
 //!   focus the way the web's does.
@@ -65,7 +64,7 @@ use crate::table_data_connection_state::ColumnSchema;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
-/// Text-only projection of one smart filter for the preview and validation steps.
+/// Text-only input to the legacy pure React comparison helper.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterCondition {
     pub column: String,
@@ -73,26 +72,18 @@ pub struct FilterCondition {
     pub value: String,
 }
 
-/// The panel's data: the store slices the input reads (the host
-/// copies them), the panel's columns, and the two local cells.
+/// Borrow the composer's visible state. The grid owns the actual typed
+/// conditions; the status needs their count, not another collection.
 #[derive(Clone, Debug, Default)]
-pub struct NlFilterInputVm {
-    /// `isConfigured`.
+pub struct NlFilterInputVm<'a> {
     pub is_configured: bool,
-    /// `nlFilterInput` — the composer's text.
-    pub input: String,
-    /// `isParsingFilter`.
+    pub input: &'a str,
     pub is_parsing: bool,
-    /// `parsedFilters` — the last parse's outcome.
-    pub parsed_filters: Option<Vec<FilterCondition>>,
-    /// `nlFilterError`.
-    pub parse_error: Option<String>,
-    /// The panel's columns (`useTableDataStore((s) => …columns)`).
-    pub columns: Vec<ColumnSchema>,
-    /// `expanded` — the collapsed toggle's cell.
+    /// None before a reply; Some(0) is the explicit empty-result status.
+    pub parsed_count: Option<usize>,
+    pub parse_error: Option<&'a str>,
     pub expanded: bool,
-    /// `validationError` — the unknown-column warning's cell.
-    pub validation_error: Option<String>,
+    pub validation_error: Option<&'a str>,
 }
 
 /// React 36-47, the two `tableName` effects as one pure query: a table
@@ -190,7 +181,7 @@ pub fn unknown_columns_message(unknown: &[String]) -> String {
 /// The NL filter input. `S` is the host state that owns the VM, the
 /// input's `TextEdit` + keyboard map, and every action.
 pub struct NlFilterInput<'a, S: 'static> {
-    vm: &'a NlFilterInputVm,
+    vm: &'a NlFilterInputVm<'a>,
     /// The input's edit buffer (the host-held `TextEdit`).
     input_edit: Option<&'a rune::TextEdit>,
     /// The AI keyboard map's state (the T124 port).
@@ -226,7 +217,7 @@ crate::ui::callback_group! {
 
 impl<'a, S: 'static> NlFilterInput<'a, S> {
     /// The input over its VM.
-    pub fn new(vm: &'a NlFilterInputVm) -> Self {
+    pub fn new(vm: &'a NlFilterInputVm<'a>) -> Self {
         Self {
             vm,
             input_edit: None,
@@ -265,7 +256,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         // editor's own text-danger ruling).
         if let Some(banner) = Banner::new(
             "nl-filter-input-error",
-            vm.parse_error.clone().unwrap_or_default(),
+            vm.parse_error.unwrap_or_default(),
         )
         .variant(BannerVariant::Plain)
         .build(k)
@@ -273,23 +264,20 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             root = root.child(col().pl(36.0).child(banner));
         }
         // The validation warning — a plain warning line, `role=alert`.
-        root.push_some(vm.validation_error.clone(), |warning| {
+        root.push_some(vm.validation_error, |warning| {
             k.warning_text(warning, k.ty.text_xsmall)
                 .key("nl-filter-input-validation")
                 .role("alert")
                 .wrap()
                 .min_w(0.0)
         });
-        // The no-filters note.
-        if let Some(filters) = &vm.parsed_filters {
-            root.push_if(filters.is_empty(), || {
-                typography::caption(k, t("smartFilter.noFilters")).key("nl-filter-input-empty")
-            });
-        }
-        // The parsed-count status.
-        if let Some(filters) = &vm.parsed_filters {
-            if !filters.is_empty() && vm.validation_error.is_none() {
-                let word = t("smartFilter.parsed").replace("{count}", &filters.len().to_string());
+        // None, an explicit empty result, and a nonempty result are distinct.
+        match vm.parsed_count {
+            Some(0) => root = root.child(
+                typography::caption(k, t("smartFilter.noFilters")).key("nl-filter-input-empty"),
+            ),
+            Some(count) if vm.validation_error.is_none() => {
+                let word = t("smartFilter.parsed").replace("{count}", &count.to_string());
                 root = root.child(
                     k.success_text(word, k.ty.text_xsmall)
                         .key("nl-filter-input-parsed")
@@ -299,6 +287,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                         .min_w(0.0),
                 );
             }
+            _ => {}
         }
         root
     }
@@ -378,7 +367,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                 }
                 field.build(self.dark)
             }
-            None => typography::body(k, vm.input.clone())
+            None => typography::body(k, vm.input)
                 .key("nl-filter-input-field")
                 .flex_width()
                 .truncate(),
