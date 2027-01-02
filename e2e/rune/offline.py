@@ -1425,7 +1425,7 @@ class OfflineJourneys:
         fixture(self.store, self.db)
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM customers")
-        for format_name, expected in (("csv", b""), ("json", b"[]")):
+        for format_name, expected in (("csv", b"id,customer_name\n"), ("json", b"[]")):
             with self.subTest(format=format_name):
                 destination = self.root / f"empty.{format_name}"
                 switch = [tap(6.4, "export-format")] if format_name == "json" else []
@@ -1434,7 +1434,11 @@ class OfflineJourneys:
                     scroll_settings(5.8), *switch, tap(7.1, "export-start"),
                     {"t": 7.8, "type": "file-dialog", "path": str(destination)},
                 ], until=10.5)
-                self.assertEqual(destination.read_bytes(), expected)
+                actual = destination.read_bytes()
+                self.assertEqual(actual, expected)
+                if format_name == "csv":
+                    self.assertEqual(list(csv.reader(actual.decode("utf-8").splitlines())),
+                                     [["id", "customer_name"]])
         with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM customers").fetchone(), (0,))
 
