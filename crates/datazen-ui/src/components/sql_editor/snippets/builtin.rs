@@ -13,50 +13,10 @@ pub fn builtin_sql_snippets() -> &'static [SqlSnippetItem] {
 
     static BUILTIN: std::sync::OnceLock<Vec<SqlSnippetItem>> = std::sync::OnceLock::new();
     BUILTIN.get_or_init(|| {
-        vec![
-            item(
-                "select-all",
-                "sel*",
-                "query.editor.snippet.selectAll",
-                "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}",
-            ),
-            item(
-                "select-columns",
-                "selc",
-                "query.editor.snippet.selectColumns",
-                "SELECT ${2:columns}\nFROM ${1:table_name};${3}",
-            ),
-            item(
-                "insert",
-                "ins",
-                "query.editor.snippet.insert",
-                "INSERT INTO ${1:table_name} (${2:columns})\nVALUES (${3:values});${4}",
-            ),
-            item(
-                "update",
-                "upd",
-                "query.editor.snippet.update",
-                "UPDATE ${1:table_name}\nSET ${2:column} = ${3:value}\nWHERE ${4:condition};${5}",
-            ),
-            item(
-                "delete",
-                "del",
-                "query.editor.snippet.delete",
-                "DELETE FROM ${1:table_name}\nWHERE ${2:condition};${3}",
-            ),
-            item(
-                "join",
-                "join",
-                "query.editor.snippet.join",
-                "JOIN ${1:table_name} ON ${1:table_name}.${2:id} = ${3:other_table}.${4:fk_id}${5}",
-            ),
-            item(
-                "count",
-                "count",
-                "query.editor.snippet.count",
-                "SELECT COUNT(1) AS total\nFROM ${1:table_name};${2}",
-            ),
-        ]
+        datazen_ui_api::native_legacy_snippets::BUILTIN_SQL_SNIPPETS
+            .iter()
+            .map(|&(id, prefix, description, template)| item(id, prefix, description, template))
+            .collect()
     })
 }
 

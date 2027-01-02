@@ -11,6 +11,9 @@ type RuneWasmModule = {
     dispatch: RuneDispatch,
     openToolTab: (operation: string) => boolean,
     initialTool: string | null,
+    organizationId: string,
+    principalId: string,
+    snippetLoginCurrent: () => boolean,
   ) => void;
 };
 
@@ -76,6 +79,9 @@ export async function startRuneUi(): Promise<void> {
         ),
         openToolTab,
         initialTool,
+        identity.organizationId,
+        identity.principalId,
+        reads.snippets.current,
       ),
     );
     hideSplash();

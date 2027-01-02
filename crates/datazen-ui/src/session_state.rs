@@ -77,6 +77,9 @@ impl AppState {
         }
         self.close_sql_search();
         self.active = section;
+        if entering && self.in_settings_section("editor") {
+            self.refresh_remote_snippets();
+        }
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();
         self.sync_query_tool_target();

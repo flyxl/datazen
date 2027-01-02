@@ -22,6 +22,7 @@ use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
 mod dashboard_reads;
 mod language_preferences;
+mod snippets;
 mod tables;
 use tables::{accept_opening, display_cell, Read, TableSession, INVALID_CATALOG};
 
@@ -36,6 +37,7 @@ struct Mailbox {
     running: Cell<Option<u32>>,
     driver_catalog: RefCell<CreationCatalog>,
     language: RefCell<LanguagePreference>,
+    snippets: RefCell<snippets::Flight>,
 }
 
 struct WebAdapter {
@@ -44,6 +46,7 @@ struct WebAdapter {
     initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
     mailbox: Rc<Mailbox>,
     inventory_request: InventoryRequest,
+    snippet_identity: Rc<snippets::Identity>,
 }
 
 impl WebAdapter {
@@ -242,7 +245,7 @@ fn confirmed(reply: JsValue) -> Result<(), String> {
         .ok_or_else(|| "The server did not confirm the connection change.".into())
 }
 
-datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort, WorkflowPort, DashboardPort);
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort, WorkflowPort, DashboardPort, SqlWorkspacePort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
@@ -966,6 +969,9 @@ pub fn start_web(
     dispatch: Function,
     open_tool_tab: Function,
     initial_tool: Option<String>,
+    organization_id: String,
+    principal_id: String,
+    snippet_login_current: Function,
 ) -> Result<(), JsError> {
     let initial_tool = match initial_tool.as_deref() {
         None => None,
@@ -983,6 +989,11 @@ pub fn start_web(
         initial_tool,
         mailbox: mailbox.clone(),
         inventory_request: InventoryRequest::default(),
+        snippet_identity: Rc::new(snippets::Identity::new(
+            organization_id,
+            principal_id,
+            snippet_login_current,
+        )),
     };
     datazen_ui_api::ports::PreferencesPort::refresh_async_language_preference(&mut adapter);
     let app = super::app_with_web_tool(Box::new(adapter), initial_tool);

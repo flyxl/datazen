@@ -39,6 +39,7 @@ import {
   type LanguageLogin,
   type LanguagePreferencePort,
   type LanguagePreferenceUpdate,
+  type SqlSnippetPort,
   type BackendTransport,
   type ConnectionEvent,
   type EventEnvelope,
@@ -111,6 +112,7 @@ function readCsrfCookie(): string | null {
  * 同口径，guard 层先行拦截，此处兜底）。
  */
 export interface RuneReadPorts {
+  snippets: SqlSnippetPort;
   workflows: {
     inventory(): Promise<Uint8Array>;
     history(): Promise<Uint8Array>;
@@ -167,6 +169,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
     body: string | undefined,
     methodLabel: string,
     pinnedCsrf?: string,
+    noStore = false,
   ): Promise<Response> {
     const headers = new Headers();
     if (httpMethod !== 'GET' || pinnedCsrf !== undefined) {
@@ -182,7 +185,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       method: httpMethod,
       credentials: 'include',
       headers,
-      ...(httpMethod === 'GET' && pinnedCsrf !== undefined ? { cache: 'no-store' as const } : {}),
+      ...(noStore || (httpMethod === 'GET' && pinnedCsrf !== undefined) ? { cache: 'no-store' as const } : {}),
     };
 
     // 登记表先挂后发：cancel 才可能命中在途请求。
@@ -315,7 +318,33 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         const proof = new URLSearchParams({ expectedWorkflowId: workflowId, expectedBoardUpdatedAt: boardUpdatedAt });
         return read(`${path}${path.includes('?') ? '&' : '?'}${proof}`, method);
       };
+      let snippetLoginRetired = false;
+      const snippetLogin = () => {
+        if (snippetLoginRetired) throw new ApiError('PermissionDenied', 'Reload before viewing or changing saved snippets.');
+        try {
+          return requireCurrentLogin();
+        } catch (error) {
+          snippetLoginRetired = true;
+          throw error;
+        }
+      };
+      const snippetRequest = async (method: 'GET' | 'PATCH', body?: string) => {
+        const token = snippetLogin();
+        const response = await send(method, `${baseUrl}/settings/sql-snippets`, body, 'sqlSnippets', token, true);
+        snippetLogin();
+        if (!response.ok) throw await rejectionOf(response, 'sqlSnippets');
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        snippetLogin();
+        return bytes;
+      };
       return {
+        snippets: {
+          current: () => {
+            try { snippetLogin(); return true; } catch { return false; }
+          },
+          inventory: () => snippetRequest('GET'),
+          mutate: body => snippetRequest('PATCH', body),
+        },
         workflows: {
           inventory: () => route('listWorkflows', {}),
           history: () => route('listWorkflowRuns', {}),

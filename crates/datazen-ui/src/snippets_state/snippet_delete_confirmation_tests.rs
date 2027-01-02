@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 struct Probe {
+    remote: Option<bool>,
     calls: Vec<(Owner, Request)>,
     delivery: Option<datazen_ui_api::native_legacy_snippets::Delivery>,
 }
@@ -16,6 +17,10 @@ impl datazen_ui_api::ports::ConnectionPort for Port {
 }
 
 impl datazen_ui_api::ports::SqlWorkspacePort for Port {
+    fn remote_snippets_login_current(&self) -> Option<bool> {
+        self.0.borrow().remote
+    }
+
     fn supports_native_legacy_snippets(&self) -> bool {
         true
     }
@@ -195,4 +200,117 @@ fn stale_request_and_changed_live_snippet_cannot_delete() {
     assert_eq!(current.len(), 1);
     assert_eq!(current[0].sql, "SELECT 2;");
     assert_ne!(current[0], original);
+}
+
+#[test]
+fn remote_inventory_is_confirmed_by_current_login_never_demo_and_exact_stale_draft_is_not_rebased()
+{
+    use datazen_ui_api::{native_legacy_snippets::Delivery, SnippetMetadata};
+    let probe = std::rc::Rc::new(std::cell::RefCell::new(Probe {
+        remote: Some(true),
+        ..Default::default()
+    }));
+    let mut state = AppState::default();
+    state.desktop = Box::new(Port(probe.clone()));
+    state
+        .workspace
+        .save_snippet("memory-decoy", "SELECT 666")
+        .unwrap();
+    assert!(state.host_snippets().is_empty());
+    assert!(!state.native_snippet_inventory_ready());
+    state.open_settings(Some("editor"));
+    assert!(state.native_snippets_busy());
+    state.open_native_snippet_add();
+    assert!(!state.native_snippet_add.open);
+    let original = Snippet {
+        name: "old".into(),
+        sql: "SELECT 'old'".into(),
+        metadata: Some(SnippetMetadata {
+            id: "exact".into(),
+            description: "query.custom.中文".into(),
+        }),
+    };
+    let respond = |result| {
+        let owner = probe.borrow().calls.last().unwrap().0;
+        probe.borrow_mut().delivery = Some(Delivery { owner, result });
+    };
+    respond(Ok(Outcome::Refreshed(vec![original.clone()])));
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_inventory_ready());
+    assert_eq!(state.host_snippets(), vec![original.clone()]);
+    let shared = state.native_editor_snippets();
+    assert!(Arc::ptr_eq(&shared, &state.host_snippets_snapshot()));
+
+    state.open_native_snippet_edit(&original);
+    let epoch = state.native_snippet_add.epoch;
+    state.submit_native_snippet_add(epoch);
+    assert!(
+        matches!(
+            probe.borrow().calls.last().unwrap().1,
+            Request::EditSettings { .. }
+        ),
+        "even a no-op must prove the exact remote row"
+    );
+    assert!(!state.native_snippet_inventory_ready());
+    respond(Err(Error::Stale));
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_add.open);
+    assert!(state.native_snippet_add.may_refresh_after_error);
+    state.native_snippet_add.sql = TextEdit::new("SELECT 'draft'".to_owned());
+    state.refresh_native_snippets(epoch, true);
+    let peer = Snippet {
+        sql: "SELECT 'peer'".into(),
+        ..original.clone()
+    };
+    respond(Ok(Outcome::Refreshed(vec![peer.clone()])));
+    assert!(state.poll_native_legacy_snippets());
+    let calls = probe.borrow().calls.len();
+    state.submit_native_snippet_add(epoch);
+    assert_eq!(probe.borrow().calls.len(), calls);
+    assert_eq!(
+        state.native_snippet_add.edit_target.as_ref(),
+        Some(&original)
+    );
+    assert_eq!(state.native_snippet_add.sql.text, "SELECT 'draft'");
+    state.close_native_snippet_add(epoch);
+    assert!(!state.remote_snippet_row_current(&original));
+    assert!(state.remote_snippet_row_current(&peer));
+    assert_eq!(state.host_snippets(), vec![peer.clone()]);
+    assert_eq!(shared.as_slice(), std::slice::from_ref(&original));
+    state.request_snippet_delete(&peer);
+    let pending = state.native_snippet_delete.confirm.pending_id;
+    state.answer_snippet_delete(pending, false);
+    assert_eq!(probe.borrow().calls.len(), calls, "Cancel never writes");
+    state.request_snippet_delete(&peer);
+    state.answer_snippet_delete(state.native_snippet_delete.confirm.pending_id, true);
+    respond(Ok(Outcome::Applied(vec![])));
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_inventory_ready());
+    assert!(
+        state.host_snippets().is_empty(),
+        "confirmed empty does not fall back to demo"
+    );
+    state.open_native_snippet_add();
+    let epoch = state.native_snippet_add.epoch;
+    state.native_snippet_add.name = TextEdit::new("newrow".to_owned());
+    state.native_snippet_add.sql = TextEdit::new("SELECT 'new'".to_owned());
+    state.submit_native_snippet_add(epoch);
+    respond(Err(Error::Unavailable));
+    assert!(state.poll_native_legacy_snippets());
+    assert!(state.native_snippet_add.open);
+    assert_eq!(state.native_snippet_add.sql.text, "SELECT 'new'");
+    assert!(state.native_snippet_add.may_refresh_after_error);
+    assert!(!state.native_snippet_inventory_ready());
+    state.refresh_native_snippets(epoch, true);
+    let late = Snippet {
+        name: "newrow".into(),
+        ..peer
+    };
+    probe.borrow_mut().remote = Some(false);
+    respond(Ok(Outcome::Refreshed(vec![late])));
+    assert!(state.poll_native_legacy_snippets());
+    assert!(!state.native_snippet_add.open);
+    assert!(state.host_snippets().is_empty());
+    assert!(!state.native_snippet_inventory_ready());
+    assert!(!state.poll_native_legacy_snippets());
 }

@@ -77,6 +77,7 @@ impl AppState {
         crate::views::native_time_display_live::retire(self);
         if section == "editor" {
             self.refresh_keymap_drafts();
+            self.refresh_remote_snippets();
         }
         if section == "dataBrowsing" {
             self.desktop.refresh_native_time_display_settings();

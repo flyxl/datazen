@@ -1,4 +1,3 @@
-
 use crate::{
     components::sql_editor::snippets::builtin_sql_snippets,
     icons::ICON_CODE_2,
@@ -88,6 +87,16 @@ pub fn popup<S: 'static>(
     on_dismiss: ToggleFn<S>,
     dark: bool,
 ) -> El {
+    popup_with_status(saved, on_insert, on_dismiss, dark, None)
+}
+
+pub(crate) fn popup_with_status<S: 'static>(
+    saved: &[Snippet],
+    on_insert: InsertFn<S>,
+    on_dismiss: ToggleFn<S>,
+    dark: bool,
+    status: Option<&str>,
+) -> El {
     let k = kit(dark);
     let mut menu = col()
         .key("snippet-menu")
@@ -111,6 +120,12 @@ pub fn popup<S: 'static>(
             k,
         ));
     }
+    menu.push_some(status, |status| {
+        k.muted_text(status, crate::ui::typography::SMALL)
+            .key("snippet-saved-status")
+            .role("status")
+            .wrap()
+    });
     for (index, item) in saved.iter().enumerate() {
         menu = menu.child(menu_row(
             &format!("saved-{index}"),

@@ -60,7 +60,7 @@
 | dataSync | 22 | 22 | 0 | §6.16（W8 刀3e-3 + 刀3e-4b 全域收口：资产与读面十三 + 执行面九） |
 | **合计** | **115** | **111** | **4** | |
 
-通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 专用 GET/PATCH 不在通用分发表：另 2 个专用方法、2 条唯一 HTTP 路由；合计域面 117 方法、113 服务、111 个唯一 HTTP 路由、4 排除。另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）。§6.5 的 uploads 已有 `createArtifactUpload` 方法，已计入通用分发表。
+通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 与 `SqlSnippetPort` 专用 GET/PATCH 不在通用分发表：另 4 个专用方法、4 条唯一 HTTP 路由；合计域面 119 方法、115 服务、113 个唯一 HTTP 路由、4 排除。另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）。§6.5 的 uploads 已有 `createArtifactUpload` 方法，已计入通用分发表。
 
 ## 5. 服务自举路由（非域面）
 
@@ -97,6 +97,17 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 - 修改只接受 `en` / `zh-CN`，`expected` 为原始读取的当前值；Server 在实际认证组织内原子比较并写单叶，保留其他字段/分节。相同值为无写 no-op；冲突返回 409 `contextConflict`，非法选择 400 `invalidArgument`。请求中的组织/主体是断言，不决定持久作用域；不符 403 `permissionDenied`。
 - 浏览器端口固定挂载时实际登录的 CSRF token，提交继续经过 Server 的真实会话绑定 CSRF 校验；cookie 登录切换（即使同一主体）拒绝旧端口请求/回执，必须重新挂载。GET 同样经过真实认证；读/写回执验证身份，写回执还必须与显式选择值一致。通用 `call` 不可访问此专用写面，避免旧页面用新登录 token 静默提交。无 token 或非确认结果不得更新 Rune UI 已提交语言。
 - 这两条已入账、各有专用域客户端方法背书，不是额外无合同的路由，也不改变旧整档 GET/PUT 的并发语义。
+
+**登录绑定的组织共享 SQL 片段（独立于通用 `MethodMap`）**：`packages/backend-client/src/settingsClient.ts` 的 `SqlSnippetPort` 直接转发原始 JSON 字节，由 Rune 使用 `datazen-domain-contracts::snippets` 的严格 DTO 解码；无需 JavaScript 重新序列化整份列表。
+
+| 受绑定的域客户端方法 | 路由 | 幂等令牌 | 成功 | 请求 → 响应 |
+| --- | --- | --- | --- | --- |
+| `SqlSnippetPort.inventory` | `GET /api/v1/settings/sql-snippets` | — | 200 | — → 组织/主体、`snippets`、`changed` |
+| `SqlSnippetPort.mutate` | `PATCH /api/v1/settings/sql-snippets` | — | 200 | 组织/主体断言、`SnippetMutation` → 同一回执 |
+
+- GET 和 PATCH 都需要挂载前捕获的会话绑定 CSRF 证明；回执 `Cache-Control: no-store`。同主体重新登录亦使旧端口失效。当前实际登录选择组织，客户端主体/组织仅用于拒绝错误回执或请求。
+- 原子事务只更改组织设置的 `sqlSnippets` 路径。添加使用明确新 ID，同 ID、完全相同内容为无写 no-op；编辑/删除基于已观察行的稳定 ID 和完整内容，冲突返回 409。不同 ID 的窄修改可以合并，旧整档 GET/PUT 仍是 last-write-wins，不保证旧整档写不会覆盖并发片段修改。丢失回执须显式刷新，不自动重试或宣称成功。
+- 本地片段文件及 Native 编辑器合同不变。Web 仅发布身份一致且结果确认的真实列表，不以本机/内存模拟值填补未知、忙或失败状态。
 
 ### 6.2 identity
 
@@ -538,8 +549,8 @@ apply / execute / SQL 预览 / 冲突检查 / 恢复核验）。
 
 ## 9. 验收核对（WR-C2 门槛）
 
-1. **一一对应**：§4 通用面 115 方法、111 服务/109 唯一路由、4 排除；登录绑定的语言端口另有 2 个域客户端方法与 2 个唯一路由（§6.1）。逐方法可在 §6 表中点到路由，反向每条域面路由均有通用或专用合同。
-2. **多余端点为零**：域面合计 113 服务/111 唯一路由均有方法背书；专用语言写面不得注册在通用 `HTTP_ROUTES`，登录绑定必须实际生效。
+1. **一一对应**：§4 通用面 115 方法、111 服务/109 唯一路由、4 排除；登录绑定的语言及 SQL 片段端口另有 4 个域客户端方法与 4 个唯一路由（§6.1）。逐方法可在 §6 表中点到路由，反向每条域面路由均有通用或专用合同。
+2. **多余端点为零**：域面合计 115 服务/113 唯一路由均有方法背书；专用语言与 SQL 片段写面不得注册在通用 `HTTP_ROUTES`，登录绑定必须实际生效。
 3. **`WEB_CAPABILITIES` 不含桌面专属项**：updater `false`、settings 分节收窄（§7）；桌面专属能力零 HTTP 路由（§8）。
 
 WR-D 落地时的机器核对（WR-C3 接管）：同用例双传输测试逐方法断言 IPC 与 HTTP 的请求/响应形状同源；CI 契约断言扫描本表路由与 axum router 逐条对齐。

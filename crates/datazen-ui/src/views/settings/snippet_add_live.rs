@@ -20,6 +20,7 @@ const CAPTION: TextStyle = crate::ui::typography::SMALL;
 pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add = t("query.snippets.add");
     let inventory = state.native_editor_snippets();
+    let inventory_ready = state.native_snippet_inventory_ready();
     let library = state.library_snippets();
     let saved: Vec<_> = inventory
         .iter()
@@ -43,7 +44,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add_button = button(k, "snippet-add", add, true)
         .child(icon(&ICON_PLUS, 14.0).color(k.c.submit_fg))
         .child(text(add).font(CAPTION).color(k.c.submit_fg));
-    actions = actions.child(if busy {
+    actions = actions.child(if busy || !inventory_ready {
         add_button.disabled(true)
     } else {
         let open = move |s: &mut AppState, _: &mut rune::Tx| {
@@ -80,12 +81,29 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
         );
     let mut group = layout::stack("settings-snippets-custom", 8.0).child(
         k.faint_text(
-            format!("{} ({})", custom.to_uppercase(), saved.len()),
+            if inventory_ready {
+                format!("{} ({})", custom.to_uppercase(), saved.len())
+            } else {
+                custom.to_uppercase()
+            },
             caption,
         )
         .key("settings-snippets-custom-heading"),
     );
-    if saved.is_empty() {
+    if !inventory_ready {
+        group = group.child(
+            k.faint_text(
+                t(if busy {
+                    "common.loading"
+                } else {
+                    "settings.nativeSnippet.remoteUnavailable"
+                }),
+                CAPTION,
+            )
+            .key("settings-snippets-unconfirmed")
+            .wrap(),
+        );
+    } else if saved.is_empty() {
         group = group.child(
             layout::full_column("settings-snippets-empty")
                 .padding(16.0)
@@ -189,7 +207,10 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                 let selected = Arc::clone(&inventory);
                 let key = format!("snippet-insert-{index}");
                 let insert = move |s: &mut AppState, tx: &mut rune::Tx| {
-                    if s.library_snippets() && s.insert_in_query(&selected[original].sql) {
+                    if s.library_snippets()
+                        && s.remote_snippet_row_current(&selected[original])
+                        && s.insert_in_query(&selected[original].sql)
+                    {
                         tx.focus(crate::sql_editor::QUERY_EDITOR, false);
                     }
                 };
@@ -447,7 +468,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     } else {
         save_button
     };
-    let save_button = if busy {
+    let save_button = if busy || !state.native_snippet_inventory_ready() {
         save_button.disabled(true)
     } else {
         let submit = move |s: &mut AppState, _: &mut rune::Tx| s.submit_native_snippet_add(epoch);

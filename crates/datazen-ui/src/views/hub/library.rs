@@ -333,6 +333,9 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
             dark,
             move |s, _| {
                 s.hub.source = kind;
+                if kind == Source::Snippets {
+                    s.refresh_remote_snippets();
+                }
                 s.hub.error = None;
             },
         ));
@@ -389,7 +392,7 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
                 false,
                 dark,
                 move |s, tx| {
-                    if !s.sql_search_open() {
+                    if !s.sql_search_open() || !s.remote_snippet_row_current(&selected[index]) {
                         return;
                     }
                     if s.insert_in_query(&selected[index].sql) {

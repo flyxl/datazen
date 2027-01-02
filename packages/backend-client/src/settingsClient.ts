@@ -12,7 +12,7 @@
  * `MethodMap` — the slice is declared here and intersected into the map in
  * `transport.ts`, so this file is the only place a Settings method can be
  * added without the port noticing. The separate login-bound language port
- * below is deliberately not a generic MethodMap operation.
+ * below and the bound SQL-snippet port are deliberately not generic MethodMap operations.
  */
 
 import type { BackendGuard } from './guard';
@@ -67,6 +67,16 @@ export function isLanguagePreferenceReceipt(value: unknown): value is LanguagePr
 export interface LanguagePreferencePort {
   read(): Promise<string>;
   write(expected: string, language: BuiltinLanguagePreference): Promise<string>;
+}
+
+/** The mounted Rune login owns these exact-row requests. Raw bytes cross the
+ * WASM boundary once; the strict shared Rust row/mutation contract validates
+ * identity, content and the authoritative response before the UI publishes it.
+ * current() is a local admission check, not an HTTP method. */
+export interface SqlSnippetPort {
+  current(): boolean;
+  inventory(): Promise<Uint8Array>;
+  mutate(encodedUpdate: string): Promise<Uint8Array>;
 }
 
 /** Build the Settings domain client over a transport. */

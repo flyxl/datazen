@@ -21,6 +21,8 @@ mod web_inventory;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_language_preference;
 #[cfg(any(target_arch = "wasm32", test))]
+mod web_snippets;
+#[cfg(any(target_arch = "wasm32", test))]
 mod web_query;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "app/web_backend/tables.rs"]
@@ -141,6 +143,7 @@ fn native_app(
     let opener = app.handle();
     app.init(move || {
         let mut state = crate::bootstrap::start_main_window(adapter);
+        state.refresh_remote_snippets();
         state.query_tool.provider = provider;
         state.wapp_page_surface_host = wapp_page_host;
         if let Some(operation) = initial_tool {

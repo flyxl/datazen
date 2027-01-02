@@ -371,6 +371,14 @@ pub(super) fn labels(key: &str) -> Option<super::Labels> {
             "片段内容或列表过大。",
             "The snippet or the snippet list is too large.",
         ),
+        "settings.nativeSnippet.remoteInvalid" => (
+            "服务器未接受片段。请检查前缀、模板和现有列表。",
+            "The server did not accept the snippet. Check its prefix, template and saved list.",
+        ),
+        "settings.nativeSnippet.remoteUnavailable" => (
+            "无法确认服务器保存的片段。请刷新，或登录后重新打开。",
+            "Saved server snippets could not be confirmed. Refresh, or sign in and reopen.",
+        ),
         "settings.nativeSnippet.unavailable" => (
             "无法访问本机片段存储。",
             "The local snippet store is unavailable.",

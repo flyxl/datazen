@@ -68,7 +68,7 @@ services = [
     "table-browsing",
     "table-editing",
 ]
-settings = ["dep:async-trait", "dep:serde_json"]
+settings = ["dep:async-trait", "dep:serde_json", "dep:datazen-domain-contracts"]
 # D6 item 5 切片 a：备份与 SQL 恢复用例（BackupSource/BackupEvents 端口 +
 # dump/restore 编排 + .sql/.sql.gz 流式恢复）。错误信封复用 export::
 # ExportError（文件产物族共用）；flate2 承载 .sql.gz；SQL 只读校验沿用

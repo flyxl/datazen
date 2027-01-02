@@ -1,6 +1,10 @@
 use super::*;
 
 pub trait SqlWorkspacePort {
+    fn remote_snippets_login_current(&self) -> Option<bool> {
+        None
+    }
+
     desktop_fallback! {
         false;
         fn supports_native_legacy_snippets(&self) -> bool;

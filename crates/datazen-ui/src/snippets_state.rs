@@ -1,4 +1,3 @@
-
 use crate::state_def::AppState;
 use datazen_ui_api::{WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{El, TextEdit};
@@ -36,6 +35,7 @@ struct LegacyUi {
     pending: Option<LegacyPending>,
     inventory: Option<Arc<Vec<Snippet>>>,
     list_recovery: bool,
+    remote_login_retired: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,23 +66,64 @@ pub(crate) fn mount_snippet_delete_confirmation(state: &AppState, dark: bool, la
 
 impl AppState {
     pub fn host_snippets(&self) -> Vec<datazen_ui_api::Snippet> {
+        if self.desktop.remote_snippets_login_current().is_some() {
+            return self.host_snippets_snapshot().as_ref().clone();
+        }
         self.desktop
             .snippets()
             .unwrap_or_else(|_| self.workspace.snippets())
     }
 
     pub(crate) fn host_snippets_snapshot(&self) -> Arc<Vec<Snippet>> {
+        if let Some(current) = self.desktop.remote_snippets_login_current() {
+            return if current {
+                self.native_snippet_add
+                    .legacy
+                    .inventory
+                    .clone()
+                    .unwrap_or_default()
+            } else {
+                Arc::default()
+            };
+        }
         self.desktop
             .snippets_snapshot()
             .unwrap_or_else(|_| Arc::new(self.workspace.snippets()))
     }
 
     pub(crate) fn native_editor_snippets(&self) -> Arc<Vec<Snippet>> {
+        if self.desktop.remote_snippets_login_current().is_some() {
+            return self.host_snippets_snapshot();
+        }
         self.native_snippet_add
             .legacy
             .inventory
             .clone()
             .unwrap_or_else(|| self.host_snippets_snapshot())
+    }
+
+    pub(crate) fn native_snippet_inventory_ready(&self) -> bool {
+        match self.desktop.remote_snippets_login_current() {
+            None => true,
+            Some(current) => current && self.native_snippet_add.legacy.inventory.is_some(),
+        }
+    }
+
+    pub(crate) fn remote_snippet_row_current(&self, target: &Snippet) -> bool {
+        self.desktop.remote_snippets_login_current().is_none()
+            || (self.native_snippet_inventory_ready()
+                && target.metadata.is_some()
+                && self.host_snippets_snapshot().contains(target))
+    }
+
+    pub(crate) fn refresh_remote_snippets(&mut self) {
+        if self.desktop.remote_snippets_login_current() == Some(true)
+            && !self.native_snippet_add.open
+            && !self.native_snippet_delete.confirm.is_open()
+            && !self.native_snippets_busy()
+        {
+            self.begin_legacy_snippets(LegacyIntent::RefreshList, Request::Refresh);
+        }
     }
 
     pub(crate) fn supports_async_snippets(&self) -> bool {
@@ -104,7 +145,10 @@ impl AppState {
     }
 
     pub(crate) fn native_snippet_list_recovery(&self) -> bool {
-        self.supports_async_snippets() && self.native_snippet_add.legacy.list_recovery
+        match self.desktop.remote_snippets_login_current() {
+            Some(current) => current,
+            None => self.supports_async_snippets() && self.native_snippet_add.legacy.list_recovery,
+        }
     }
 
     pub(crate) fn refresh_native_snippets(&mut self, epoch: u64, draft: bool) {
@@ -150,7 +194,10 @@ impl AppState {
         self.native_snippet_add.legacy.serial = serial;
         match self.desktop.begin_native_legacy_snippets(owner, request) {
             Ok(()) => {
-                self.native_snippet_add.legacy.pending = Some(LegacyPending { owner, intent })
+                self.native_snippet_add.legacy.pending = Some(LegacyPending { owner, intent });
+                if self.desktop.remote_snippets_login_current().is_some() {
+                    self.native_snippet_add.legacy.inventory = None;
+                }
             }
             Err(error) => self.show_legacy_snippet_error(intent, error),
         }
@@ -160,15 +207,25 @@ impl AppState {
         let key = match error {
             Error::Busy => "settings.nativeSnippet.busy",
             Error::Stale => "settings.nativeSnippet.refreshRequired",
+            Error::Invalid if self.desktop.remote_snippets_login_current().is_some() => {
+                "settings.nativeSnippet.remoteInvalid"
+            }
             Error::Invalid => "settings.nativeSnippet.invalid",
             Error::TooLarge => "settings.nativeSnippet.tooLarge",
+            Error::Unsupported | Error::Unavailable
+                if self.desktop.remote_snippets_login_current().is_some() =>
+            {
+                "settings.nativeSnippet.remoteUnavailable"
+            }
             Error::Unsupported | Error::Unavailable => "settings.nativeSnippet.unavailable",
         };
         let text = crate::i18n::with_language(self.builtin_language(), || t(key)).to_owned();
-        let recoverable = matches!(error, Error::Busy | Error::Stale | Error::Unavailable);
+        let recoverable = self.desktop.remote_snippets_login_current() == Some(true)
+            || matches!(error, Error::Busy | Error::Stale | Error::Unavailable);
         if matches!(intent, LegacyIntent::SaveDraft | LegacyIntent::RefreshDraft) {
-            self.native_snippet_add.may_refresh_after_error =
-                recoverable && self.native_snippet_add.edit_target.is_some();
+            self.native_snippet_add.may_refresh_after_error = recoverable
+                && (self.native_snippet_add.edit_target.is_some()
+                    || self.desktop.remote_snippets_login_current().is_some());
             self.native_snippet_add.error = Some(text);
         } else {
             self.native_snippet_add.legacy.list_recovery = recoverable;
@@ -177,6 +234,20 @@ impl AppState {
     }
 
     pub(crate) fn poll_native_legacy_snippets(&mut self) -> bool {
+        let remote = self.desktop.remote_snippets_login_current();
+        if remote == Some(false) {
+            let _ = self.desktop.poll_native_legacy_snippets();
+            if self.native_snippet_add.legacy.remote_login_retired {
+                return false;
+            }
+            self.native_snippet_add.legacy.pending = None;
+            self.native_snippet_add.legacy.inventory = None;
+            self.retire_native_snippet_add();
+            self.retire_snippet_delete_confirmation();
+            self.native_snippet_add.legacy.remote_login_retired = true;
+            self.show_legacy_snippet_error(LegacyIntent::RefreshList, Error::Unavailable);
+            return true;
+        }
         let Some(delivery) = self.desktop.poll_native_legacy_snippets() else {
             return false;
         };
@@ -191,47 +262,52 @@ impl AppState {
             pending.intent,
             LegacyIntent::RefreshDraft | LegacyIntent::SaveDraft
         );
-        if !self.on_editor_settings()
-            || pending.owner.ui_epoch != self.native_snippet_add.epoch
-            || is_draft != self.native_snippet_add.open
-        {
+        let owner_current = self.on_editor_settings()
+            && pending.owner.ui_epoch == self.native_snippet_add.epoch
+            && is_draft == self.native_snippet_add.open;
+        if !owner_current && remote.is_none() {
             return true;
         }
-        match (pending.intent, delivery.result) {
-            (LegacyIntent::RefreshList, Ok(Outcome::Refreshed(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
-                self.native_snippet_add.legacy.list_recovery = false;
-                self.snippet_error = None;
-            }
-            (LegacyIntent::RefreshDraft, Ok(Outcome::Refreshed(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
-                let stale = self
-                    .native_snippet_add
-                    .edit_target
-                    .as_ref()
-                    .is_some_and(|expected| !self.is_current_snippet_edit(expected));
-                if stale {
-                    self.show_legacy_snippet_error(pending.intent, Error::Stale);
-                } else {
-                    self.native_snippet_add.may_refresh_after_error = false;
-                    self.native_snippet_add.error = None;
-                }
-            }
+        let intent = if owner_current {
+            pending.intent
+        } else {
+            LegacyIntent::RefreshList
+        };
+        let inventory = match (pending.intent, delivery.result) {
             (
-                LegacyIntent::SaveDraft,
-                Ok(Outcome::Applied(inventory) | Outcome::Unchanged(inventory)),
-            ) => {
-                self.retire_native_snippet_add();
-                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
-                self.snippet_error = None;
+                LegacyIntent::RefreshList | LegacyIntent::RefreshDraft,
+                Ok(Outcome::Refreshed(rows)),
+            )
+            | (LegacyIntent::SaveDraft, Ok(Outcome::Applied(rows) | Outcome::Unchanged(rows)))
+            | (LegacyIntent::Delete, Ok(Outcome::Applied(rows))) => rows,
+            (_, Err(error)) => {
+                self.show_legacy_snippet_error(intent, error);
+                return true;
             }
-            (LegacyIntent::Delete, Ok(Outcome::Applied(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
-                self.native_snippet_add.legacy.list_recovery = false;
-                self.snippet_error = None;
+            _ => {
+                self.show_legacy_snippet_error(intent, Error::Unavailable);
+                return true;
             }
-            (intent, Err(error)) => self.show_legacy_snippet_error(intent, error),
-            (intent, Ok(_)) => self.show_legacy_snippet_error(intent, Error::Unavailable),
+        };
+        if intent == LegacyIntent::SaveDraft {
+            self.retire_native_snippet_add();
+        }
+        self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
+        if intent == LegacyIntent::RefreshDraft {
+            let stale = self
+                .native_snippet_add
+                .edit_target
+                .as_ref()
+                .is_some_and(|expected| !self.is_current_snippet_edit(expected));
+            if stale {
+                self.show_legacy_snippet_error(intent, Error::Stale);
+            } else {
+                self.native_snippet_add.may_refresh_after_error = false;
+                self.native_snippet_add.error = None;
+            }
+        } else {
+            self.native_snippet_add.legacy.list_recovery = false;
+            self.snippet_error = None;
         }
         true
     }
@@ -256,6 +332,9 @@ impl AppState {
     }
 
     fn is_current_snippet_edit(&self, target: &datazen_ui_api::Snippet) -> bool {
+        if self.desktop.remote_snippets_login_current().is_some() {
+            return self.remote_snippet_row_current(target);
+        }
         let inventory = self.native_editor_snippets();
         let mut matches = inventory.iter().filter(|row| row.name == target.name);
         matches.next() == Some(target) && matches.next().is_none()
@@ -277,7 +356,8 @@ impl AppState {
     }
 
     fn begin_native_snippet_draft(&mut self, target: Option<datazen_ui_api::Snippet>) {
-        if !self.on_editor_settings()
+        if !self.native_snippet_inventory_ready()
+            || !self.on_editor_settings()
             || self.native_snippet_add.open
             || self.native_snippet_delete.confirm.is_open()
             || self.native_snippets_busy()
@@ -317,11 +397,13 @@ impl AppState {
 
     pub(crate) fn retire_native_snippet_add(&mut self) {
         let mut legacy = std::mem::take(&mut self.native_snippet_add.legacy);
-        legacy.inventory = None;
-        if legacy.list_recovery {
-            self.snippet_error = None;
+        if self.desktop.remote_snippets_login_current().is_none() {
+            legacy.inventory = None;
+            if legacy.list_recovery {
+                self.snippet_error = None;
+            }
+            legacy.list_recovery = false;
         }
-        legacy.list_recovery = false;
         self.native_snippet_add = NativeSnippetAdd {
             epoch: self.native_snippet_add.epoch.saturating_add(1),
             legacy,
@@ -338,10 +420,31 @@ impl AppState {
         {
             return;
         }
-        let name = draft.name.text.trim().to_owned();
-        let sql = draft.sql.text.trim().to_owned();
+        if !self.native_snippet_inventory_ready() {
+            self.show_legacy_snippet_error(LegacyIntent::SaveDraft, Error::Stale);
+            return;
+        }
+        let remote = self.desktop.remote_snippets_login_current().is_some();
         let target = draft.edit_target.clone();
-        let description = draft.description.text.trim().to_owned();
+        let field = |text: &str, observed: Option<&str>| {
+            if remote && observed == Some(text) {
+                text.to_owned()
+            } else {
+                text.trim().to_owned()
+            }
+        };
+        let name = field(
+            &draft.name.text,
+            target.as_ref().map(|row| row.name.as_str()),
+        );
+        let sql = field(&draft.sql.text, target.as_ref().map(|row| row.sql.as_str()));
+        let description = field(
+            &draft.description.text,
+            target
+                .as_ref()
+                .and_then(|row| row.metadata.as_ref())
+                .map(|meta| meta.description.as_str()),
+        );
         let unchanged = target.as_ref().is_some_and(|target| {
             target.sql == draft.sql.text
                 && target.name == draft.name.text
@@ -383,7 +486,7 @@ impl AppState {
                     self.show_legacy_snippet_error(LegacyIntent::SaveDraft, Error::Stale);
                     return;
                 }
-                if unchanged {
+                if unchanged && !remote {
                     self.retire_native_snippet_add();
                     return;
                 }

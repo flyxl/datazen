@@ -148,14 +148,7 @@ impl Default for SqlFormatOptions {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SqlSnippet {
-    pub id: String,
-    pub prefix: String,
-    pub description_key: String,
-    pub template: String,
-}
+pub use datazen_domain_contracts::snippets::SqlSnippet;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

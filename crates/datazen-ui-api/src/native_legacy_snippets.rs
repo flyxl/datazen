@@ -1,4 +1,3 @@
-
 use crate::Snippet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,10 +115,6 @@ pub struct Delivery {
     pub result: Result<Outcome, Error>,
 }
 
-pub fn valid_settings_prefix(value: &str) -> bool {
-    let mut bytes = value.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'*'))
-}
+pub use datazen_domain_contracts::snippets::{
+    unique_snippet_ids, valid_settings_prefix, SnippetMutation, SqlSnippet, BUILTIN_SQL_SNIPPETS,
+};

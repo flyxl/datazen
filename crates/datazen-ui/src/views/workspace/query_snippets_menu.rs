@@ -1,4 +1,3 @@
-
 use std::{rc::Rc, sync::Arc};
 
 use rune::{El, Tx};
@@ -21,6 +20,7 @@ fn toggle(state: &mut AppState, tx: &mut Tx) {
     let Some(owner) = state.snippet_edit_owner() else {
         return;
     };
+    state.refresh_remote_snippets();
     state.set_query_snippet_menu_owner(Some(owner));
     state.sql.focused = false;
     state.sql.completion_close();
@@ -60,7 +60,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let saved = state.host_snippets_snapshot();
     let authorized = Arc::clone(&saved);
-    layer.push(snippet_menu_button::popup(
+    layer.push(snippet_menu_button::popup_with_status(
         &saved,
         Rc::new(move |state: &mut AppState, tx, choice| {
             if state.query_snippet_menu_owner() != Some(owner) {
@@ -71,7 +71,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     let Some(item) = authorized.get(index) else {
                         return;
                     };
-                    if !saved_still_current(item, || state.host_snippets_snapshot()) {
+                    if !state.remote_snippet_row_current(item)
+                        || !saved_still_current(item, || state.host_snippets_snapshot())
+                    {
                         return;
                     }
                     state.insert_snippet_sql(&item.sql);
@@ -94,6 +96,13 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         }),
         Rc::new(dismiss),
         dark,
+        (!state.native_snippet_inventory_ready()).then(|| {
+            crate::i18n::t(if state.native_snippets_busy() {
+                "common.loading"
+            } else {
+                "settings.nativeSnippet.remoteUnavailable"
+            })
+        }),
     ));
 }
 

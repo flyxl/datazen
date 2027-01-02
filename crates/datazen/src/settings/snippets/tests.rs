@@ -74,6 +74,8 @@ fn invalid_write_is_fail_closed_but_older_prefix_and_id_can_be_retained() {
     for invalid in [
         row("new", "BB"),
         row("new", "1bad"),
+        row("new", "SEL*"),
+        row("new", "Join"),
         row("", "good"),
         SqlSnippet {
             template: " ".into(),

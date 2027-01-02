@@ -567,6 +567,12 @@ export function createRuneDispatch(
       case 'listWorkflowHistory':
         next = reads?.workflows.history() ?? Promise.reject(new Error('Workflow history is unavailable.'));
         break;
+      case 'readSqlSnippets':
+        if (!reads) throw new Error('Saved SQL snippets are unavailable.');
+        return reads.snippets.inventory();
+      case 'mutateSqlSnippets':
+        if (!reads) throw new Error('Saved SQL snippets are unavailable.');
+        return reads.snippets.mutate(stringArgument(argument));
       case 'getWorkflowReport': {
         const ids = argument as { historyId?: unknown; workflowId?: unknown } | null;
         next = reads && typeof ids?.historyId === 'string' && typeof ids.workflowId === 'string'

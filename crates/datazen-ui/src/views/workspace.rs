@@ -854,6 +854,16 @@ fn open_toolbar_favorite(
 fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
     let snippets = state.host_snippets_snapshot();
     let mut panel = crate::ui::layout::stack("query-snippets-panel", 4.0);
+    if !state.native_snippet_inventory_ready() {
+        return panel.child(typography::secondary_label(
+            theme,
+            crate::i18n::t(if state.native_snippets_busy() {
+                "common.loading"
+            } else {
+                "settings.nativeSnippet.remoteUnavailable"
+            }),
+        ).key("query-snippets-unconfirmed"));
+    }
     if snippets.is_empty() {
         panel = panel.child(
             typography::secondary_label(theme, "No snippets yet").key("query-snippets-empty"),
@@ -870,7 +880,11 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
                 .radius(6.0)
                 .fill(theme.bg)
                 .child(typography::label(theme, snippet.name.clone()))
-                .on_press(move |s: &mut AppState| s.insert_snippet_sql(&selected[index].sql)),
+                .on_press(move |s: &mut AppState| {
+                    if s.remote_snippet_row_current(&selected[index]) {
+                        s.insert_snippet_sql(&selected[index].sql);
+                    }
+                }),
         );
     }
     panel

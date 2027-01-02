@@ -2,23 +2,11 @@
 //! authentication stay with the owning repository; the caller supplies an
 //! exact observed row, never a mutable title/prefix as the write authority.
 use super::SqlSnippet;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use datazen_domain_contracts::snippets::{
+    is_builtin_snippet_prefix, unique_snippet_ids, valid_settings_prefix,
+};
 
-#[derive(Serialize, Deserialize, PartialEq)]
-#[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
-pub enum SnippetMutation {
-    Add {
-        snippet: SqlSnippet,
-    },
-    Replace {
-        expected: SqlSnippet,
-        replacement: SqlSnippet,
-    },
-    Delete {
-        expected: SqlSnippet,
-    },
-}
+pub use datazen_domain_contracts::snippets::SnippetMutation;
 
 pub const MAX_SNIPPET_COLLECTION_BYTES: usize = 8 * 1024 * 1024;
 
@@ -31,25 +19,13 @@ pub enum SnippetMutationError {
 }
 
 pub fn validate_inventory(rows: &[SqlSnippet]) -> Result<(), SnippetMutationError> {
-    let mut ids = BTreeSet::new();
-    if rows
-        .iter()
-        .any(|row| row.id.trim().is_empty() || !ids.insert(row.id.as_str()))
-    {
-        return Err(SnippetMutationError::InvalidInventory);
-    }
-    Ok(())
+    unique_snippet_ids(rows)
+        .map(|_| ())
+        .ok_or(SnippetMutationError::InvalidInventory)
 }
 
 // The editor also gives immediate prefix feedback. The persisted operation
 // checks the same grammar independently of browser input or driver.
-fn valid_prefix(prefix: &str) -> bool {
-    let mut bytes = prefix.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'*'))
-}
 
 fn validate_change(
     rows: &[SqlSnippet],
@@ -63,7 +39,8 @@ fn validate_change(
     // spellings) editable/deletable. New or renamed prefixes must be valid
     // and not collide with another current custom row.
     if prior.is_none_or(|old| old.prefix != next.prefix)
-        && (!valid_prefix(&next.prefix)
+        && (!valid_settings_prefix(&next.prefix)
+            || is_builtin_snippet_prefix(&next.prefix)
             || rows
                 .iter()
                 .any(|row| row.id != next.id && row.prefix.eq_ignore_ascii_case(&next.prefix)))
