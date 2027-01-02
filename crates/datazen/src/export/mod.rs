@@ -1304,7 +1304,11 @@ pub async fn run_zip_export(
         .as_ref()
         .map(|file| file.path())
         .unwrap_or(destination);
-    let temp_dir = temp_export_dir();
+    let private_dir = staged.as_ref().map(|_| tempfile::tempdir()).transpose()?;
+    let temp_dir = private_dir
+        .as_ref()
+        .map(|dir| dir.path().to_path_buf())
+        .unwrap_or_else(temp_export_dir);
     std::fs::create_dir_all(&temp_dir).map_err(CommandError::Io)?;
 
     let mut rows_total: u64 = 0;
@@ -1542,7 +1546,14 @@ pub async fn run_single_export(
                 ddl_prefix,
                 ..
             } => {
-                let tmp = temp_export_dir();
+                let temporary = staged
+                    .as_ref()
+                    .map(|_| tempfile::NamedTempFile::new().map(|file| file.into_temp_path()))
+                    .transpose()?;
+                let tmp = temporary
+                    .as_ref()
+                    .map(|path| path.to_path_buf())
+                    .unwrap_or_else(temp_export_dir);
                 let n = match write_plan_data_file(
                     app,
                     state,
