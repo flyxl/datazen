@@ -390,3 +390,70 @@ fn live_query_drawers_and_long_values_fit_both_sizes_and_palettes() {
         }
     }
 }
+
+#[test]
+fn live_query_detail_only_shows_the_selected_editor_result_and_keeps_it_read_only() {
+    let mut rt = query_runtime();
+    let first = rt.state.tabs.selected().unwrap().id;
+    let deliver = |rt: &mut Runtime<AppState>, value: &str| {
+        let generation = rt.state.next_query_generation();
+        rt.state.deliver_query_result(
+            generation,
+            datazen_ui_api::TablePage::read_only_query_result(
+                vec!["id".into()],
+                vec![vec![value.into()]],
+            ),
+        );
+        rt.state.results.grid.as_mut().unwrap().select(0, 0);
+        rt.invalidate();
+        settle(rt);
+    };
+    let check_detail = |rt: &Runtime<AppState>, value: &str| {
+        let field = element(rt, "detail-owned-field-0-scalar");
+        assert_eq!(field.text.as_deref(), Some(value));
+        assert!(field.visible[2] > 0.0 && field.visible[3] > 0.0);
+        let reason = element(rt, "result-grid-readonly-reason");
+        assert_eq!(
+            reason.text.as_deref(),
+            Some(t("query.gridReadOnly.unknownOrigin"))
+        );
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|node| !node.exiting
+                    && node.key.as_deref() == Some("result-grid-readonly-reason"))
+                .count(),
+            1
+        );
+        assert!(!rt.state.results.grid.as_ref().unwrap().is_editable());
+        assert!(!live(rt, "result-pending-changes"));
+    };
+
+    deliver(&mut rt, "first-owned-row");
+    click(&mut rt, "content-toolbar-detail-toggle");
+    check_detail(&rt, "first-owned-row");
+
+    let second = rt.state.open_query_tab("Other").unwrap();
+    assert_ne!(first, second);
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(rt.state.results.grid.is_none());
+    assert!(live(&rt, "detail-panel-no-selection"));
+    assert!(!live(&rt, "detail-owned-field-0-scalar"));
+
+    deliver(&mut rt, "second-owned-row");
+    check_detail(&rt, "second-owned-row");
+
+    assert!(rt.state.select_tab(first));
+    rt.state.results.grid.as_mut().unwrap().select(0, 0);
+    rt.invalidate();
+    settle(&mut rt);
+    check_detail(&rt, "first-owned-row");
+
+    assert!(rt.state.select_tab(second));
+    rt.state.results.grid.as_mut().unwrap().clear_selection();
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(live(&rt, "detail-panel-no-selection"));
+    assert!(!live(&rt, "detail-owned-field-0-scalar"));
+}
