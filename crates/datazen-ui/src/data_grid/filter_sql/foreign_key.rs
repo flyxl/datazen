@@ -30,16 +30,16 @@ impl AppState {
                 .ok_or(unavailable)?;
             let bound = self.selected_bound_table();
             if self.active != crate::types::Section::Workspace
-                || self.table_view != crate::types::TableView::Data
+                || self.table.table_view != crate::types::TableView::Data
                 || tab.kind != datazen_ui_api::TabKind::Table
-                || tab.title != self.grid.table_label()
+                || tab.title != self.table.active.grid.table_label()
                 || bound.is_some_and(|owner| !self.bound_structure_is_current(owner))
                 || self.connect_loading.is_some()
-                || self.table_read_error.is_some()
-                || self.table_loading.is_some()
-                || self.grid.editing
-                || self.grid.dirty_cells() != 0
-                || !self.grid.has_page()
+                || self.table.table_read_error.is_some()
+                || self.table.table_loading.is_some()
+                || self.table.active.grid.editing
+                || self.table.active.grid.dirty_cells() != 0
+                || !self.table.active.grid.has_page()
                 || key.columns.is_empty()
                 || key.columns.len() != key.target_columns.len()
             {
@@ -59,10 +59,10 @@ impl AppState {
                 .iter()
                 .zip(&key.target_columns)
                 .map(|(source, target)| {
-                    let column = (0..self.grid.cols)
-                        .find(|column| self.grid.column_name(*column) == Some(source.as_str()))
+                    let column = (0..self.table.active.grid.cols)
+                        .find(|column| self.table.active.grid.column_name(*column) == Some(source.as_str()))
                         .ok_or(unavailable)?;
-                    let value = foreign_key_value(&self.grid, self.grid.focus().0, column)
+                    let value = foreign_key_value(&self.table.active.grid, self.table.active.grid.focus().0, column)
                         .ok_or("The foreign key contains a NULL, edited, or unsupported value.")?;
                     Ok(FilterCondition {
                         column: target.clone(),

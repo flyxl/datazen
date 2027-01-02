@@ -68,24 +68,24 @@ fn raw_page_key(page: &NativeTablePage, table: &str, size: u32) -> Option<String
 impl AppState {
     pub(super) fn clear_time_display_read(&mut self) {
         self.retire_pending_table_time_display();
-        let last_reserved = self.time_display_read.last_reserved;
-        let view_epoch = self.time_display_read.view_epoch;
-        self.time_display_read = TimeDisplayRead {
+        let last_reserved = self.table.time_display_read.last_reserved;
+        let view_epoch = self.table.time_display_read.view_epoch;
+        self.table.time_display_read = TimeDisplayRead {
             last_reserved,
             view_epoch,
             ..Default::default()
         };
-        self.grid.time_display_accepted = None;
+        self.table.active.grid.time_display_accepted = None;
     }
 
     pub(super) fn next_available_table_read_generation(&self) -> Option<u32> {
-        self.read_generation
-            .max(self.time_display_read.last_reserved)
+        self.table.read_generation
+            .max(self.table.time_display_read.last_reserved)
             .checked_add(1)
     }
 
     fn retire_pending_table_time_display(&mut self) -> bool {
-        let Some(pending) = self.time_display_read.scoped_pending.take() else {
+        let Some(pending) = self.table.time_display_read.scoped_pending.take() else {
             return false;
         };
         self.withdraw_table_time_display(&pending.candidate);
@@ -93,22 +93,22 @@ impl AppState {
     }
 
     pub(crate) fn retire_table_time_display_route(&mut self) {
-        let lane = &mut self.time_display_read;
+        let lane = &mut self.table.time_display_read;
         lane.view_epoch = lane.view_epoch.wrapping_add(1);
         lane.scoped_failed = false;
         self.retire_pending_table_time_display();
     }
 
     fn withdraw_table_time_display(&mut self, candidate: &Candidate) {
-        if self.table_loading == Some(candidate.owner.read_generation) {
-            self.table_loading = None;
+        if self.table.table_loading == Some(candidate.owner.read_generation) {
+            self.table.table_loading = None;
         }
         self.desktop.retire_native_table_time_display(candidate);
     }
 
     fn retire_stale_table_time_display(&mut self) -> bool {
         let stale = self
-            .time_display_read
+            .table.time_display_read
             .scoped_pending
             .as_ref()
             .is_some_and(|pending| {
@@ -127,14 +127,14 @@ impl AppState {
 
     pub(crate) fn poll_table_time_display(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
         let dirty = self.retire_stale_table_time_display();
-        let Some(pending) = self.time_display_read.scoped_pending.as_mut() else {
+        let Some(pending) = self.table.time_display_read.scoped_pending.as_mut() else {
             return dirty;
         };
         let timeout = if pending.staged.is_some() { 5.0 } else { 15.0 };
         let deadline = *pending.deadline.get_or_insert(now + timeout);
         if now >= deadline {
             let pending = self
-                .time_display_read
+                .table.time_display_read
                 .scoped_pending
                 .take()
                 .expect("timed-out scoped read");
@@ -152,12 +152,12 @@ impl AppState {
         size: u32,
     ) -> bool {
         self.active == Section::Workspace
-            && self.table_view == TableView::Data
+            && self.table.table_view == TableView::Data
             && self.connect_loading.is_none()
-            && self.commit_loading.is_none()
+            && self.table.commit_loading.is_none()
             && !self.database_row_er_foreground()
-            && self.table_page == 0
-            && self.filter.is_none()
+            && self.table.active.table_page == 0
+            && self.table.active.filter.is_none()
             && self.effective_structured_filter().is_empty()
             && self.manual_sort_for_table(&owner.table).is_none()
             && self.effective_table_page_size(&owner.table) == size
@@ -184,7 +184,7 @@ impl AppState {
             return;
         };
         if self.ordinary_time_display_context_matches(owner, &attachment, page_size) {
-            self.time_display_read.raw_pending = Some(RawRequest {
+            self.table.time_display_read.raw_pending = Some(RawRequest {
                 owner: owner.clone(),
                 attachment,
                 read,
@@ -194,12 +194,12 @@ impl AppState {
     }
 
     pub(super) fn invalidate_time_display_seed(&mut self) {
-        self.time_display_read.raw_seed = None;
+        self.table.time_display_read.raw_seed = None;
     }
 
     pub(super) fn capture_accepted_time_display_raw(&mut self, read: u32, page: &NativeTablePage) {
         if self
-            .time_display_read
+            .table.time_display_read
             .raw_pending
             .as_ref()
             .is_none_or(|request| request.read != read)
@@ -207,7 +207,7 @@ impl AppState {
             return;
         }
         let request = self
-            .time_display_read
+            .table.time_display_read
             .raw_pending
             .take()
             .expect("matched raw scope");
@@ -222,7 +222,7 @@ impl AppState {
             return;
         }
         if let Some(primary_key) = raw_page_key(page, &request.owner.table, request.page_size) {
-            self.time_display_read.raw_seed = Some(RawSeed {
+            self.table.time_display_read.raw_seed = Some(RawSeed {
                 request,
                 primary_key,
             });
@@ -230,15 +230,15 @@ impl AppState {
     }
 
     fn time_display_candidate(&self) -> Option<Candidate> {
-        if self.table_loading.is_some()
-            || self.table_read_error.is_some()
-            || self.grid.is_editing()
-            || self.grid.dirty_cells() != 0
-            || self.grid.is_editable()
+        if self.table.table_loading.is_some()
+            || self.table.table_read_error.is_some()
+            || self.table.active.grid.is_editing()
+            || self.table.active.grid.dirty_cells() != 0
+            || self.table.active.grid.is_editable()
         {
             return None;
         }
-        let seed = self.time_display_read.raw_seed.as_ref()?;
+        let seed = self.table.time_display_read.raw_seed.as_ref()?;
         let request = &seed.request;
         let context = self.desktop.native_table_time_display_context()?;
         if self.table_page_size_control_owner()
@@ -277,28 +277,28 @@ impl AppState {
 
     pub(crate) fn table_time_display_control(&self) -> Option<(u64, Candidate)> {
         Some((
-            self.time_display_read.view_epoch,
+            self.table.time_display_read.view_epoch,
             self.time_display_candidate()?,
         ))
     }
 
     pub(crate) fn request_table_time_display(&mut self, epoch: u64, candidate: &Candidate) {
-        if self.time_display_read.view_epoch != epoch
+        if self.table.time_display_read.view_epoch != epoch
             || self.time_display_candidate().as_ref() != Some(candidate)
         {
             return;
         }
-        self.time_display_read.scoped_failed = false;
+        self.table.time_display_read.scoped_failed = false;
         if !self
             .desktop
             .begin_native_table_time_display(candidate.clone())
         {
-            self.time_display_read.scoped_failed = true;
+            self.table.time_display_read.scoped_failed = true;
             return;
         }
-        self.time_display_read.last_reserved = candidate.owner.read_generation;
-        self.table_loading = Some(candidate.owner.read_generation);
-        self.time_display_read.scoped_pending = Some(ScopedRead {
+        self.table.time_display_read.last_reserved = candidate.owner.read_generation;
+        self.table.table_loading = Some(candidate.owner.read_generation);
+        self.table.time_display_read.scoped_pending = Some(ScopedRead {
             candidate: candidate.clone(),
             deadline: None,
             staged: None,
@@ -321,14 +321,14 @@ impl AppState {
     }
 
     fn pending_time_display_route_is_current(&self, candidate: &Candidate) -> bool {
-        self.table_loading == Some(candidate.owner.read_generation)
-            && self.read_generation == candidate.prior_read_generation
-            && self.table_read_error.is_none()
-            && self.table_next_probe.is_none()
-            && self.table_page_size_read.is_none()
-            && !self.grid.is_editable()
-            && !self.grid.is_editing()
-            && self.grid.dirty_cells() == 0
+        self.table.table_loading == Some(candidate.owner.read_generation)
+            && self.table.read_generation == candidate.prior_read_generation
+            && self.table.table_read_error.is_none()
+            && self.table.table_next_probe.is_none()
+            && self.table.table_page_size_read.is_none()
+            && !self.table.active.grid.is_editable()
+            && !self.table.active.grid.is_editing()
+            && self.table.active.grid.dirty_cells() == 0
             && self
                 .table_page_size_owner(&candidate.owner.table)
                 .is_some_and(|table| {
@@ -345,19 +345,19 @@ impl AppState {
     }
 
     pub(crate) fn table_time_display_failed(&self) -> bool {
-        self.time_display_read.scoped_failed && self.time_display_candidate().is_some()
+        self.table.time_display_read.scoped_failed && self.time_display_candidate().is_some()
     }
 
     pub(crate) fn time_display_paint_is_current(&self) -> bool {
-        let Some(paint) = self.grid.time_display_accepted.as_ref() else {
+        let Some(paint) = self.table.active.grid.time_display_accepted.as_ref() else {
             return false;
         };
         let owner = &paint.owner;
         let Some(table) = self.table_page_size_owner(&owner.table) else {
             return false;
         };
-        self.table_loading.is_none()
-            && self.table_read_error.is_none()
+        self.table.table_loading.is_none()
+            && self.table.table_read_error.is_none()
             && self.table_page_size_control_owner()
                 == Some((owner.ui_tab, table.session, owner.read_generation))
             && self.time_display_owner_route_matches(&table, owner)
@@ -366,22 +366,22 @@ impl AppState {
 
     fn take_expected_time_display(&mut self, generation: u32) -> Option<ScopedRead> {
         if self
-            .time_display_read
+            .table.time_display_read
             .scoped_pending
             .as_ref()
             .is_some_and(|pending| pending.candidate.owner.read_generation == generation)
         {
-            return self.time_display_read.scoped_pending.take();
+            return self.table.time_display_read.scoped_pending.take();
         }
         None
     }
 
     pub(super) fn ignore_duplicate_time_display_read(&self, generation: u32) -> bool {
-        self.time_display_read.consumed_generation == Some(generation)
+        self.table.time_display_read.consumed_generation == Some(generation)
     }
 
     fn reject_time_display(&mut self, candidate: &Candidate) {
-        self.time_display_read.scoped_failed =
+        self.table.time_display_read.scoped_failed =
             self.pending_time_display_route_is_current(candidate);
         self.withdraw_table_time_display(candidate);
     }
@@ -389,7 +389,7 @@ impl AppState {
     pub(super) fn reject_untyped_time_display(&mut self, generation: u32) -> bool {
         let Some(candidate) = self.take_expected_time_display(generation) else {
             return self
-                .time_display_read
+                .table.time_display_read
                 .scoped_pending
                 .as_ref()
                 .is_some_and(|pending| generation == pending.candidate.prior_read_generation);
@@ -405,7 +405,7 @@ impl AppState {
         proof: Option<Delivery>,
     ) {
         if self
-            .time_display_read
+            .table.time_display_read
             .scoped_pending
             .as_ref()
             .is_some_and(|pending| pending.staged.is_some())
@@ -439,12 +439,12 @@ impl AppState {
         }
         pending.staged = Some(StagedPage { ack, page, paint });
         pending.deadline = None;
-        self.time_display_read.scoped_pending = Some(pending);
+        self.table.time_display_read.scoped_pending = Some(pending);
     }
 
     pub(super) fn commit_table_time_display(&mut self, ack: Ack, committed: bool) {
         if !self
-            .time_display_read
+            .table.time_display_read
             .scoped_pending
             .as_ref()
             .and_then(|pending| pending.staged.as_ref())
@@ -453,7 +453,7 @@ impl AppState {
             return;
         }
         let pending = self
-            .time_display_read
+            .table.time_display_read
             .scoped_pending
             .take()
             .expect("matched scoped commit");
@@ -467,11 +467,11 @@ impl AppState {
         let StagedPage { page, paint, .. } = pending.staged.expect("matched private stage");
         let generation = ack.owner.read_generation;
         self.start_table_read_generation(generation);
-        self.table_page_size_read = Some((owner.clone(), generation, candidate.owner.page_size));
-        self.time_display_read.consumed_generation = Some(generation);
+        self.table.table_page_size_read = Some((owner.clone(), generation, candidate.owner.page_size));
+        self.table.time_display_read.consumed_generation = Some(generation);
         self.deliver_table_page(generation, Ok(page));
-        self.grid.time_display_accepted = Some(paint);
-        self.time_display_read.raw_seed = Some(RawSeed {
+        self.table.active.grid.time_display_accepted = Some(paint);
+        self.table.time_display_read.raw_seed = Some(RawSeed {
             request: RawRequest {
                 owner,
                 attachment: candidate.owner.context.attachment,

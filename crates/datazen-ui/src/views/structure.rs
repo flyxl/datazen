@@ -26,7 +26,7 @@ pub fn structure_notice(state: &AppState, table: &str) -> Option<String> {
             None => Some(t("common.loading").to_owned()),
         };
     }
-    match state.structures.get(table) {
+    match state.schema.structures.get(table) {
         None => {
             Some("the table's structure is not loaded — switch the view or reopen the table".into())
         }
@@ -51,7 +51,7 @@ pub fn notice_row(key: &str, sentence: &str, theme: tok::Theme) -> El {
 
 pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool) -> El {
     let structure = state
-        .structures
+        .schema.structures
         .get(title)
         .and_then(|entry| entry.data.as_ref());
     let (mut list, summary) =
@@ -69,7 +69,7 @@ pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
         list = list.child(notice_row("columns-structure-notice", &sentence, theme));
     }
     list = list.children(
-        (state.grid.read_only_reason().is_none())
+        (state.table.active.grid.read_only_reason().is_none())
             .then(|| column_drafts_section(state, title, theme, dark)),
     );
     if let Some(summary) = summary {
@@ -114,7 +114,7 @@ pub(super) fn bound_structure_result(
     state: &AppState,
 ) -> Option<&Result<datazen_ui_api::TableStructure, String>> {
     state
-        .bound_structure
+        .schema.bound_structure
         .as_ref()
         .and_then(|(_, owner, result)| {
             (state.selected_bound_table() == Some(owner))
@@ -130,7 +130,7 @@ fn table_structure<'a>(
     if state.selected_bound_table().is_some() {
         return bound_structure_result(state)?.as_ref().ok();
     }
-    state.structures.get(title)?.data.as_ref()
+    state.schema.structures.get(title)?.data.as_ref()
 }
 
 pub(crate) fn bound_columns_view(state: &AppState, theme: tok::Theme) -> El {
@@ -271,7 +271,7 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
             bound_structure_result(state).is_none()
         } else {
             state
-                .structures
+                .schema.structures
                 .get(title)
                 .is_some_and(|entry| entry.loading)
         };
@@ -279,7 +279,7 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
         let table = title.to_owned();
         let retry = std::rc::Rc::new(move |current: &mut AppState| {
             if current.active == Section::Workspace
-                && current.table_view == TableView::Indexes
+                && current.table.table_view == TableView::Indexes
                 && current.navigator_value_search_session_generation == Some(session)
                 && current
                     .tabs

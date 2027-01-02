@@ -226,7 +226,7 @@ fn bind_compact_day_cell(cell: El, date: DateValue) -> El {
             DatePickerEvent::CellBlurred(date)
         };
         let _ = state
-            .table_date_picker
+            .table.table_date_picker
             .calendar
             .step(event, Weekday::Sunday, None, None);
     })
@@ -263,7 +263,7 @@ fn compact_roving_date(grid: MonthGrid, focused: DateValue) -> DateValue {
 
 fn apply_picker_event(state: &mut AppState, tx: &mut Tx, event: DatePickerEvent) {
     let effects = state
-        .table_date_picker
+        .table.table_date_picker
         .calendar
         .step(event, Weekday::Sunday, None, None);
     for effect in effects {
@@ -433,10 +433,10 @@ mod compact_calendar_tests {
 
     fn calendar_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let trigger = crate::ui::button::action(BUTTON, "Choose date").child(text("Choose date"));
-        if state.table_date_picker.calendar_open {
+        if state.table.table_date_picker.calendar_open {
             col()
                 .child(trigger)
-                .child(build(&state.table_date_picker, kit(false)))
+                .child(build(&state.table.table_date_picker, kit(false)))
         } else {
             trigger
         }
@@ -444,8 +444,8 @@ mod compact_calendar_tests {
 
     fn mount_calendar(selected: DateValue) -> Runtime<AppState> {
         let mut state = AppState::default();
-        state.table_date_picker.calendar_open = true;
-        state.table_date_picker.calendar = DatePickerState::with_focus(Some(selected), selected);
+        state.table.table_date_picker.calendar_open = true;
+        state.table.table_date_picker.calendar = DatePickerState::with_focus(Some(selected), selected);
         let mut runtime = Runtime::new(state, calendar_view, (280.0, 240.0), Env::new(false, 1.0));
         runtime.frame(0.0);
         runtime
@@ -475,7 +475,7 @@ mod compact_calendar_tests {
 
         click(&mut runtime, "set-value-calendar-grid-day-2026-12-31");
         assert_eq!(
-            runtime.state.table_date_picker.calendar.selected(),
+            runtime.state.table.table_date_picker.calendar.selected(),
             Some(start)
         );
         runtime.key(KeyEvent::from(Key::Right));
@@ -498,7 +498,7 @@ mod compact_calendar_tests {
         runtime.settle_all();
         runtime.frame(0.0);
 
-        assert!(!runtime.state.table_date_picker.calendar_open);
+        assert!(!runtime.state.table.table_date_picker.calendar_open);
         assert!(runtime.find("set-value-calendar-grid").is_none());
         assert!(runtime
             .elements()

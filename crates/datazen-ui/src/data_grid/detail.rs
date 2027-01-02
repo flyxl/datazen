@@ -76,7 +76,7 @@ impl TableDetail {
 
 fn eligible(state: &AppState) -> Option<HeaderLease> {
     state
-        .grid
+        .table.active.grid
         .has_detail_provenance()
         .then(|| header_lease(state))
         .flatten()
@@ -88,8 +88,8 @@ pub(crate) fn available(state: &AppState) -> bool {
 
 pub(crate) fn can_hint_space_when_focused(state: &AppState) -> bool {
     eligible(state).is_some()
-        && state.grid.detail_row_owner().is_some()
-        && state.table_detail.serial != u64::MAX
+        && state.table.active.grid.detail_row_owner().is_some()
+        && state.table.table_detail.serial != u64::MAX
 }
 
 pub(super) fn owns_bulk_input(state: &AppState) -> bool {
@@ -97,14 +97,14 @@ pub(super) fn owns_bulk_input(state: &AppState) -> bool {
 }
 
 pub(crate) fn is_open(state: &AppState) -> bool {
-    state.table_detail.lease.is_some() && state.table_detail.lease == eligible(state)
+    state.table.table_detail.lease.is_some() && state.table.table_detail.lease == eligible(state)
 }
 
 pub(crate) fn toggle_for(state: &AppState) -> Option<impl Fn(&mut AppState, &mut Tx) + 'static> {
     let lease = eligible(state)?;
-    let serial = state.table_detail.serial;
+    let serial = state.table.table_detail.serial;
     Some(move |s: &mut AppState, tx: &mut Tx| {
-        if eligible(s) != Some(lease) || s.table_detail.serial != serial {
+        if eligible(s) != Some(lease) || s.table.table_detail.serial != serial {
             return;
         }
         if toggle(s, lease) {
@@ -122,13 +122,13 @@ pub(crate) fn toggle_for(state: &AppState) -> Option<impl Fn(&mut AppState, &mut
 }
 
 fn toggle(state: &mut AppState, lease: HeaderLease) -> bool {
-    if eligible(state) != Some(lease) || state.table_detail.serial == u64::MAX {
+    if eligible(state) != Some(lease) || state.table.table_detail.serial == u64::MAX {
         return false;
     }
     let closing = is_open(state);
-    state.table_detail.dismiss();
+    state.table.table_detail.dismiss();
     if !closing {
-        state.table_detail.lease = Some(lease);
+        state.table.table_detail.lease = Some(lease);
     }
     closing
 }
@@ -141,10 +141,10 @@ pub(super) fn focus_grid_from_cell(
     tx: &mut Tx,
 ) {
     if eligible(state) == Some(lease)
-        && state.grid.has_loaded_cell(row, raw)
-        && state.grid.displayed_index(raw).is_some()
+        && state.table.active.grid.has_loaded_cell(row, raw)
+        && state.table.active.grid.displayed_index(raw).is_some()
     {
-        state.table_detail.grid_focus = Some(lease);
+        state.table.table_detail.grid_focus = Some(lease);
         tx.focus("data-grid-scroll", false);
     }
 }
@@ -157,11 +157,11 @@ pub(super) fn owns_grid_space(
 ) -> bool {
     tx.by_keys()
         && tx.focused() == Some("data-grid-scroll")
-        && state.table_detail.grid_focus == Some(lease)
+        && state.table.table_detail.grid_focus == Some(lease)
         && ev.mods == rune::Mods::default()
         && matches!(&ev.key, rune::Key::Text(key) if key == " ")
         && eligible(state) == Some(lease)
-        && state.grid.detail_row_owner().is_some()
+        && state.table.active.grid.detail_row_owner().is_some()
 }
 
 pub(super) fn toggle_from_grid_space(state: &mut AppState, ev: &rune::KeyEvent, tx: &Tx) -> bool {
@@ -178,21 +178,21 @@ pub(super) fn toggle_from_grid_space(state: &mut AppState, ev: &rune::KeyEvent, 
 }
 
 fn owns(state: &AppState, lease: HeaderLease, serial: u64) -> bool {
-    state.table_detail.serial == serial
-        && state.table_detail.lease == Some(lease)
+    state.table.table_detail.serial == serial
+        && state.table.table_detail.lease == Some(lease)
         && eligible(state) == Some(lease)
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let mut retired = state.table_detail.lease.is_some() && !is_open(state);
+    let mut retired = state.table.table_detail.lease.is_some() && !is_open(state);
     if retired {
-        state.table_detail.dismiss();
+        state.table.table_detail.dismiss();
     }
-    if state.table_detail.look.has_open() && !blocks_grid_keys(state) {
-        state.table_detail.retire_look();
+    if state.table.table_detail.look.has_open() && !blocks_grid_keys(state) {
+        state.table.table_detail.retire_look();
         retired = true;
     }
-    if let Some(key) = state.table_detail.retired_modal.take() {
+    if let Some(key) = state.table.table_detail.retired_modal.take() {
         if tx.focused().is_some_and(|focus| {
             focus == key
                 || focus
@@ -207,7 +207,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             .or_else(|| key.strip_prefix("detail-panel-search-clear-"))
             .and_then(|serial| serial.parse::<u64>().ok())
     }) {
-        if !is_open(state) || serial != state.table_detail.serial {
+        if !is_open(state) || serial != state.table.table_detail.serial {
             tx.blur();
         }
     }
@@ -216,22 +216,22 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     {
         retired |= poll_binary(state, tx);
     }
-    retired | state.table_detail.look.poll_image(tx)
+    retired | state.table.table_detail.look.poll_image(tx)
 }
 
 fn search_target(state: &mut AppState, lease: HeaderLease, serial: u64) -> &mut DetailPanelState {
     if owns(state, lease, serial) {
-        &mut state.table_detail.panel
+        &mut state.table.table_detail.panel
     } else {
-        state.table_detail.detached_input = DetailPanelState::default();
-        &mut state.table_detail.detached_input
+        state.table.table_detail.detached_input = DetailPanelState::default();
+        &mut state.table.table_detail.detached_input
     }
 }
 
 fn search_changed(state: &mut AppState, lease: HeaderLease, serial: u64) {
     if owns(state, lease, serial) {
-        state.table_detail.visibility = state
-            .table_detail
+        state.table.table_detail.visibility = state
+            .table.table_detail
             .visibility
             .checked_add(1)
             .expect("finite committed Detail search edits");
@@ -289,7 +289,7 @@ fn candidate(
     if current_field(state, field) != Some(lease) {
         return None;
     }
-    let live = quick_look::live(&state.grid, lease, field)?;
+    let live = quick_look::live(&state.table.active.grid, lease, field)?;
     let owner = (
         lease,
         field.drawer_epoch,
@@ -298,11 +298,11 @@ fn candidate(
         field.visibility_epoch,
     );
     state
-        .table_detail
+        .table.table_detail
         .candidates
         .borrow_mut()
         .for_field(owner, field.raw, &live, || {
-            quick_look::can_open(&state.grid, field)
+            quick_look::can_open(&state.table.active.grid, field)
         })
 }
 
@@ -312,7 +312,7 @@ fn selected_fields(
     row: u32,
     row_revision: u64,
 ) -> Option<Vec<OwnedField<'_>>> {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let inline_allowed = grid.is_editable()
         && inline::allowed(state)
         && grid.detail_inline_keys_valid(row, row_revision);
@@ -323,10 +323,10 @@ fn selected_fields(
     (0..grid.cols)
         .map(|raw| {
             let owner = FieldOwner {
-                drawer_epoch: state.table_detail.serial,
+                drawer_epoch: state.table.table_detail.serial,
                 row,
                 row_revision,
-                visibility_epoch: state.table_detail.visibility,
+                visibility_epoch: state.table.table_detail.visibility,
                 raw,
                 source: Source::Detail,
             };
@@ -346,20 +346,20 @@ fn selected_fields(
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
-    if let Some(field) = state.table_detail.look_field {
+    if let Some(field) = state.table.table_detail.look_field {
         if let Some(live) = current_field(state, field)
-            .and_then(|lease| quick_look::live(&state.grid, lease, field))
+            .and_then(|lease| quick_look::live(&state.table.active.grid, lease, field))
         {
             let editable = can_edit(state, field, None);
             let save_enabled = editable
                 && state
-                    .table_detail
+                    .table.table_detail
                     .look
                     .current(&live)
-                    .and_then(|look| state.table_detail.look.edit(look.ticket(), &live))
+                    .and_then(|look| state.table.table_detail.look.edit(look.ticket(), &live))
                     .is_some_and(|edit| can_edit(state, field, Some(&edit.text)));
             quick_look::mount(
-                &state.table_detail.look,
+                &state.table.table_detail.look,
                 &live,
                 dark,
                 layer,
@@ -377,15 +377,15 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         }
     }
 
-    let lease = state.table_detail.lease?;
-    let serial = state.table_detail.serial;
+    let lease = state.table.table_detail.lease?;
+    let serial = state.table.table_detail.serial;
     if !owns(state, lease, serial) {
         return None;
     }
-    let owner = state.grid.table_detail_row();
-    let visibility = state.table_detail.visibility;
+    let owner = state.table.active.grid.table_detail_row();
+    let visibility = state.table.table_detail.visibility;
     let fields = owner.and_then(|owner| selected_fields(state, lease, owner.row, owner.revision));
-    let export = state.grid.detail_row_owner().and_then(|(row, _)| {
+    let export = state.table.active.grid.detail_row_owner().and_then(|(row, _)| {
         super::native_export::trigger(
             state,
             dark,
@@ -399,7 +399,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         let row = owner?.row;
         super::native_column_presentation::table_cell_label(
             state,
-            &state.grid,
+            &state.table.active.grid,
             row,
             raw,
             text,
@@ -407,7 +407,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         )
         .map(super::native_column_presentation::PresentedCellLabel::into_text)
     };
-    let mut panel = DetailPanel::<AppState>::new(&state.table_detail.panel)
+    let mut panel = DetailPanel::<AppState>::new(&state.table.table_detail.panel)
         .open(true)
         .header_action(export)
         .owned_read_only(fields.as_deref(), serial)
@@ -418,8 +418,8 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         .on_owned_search(
             move |state, _| search_changed(state, lease, serial),
             move |state, _| {
-                if owns(state, lease, serial) && !state.table_detail.panel.query_text().is_empty() {
-                    state.table_detail.panel.query = rune::TextEdit::new(String::new());
+                if owns(state, lease, serial) && !state.table.table_detail.panel.query_text().is_empty() {
+                    state.table.table_detail.panel.query = rune::TextEdit::new(String::new());
                     search_changed(state, lease, serial);
                 }
             },

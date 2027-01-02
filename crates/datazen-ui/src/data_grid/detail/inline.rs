@@ -39,22 +39,22 @@ impl Slot {
 }
 
 pub(super) fn owns_bulk_input(state: &AppState) -> bool {
-    state.table_detail.inline.active.is_some() && state.grid.selected_row_count() > 1
+    state.table.table_detail.inline.active.is_some() && state.table.active.grid.selected_row_count() > 1
 }
 
 pub(super) fn allowed(state: &AppState) -> bool {
-    !state.table_detail.look.has_open() && state.desktop.read_native_safe_mode() == Ok(false)
+    !state.table.table_detail.look.has_open() && state.desktop.read_native_safe_mode() == Ok(false)
 }
 
 fn active(state: &AppState, token: Token) -> Option<&Editor> {
-    let editor = state.table_detail.inline.active.as_ref()?;
+    let editor = state.table.table_detail.inline.active.as_ref()?;
     let field = token.field;
     if editor.token != token
         || !allowed(state)
         || current_field(state, field) != Some(editor.lease)
-        || state.grid.column_name(field.raw) != Some(editor.name.as_str())
+        || state.table.active.grid.column_name(field.raw) != Some(editor.name.as_str())
         || state
-            .grid
+            .table.active.grid
             .owned_inline_text_source(field.row, field.row_revision, field.raw)
             != Some(editor.original.as_deref())
     {
@@ -65,25 +65,25 @@ fn active(state: &AppState, token: Token) -> Option<&Editor> {
 
 pub(super) fn begin(state: &mut AppState, lease: HeaderLease, field: FieldOwner, tx: &mut Tx) {
     if !allowed(state)
-        || state.table_detail.inline.active.is_some()
+        || state.table.table_detail.inline.active.is_some()
         || current_field(state, field) != Some(lease)
         || !state
-            .grid
+            .table.active.grid
             .detail_inline_keys_valid(field.row, field.row_revision)
     {
         return;
     }
     let Some(original) = state
-        .grid
+        .table.active.grid
         .owned_inline_text_source(field.row, field.row_revision, field.raw)
         .map(|value| value.map(str::to_owned))
     else {
         return;
     };
-    let Some(name) = state.grid.column_name(field.raw).map(str::to_owned) else {
+    let Some(name) = state.table.active.grid.column_name(field.raw).map(str::to_owned) else {
         return;
     };
-    let slot = &mut state.table_detail.inline;
+    let slot = &mut state.table.table_detail.inline;
     let Some(serial) = slot.serial.checked_add(1) else {
         return;
     };
@@ -105,7 +105,7 @@ pub(super) fn begin(state: &mut AppState, lease: HeaderLease, field: FieldOwner,
 
 fn input(state: &mut AppState, token: Token) -> Option<&mut TextEdit> {
     active(state, token)?;
-    Some(&mut state.table_detail.inline.active.as_mut()?.input)
+    Some(&mut state.table.table_detail.inline.active.as_mut()?.input)
 }
 
 fn finish(state: &mut AppState, token: Token) {
@@ -115,11 +115,11 @@ fn finish(state: &mut AppState, token: Token) {
     if !editor.focused_once || !bounded_detail_text(&editor.input.text) {
         return;
     }
-    let Some(mut editor) = state.table_detail.inline.active.take() else {
+    let Some(mut editor) = state.table.table_detail.inline.active.take() else {
         return;
     };
     let field = token.field;
-    state.grid.stage_owned_inline_text(
+    state.table.active.grid.stage_owned_inline_text(
         field.row,
         field.row_revision,
         field.raw,
@@ -133,7 +133,7 @@ fn cancel(state: &mut AppState, token: Token, tx: &mut Tx) -> bool {
     if active(state, token).is_none() {
         return false;
     }
-    state.table_detail.inline.cancel();
+    state.table.table_detail.inline.cancel();
     tx.focus(
         &format!("detail-owned-field-{}-edit", token.field.raw),
         tx.by_keys(),
@@ -143,18 +143,18 @@ fn cancel(state: &mut AppState, token: Token, tx: &mut Tx) -> bool {
 
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let invalid = state
-        .table_detail
+        .table.table_detail
         .inline
         .active
         .as_ref()
         .is_some_and(|editor| active(state, editor.token).is_none());
     if invalid {
-        state.table_detail.inline.cancel();
+        state.table.table_detail.inline.cancel();
     }
     if tx.focused().is_some_and(|key| {
         key.starts_with("detail-panel-inline-")
             && !state
-                .table_detail
+                .table.table_detail
                 .inline
                 .active
                 .as_ref()
@@ -166,7 +166,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn mount(state: &AppState, dark: bool) -> Option<(u32, El)> {
-    let token = state.table_detail.inline.active.as_ref()?.token;
+    let token = state.table.table_detail.inline.active.as_ref()?.token;
     let editor = active(state, token)?;
     let input_element = owned_inline_text_input(&editor.input, token.key(), &editor.name, dark)
         .on_edit_opt(rune::edit_access_opt(move |state: &mut AppState| {
@@ -183,7 +183,7 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<(u32, El)> {
         .on_focus_change(move |state: &mut AppState, focused, _| {
             if focused {
                 if active(state, token).is_some() {
-                    if let Some(editor) = state.table_detail.inline.active.as_mut() {
+                    if let Some(editor) = state.table.table_detail.inline.active.as_mut() {
                         editor.focused_once = true;
                     }
                 }

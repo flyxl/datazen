@@ -90,16 +90,16 @@ fn hosted() -> (AppState, Rc<RefCell<TableServer>>) {
     let mut state = AppState::without_demo_data();
     state.desktop = Box::new(LegacyTablePort(server.clone()));
     state.open_table_tab(TABLE).unwrap();
-    assert_eq!(state.grid.cell(0, 1), "stored");
+    assert_eq!(state.table.active.grid.cell(0, 1), "stored");
     (state, server)
 }
 
 fn stage(state: &mut AppState, value: &str) {
-    state.grid.select(0, 1);
-    state.grid.begin_edit();
-    state.grid.editor = TextEdit::new(value);
+    state.table.active.grid.select(0, 1);
+    state.table.active.grid.begin_edit();
+    state.table.active.grid.editor = TextEdit::new(value);
     state.commit_grid_edit();
-    assert_eq!(state.grid.dirty_cells(), 1);
+    assert_eq!(state.table.active.grid.dirty_cells(), 1);
 }
 
 #[test]
@@ -107,24 +107,24 @@ fn hosted_read_preserves_the_real_error_and_never_borrows_another_grid() {
     let (mut state, server) = hosted();
     server.borrow_mut().read_error = Some(READ_ERROR);
     assert!(!state.show_table(TABLE));
-    assert_eq!(state.table_read_error.as_deref(), Some(READ_ERROR));
-    assert_eq!(state.grid.cell(0, 1), "stored");
-    assert!(!state.grid.is_editable());
+    assert_eq!(state.table.table_read_error.as_deref(), Some(READ_ERROR));
+    assert_eq!(state.table.active.grid.cell(0, 1), "stored");
+    assert!(!state.table.active.grid.is_editable());
 
     server.borrow_mut().read_error = Some(DESKTOP_NOT_IMPLEMENTED);
     state.open_table_tab("another").unwrap();
     assert_eq!(
-        state.table_read_error.as_deref(),
+        state.table.table_read_error.as_deref(),
         Some("The table page could not be loaded.")
     );
-    assert!(state.table_loading.is_none());
-    assert!(!state.grid.has_page());
+    assert!(state.table.table_loading.is_none());
+    assert!(!state.table.active.grid.has_page());
 
     server.borrow_mut().read_error = None;
     state.open_table_tab(TABLE).unwrap();
-    assert!(state.table_read_error.is_none());
-    assert!(state.grid.is_editable());
-    assert_eq!(state.grid.cell(0, 1), "stored");
+    assert!(state.table.table_read_error.is_none());
+    assert!(state.table.active.grid.is_editable());
+    assert_eq!(state.table.active.grid.cell(0, 1), "stored");
     assert_eq!(server.borrow().reads, 4);
 }
 
@@ -135,11 +135,11 @@ fn hosted_missing_write_port_keeps_the_real_draft_without_a_mock_reload() {
     server.borrow_mut().write_error = Some(DESKTOP_NOT_IMPLEMENTED);
     state.commit_staged_edits();
     assert_eq!(
-        state.table_commit_error.as_deref(),
+        state.table.active.table_commit_error.as_deref(),
         Some("The table write could not be started.")
     );
-    assert_eq!(state.grid.dirty_cells(), 1);
-    assert_eq!(state.grid.cell(0, 1), "pending");
+    assert_eq!(state.table.active.grid.dirty_cells(), 1);
+    assert_eq!(state.table.active.grid.cell(0, 1), "pending");
     assert_eq!(server.borrow().value, "stored");
     assert_eq!(server.borrow().reads, 1);
     assert_eq!(
@@ -170,7 +170,7 @@ fn hosted_synchronous_write_error_and_retry_use_the_actual_grid_banner() {
             runtime.settle_all();
             runtime.frame(0.0);
             assert_eq!(
-                runtime.state.table_commit_error.as_deref(),
+                runtime.state.table.active.table_commit_error.as_deref(),
                 Some(WRITE_ERROR)
             );
             assert!(runtime.elements().iter().any(|element| {
@@ -188,9 +188,9 @@ fn hosted_synchronous_write_error_and_retry_use_the_actual_grid_banner() {
             assert_eq!(server.borrow().value, "retry this value");
             assert_eq!(server.borrow().writes.len(), 2);
             assert_eq!(server.borrow().reads, 2);
-            assert!(runtime.state.table_commit_error.is_none());
-            assert_eq!(runtime.state.grid.dirty_cells(), 0);
-            assert_eq!(runtime.state.grid.cell(0, 1), "retry this value");
+            assert!(runtime.state.table.active.table_commit_error.is_none());
+            assert_eq!(runtime.state.table.active.grid.dirty_cells(), 0);
+            assert_eq!(runtime.state.table.active.grid.cell(0, 1), "retry this value");
         })
         .unwrap()
         .join()
@@ -202,15 +202,15 @@ fn explicit_demo_table_uses_memory_for_rollback_and_commit() {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
     state.open_table_tab("customers").unwrap();
-    assert_eq!(state.grid.cell(0, 1), "customer-0");
+    assert_eq!(state.table.active.grid.cell(0, 1), "customer-0");
     stage(&mut state, "demo scratch");
     state.rollback_staged_edits();
-    assert_eq!(state.grid.dirty_cells(), 0);
-    assert_eq!(state.grid.cell(0, 1), "customer-0");
+    assert_eq!(state.table.active.grid.dirty_cells(), 0);
+    assert_eq!(state.table.active.grid.cell(0, 1), "customer-0");
     stage(&mut state, "demo saved");
     state.commit_staged_edits();
-    assert_eq!(state.grid.dirty_cells(), 0);
-    assert_eq!(state.grid.cell(0, 1), "demo saved");
+    assert_eq!(state.table.active.grid.dirty_cells(), 0);
+    assert_eq!(state.table.active.grid.cell(0, 1), "demo saved");
     assert_eq!(
         state
             .workspace

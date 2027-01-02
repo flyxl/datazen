@@ -19,7 +19,7 @@ pub(super) fn table_data_pager(
     live_table: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let (from, to) = delivered_row_range(grid.page(), grid.page_size(), grid.rows);
     let total = match grid.row_count() {
         NativeTableRowCount::Exact(total) => total.to_string(),
@@ -138,7 +138,7 @@ fn table_page_size_control(
     const KEY: &str = "table-page-size";
     let readout = || {
         styled_text(
-            format!("{} {}", state.grid.page_size(), t("pagination.perPage")),
+            format!("{} {}", state.table.active.grid.page_size(), t("pagination.perPage")),
             label_style(),
             muted,
         )
@@ -153,10 +153,10 @@ fn table_page_size_control(
     }
     static LABELS: std::sync::LazyLock<[String; PAGE_SIZE_OPTIONS.len()]> =
         std::sync::LazyLock::new(|| PAGE_SIZE_OPTIONS.map(|size| size.to_string()));
-    let current = state.grid.page_size().to_string();
+    let current = state.table.active.grid.page_size().to_string();
     let toggle = move |s: &mut crate::AppState| {
         if s.table_page_size_control_owner() == Some(lease) && s.table_page_size_editable() {
-            s.table_page_size_picker = (s.table_page_size_picker != Some(lease)).then_some(lease);
+            s.table.table_page_size_picker = (s.table.table_page_size_picker != Some(lease)).then_some(lease);
         }
     };
     let select = rune_kit::Select::new(KEY, LABELS.as_slice())
@@ -164,18 +164,18 @@ fn table_page_size_control(
         .appearance(rune_kit::SelectAppearance::Field)
         .label(t("pagination.perPage"))
         .current(Some(&current))
-        .open(state.table_page_size_picker == Some(lease))
+        .open(state.table.table_page_size_picker == Some(lease))
         .on_toggle(toggle)
         .on_close(move |s: &mut crate::AppState| {
-            if s.table_page_size_picker == Some(lease) {
-                s.table_page_size_picker = None;
+            if s.table.table_page_size_picker == Some(lease) {
+                s.table.table_page_size_picker = None;
             }
         })
         .on_choose(move |s: &mut crate::AppState, value, _| {
-            if s.table_page_size_picker == Some(lease)
+            if s.table.table_page_size_picker == Some(lease)
                 && s.table_page_size_control_owner() == Some(lease)
             {
-                s.table_page_size_picker = None;
+                s.table.table_page_size_picker = None;
                 if let Ok(size) = value.parse() {
                     s.choose_table_page_size(tab, session, read, size);
                 }
@@ -188,7 +188,7 @@ fn table_page_size_control(
         if event.key != rune::Key::Enter
             || event.mods != rune::Mods::default()
             || tx.focused() != Some(trigger_key.as_str())
-            || s.table_page_size_picker.is_some()
+            || s.table.table_page_size_picker.is_some()
         {
             return false;
         }
@@ -239,11 +239,11 @@ pub(super) fn footer(
     live_table: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let mut footer = layout::full_row("grid-footer").h(28.0).gap(8.0).center_y();
-    let loading = if state.commit_loading.is_some() {
+    let loading = if state.table.commit_loading.is_some() {
         Some(("commit-loading", "Saving…"))
-    } else if state.table_loading.is_some() {
+    } else if state.table.table_loading.is_some() {
         Some(("table-loading", t("common.loading")))
     } else {
         None
@@ -308,7 +308,7 @@ pub(super) fn footer(
 fn with_edit_actions(parent: El, state: &AppState, live_table: bool, ink: rune::Color) -> El {
     if live_table
         || state.selected_bound_table().is_some()
-        || state.grid.read_only_reason().is_some()
+        || state.table.active.grid.read_only_reason().is_some()
     {
         return parent;
     }

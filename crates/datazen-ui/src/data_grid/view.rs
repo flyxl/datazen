@@ -54,7 +54,7 @@ impl GridSlot {
 
 pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
     match slot {
-        GridSlot::Table => &state.grid,
+        GridSlot::Table => &state.table.active.grid,
         GridSlot::Result => state
             .results
             .grid
@@ -276,10 +276,10 @@ fn grid_header_height(grid: &DataGrid, slot: GridSlot) -> f32 {
 }
 
 pub(super) fn empty_table_close_focus_key(state: &crate::AppState) -> Option<String> {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     if !fits_empty_page_label(grid.row_count(), grid.rows, grid.page())
-        || state.filter.is_some()
-        || !state.structured_filter.is_empty()
+        || state.table.active.filter.is_some()
+        || !state.table.active.structured_filter.is_empty()
         || grid.is_projected()
     {
         return None;
@@ -303,7 +303,7 @@ pub fn panel(
     field_filter_trigger: Option<El>,
     layer: &mut Vec<El>,
 ) -> El {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let catalog_view = state.selected_bound_view();
     let panel = layout::pane("data-grid").gap(if catalog_view {
         0.0
@@ -326,7 +326,7 @@ pub fn panel(
     let (selection_toolbar_controls, selection_fk_details, field_filter_trigger) = if live_file
         && !catalog_view
         && (state.selected_bound_table().is_none()
-            || !state.fk_breadcrumbs.is_empty()
+            || !state.table.fk_breadcrumbs.is_empty()
             || state.outbound_fk_of_focus().is_some())
     {
         let (controls, details) =
@@ -432,7 +432,7 @@ pub fn panel(
     let (toolbar_controls, fk_details) = if live_file && !catalog_view {
         (None, selection_fk_details)
     } else if state.selected_bound_table().is_none()
-        || !state.fk_breadcrumbs.is_empty()
+        || !state.table.fk_breadcrumbs.is_empty()
         || state.outbound_fk_of_focus().is_some()
     {
         fk_parts(state, ink, muted, well, live_file, fk_field_filter)

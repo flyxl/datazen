@@ -23,12 +23,12 @@ use std::rc::Rc;
 const ER_CAMERA: GraphViewportPolicy = GraphViewportPolicy::EntityRelationship;
 
 fn apply_er_viewport(state: &mut AppState, viewport: GraphViewport) {
-    state.er_pan = (viewport.pan_x, viewport.pan_y);
-    state.er_zoom = viewport.zoom;
+    state.schema.er_pan = (viewport.pan_x, viewport.pan_y);
+    state.schema.er_zoom = viewport.zoom;
 }
 
 fn zoom(state: &mut AppState, factor: f32) {
-    let [w, h] = state.er_graph_interaction.size();
+    let [w, h] = state.schema.er_graph_interaction.size();
     apply_er_viewport(
         state,
         viewport(state).zoom_for(ER_CAMERA, factor, w / 2.0, h / 2.0),
@@ -39,7 +39,7 @@ fn er_ready_empty(state: &AppState, database: &str, schema: &str) -> bool {
     state.desktop_connection.is_some()
         && state.connect_loading.is_none()
         && state
-            .er_schema
+            .schema.er_schema
             .as_ref()
             .is_some_and(|(db, name)| db == database && name == schema)
         && state
@@ -81,7 +81,7 @@ pub fn er_view(
                 row()
                     .key("er-empty-close-holder")
                     .pin(None, Some(12.0), Some(12.0), None)
-                    .child(er_close_button(theme, state.er_graph_epoch))
+                    .child(er_close_button(theme, state.schema.er_graph_epoch))
             }));
     }
     let mut timing = FrameTiming::begin();
@@ -95,7 +95,7 @@ pub fn er_view(
     } = er_graph(state, database, schema, &mut timing);
     let nodes = graph.nodes.len();
     let edges = graph.edges.len();
-    let query = state.er_search.text.trim().to_lowercase();
+    let query = state.schema.er_search.text.trim().to_lowercase();
     let search_tones = if query.is_empty() {
         state
             .database_er_focus()
@@ -133,14 +133,14 @@ pub fn er_view(
     let primary_node_click = state.database_row_er_foreground() && !decorations.is_empty();
     let actions = Rc::new(
         move |s: &mut AppState, event: crate::graph_canvas::GraphEvent, tx: &mut Tx| {
-            if s.visible_er_schema().is_none() || event.owner != s.er_graph_epoch {
+            if s.visible_er_schema().is_none() || event.owner != s.schema.er_graph_epoch {
                 tx.live_only();
                 return;
             }
             if let GraphAction::MeasureCanvas { rect } = &event.action {
-                let changed = s.er_graph_interaction.size() != [rect[2], rect[3]];
-                s.er_graph_interaction
-                    .reduce_for(ER_CAMERA, s.er_graph_epoch, event);
+                let changed = s.schema.er_graph_interaction.size() != [rect[2], rect[3]];
+                s.schema.er_graph_interaction
+                    .reduce_for(ER_CAMERA, s.schema.er_graph_epoch, event);
                 if !changed {
                     tx.live_only();
                 }
@@ -150,21 +150,21 @@ pub fn er_view(
                 &event.action,
                 GraphAction::Measure { .. } | GraphAction::MeasureAnchor { .. }
             ) {
-                s.er_auto_fit_pending = false;
+                s.schema.er_auto_fit_pending = false;
             }
             let Some(action) =
-                s.er_graph_interaction
-                    .reduce_for(ER_CAMERA, s.er_graph_epoch, event)
+                s.schema.er_graph_interaction
+                    .reduce_for(ER_CAMERA, s.schema.er_graph_epoch, event)
             else {
                 return;
             };
             match action {
                 GraphAction::Move { node, position } if table_names.contains(&node) => {
-                    s.er_positions
+                    s.schema.er_positions
                         .insert(node, (position.x.max(0.0), position.y.max(0.0)));
                 }
                 GraphAction::Select { node } if table_names.contains(&node) => {
-                    s.er_selected = Some(node)
+                    s.schema.er_selected = Some(node)
                 }
                 GraphAction::OpenNode { node } if primary_node_click => {
                     if let Some(target) = primary_targets.get(&node) {
@@ -178,7 +178,7 @@ pub fn er_view(
                         .map_or(0, |data| data.columns.len());
                     if count > 0 {
                         let collapsed = er_columns_collapsed(s, &node, count);
-                        s.er_collapsed_overrides.insert(node, !collapsed);
+                        s.schema.er_collapsed_overrides.insert(node, !collapsed);
                     }
                 }
                 GraphAction::Viewport { viewport } => apply_er_viewport(s, viewport),
@@ -196,7 +196,7 @@ pub fn er_view(
         edge_routes: Some(routes.clone()),
         metrics: ER_METRICS,
         viewport_policy: ER_CAMERA,
-        viewport_size: Some(state.er_graph_interaction.size()),
+        viewport_size: Some(state.schema.er_graph_interaction.size()),
         dots: Some(theme.text_secondary.alpha(if dark { 0.25 } else { 0.36 })),
         minimap: Some(GraphMinimapStyle {
             label: "Mini Map".into(),
@@ -290,18 +290,18 @@ pub fn er_view(
     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
     timing.checkpoint(Phase::CanvasEl);
     let fit_nodes = Rc::new(graph.nodes);
-    let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
+    let fit_on_open = if state.schema.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
         let initial_nodes = fit_nodes.clone();
         let initial_routes = routes.clone();
-        let owner = state.er_graph_epoch;
+        let owner = state.schema.er_graph_epoch;
         Some(
             row()
                 .key(format!("er-initial-fit-{owner}"))
                 .a11y_hidden()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .on_drawn_layout_tx(move |s: &mut AppState, rect, tx| {
-                    if s.er_graph_epoch == owner
-                        && s.er_auto_fit_pending
+                    if s.schema.er_graph_epoch == owner
+                        && s.schema.er_auto_fit_pending
                         && s.visible_er_schema().is_some()
                         && rect[2] > 0.0
                         && rect[3] > 0.0
@@ -316,7 +316,7 @@ pub fn er_view(
                                 &initial_routes,
                             ),
                         );
-                        s.er_auto_fit_pending = false;
+                        s.schema.er_auto_fit_pending = false;
                         tx.instant();
                     } else {
                         tx.live_only();
@@ -326,8 +326,8 @@ pub fn er_view(
     } else {
         None
     };
-    let fit_owner = state.er_graph_epoch;
-    let [canvas_width, canvas_height] = state.er_graph_interaction.size();
+    let fit_owner = state.schema.er_graph_epoch;
+    let [canvas_width, canvas_height] = state.schema.er_graph_interaction.size();
     let narrow = canvas_width > 0.0 && canvas_width <= 700.0;
     let export_status = export_status.map(|status| {
         if narrow {
@@ -359,11 +359,11 @@ pub fn er_view(
                 .gap(6.0)
                 .center_y()
                 .child(
-                    TextField::standard("er-diagram-search", &state.er_search)
+                    TextField::standard("er-diagram-search", &state.schema.er_search)
                         .label(t("erDiagram.searchTables"))
                         .placeholder(t("common.search"))
                         .width(160.0)
-                        .on_edit(|state: &mut AppState| &mut state.er_search)
+                        .on_edit(|state: &mut AppState| &mut state.schema.er_search)
                         .build(dark),
                 ),
         )
@@ -396,7 +396,7 @@ pub fn er_view(
                 .child(relation_label)
                 .children(
                     (!state.database_row_er_foreground())
-                        .then(|| er_close_button(theme, state.er_graph_epoch)),
+                        .then(|| er_close_button(theme, state.schema.er_graph_epoch)),
                 ),
         )
         .child(
@@ -429,8 +429,8 @@ pub fn er_view(
                         if super::metadata::pending(s) {
                             return;
                         }
-                        s.er_positions.clear();
-                        s.er_graph_epoch = s.er_graph_epoch.wrapping_add(1);
+                        s.schema.er_positions.clear();
+                        s.schema.er_graph_epoch = s.schema.er_graph_epoch.wrapping_add(1);
                     },
                 ))
                 .child(er_button(
@@ -439,10 +439,10 @@ pub fn er_view(
                     t("erDiagram.fitView"),
                     theme,
                     move |s| {
-                        if s.er_graph_epoch == fit_owner {
+                        if s.schema.er_graph_epoch == fit_owner {
                             let viewport = GraphViewport::fit_graph(
                                 ER_CAMERA,
-                                s.er_graph_interaction.size(),
+                                s.schema.er_graph_interaction.size(),
                                 &fit_nodes,
                                 ER_METRICS,
                                 &routes,
@@ -477,7 +477,7 @@ pub fn er_view(
                 })),
         );
     timing.checkpoint(Phase::ShellEl);
-    timing.finish(state.er_graph_epoch, table_count, nodes, edges, ready);
+    timing.finish(state.schema.er_graph_epoch, table_count, nodes, edges, ready);
     page
 }
 

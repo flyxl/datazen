@@ -40,11 +40,11 @@ fn columns(schema: &datazen_ui_api::TableStructure) -> Vec<crate::relation_metad
 pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
     let tab = state.tabs.selected_table()?;
     if state.active != Section::Workspace
-        || state.table_view != TableView::Indexes
+        || state.table.table_view != TableView::Indexes
         || tab.title != title
         || state.connect_loading.is_some()
-        || state.grid.dirty_cells() != 0
-        || state.grid.editing
+        || state.table.active.grid.dirty_cells() != 0
+        || state.table.active.grid.editing
     {
         return None;
     }
@@ -72,7 +72,7 @@ pub(super) fn control(
 ) -> rune::El {
     owner_control(owner, key, label, ink, move |state, expected| {
         if let Some(schema) = state
-            .structures
+            .schema.structures
             .get(&expected.target.table)
             .and_then(|entry| entry.data.as_ref())
         {
@@ -81,7 +81,7 @@ pub(super) fn control(
                 ..Default::default()
             };
             vm.reduce(&action, &expected.target.table);
-            state.native_index_dialog = IndexDialog {
+            state.schema.native_index_dialog = IndexDialog {
                 owner: Some(expected.clone()),
                 vm,
                 ..Default::default()
@@ -109,7 +109,7 @@ fn owner_control(
 ) -> rune::El {
     let expected = owner.clone();
     let press = move |state: &mut AppState, _: &mut rune::Tx| {
-        if owner_is_current(state, &expected) && state.native_index_dialog.pending.is_none() {
+        if owner_is_current(state, &expected) && state.schema.native_index_dialog.pending.is_none() {
             action(state, &expected);
         }
     };
@@ -134,7 +134,7 @@ fn owner_is_current(state: &AppState, expected: &Owner) -> bool {
 }
 
 pub(super) fn failure<'a>(state: &'a AppState, table: &str) -> Option<&'a str> {
-    let dialog = &state.native_index_dialog;
+    let dialog = &state.schema.native_index_dialog;
     let owner = dialog.owner.as_ref()?;
     (owner.target.table == table && owner_is_current(state, owner) && !dialog.vm.error.is_empty())
         .then_some(dialog.vm.error.as_str())
@@ -142,23 +142,23 @@ pub(super) fn failure<'a>(state: &'a AppState, table: &str) -> Option<&'a str> {
 
 pub(super) fn retry(state: &mut AppState, table: &str) {
     if failure(state, table).is_some() {
-        state.native_index_dialog.vm.error.clear();
-        state.native_index_dialog.reloading = true;
+        state.schema.native_index_dialog.vm.error.clear();
+        state.schema.native_index_dialog.reloading = true;
     }
     state.begin_structure_read(table);
 }
 
 fn reduce(state: &mut AppState, expected: &Owner, instance: &Rc<()>, action: IndexesAction) {
     if !owner_is_current(state, expected)
-        || state.native_index_dialog.owner.as_ref() != Some(expected)
-        || !Rc::ptr_eq(&state.native_index_dialog.instance, instance)
-        || state.native_index_dialog.pending.is_some()
-        || state.native_index_dialog.reloading
-        || !state.native_index_dialog.vm.error.is_empty()
+        || state.schema.native_index_dialog.owner.as_ref() != Some(expected)
+        || !Rc::ptr_eq(&state.schema.native_index_dialog.instance, instance)
+        || state.schema.native_index_dialog.pending.is_some()
+        || state.schema.native_index_dialog.reloading
+        || !state.schema.native_index_dialog.vm.error.is_empty()
     {
         return;
     }
-    let vm = &mut state.native_index_dialog.vm;
+    let vm = &mut state.schema.native_index_dialog.vm;
     let (change, reviewed) = match action {
         IndexesAction::CreateIndex => {
             let Some(proof) = vm.current_review(&expected.target.table)
@@ -174,7 +174,7 @@ fn reduce(state: &mut AppState, expected: &Owner, instance: &Rc<()>, action: Ind
             (NativeIndexChange::Drop { name }, None)
         }
         IndexesAction::CloseCreate | IndexesAction::CancelDelete => {
-            state.native_index_dialog = Default::default();
+            state.schema.native_index_dialog = Default::default();
             return;
         }
         action => {
@@ -189,14 +189,14 @@ fn reduce(state: &mut AppState, expected: &Owner, instance: &Rc<()>, action: Ind
         Ok(reply) => {
             vm.error.clear();
             vm.submitting = true;
-            state.native_index_dialog.pending = Some(reply);
+            state.schema.native_index_dialog.pending = Some(reply);
         }
         Err(error) => vm.error = error,
     }
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
-    let dialog = &state.native_index_dialog;
+    let dialog = &state.schema.native_index_dialog;
     if dialog.reloading || !dialog.vm.error.is_empty() {
         return;
     }
@@ -224,12 +224,12 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
         let edit: super::indexes_view::IndexesNameEditFn<AppState> =
             Rc::new(move |state: &mut AppState, table| {
                 if owner_is_current(state, &owner)
-                    && Rc::ptr_eq(&state.native_index_dialog.instance, &instance)
-                    && state.native_index_dialog.pending.is_none()
+                    && Rc::ptr_eq(&state.schema.native_index_dialog.instance, &instance)
+                    && state.schema.native_index_dialog.pending.is_none()
                 {
-                    state.native_index_dialog.vm.edit_name(table)
+                    state.schema.native_index_dialog.vm.edit_name(table)
                 } else {
-                    &mut state.native_index_dialog.retired_name_edit
+                    &mut state.schema.native_index_dialog.retired_name_edit
                 }
             });
         dialogs::build_create(&identity, &dialog.vm, &host, Some(edit), dark, layer);
@@ -239,7 +239,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
 }
 
 fn poll_review(state: &mut AppState, expected: &Owner, tx: &mut rune::Tx) -> bool {
-    let dialog = &mut state.native_index_dialog;
+    let dialog = &mut state.schema.native_index_dialog;
     if !dialog.vm.show_create || !dialog.vm.error.is_empty() {
         return false;
     }
@@ -306,23 +306,23 @@ fn poll_review(state: &mut AppState, expected: &Owner, tx: &mut rune::Tx) -> boo
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
-    let Some(expected) = state.native_index_dialog.owner.clone() else {
+    let Some(expected) = state.schema.native_index_dialog.owner.clone() else {
         return false;
     };
     let current = owner_is_current(state, &expected);
-    if state.native_index_dialog.pending.is_none() {
+    if state.schema.native_index_dialog.pending.is_none() {
         if !current {
-            state.native_index_dialog = Default::default();
+            state.schema.native_index_dialog = Default::default();
             return true;
         }
-        if state.native_index_dialog.reloading {
+        if state.schema.native_index_dialog.reloading {
             if let Some(schema) = state
-                .structures
+                .schema.structures
                 .get(&expected.target.table)
                 .filter(|entry| !entry.loading)
                 .and_then(|entry| entry.data.as_ref())
             {
-                let dialog = &mut state.native_index_dialog;
+                let dialog = &mut state.schema.native_index_dialog;
                 dialog.reloading = false;
                 dialog.vm.columns = columns(schema);
                 if dialog.vm.show_create {
@@ -344,7 +344,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
         return poll_review(state, &expected, tx);
     }
     let Some(result) = crate::worker_reply::take(
-        &mut state.native_index_dialog.pending,
+        &mut state.schema.native_index_dialog.pending,
         tx,
         std::time::Duration::from_millis(25),
         "The index worker did not return a result.",
@@ -353,20 +353,20 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
     };
     match result {
         Ok(()) => {
-            state.native_index_dialog = Default::default();
+            state.schema.native_index_dialog = Default::default();
             if current {
                 state.begin_structure_read(&expected.target.table);
             } else if state.navigator_value_search_session_generation
                 == Some(expected.target.session)
             {
-                state.structures.remove(&expected.target.table);
+                state.schema.structures.remove(&expected.target.table);
             }
         }
         Err(error) if current => {
-            state.native_index_dialog.vm.submitting = false;
-            state.native_index_dialog.vm.error = error;
+            state.schema.native_index_dialog.vm.submitting = false;
+            state.schema.native_index_dialog.vm.error = error;
         }
-        Err(_) => state.native_index_dialog = Default::default(),
+        Err(_) => state.schema.native_index_dialog = Default::default(),
     }
     true
 }

@@ -13,13 +13,13 @@ use rune::{
 
 pub(super) fn owns_table(state: &AppState, title: &str, panel: TableView) -> bool {
     state.active == Section::Workspace
-        && state.table_view == panel
+        && state.table.table_view == panel
         && state.selected_bound_table().is_none()
         && state.desktop_connection.is_some()
         && state.navigator_value_search_session_generation.is_some()
         && state.connect_loading.is_none()
-        && state.grid.has_page()
-        && state.grid.table_label() == title
+        && state.table.active.grid.has_page()
+        && state.table.active.grid.table_label() == title
         && state
             .tabs
             .selected_table()
@@ -147,7 +147,7 @@ mod tests {
         state.workspace.connect("local").unwrap();
         state.active = Section::Workspace;
         state.open_table_tab("customers").unwrap();
-        assert!(state.grid.has_page());
+        assert!(state.table.active.grid.has_page());
         state.desktop_connection = Some("local".into());
         let schema = SchemaNode {
             name: "public".into(),
@@ -165,7 +165,7 @@ mod tests {
             TableView::Indexes,
             TableView::ForeignKeys,
         ] {
-            state.table_view = panel;
+            state.table.table_view = panel;
             let owns = |state: &AppState| owns_table(state, "customers", panel);
             state.desktop_catalog = Some(catalog.clone());
             state.navigator_value_search_session_generation = Some(7);

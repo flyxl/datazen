@@ -8,9 +8,9 @@ pub(super) fn status_banner(
     compact: bool,
     dark: bool,
 ) -> Option<El> {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let mut lines: Vec<(String, String)> = Vec::new();
-    if state.table_loading.is_some() {
+    if state.table.table_loading.is_some() {
         lines.push(("table-loading-banner".into(), "Loading table page…".into()));
     }
     if let Some(error) = crate::data_grid::binary_load::current_error(state) {
@@ -19,7 +19,7 @@ pub(super) fn status_banner(
     if let Some(error) = state.active_cell_preview_error() {
         lines.push(("pending-preview-error".into(), error.to_owned()));
     }
-    if state.commit_loading.is_some() {
+    if state.table.commit_loading.is_some() {
         lines.push((
             "commit-loading-banner".into(),
             "Saving staged changes…".into(),
@@ -34,13 +34,13 @@ pub(super) fn status_banner(
             t("query.gridReadOnly.tooltip").replace("{reason}", reason),
         ));
     }
-    if let Some(filter) = &state.filter {
+    if let Some(filter) = &state.table.active.filter {
         lines.push((
             "grid-filter-active".into(),
             format!("Filter: {} contains \"{}\"", filter.column, filter.contains),
         ));
     }
-    if let Some(error) = &state.fk_error {
+    if let Some(error) = &state.table.fk_error {
         lines.push(("fk-error".into(), error.clone()));
     }
     let view = state.selected_bound_view() && grid.has_page();
@@ -70,8 +70,8 @@ pub(super) fn pending_changes_bar(
     muted: rune::Color,
     well: rune::Color,
 ) -> Option<El> {
-    let dirty = state.grid.dirty_cells();
-    if dirty == 0 || state.grid.read_only_reason().is_some() {
+    let dirty = state.table.active.grid.dirty_cells();
+    if dirty == 0 || state.table.active.grid.read_only_reason().is_some() {
         return None;
     }
     let mut bar = layout::full_row("pending-changes-bar")
@@ -89,7 +89,7 @@ pub(super) fn pending_changes_bar(
             label_style(),
             muted,
         ));
-    if state.desktop.supports_native_cell_preview() && state.commit_loading.is_none() {
+    if state.desktop.supports_native_cell_preview() && state.table.commit_loading.is_none() {
         let label = t("tableData.preview");
         let preview = compact_button("pending-preview")
             .role("button")
@@ -159,7 +159,7 @@ pub(super) fn fk_parts(
         }
         bar = bar.child(jump.child(caption));
     }
-    let inbound_open = state.inbound_refs.is_some();
+    let inbound_open = state.table.inbound_refs.is_some();
     let reference_label = if inbound_open {
         t("hub.closeInbound")
     } else {
@@ -191,14 +191,14 @@ pub(super) fn fk_parts(
         });
     }
     bar = bar.children(field_filter);
-    let loading = state.inbound_loading.is_some();
+    let loading = state.table.inbound_loading.is_some();
     let loading_notice =
         || styled_text("scanning the references…", label_style(), muted).key("fk-inbound-loading");
     if loading && !compact {
         bar = bar.child(loading_notice());
     }
     let details_open =
-        !state.fk_breadcrumbs.is_empty() || state.inbound_refs.is_some() || (compact && loading);
+        !state.table.fk_breadcrumbs.is_empty() || state.table.inbound_refs.is_some() || (compact && loading);
     let mut column = layout::stack("fk-bar", 4.0);
     let toolbar = if compact {
         Some(bar)
@@ -209,12 +209,12 @@ pub(super) fn fk_parts(
     if compact && loading {
         column = column.child(loading_notice());
     }
-    if !state.fk_breadcrumbs.is_empty() {
+    if !state.table.fk_breadcrumbs.is_empty() {
         let mut crumbs = layout::full_row("fk-breadcrumbs")
             .h(24.0)
             .gap(4.0)
             .center_y();
-        for (i, crumb) in state.fk_breadcrumbs.iter().enumerate() {
+        for (i, crumb) in state.table.fk_breadcrumbs.iter().enumerate() {
             crumbs = crumbs.child(
                 row()
                     .key(format!("fk-crumb-{i}"))
@@ -234,12 +234,12 @@ pub(super) fn fk_parts(
             );
         }
         crumbs = crumbs.child(
-            styled_text(state.grid.table_label().to_owned(), label_style(), muted)
+            styled_text(state.table.active.grid.table_label().to_owned(), label_style(), muted)
                 .key("fk-crumb-current"),
         );
         column = column.child(crumbs);
     }
-    if let Some(refs) = &state.inbound_refs {
+    if let Some(refs) = &state.table.inbound_refs {
         let mut list = layout::stack("fk-inbound-list", 4.0);
         if refs.is_empty() {
             list = list.child(

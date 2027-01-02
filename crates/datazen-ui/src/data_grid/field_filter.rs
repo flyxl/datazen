@@ -26,18 +26,18 @@ impl Lease {
     fn current(state: &AppState) -> Option<Self> {
         let owner = Owner::active_read_grid(state)?;
         if state.connect_loading.is_some()
-            || state.table_loading.is_some()
-            || state.commit_loading.is_some()
-            || state.grid.is_editing()
+            || state.table.table_loading.is_some()
+            || state.table.commit_loading.is_some()
+            || state.table.active.grid.is_editing()
             || state.active_cell_preview().is_some()
-            || state.grid.cols == 0
+            || state.table.active.grid.cols == 0
         {
             return None;
         }
         Some(Self {
             tab: owner.tab,
             session: owner.session,
-            read: state.read_generation,
+            read: state.table.read_generation,
         })
     }
 }
@@ -90,7 +90,7 @@ impl TableFieldFilter {
 
 fn choice<'a>(state: &'a AppState, owner: &Owner<'_>) -> Option<&'a Choice> {
     state
-        .table_field_filter
+        .table.table_field_filter
         .tabs
         .get(&owner.tab)
         .filter(|choice| {
@@ -104,7 +104,7 @@ pub(crate) fn restore_after_read(state: &mut AppState) {
     let names = Owner::read_grid(state)
         .and_then(|owner| choice(state, &owner))
         .map(|choice| choice.visible.clone());
-    state.grid.set_displayed_columns(names.as_deref());
+    state.table.active.grid.set_displayed_columns(names.as_deref());
 }
 
 fn change(state: &mut AppState, lease: Lease, names: Option<Vec<String>>) {
@@ -126,11 +126,11 @@ pub(super) fn set_visible_columns(state: &mut AppState, names: Option<Vec<String
             table: owner.table.to_owned(),
             visible,
         };
-        state.table_field_filter.tabs.insert(tab, choice);
+        state.table.table_field_filter.tabs.insert(tab, choice);
     } else {
-        state.table_field_filter.tabs.remove(&tab);
+        state.table.table_field_filter.tabs.remove(&tab);
     }
-    state.table_freeze.dismiss();
+    state.table.table_freeze.dismiss();
     restore_after_read(state);
 }
 
@@ -140,7 +140,7 @@ pub(super) fn visible_columns(state: &AppState) -> Option<Vec<String>> {
 }
 
 fn current_popup(state: &AppState) -> Option<Popup> {
-    let popup = state.table_field_filter.popup?;
+    let popup = state.table.table_field_filter.popup?;
     (Lease::current(state) == Some(popup.lease)).then_some(popup)
 }
 
@@ -149,8 +149,8 @@ pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
 }
 
 pub(crate) fn retire_stale_popup(state: &mut AppState) -> bool {
-    if state.table_field_filter.popup.is_some() && current_popup(state).is_none() {
-        state.table_field_filter.dismiss();
+    if state.table.table_field_filter.popup.is_some() && current_popup(state).is_none() {
+        state.table.table_field_filter.dismiss();
         return true;
     }
     false
@@ -161,10 +161,10 @@ fn toggle(state: &mut AppState, lease: Lease, tx: &mut Tx) {
         return;
     }
     if current_popup(state).is_some() {
-        state.table_field_filter.dismiss();
+        state.table.table_field_filter.dismiss();
     } else {
-        state.table_freeze.dismiss();
-        let filter = &mut state.table_field_filter;
+        state.table.table_freeze.dismiss();
+        let filter = &mut state.table.table_field_filter;
         filter.nonce = filter.nonce.wrapping_add(1);
         filter.popup = Some(Popup {
             lease,
@@ -181,10 +181,10 @@ fn on_action(state: &mut AppState, nonce: u64, action: Action) {
     };
     match action {
         Action::ToggleColumn { name, .. } => {
-            let Some(raw) = state.grid.column_index(&name) else {
+            let Some(raw) = state.table.active.grid.column_index(&name) else {
                 return;
             };
-            let grid = &state.grid;
+            let grid = &state.table.active.grid;
             let displayed = (0..grid.displayed_count())
                 .filter_map(|at| grid.displayed_raw(at))
                 .collect();
@@ -198,15 +198,15 @@ fn on_action(state: &mut AppState, nonce: u64, action: Action) {
         Action::SelectAll | Action::Reset => change(state, popup.lease, None),
         Action::ClearAll => change(state, popup.lease, Some(Vec::new())),
         Action::SetSearch(label) => {
-            state.table_field_filter.search = TextEdit::new(label);
+            state.table.table_field_filter.search = TextEdit::new(label);
         }
-        Action::Close => state.table_field_filter.dismiss(),
+        Action::Close => state.table.table_field_filter.dismiss(),
         Action::ToggleOpen => {}
     }
 }
 
 fn vm(state: &AppState) -> ui::TableColumnFilterVm {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let columns = (0..grid.cols)
         .filter_map(|raw| {
             let name = grid.column_name(raw)?;
@@ -231,7 +231,7 @@ fn vm(state: &AppState) -> ui::TableColumnFilterVm {
         visible_columns,
         disabled: Lease::current(state).is_none(),
         open: current_popup(state).is_some(),
-        search_query: state.table_field_filter.search.clone(),
+        search_query: state.table.table_field_filter.search.clone(),
         loading: false,
     }
 }
@@ -249,14 +249,14 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         let callback: ui::TableColumnFilterActionFn<AppState> =
             Rc::new(move |state, action| on_action(state, nonce, action));
         let edit: ui::SearchEditFn<AppState> =
-            Rc::new(|state| &mut state.table_field_filter.search);
+            Rc::new(|state| &mut state.table.table_field_filter.search);
         layer.push(
             ui::popover(&vm, &Some(callback), Some(edit), dark)
                 .anchored_fit(ui::TOGGLE_KEY, Side::Bottom, Align::End, 4.0)
                 .focus_return(ui::TOGGLE_KEY)
                 .modal_tx(true, move |state: &mut AppState, tx| {
                     if current_popup(state).is_some_and(|popup| popup.nonce == nonce) {
-                        state.table_field_filter.dismiss();
+                        state.table.table_field_filter.dismiss();
                         tx.return_focus(ui::TOGGLE_KEY, tx.by_keys());
                     }
                 }),

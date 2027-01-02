@@ -46,22 +46,22 @@ impl BoundRead {
 
 impl AppState {
     pub(crate) fn bound_preview_plan(&self) -> Option<(&NativeStructureTarget, &BoundReadPlan)> {
-        let (generation, target, read) = self.bound_table.as_ref()?;
+        let (generation, target, read) = self.table.active.bound_table.as_ref()?;
         let plan = read.plan.as_ref()?;
         (read.completed
-            && *generation == self.read_generation
+            && *generation == self.table.read_generation
             && self.bound_structure_is_current(target)
-            && self.table_loading.is_none()
-            && self.table_read_error.is_none()
-            && self.grid.has_page()
-            && self.grid.table_label() == target.table
-            && self.grid.page() == plan.page
-            && self.table_page == plan.page
-            && self.grid.page_size() == plan.page_size
+            && self.table.table_loading.is_none()
+            && self.table.table_read_error.is_none()
+            && self.table.active.grid.has_page()
+            && self.table.active.grid.table_label() == target.table
+            && self.table.active.grid.page() == plan.page
+            && self.table.active.table_page == plan.page
+            && self.table.active.grid.page_size() == plan.page_size
             && self.effective_table_page_size(&target.table) == plan.page_size
             && self.manual_sort_for_table(&target.table) == plan.sort.as_ref()
-            && self.filter == plan.filter
-            && self.structured_filter.len() == plan.structured.len()
+            && self.table.active.filter == plan.filter
+            && self.table.active.structured_filter.len() == plan.structured.len()
             && self.effective_structured_rows().zip(&plan.structured).all(
                 |((draft, connector), applied)| {
                     draft.column == applied.column

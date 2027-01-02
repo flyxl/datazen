@@ -147,9 +147,9 @@ pub(super) fn current_receipt<'a>(
     slot: GridSlot,
 ) -> Option<&'a QualifiedReceipt> {
     if slot != GridSlot::Table
-        || !std::ptr::eq(grid, &state.grid)
-        || state.table_loading.is_some()
-        || state.commit_loading.is_some()
+        || !std::ptr::eq(grid, &state.table.active.grid)
+        || state.table.table_loading.is_some()
+        || state.table.commit_loading.is_some()
         || state.connect_loading.is_some()
         || state.database_row_er_foreground()
         || !grid.temporal_paint_has_typed_page()
@@ -165,8 +165,8 @@ pub(super) fn current_receipt<'a>(
     if proof.preference_epoch != enabled_epoch
         || proof.tab != owner.tab
         || state.table_page_size_control_owner()
-            != Some((owner.tab, owner.session, state.read_generation))
-        || proof.read_generation != state.read_generation
+            != Some((owner.tab, owner.session, state.table.read_generation))
+        || proof.read_generation != state.table.read_generation
         || proof.raw_table != owner.table
         || proof.attachment.generation != owner.session
         || proof.attachment.connection != owner.connection

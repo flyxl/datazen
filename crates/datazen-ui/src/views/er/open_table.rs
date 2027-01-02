@@ -47,11 +47,11 @@ impl State {
 fn target_scope_current(s: &AppState, database: &str, schema: &str) -> bool {
     s.active == Section::Workspace
         && s.connect_loading.is_none()
-        && !s.grid.editing
-        && s.grid.dirty_cells() == 0
-        && s.commit_loading.is_none()
+        && !s.table.active.grid.editing
+        && s.table.active.grid.dirty_cells() == 0
+        && s.table.commit_loading.is_none()
         && !super::super::query_selected(s)
-        && s.er_schema
+        && s.schema.er_schema
             .as_ref()
             .is_some_and(|(db, sc)| db == database && sc == schema)
 }
@@ -141,12 +141,12 @@ pub(crate) fn open_primary(s: &mut AppState, owner: &NativeStructureTarget) {
         .iter()
         .find(|tab| {
             tab.kind == datazen_ui_api::TabKind::Table
-                && s.bound_table_tabs.get(&tab.id) == Some(owner)
+                && s.table.bound_table_tabs.get(&tab.id) == Some(owner)
         })
         .map(|tab| tab.id);
     if let Some(id) = existing {
         use crate::types::TableView;
-        s.table_view = if s.er_open_menu.structure_tabs.get(&id) == Some(owner) {
+        s.table.table_view = if s.schema.er_open_menu.structure_tabs.get(&id) == Some(owner) {
             TableView::Columns
         } else {
             TableView::Data
@@ -162,20 +162,20 @@ pub(crate) fn bind_target(owner: NativeStructureTarget, node: El) -> El {
         if target(s, &owner.database, &owner.schema, &owner.table).as_ref() != Some(&owner) {
             return;
         }
-        s.er_open_menu.nonce = s.er_open_menu.nonce.wrapping_add(1);
-        s.er_open_menu.menu = Some((owner.clone(), point));
+        s.schema.er_open_menu.nonce = s.schema.er_open_menu.nonce.wrapping_add(1);
+        s.schema.er_open_menu.menu = Some((owner.clone(), point));
     })
 }
 pub(crate) fn active(s: &AppState) -> bool {
-    s.er_open_menu.menu.as_ref().is_some_and(|(owner, _)| {
+    s.schema.er_open_menu.menu.as_ref().is_some_and(|(owner, _)| {
         target(s, &owner.database, &owner.schema, &owner.table).as_ref() == Some(owner)
     })
 }
 fn owns_database_menu(s: &AppState, owner: &NativeStructureTarget, nonce: u64, epoch: u64) -> bool {
     s.database_row_er_foreground()
-        && s.er_graph_epoch == epoch
-        && s.er_open_menu.nonce == nonce
-        && s.er_open_menu
+        && s.schema.er_graph_epoch == epoch
+        && s.schema.er_open_menu.nonce == nonce
+        && s.schema.er_open_menu
             .menu
             .as_ref()
             .is_some_and(|(shown, _)| shown == owner)
@@ -186,11 +186,11 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !active(s) {
         return;
     }
-    let Some((owner, point)) = &s.er_open_menu.menu else {
+    let Some((owner, point)) = &s.schema.er_open_menu.menu else {
         return;
     };
     let owner = owner.clone();
-    let nonce = s.er_open_menu.nonce;
+    let nonce = s.schema.er_open_menu.nonce;
     let open_owner = owner.clone();
     let mut menu = context_menu::<AppState>(
         "er-open-table",
@@ -198,13 +198,13 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
         Some(*point),
     )
     .item(Item::new(t("schemaTree.openTable")).on_select(move |s| {
-        if !active(s) || s.er_open_menu.nonce != nonce {
+        if !active(s) || s.schema.er_open_menu.nonce != nonce {
             return;
         }
         s.open_bound_table_tab(open_owner.clone());
     }));
     if s.database_row_er_foreground() {
-        let epoch = s.er_graph_epoch;
+        let epoch = s.schema.er_graph_epoch;
         let copy_owner = owner.clone();
         menu = menu
             .item(Item::new(t("common.copyName")).on_select_tx(move |s, tx| {
@@ -223,8 +223,8 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     let _ = menu
         .on_close(move |s| {
-            if s.er_open_menu.nonce == nonce {
-                s.er_open_menu.close();
+            if s.schema.er_open_menu.nonce == nonce {
+                s.schema.er_open_menu.close();
             }
         })
         .build(kit(dark), layer);

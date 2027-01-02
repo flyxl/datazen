@@ -6,11 +6,11 @@ pub(super) struct Lease(u32, u32, u32);
 
 pub(super) fn current(state: &AppState) -> Option<Lease> {
     let (tab, session, generation) = state.table_page_size_control_owner()?;
-    if state.er_schema.is_some()
-        || state.table_loading.is_some()
-        || state.commit_loading.is_some()
-        || state.table_next_probe.is_some()
-        || state.grid.is_editable() != state.grid.read_only_reason().is_none()
+    if state.schema.er_schema.is_some()
+        || state.table.table_loading.is_some()
+        || state.table.commit_loading.is_some()
+        || state.table.table_next_probe.is_some()
+        || state.table.active.grid.is_editable() != state.table.active.grid.read_only_reason().is_none()
     {
         return None;
     }
@@ -19,27 +19,27 @@ pub(super) fn current(state: &AppState) -> Option<Lease> {
 
 pub(super) fn focus_from_cell(state: &mut AppState, lease: Lease, row: u32, raw: u32, tx: &mut Tx) {
     if current(state) == Some(lease)
-        && state.grid.has_loaded_cell(row, raw)
-        && state.grid.displayed_index(raw).is_some()
+        && state.table.active.grid.has_loaded_cell(row, raw)
+        && state.table.active.grid.displayed_index(raw).is_some()
     {
-        state.grid.close_focus = Some(lease);
+        state.table.active.grid.close_focus = Some(lease);
         tx.focus("data-grid-scroll", false);
     }
 }
 
 fn eligible_without_focus(state: &AppState) -> Option<Lease> {
     let lease = current(state)?;
-    if state.grid.has_unfinished_interaction()
-        || state.edit_preview.blocks_session_close()
-        || (state.grid.is_editable() && state.workspace.has_staged_cells())
-        || state.table_page_size_picker.is_some()
-        || state.table_freeze.has_popup()
-        || state.table_field_filter.has_popup()
+    if state.table.active.grid.has_unfinished_interaction()
+        || state.table.edit_preview.blocks_session_close()
+        || (state.table.active.grid.is_editable() && state.workspace.has_staged_cells())
+        || state.table.table_page_size_picker.is_some()
+        || state.table.table_freeze.has_popup()
+        || state.table.table_field_filter.has_popup()
         || super::detail::is_open(state)
         || super::filter_sql::panel_open(state)
-        || state.grid.filter_picker.is_some()
-        || state.grid.filter_sql_menu.is_some()
-        || !state.filter_editor.text.is_empty()
+        || state.table.active.grid.filter_picker.is_some()
+        || state.table.active.grid.filter_sql_menu.is_some()
+        || !state.table.active.filter_editor.text.is_empty()
     {
         return None;
     }
@@ -50,7 +50,7 @@ pub(super) fn can_hint_when_focused(state: &AppState) -> bool {
     if eligible_without_focus(state).is_none() {
         return false;
     }
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     super::view::empty_table_close_focus_key(state).is_some()
         || (0..grid.displayed_count())
             .filter_map(|display| grid.displayed_raw(display))
@@ -60,7 +60,7 @@ pub(super) fn can_hint_when_focused(state: &AppState) -> bool {
 fn target(state: &AppState, focus: Option<&str>) -> Option<u32> {
     let lease = eligible_without_focus(state)?;
     let owns_focus = match focus {
-        Some("data-grid-scroll") => state.grid.close_focus == Some(lease),
+        Some("data-grid-scroll") => state.table.active.grid.close_focus == Some(lease),
         Some(key) => super::view::empty_table_close_focus_key(state).as_deref() == Some(key),
         None => false,
     };
@@ -129,7 +129,7 @@ mod tests {
         });
         state.tabs.open(TabKind::Table, "a").unwrap();
         state.active = Section::Workspace;
-        state.table_view = TableView::Data;
+        state.table.table_view = TableView::Data;
         let page_size = state.effective_table_page_size("a");
         assert!(state.show_table("a"));
         assert_eq!(current(&state), None);
@@ -145,7 +145,7 @@ mod tests {
         read_only: Option<&str>,
     ) {
         state.deliver_host_job(AdapterDelivery::TablePage {
-            generation: state.read_generation,
+            generation: state.table.read_generation,
             page: Ok(TablePage {
                 table: "a".into(),
                 columns: vec!["name".into()],
@@ -171,9 +171,9 @@ mod tests {
         assert!(can_hint_when_focused(&loaded));
         assert_eq!(target(&loaded, None), None);
         assert_eq!(target(&loaded, Some("data-grid-scroll")), None);
-        loaded.grid.begin_edit();
+        loaded.table.active.grid.begin_edit();
         assert!(!can_hint_when_focused(&loaded));
-        loaded.grid.commit_edit();
+        loaded.table.active.grid.commit_edit();
         assert!(!can_hint_when_focused(&loaded));
 
         let empty = loaded_page(Some("read-only profile"), 0, vec![]);
@@ -200,12 +200,12 @@ mod tests {
             ] {
                 assert_eq!(target(&state, focus), None);
             }
-            state.filter_editor.text = "unfinished filter".into();
+            state.table.active.filter_editor.text = "unfinished filter".into();
             assert_eq!(target(&state, Some(focus_key.as_str())), None);
-            state.filter_editor.text.clear();
-            state.table_loading = Some(lease.2);
+            state.table.active.filter_editor.text.clear();
+            state.table.table_loading = Some(lease.2);
             assert_eq!(target(&state, Some(focus_key.as_str())), None);
-            state.table_loading = None;
+            state.table.table_loading = None;
             state.navigator_value_search_session_generation = Some(lease.1 + 1);
             assert_eq!(target(&state, Some(focus_key.as_str())), None);
 
@@ -224,21 +224,21 @@ mod tests {
     fn page_size_change_cannot_discard_active_or_staged_edits() {
         let mut state = loaded_with_read_only(None);
         let (tab, session, read) = state.table_page_size_control_owner().unwrap();
-        let original_size = state.grid.page_size();
+        let original_size = state.table.active.grid.page_size();
         let new_size = if original_size == 100 { 50 } else { 100 };
         assert!(state.table_page_size_editable());
-        state.grid.begin_edit();
-        state.grid.editor.text = "retained draft".into();
+        state.table.active.grid.begin_edit();
+        state.table.active.grid.editor.text = "retained draft".into();
         assert!(!state.table_page_size_editable());
         state.choose_table_page_size(tab, session, read, new_size);
-        assert!(state.grid.is_editing());
-        state.grid.commit_edit();
-        assert_eq!(state.grid.dirty_cells(), 1);
+        assert!(state.table.active.grid.is_editing());
+        state.table.active.grid.commit_edit();
+        assert_eq!(state.table.active.grid.dirty_cells(), 1);
         assert!(!state.table_page_size_editable());
         state.choose_table_page_size(tab, session, read, new_size);
-        assert_eq!(state.grid.staged_edits()[0].2, "retained draft");
+        assert_eq!(state.table.active.grid.staged_edits()[0].2, "retained draft");
         assert_eq!(state.effective_table_page_size("a"), original_size);
-        assert_eq!(state.read_generation, read);
+        assert_eq!(state.table.read_generation, read);
 
         state.rollback_staged_edits();
         deliver_page(
@@ -248,7 +248,7 @@ mod tests {
             vec![vec!["original".into()]],
             None,
         );
-        assert!(state.grid.staged_edits().is_empty());
+        assert!(state.table.active.grid.staged_edits().is_empty());
         assert!(state.table_page_size_editable());
         state.choose_table_page_size(tab, session, read, new_size);
         assert_eq!(state.effective_table_page_size("a"), original_size);
@@ -262,12 +262,12 @@ mod tests {
     fn editable_close_requires_both_staging_layers_clean() {
         let mut state = loaded_with_read_only(None);
         let lease = current(&state).unwrap();
-        state.grid.close_focus = Some(lease);
+        state.table.active.grid.close_focus = Some(lease);
         let focus = Some("data-grid-scroll");
         assert_eq!(target(&state, focus), Some(lease.0));
-        state.commit_loading = Some(lease.2);
+        state.table.commit_loading = Some(lease.2);
         assert_eq!(target(&state, focus), None);
-        state.commit_loading = None;
+        state.table.commit_loading = None;
 
         state.workspace.connect("local").unwrap();
         let page = state
@@ -278,16 +278,16 @@ mod tests {
             .workspace
             .stage_cell(0, "name", page.rows[0][1].clone())
             .unwrap();
-        assert_eq!(state.grid.dirty_cells(), 0);
+        assert_eq!(state.table.active.grid.dirty_cells(), 0);
         assert_eq!(target(&state, focus), None);
         state.workspace.rollback_staged();
         assert_eq!(target(&state, focus), Some(lease.0));
 
-        state.grid.begin_edit();
+        state.table.active.grid.begin_edit();
         assert_eq!(target(&state, focus), None);
-        state.grid.commit_edit();
-        assert_eq!(state.grid.dirty_cells(), 0);
-        assert_eq!(state.grid.staged_edits().len(), 1);
+        state.table.active.grid.commit_edit();
+        assert_eq!(state.table.active.grid.dirty_cells(), 0);
+        assert_eq!(state.table.active.grid.staged_edits().len(), 1);
         assert_eq!(target(&state, focus), None);
     }
 
@@ -296,7 +296,7 @@ mod tests {
         let mut state = loaded();
         let lease = current(&state).unwrap();
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
-        state.grid.close_focus = Some(lease);
+        state.table.active.grid.close_focus = Some(lease);
         assert_eq!(target(&state, Some("data-grid-scroll")), Some(lease.0));
         for focus in [
             None,
@@ -317,19 +317,19 @@ mod tests {
     fn preserves_staged_original_values_and_filter_work() {
         let mut state = loaded();
         let lease = current(&state).unwrap();
-        state.grid.close_focus = Some(lease);
-        state.filter_editor.text = "incomplete filter".into();
+        state.table.active.grid.close_focus = Some(lease);
+        state.table.active.filter_editor.text = "incomplete filter".into();
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
-        state.filter_editor.text.clear();
-        state.table_page_size_picker = Some((lease.0, lease.1, lease.2));
+        state.table.active.filter_editor.text.clear();
+        state.table.table_page_size_picker = Some((lease.0, lease.1, lease.2));
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
-        state.table_page_size_picker = None;
-        state.grid.set_editable(true);
-        state.grid.begin_edit();
-        state.grid.commit_edit();
-        state.grid.set_editable(false);
-        assert_eq!(state.grid.dirty_cells(), 0);
-        assert_eq!(state.grid.staged_edits().len(), 1);
+        state.table.table_page_size_picker = None;
+        state.table.active.grid.set_editable(true);
+        state.table.active.grid.begin_edit();
+        state.table.active.grid.commit_edit();
+        state.table.active.grid.set_editable(false);
+        assert_eq!(state.table.active.grid.dirty_cells(), 0);
+        assert_eq!(state.table.active.grid.staged_edits().len(), 1);
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
     }
 }

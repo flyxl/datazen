@@ -2,7 +2,7 @@ use super::*;
 use rune::{Cx, Env, Runtime};
 
 fn view(state: &crate::AppState, _: &mut Cx<crate::AppState>) -> El {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let paint = CellPaint::for_slot(state, GridSlot::Table, false);
     row()
         .key("probe-headers")
@@ -15,7 +15,7 @@ fn view(state: &crate::AppState, _: &mut Cx<crate::AppState>) -> El {
 #[test]
 fn missing_column_metadata_has_no_fabricated_header_while_empty_alias_is_real() {
     let mut state = crate::AppState::default();
-    state.grid.load_page(&datazen_ui_api::TablePage {
+    state.table.active.grid.load_page(&datazen_ui_api::TablePage {
         table: "actual".into(),
         columns: vec!["id".into(), String::new()],
         rows: Vec::new(),
@@ -27,10 +27,10 @@ fn missing_column_metadata_has_no_fabricated_header_while_empty_alias_is_real() 
         primary_key: vec!["id".into()],
         read_only: None,
     });
-    state.grid.cols = 3;
-    state.grid.set_column_widths(vec![140, 120, 160]);
-    assert_eq!(state.grid.column_name(1), Some(""));
-    assert_eq!(state.grid.column_name(2), None);
+    state.table.active.grid.cols = 3;
+    state.table.active.grid.set_column_widths(vec![140, 120, 160]);
+    assert_eq!(state.table.active.grid.column_name(1), Some(""));
+    assert_eq!(state.table.active.grid.column_name(2), None);
     let mut runtime = Runtime::new(state, view, (640.0, 200.0), Env::new(false, 1.0));
     runtime.frame(0.0);
     let nodes = runtime.elements();

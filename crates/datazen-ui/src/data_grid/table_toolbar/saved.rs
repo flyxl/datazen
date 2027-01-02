@@ -35,8 +35,8 @@ struct Confirmation {
 }
 
 fn columns(state: &AppState) -> Vec<String> {
-    (0..state.grid.cols)
-        .filter_map(|i| state.grid.column_name(i).map(str::to_owned))
+    (0..state.table.active.grid.cols)
+        .filter_map(|i| state.table.active.grid.column_name(i).map(str::to_owned))
         .collect()
 }
 
@@ -69,7 +69,7 @@ fn vm(state: &AppState, owner: &Owner) -> NamedViewVm {
         });
     let applied = ViewState {
         filters: filters(super::super::filter_sql::applied(state)),
-        filter_logic: state.structured_logic,
+        filter_logic: state.table.active.structured_logic,
         sorts: sort.into_iter().collect(),
         visible_columns: super::super::field_filter::visible_columns(state),
     };
@@ -78,7 +78,7 @@ fn vm(state: &AppState, owner: &Owner) -> NamedViewVm {
         .flatten()
         .map(|draft| ViewState {
             filters: filters(draft),
-            filter_logic: state.grid.filter_draft_logic,
+            filter_logic: state.table.active.grid.filter_draft_logic,
             ..applied.clone()
         });
     NamedViewVm {
@@ -113,31 +113,31 @@ fn to_wire(view: ui::NamedView) -> Result<NamedView, String> {
 }
 
 pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec<El>) -> El {
-    let current = state.grid.toolbar.owner.as_ref() == Some(owner);
-    let model = state.grid.toolbar.saved.vm.as_ref().filter(|_| current);
+    let current = state.table.active.grid.toolbar.owner.as_ref() == Some(owner);
+    let model = state.table.active.grid.toolbar.saved.vm.as_ref().filter(|_| current);
     let dispatch = owner.clone();
     let menu = NamedViewMenu::new(model)
         .on_name_edit(|state: &mut AppState| {
             state
-                .grid
+                .table.active.grid
                 .toolbar
                 .saved
                 .vm
                 .as_mut()
-                .map_or(&mut state.filter_editor, |vm| &mut vm.name)
+                .map_or(&mut state.table.active.filter_editor, |vm| &mut vm.name)
         })
         .on_rename_edit(|state: &mut AppState| {
             state
-                .grid
+                .table.active.grid
                 .toolbar
                 .saved
                 .vm
                 .as_mut()
-                .map_or(&mut state.filter_editor, |vm| &mut vm.rename_value)
+                .map_or(&mut state.table.active.filter_editor, |vm| &mut vm.rename_value)
         })
         .on_action_tx(move |state, action, tx| act(state, &dispatch, action, tx));
     let confirm = state
-        .grid
+        .table.active.grid
         .toolbar
         .saved
         .confirmation
@@ -152,8 +152,8 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec
                 .anchored_fit(TRIGGER, Side::Bottom, Align::End, 4.0)
                 .focus_return(TRIGGER)
                 .modal_tx(true, move |state: &mut AppState, tx| {
-                    if state.grid.toolbar.owner.as_ref() == Some(&shown) {
-                        close(&mut state.grid.toolbar.saved);
+                    if state.table.active.grid.toolbar.owner.as_ref() == Some(&shown) {
+                        close(&mut state.table.active.grid.toolbar.saved);
                         tx.return_focus(TRIGGER, tx.by_keys());
                     }
                 }),
@@ -170,7 +170,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
     if !Toolbar::bind(state, owner) {
         return;
     }
-    let saved = &mut state.grid.toolbar.saved;
+    let saved = &mut state.table.active.grid.toolbar.saved;
     if saved.waiting.is_some() || saved.picking || saved.confirmation.is_some() {
         return;
     }
@@ -181,7 +181,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
     }
     let language = state.builtin_language();
     let snapshot = vm(state, owner);
-    let model = match &mut state.grid.toolbar.saved.vm {
+    let model = match &mut state.table.active.grid.toolbar.saved.vm {
         Some(model) => {
             model.applied = snapshot.applied;
             model.dirty = snapshot.dirty;
@@ -227,14 +227,14 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
                 } else {
                     apply(state, view);
                     if state
-                        .grid
+                        .table.active.grid
                         .toolbar
                         .saved
                         .vm
                         .as_ref()
                         .is_some_and(|vm| vm.state == MenuState::Idle)
                     {
-                        close(&mut state.grid.toolbar.saved);
+                        close(&mut state.table.active.grid.toolbar.saved);
                         tx.return_focus(TRIGGER, tx.by_keys());
                     }
                 }
@@ -246,7 +246,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
             }
             Effect::ConfirmDelete(id) => {
                 let record = state
-                    .grid
+                    .table.active.grid
                     .toolbar
                     .saved
                     .vm
@@ -256,7 +256,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
                     let detail = i18n::with_language(state.builtin_language(), || {
                         i18n::t("filter.view.deleteConfirm").replace("{name}", &record.name)
                     });
-                    state.grid.toolbar.saved.confirmation = Some(Confirmation {
+                    state.table.active.grid.toolbar.saved.confirmation = Some(Confirmation {
                         opener: format!("named-view-delete-{id}"),
                         request: Request::Delete(id),
                         overwrite: false,
@@ -267,7 +267,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
             }
             Effect::ConfirmOverwrite { view, new_name } => {
                 let conflict = state
-                    .grid
+                    .table.active.grid
                     .toolbar
                     .saved
                     .vm
@@ -284,7 +284,7 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
                         ..view
                     }) {
                         Ok(view) => {
-                            state.grid.toolbar.saved.confirmation = Some(Confirmation {
+                            state.table.active.grid.toolbar.saved.confirmation = Some(Confirmation {
                                 opener: format!("named-view-rename-{}", view.id),
                                 request: Request::RenameOverwriting { view, replaced_id },
                                 overwrite: true,
@@ -320,7 +320,7 @@ fn apply(state: &mut AppState, view: ui::NamedView) {
         return;
     }
     if let Some(sort) = view.sorts.first() {
-        if state.grid.column_index(&sort.column).is_none() {
+        if state.table.active.grid.column_index(&sort.column).is_none() {
             fail(state, "A saved sort column is no longer available.".into());
             return;
         }
@@ -333,8 +333,8 @@ fn apply(state: &mut AppState, view: ui::NamedView) {
         super::super::field_filter::set_visible_columns(state, view.visible_columns);
     }
     let logic = logic(&view.filter_logic);
-    state.filter_editor = TextEdit::default();
-    state.grid.quick_filter_error = None;
+    state.table.active.filter_editor = TextEdit::default();
+    state.table.active.grid.quick_filter_error = None;
     super::super::filter_sql::install_toolbar_conditions(state, view.filters, logic);
     super::super::filter_sql::reveal_toolbar_conditions(state);
     state.reload_table_page();
@@ -350,7 +350,7 @@ fn start(
     let waiting = state
         .desktop
         .begin_native_named_views(owner.target.clone(), request);
-    let saved = &mut state.grid.toolbar.saved;
+    let saved = &mut state.table.active.grid.toolbar.saved;
     saved.waiting = waiting;
     saved.reply_focus = focus;
     if saved.waiting.is_some() {
@@ -364,14 +364,14 @@ fn start(
 }
 
 fn fail(state: &mut AppState, error: String) {
-    if let Some(vm) = state.grid.toolbar.saved.vm.as_mut() {
+    if let Some(vm) = state.table.active.grid.toolbar.saved.vm.as_mut() {
         ui::on_error(vm, error);
     }
 }
 
 pub(super) fn poll(state: &mut AppState, _: &Owner, tx: &mut Tx) -> bool {
     let language = state.builtin_language();
-    let saved = &mut state.grid.toolbar.saved;
+    let saved = &mut state.table.active.grid.toolbar.saved;
     let Some(answer) = crate::worker_reply::take(
         &mut saved.waiting,
         tx,
@@ -423,16 +423,16 @@ fn pick(state: &mut AppState, owner: &Owner, file_name: Option<String>, tx: &mut
         ..Default::default()
     }
     .filter("JSON", &["json"]);
-    state.grid.toolbar.saved.picking = true;
+    state.table.active.grid.toolbar.saved.picking = true;
     let owner = owner.clone();
     let answer = move |state: &mut AppState, outcome: rune::FileDialogResult, tx: &mut Tx| {
         if Owner::current(state).as_ref() != Some(&owner)
-            || state.grid.toolbar.owner.as_ref() != Some(&owner)
-            || !state.grid.toolbar.saved.picking
+            || state.table.active.grid.toolbar.owner.as_ref() != Some(&owner)
+            || !state.table.active.grid.toolbar.saved.picking
         {
             return;
         }
-        state.grid.toolbar.saved.picking = false;
+        state.table.active.grid.toolbar.saved.picking = false;
         let focus = if saving {
             "named-view-export"
         } else {
@@ -451,7 +451,7 @@ fn pick(state: &mut AppState, owner: &Owner, file_name: Option<String>, tx: &mut
                 tx,
             ),
             Ok(None) => {
-                if let Some(vm) = state.grid.toolbar.saved.vm.as_mut() {
+                if let Some(vm) = state.table.active.grid.toolbar.saved.vm.as_mut() {
                     vm.state = MenuState::List;
                 }
                 tx.return_focus(focus, tx.by_keys());
@@ -474,8 +474,8 @@ fn confirmation(owner: &Owner, confirm: &Confirmation, dark: bool, layer: &mut V
     });
     let cancel_owner = owner.clone();
     let cancel = move |state: &mut AppState, tx: &mut Tx| {
-        if state.grid.toolbar.owner.as_ref() == Some(&cancel_owner) {
-            if let Some(confirm) = state.grid.toolbar.saved.confirmation.take() {
+        if state.table.active.grid.toolbar.owner.as_ref() == Some(&cancel_owner) {
+            if let Some(confirm) = state.table.active.grid.toolbar.saved.confirmation.take() {
                 tx.return_focus(confirm.opener, tx.by_keys());
             }
         }
@@ -483,7 +483,7 @@ fn confirmation(owner: &Owner, confirm: &Confirmation, dark: bool, layer: &mut V
     let confirm_owner = owner.clone();
     let submit = move |state: &mut AppState, tx: &mut Tx| {
         if Owner::current(state).as_ref() == Some(&confirm_owner) {
-            if let Some(confirm) = state.grid.toolbar.saved.confirmation.take() {
+            if let Some(confirm) = state.table.active.grid.toolbar.saved.confirmation.take() {
                 let focus = match &confirm.request {
                     Request::RenameOverwriting { replaced_id, .. } => {
                         Some(format!("named-view-rename-{replaced_id}"))

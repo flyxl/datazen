@@ -109,7 +109,7 @@ pub(super) fn paint_row(
             gutter = gutter
                 .preserve_focus_on_press(crate::data_grid::detail::owns_bulk_input(state))
                 .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                    state.grid.select_row_with_modifiers(
+                    state.table.active.grid.select_row_with_modifiers(
                         row_index,
                         tx.mods().cmd || tx.mods().ctrl,
                         tx.mods().shift,
@@ -392,7 +392,7 @@ fn cell(
                 if tx.button() != rune::PointerButton::Primary {
                     return;
                 }
-                state.grid.click_cell(row_index, col_index, tx.mods().shift);
+                state.table.active.grid.click_cell(row_index, col_index, tx.mods().shift);
                 if let Some(lease) = paint.table_header_lease {
                     crate::data_grid::detail::focus_grid_from_cell(
                         state, lease, row_index, col_index, tx,
@@ -420,20 +420,20 @@ fn cell(
                     return;
                 }
                 if drag.phase == Phase::Down {
-                    state.grid.finish_cell_drag(true);
+                    state.table.active.grid.finish_cell_drag(true);
                     return;
                 }
-                if state.grid.cancel_table_drag_if_needed(true) {
+                if state.table.active.grid.cancel_table_drag_if_needed(true) {
                     return;
                 }
                 if drag.cancelled() {
-                    state.grid.finish_cell_drag(true);
+                    state.table.active.grid.finish_cell_drag(true);
                     return;
                 }
                 if drag.data == 0.0 {
                     const CLICK_SLOP: f32 = 4.0;
                     if drag.dx.abs().max(drag.dy.abs()) <= CLICK_SLOP
-                        || !state.grid.begin_cell_drag(row_index, col_index)
+                        || !state.table.active.grid.begin_cell_drag(row_index, col_index)
                     {
                         return;
                     }
@@ -447,10 +447,10 @@ fn cell(
                     y,
                     move |state: &mut crate::AppState, hit, _| {
                         if let Some((end_row, end_col)) = hit.as_ref().and_then(table_cell_at) {
-                            state.grid.extend_cell_drag(end_row, end_col);
+                            state.table.active.grid.extend_cell_drag(end_row, end_col);
                         }
                         if finished {
-                            state.grid.finish_cell_drag(false);
+                            state.table.active.grid.finish_cell_drag(false);
                         }
                     },
                 );
@@ -459,14 +459,14 @@ fn cell(
                 if tx.mods().shift {
                     return;
                 }
-                if state.grid.is_row_selection() || state.grid.focus() != (row_index, col_index) {
-                    state.grid.select(row_index, col_index);
+                if state.table.active.grid.is_row_selection() || state.table.active.grid.focus() != (row_index, col_index) {
+                    state.table.active.grid.select(row_index, col_index);
                 }
-                if !state.grid.editing {
+                if !state.table.active.grid.editing {
                     if state.selected_bound_view() {
-                        state.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
+                        state.table.active.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
                     } else {
-                        crate::data_grid::input::begin_cell_edit(&mut state.grid, tx);
+                        crate::data_grid::input::begin_cell_edit(&mut state.table.active.grid, tx);
                     }
                 }
             });
@@ -517,10 +517,10 @@ fn cell(
                 .height(paint.row_height - 4.0)
                 .text_style(label_style())
                 .width((w - 16.0).max(24.0))
-                .on_edit(|state: &mut crate::AppState| &mut state.grid.editor)
+                .on_edit(|state: &mut crate::AppState| &mut state.table.active.grid.editor)
                 .on_key(|state: &mut crate::AppState, key, tx| {
                     if matches!(key.key, rune::Key::Escape) {
-                        state.grid.cancel_edit();
+                        state.table.active.grid.cancel_edit();
                         tx.return_focus("data-grid-scroll", tx.by_keys());
                         true
                     } else {
@@ -613,7 +613,7 @@ fn cell(
                     .hover(gp.selected)
                     .a11y_hidden()
                     .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                        state.grid.select_row_with_modifiers(
+                        state.table.active.grid.select_row_with_modifiers(
                             row_index,
                             tx.mods().cmd || tx.mods().ctrl,
                             tx.mods().shift,

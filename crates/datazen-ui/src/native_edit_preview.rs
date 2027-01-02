@@ -54,19 +54,19 @@ impl NativeEditPreview {
 impl AppState {
     fn owns_edit_preview(&self, request: &Request) -> bool {
         self.active == Section::Workspace
-            && self.table_view == TableView::Data
-            && self.read_generation == request.generation
+            && self.table.table_view == TableView::Data
+            && self.table.read_generation == request.generation
             && self.tabs.selected().map(|tab| tab.id) == request.tab
             && self.selected_table().as_deref() == Some(request.batch.table.as_str())
-            && self.table_loading.is_none()
+            && self.table.table_loading.is_none()
             && self.connect_loading.is_none()
-            && self.grid.read_only_reason().is_none()
+            && self.table.active.grid.read_only_reason().is_none()
     }
 
     fn matches_edit_preview(&self, request: &Request) -> bool {
         self.owns_edit_preview(request)
-            && !self.grid.is_editing()
-            && self.grid.commit_batch().as_ref() == Some(&request.batch)
+            && !self.table.active.grid.is_editing()
+            && self.table.active.grid.commit_batch().as_ref() == Some(&request.batch)
     }
 
     pub(crate) fn request_table_commit(&mut self, tx: &mut Tx) {
@@ -81,34 +81,34 @@ impl AppState {
     }
 
     fn request_table_commit_from(&mut self, opener: &'static str, tx: &mut Tx) {
-        if self.edit_preview.confirmation.is_some()
-            || self.commit_loading.is_some()
-            || self.grid.dirty_cells() == 0
+        if self.table.edit_preview.confirmation.is_some()
+            || self.table.commit_loading.is_some()
+            || self.table.active.grid.dirty_cells() == 0
             || self.cell_preview_loading()
             || self.open_cell_preview().is_some()
         {
             return;
         }
-        let Some(batch) = self.grid.commit_batch() else {
+        let Some(batch) = self.table.active.grid.commit_batch() else {
             return;
         };
-        self.edit_preview.nonce = self.edit_preview.nonce.wrapping_add(1);
+        self.table.edit_preview.nonce = self.table.edit_preview.nonce.wrapping_add(1);
         let request = Request {
-            nonce: self.edit_preview.nonce,
-            generation: self.read_generation,
+            nonce: self.table.edit_preview.nonce,
+            generation: self.table.read_generation,
             tab: self.tabs.selected().map(|tab| tab.id),
             opener,
             ring: tx.by_keys() || tx.focus_visible(),
             batch,
         };
         if self.matches_edit_preview(&request) {
-            self.edit_preview.confirmation = Some(request);
+            self.table.edit_preview.confirmation = Some(request);
             tx.focus(COMMIT_CLOSE, tx.by_keys());
         }
     }
 
     pub(crate) fn table_commit_confirmation_active(&self) -> bool {
-        self.edit_preview
+        self.table.edit_preview
             .confirmation
             .as_ref()
             .is_some_and(|request| self.matches_edit_preview(request))
@@ -116,7 +116,7 @@ impl AppState {
 
     pub(crate) fn mount_table_commit_confirmation(&self, dark: bool, layer: &mut Vec<El>) {
         let Some(request) = self
-            .edit_preview
+            .table.edit_preview
             .confirmation
             .as_ref()
             .filter(|request| self.matches_edit_preview(request))
@@ -145,7 +145,7 @@ impl AppState {
 
     fn answer_table_commit(&mut self, nonce: u32, confirmed: bool, tx: &mut Tx) {
         if self
-            .edit_preview
+            .table.edit_preview
             .confirmation
             .as_ref()
             .map(|request| request.nonce)
@@ -153,7 +153,7 @@ impl AppState {
         {
             return;
         }
-        let Some(request) = self.edit_preview.confirmation.take() else {
+        let Some(request) = self.table.edit_preview.confirmation.take() else {
             return;
         };
         if !self.matches_edit_preview(&request) {
@@ -165,15 +165,15 @@ impl AppState {
                 .rows
                 .iter()
                 .any(|row| row.delete_originals.is_some())
-                && !self.edit_preview.ready.as_ref().is_some_and(|ready| {
+                && !self.table.edit_preview.ready.as_ref().is_some_and(|ready| {
                     !ready.open
                         && ready.request.batch == request.batch
                         && self.owns_edit_preview(&ready.request)
                 })
             {
                 self.start_cell_preview(request.opener, tx.by_keys() || tx.focus_visible());
-                self.edit_preview.auto_commit_after_preview = self
-                    .edit_preview
+                self.table.edit_preview.auto_commit_after_preview = self
+                    .table.edit_preview
                     .pending
                     .as_ref()
                     .map(|pending| pending.nonce);
@@ -196,47 +196,47 @@ impl AppState {
     }
 
     fn start_cell_preview(&mut self, opener: &'static str, ring: bool) {
-        if self.commit_loading.is_some()
-            || self.table_loading.is_some()
+        if self.table.commit_loading.is_some()
+            || self.table.table_loading.is_some()
             || self.connect_loading.is_some()
-            || self.grid.is_editing()
-            || self.grid.read_only_reason().is_some()
+            || self.table.active.grid.is_editing()
+            || self.table.active.grid.read_only_reason().is_some()
             || !self.desktop.supports_native_cell_preview()
         {
             return;
         }
-        let Some(batch) = self.grid.commit_batch() else {
+        let Some(batch) = self.table.active.grid.commit_batch() else {
             return;
         };
         if self
-            .edit_preview
+            .table.edit_preview
             .pending
             .as_ref()
             .is_some_and(|p| self.matches_edit_preview(p))
         {
             return;
         }
-        self.edit_preview.nonce = self.edit_preview.nonce.wrapping_add(1);
+        self.table.edit_preview.nonce = self.table.edit_preview.nonce.wrapping_add(1);
         let request = Request {
-            nonce: self.edit_preview.nonce,
-            generation: self.read_generation,
+            nonce: self.table.edit_preview.nonce,
+            generation: self.table.read_generation,
             tab: self.tabs.selected().map(|tab| tab.id),
             opener,
             ring,
             batch,
         };
-        self.edit_preview.ready = None;
-        self.edit_preview.error = None;
-        self.edit_preview.refocus = None;
+        self.table.edit_preview.ready = None;
+        self.table.edit_preview.error = None;
+        self.table.edit_preview.refocus = None;
         if self.desktop.begin_job(AdapterJob::PreviewCells {
             nonce: request.nonce,
             generation: request.generation,
             batch: request.batch.clone(),
         }) {
-            self.edit_preview.pending = Some(request);
+            self.table.edit_preview.pending = Some(request);
         } else {
-            self.edit_preview.pending = None;
-            self.edit_preview.error = Some((
+            self.table.edit_preview.pending = None;
+            self.table.edit_preview.error = Some((
                 request.generation,
                 "Could not start the edit preview.".into(),
             ));
@@ -248,29 +248,29 @@ impl AppState {
         nonce: u32,
         result: Result<CellEditPreview, String>,
     ) {
-        let auto_commit = self.edit_preview.auto_commit_after_preview == Some(nonce);
+        let auto_commit = self.table.edit_preview.auto_commit_after_preview == Some(nonce);
         if auto_commit {
-            self.edit_preview.auto_commit_after_preview = None;
+            self.table.edit_preview.auto_commit_after_preview = None;
         }
         if self
-            .edit_preview
+            .table.edit_preview
             .pending
             .as_ref()
             .is_none_or(|p| p.nonce != nonce)
         {
             return;
         }
-        let Some(request) = self.edit_preview.pending.take() else {
+        let Some(request) = self.table.edit_preview.pending.take() else {
             return;
         };
-        if !self.matches_edit_preview(&request) || self.commit_loading.is_some() {
+        if !self.matches_edit_preview(&request) || self.table.commit_loading.is_some() {
             return;
         }
         let preview = match result {
             Ok(preview) => preview,
             Err(error) => {
-                self.edit_preview.error = Some((request.generation, error));
-                self.edit_preview.refocus =
+                self.table.edit_preview.error = Some((request.generation, error));
+                self.table.edit_preview.refocus =
                     Some((request.generation, request.opener, request.ring));
                 return;
             }
@@ -301,7 +301,7 @@ impl AppState {
                 .collect(),
             ..Default::default()
         };
-        self.edit_preview.ready = Some(Ready {
+        self.table.edit_preview.ready = Some(Ready {
             request,
             review: preview.review,
             dialog,
@@ -317,51 +317,51 @@ impl AppState {
     }
 
     fn open_cell_preview(&self) -> Option<&Ready> {
-        let ready = self.edit_preview.ready.as_ref()?;
-        (ready.open && self.commit_loading.is_none() && self.matches_edit_preview(&ready.request))
+        let ready = self.table.edit_preview.ready.as_ref()?;
+        (ready.open && self.table.commit_loading.is_none() && self.matches_edit_preview(&ready.request))
             .then_some(ready)
     }
 
     pub(crate) fn cell_preview_loading(&self) -> bool {
-        self.edit_preview
+        self.table.edit_preview
             .pending
             .as_ref()
             .is_some_and(|request| self.matches_edit_preview(request))
     }
 
     pub(crate) fn active_cell_preview_error(&self) -> Option<&str> {
-        self.edit_preview
+        self.table.edit_preview
             .error
             .as_ref()
             .and_then(|(generation, error)| {
-                (*generation == self.read_generation).then_some(error.as_str())
+                (*generation == self.table.read_generation).then_some(error.as_str())
             })
     }
 
     pub(crate) fn restore_pending_cell_preview_focus(&mut self, tx: &mut rune::Tx) {
-        if self.edit_preview.confirmation.is_some() && !self.table_commit_confirmation_active() {
-            self.edit_preview.confirmation = None;
+        if self.table.edit_preview.confirmation.is_some() && !self.table_commit_confirmation_active() {
+            self.table.edit_preview.confirmation = None;
         }
         if self
-            .edit_preview
+            .table.edit_preview
             .ready
             .as_ref()
             .is_some_and(|ready| !self.owns_edit_preview(&ready.request))
         {
-            self.edit_preview.ready = None;
+            self.table.edit_preview.ready = None;
         }
         if self
-            .edit_preview
+            .table.edit_preview
             .pending
             .as_ref()
             .is_some_and(|request| !self.matches_edit_preview(request))
         {
-            self.edit_preview.pending = None;
+            self.table.edit_preview.pending = None;
         }
-        if let Some((generation, opener, ring)) = self.edit_preview.refocus.take() {
+        if let Some((generation, opener, ring)) = self.table.edit_preview.refocus.take() {
             if self.active == Section::Workspace
-                && self.table_view == TableView::Data
-                && self.read_generation == generation
+                && self.table.table_view == TableView::Data
+                && self.table.read_generation == generation
                 && tx.focused().is_none()
             {
                 tx.return_focus(opener, ring);
@@ -383,7 +383,7 @@ impl AppState {
             layer,
             move |state: &mut AppState, tx| {
                 if let Some(ready) = state
-                    .edit_preview
+                    .table.edit_preview
                     .ready
                     .as_mut()
                     .filter(|ready| ready.open && ready.request.nonce == nonce)
@@ -396,13 +396,13 @@ impl AppState {
     }
 
     pub(crate) fn try_commit_reviewed_cells(&mut self) -> bool {
-        if self.commit_loading.is_some()
+        if self.table.commit_loading.is_some()
             || self.cell_preview_loading()
             || self.open_cell_preview().is_some()
         {
             return true;
         }
-        let Some(ready) = self.edit_preview.ready.take() else {
+        let Some(ready) = self.table.edit_preview.ready.take() else {
             return false;
         };
         if !self.owns_edit_preview(&ready.request) {
@@ -412,8 +412,8 @@ impl AppState {
         if !self.matches_edit_preview(&ready.request)
             || (ready.dialog.updates.is_empty() && ready.dialog.deletes.is_empty())
         {
-            self.edit_preview.ready = Some(ready);
-            self.edit_preview.error = Some((
+            self.table.edit_preview.ready = Some(ready);
+            self.table.edit_preview.error = Some((
                 generation,
                 "The staged changes changed. Preview them again before saving.".into(),
             ));
@@ -424,24 +424,24 @@ impl AppState {
             batch: ready.request.batch.clone(),
             review: ready.review.clone(),
         }) {
-            self.edit_preview.error = None;
-            self.commit_loading = Some(generation);
-            self.edit_preview.committing = Some(generation);
+            self.table.edit_preview.error = None;
+            self.table.commit_loading = Some(generation);
+            self.table.edit_preview.committing = Some(generation);
         } else {
-            self.edit_preview.ready = Some(ready);
-            self.edit_preview.error =
+            self.table.edit_preview.ready = Some(ready);
+            self.table.edit_preview.error =
                 Some((generation, "Could not start the reviewed commit.".into()));
         }
         true
     }
 
     pub(crate) fn finish_reviewed_commit(&mut self, generation: u32, count: &Result<u32, String>) {
-        if self.edit_preview.committing != Some(generation) {
+        if self.table.edit_preview.committing != Some(generation) {
             return;
         }
-        self.edit_preview.committing = None;
+        self.table.edit_preview.committing = None;
         if let Err(error) = count {
-            self.edit_preview.error = Some((generation, error.clone()));
+            self.table.edit_preview.error = Some((generation, error.clone()));
         }
     }
 }

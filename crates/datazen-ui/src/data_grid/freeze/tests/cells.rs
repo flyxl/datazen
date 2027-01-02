@@ -5,7 +5,7 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
     use rune::{Env, Runtime};
     let mut state = customer_table();
     state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["first name".into(), "分数".into()]));
     let clipboard = rune::clipboard::memory();
     let mut rt = Runtime::new(
@@ -33,7 +33,7 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
         rt.settle_all();
         rt.frame(0.0);
     };
-    let original = rt.state.grid.focus();
+    let original = rt.state.table.active.grid.focus();
     secondary(&mut rt, "cell-0-2");
     click(&mut rt, "table-cell-context-item0");
     click(&mut rt, "table-cell-context-item0-sub-item0");
@@ -41,9 +41,9 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
         clipboard.text().as_deref().map(String::as_str),
         Some("分数")
     );
-    assert_eq!(rt.state.grid.focus(), original);
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
-    assert_eq!(rt.state.grid.copy_tsv(), "Ana");
+    assert_eq!(rt.state.table.active.grid.focus(), original);
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), "Ana");
     assert!(!blocks_grid_keys(&rt.state));
     secondary(&mut rt, "cell-0-1");
     click(&mut rt, "table-cell-context-item0");
@@ -62,7 +62,7 @@ fn genuine_cell_menu_copies_clicked_raw_column_not_focused_cell_or_visible_posit
     );
 
     rt.state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["id".into(), "分数".into()]));
     assert!(retire_stale_menu(&mut rt.state));
     rt.frame(0.0);
@@ -96,7 +96,7 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
     use rune::{Env, Runtime};
     let mut state = customer_table();
     state.save_builtin_language("en");
-    state.grid.load_native_table_page(&NativeTablePage {
+    state.table.active.grid.load_native_table_page(&NativeTablePage {
         page: TablePage {
             table: "customers".into(),
             columns: vec!["id".into(), "payload".into(), "memo".into()],
@@ -150,7 +150,7 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
     };
     middle(&mut rt, "cell-0-1");
     assert!(rt.find("table-cell-quick-look-binary-row-0").is_some());
-    assert_eq!(rt.state.grid.focus(), (0, 1));
+    assert_eq!(rt.state.table.active.grid.focus(), (0, 1));
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: rune::Mods::default(),
@@ -183,7 +183,7 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
         && e.key.as_deref() == Some("table-detail-quick-look-binary-row-0")
         && e.text.as_deref().is_some_and(|t| t.contains("00 80 ff"))));
     rt.state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["id".into(), "memo".into()]));
     rt.invalidate();
     rt.frame(0.0);
@@ -195,7 +195,7 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
         && e.key
             .as_deref()
             .is_some_and(|k| k == key || k.starts_with("table-detail-quick-look"))));
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
     use rune::{Env, PointerButton, Runtime};
     let mut state = customer_table();
     let json = r#" { "owned": ["R39_OWNED_MIDDLE_界"] } "#;
-    state.grid.load_native_table_page(&NativeTablePage {
+    state.table.active.grid.load_native_table_page(&NativeTablePage {
         page: TablePage {
             table: "customers".into(),
             columns: vec!["id".into(), "payload".into(), "memo".into()],
@@ -261,7 +261,7 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
     rt.pointer_up(x, y);
     rt.settle_all();
     rt.frame(0.0);
-    let owner = rt.state.grid.detail_row_owner();
+    let owner = rt.state.table.active.grid.detail_row_owner();
     assert_eq!(owner.map(|(row, _)| row), Some(0));
     let middle = |rt: &mut Runtime<AppState>, key: &str| {
         let (x, y) = rt.find(key).expect("live off-selection target");
@@ -280,8 +280,8 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
     assert!(rt.elements().into_iter().any(|e| !e.exiting
         && e.key.as_deref() == Some("table-cell-quick-look-binary-row-0")
         && e.text.as_deref().is_some_and(|t| t.contains("00 80 ff"))));
-    assert_eq!(rt.state.grid.focus(), (0, 0));
-    assert_eq!(rt.state.grid.detail_row_owner(), owner);
+    assert_eq!(rt.state.table.active.grid.focus(), (0, 0));
+    assert_eq!(rt.state.table.active.grid.detail_row_owner(), owner);
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: rune::Mods::default(),
@@ -295,10 +295,10 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
         .any(|e| e.focused && e.focus_visible && e.key.as_deref() == Some("data-grid-scroll")));
     middle(&mut rt, "cell-1-2");
     assert!(rt.find("table-cell-quick-look-json-tree").is_some());
-    assert_eq!(rt.state.grid.focus(), (0, 0));
-    assert_eq!(rt.state.grid.detail_row_owner(), owner);
+    assert_eq!(rt.state.table.active.grid.focus(), (0, 0));
+    assert_eq!(rt.state.table.active.grid.detail_row_owner(), owner);
     rt.state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["id".into(), "payload".into()]));
     rt.invalidate();
     rt.frame(0.0);
@@ -309,7 +309,7 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
         "projection retirement closes the old modal"
     );
     assert!(rt.find("cell-1-2").is_none());
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
     let raw = "source ".repeat(25);
     let mut state = customer_table();
     state.desktop = Box::new(DraftOnly);
-    state.grid.load_native_table_page(&NativeTablePage {
+    state.table.active.grid.load_native_table_page(&NativeTablePage {
         page: TablePage {
             table: "customers".into(),
             columns: vec!["id".into(), "memo".into()],
@@ -440,7 +440,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
             "clicking the Quick Look editor must focus its text input"
         );
     };
-    rt.state.grid.set_editable(false);
+    rt.state.table.active.grid.set_editable(false);
     rt.invalidate();
     rt.frame(0.0);
     click(&mut rt, &opener);
@@ -448,7 +448,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
     assert!(rt.find("table-detail-quick-look-editor").is_none());
     assert!(rt.find("table-detail-quick-look-save").is_none());
     click(&mut rt, "table-detail-quick-look-cancel");
-    rt.state.grid.set_editable(true);
+    rt.state.table.active.grid.set_editable(true);
     rt.invalidate();
     rt.frame(0.0);
     let (x, y) = rt.find("cell-1-1").expect("unselected memo cell");
@@ -460,7 +460,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
     rt.frame(0.0);
     assert!(rt.find("table-cell-quick-look-editor").is_some());
     assert!(rt.find("table-cell-quick-look-save").is_some());
-    assert_eq!(rt.state.grid.focus(), (0, 1));
+    assert_eq!(rt.state.table.active.grid.focus(), (0, 1));
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
@@ -468,7 +468,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("table-cell-quick-look").is_none());
-    assert!(rt.state.grid.commit_batch().is_none());
+    assert!(rt.state.table.active.grid.commit_batch().is_none());
     for via_escape in [false, true] {
         click(&mut rt, &opener);
         edit_click(&mut rt);
@@ -478,7 +478,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
             && e.text
                 .as_deref()
                 .is_some_and(|text| text.contains("draft-not-saved"))));
-        assert!(rt.state.grid.commit_batch().is_none());
+        assert!(rt.state.table.active.grid.commit_batch().is_none());
         if via_escape {
             rt.key(KeyEvent {
                 key: Key::Escape,
@@ -490,8 +490,8 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
             click(&mut rt, "table-detail-quick-look-cancel");
         }
         assert!(rt.find("table-detail-quick-look").is_none());
-        assert!(rt.state.grid.commit_batch().is_none());
-        assert_eq!(rt.state.grid.original(0, 1), raw);
+        assert!(rt.state.table.active.grid.commit_batch().is_none());
+        assert_eq!(rt.state.table.active.grid.original(0, 1), raw);
         assert!(rt.elements().into_iter().any(|e| !e.exiting
             && e.focused
             && e.key.as_deref() == Some(opener.as_str())
@@ -503,10 +503,10 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
     rt.frame(0.0);
     click(&mut rt, "table-detail-quick-look-save");
     assert!(rt.find("table-detail-quick-look").is_none());
-    assert_eq!(rt.state.grid.original(0, 1), raw);
+    assert_eq!(rt.state.table.active.grid.original(0, 1), raw);
     let batch = rt
         .state
-        .grid
+        .table.active.grid
         .commit_batch()
         .expect("Save staged a normal Grid draft");
     assert_eq!(batch.rows[0].changes[0].0, "memo");
@@ -522,7 +522,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
         "draft does not resurrect the loaded-value action"
     );
     assert_eq!(
-        rt.state.grid.copy_source_cell(0, 1),
+        rt.state.table.active.grid.copy_source_cell(0, 1),
         None,
         "display-only draft cannot enter the attested copy path"
     );
@@ -570,7 +570,7 @@ fn mounted_cell_copy_uses_exact_typed_value_and_hides_unsupported_cells() {
         );
     }
     assert_eq!(
-        rt.state.grid.focus(),
+        rt.state.table.active.grid.focus(),
         (0, 1),
         "right-click did not move the selection"
     );
@@ -584,5 +584,5 @@ fn mounted_cell_copy_uses_exact_typed_value_and_hides_unsupported_cells() {
         "unsupported binary is not copyable"
     );
     assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(""));
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
 }

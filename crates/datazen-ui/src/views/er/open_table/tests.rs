@@ -122,12 +122,12 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
             }],
         }],
     });
-    s.er_schema = Some(("fixture".into(), "shown".into()));
+    s.schema.er_schema = Some(("fixture".into(), "shown".into()));
     use datazen_ui_api::native_er_catalog::{Column, Identity, Request, Table};
-    s.er_metadata = crate::views::er::metadata::State::Ready(
+    s.schema.er_metadata = crate::views::er::metadata::State::Ready(
         Request {
             attachment: owner(),
-            epoch: s.er_graph_epoch,
+            epoch: s.schema.er_graph_epoch,
             database: "fixture".into(),
             display_schema: "shown".into(),
             tables: vec![" shared.name ".into()],
@@ -181,7 +181,7 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
         " shared.name "
     );
     assert_eq!(rt.state.selected_bound_table().unwrap().session, 7);
-    assert!(rt.state.er_schema.is_none());
+    assert!(rt.state.schema.er_schema.is_none());
     for key in [
         "view-fks",
         "view-ddl",
@@ -201,19 +201,19 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
     let tab = rt.state.tabs.selected().map(|t| t.id);
     let owner = rt.state.selected_bound_table().unwrap().clone();
     assert_eq!(rt.state.selected_table().as_deref(), Some(" shared.name "));
-    assert!(rt.state.table_read_error.is_none());
-    let (read, data_target, _) = rt.state.bound_table.as_ref().expect("bound data read");
+    assert!(rt.state.table.table_read_error.is_none());
+    let (read, data_target, _) = rt.state.table.active.bound_table.as_ref().expect("bound data read");
     assert_eq!(data_target, &owner);
     let read = *read;
     let (structure, structure_target, _) = rt
         .state
-        .bound_structure
+        .schema.bound_structure
         .as_ref()
         .expect("bound structure read");
     assert_eq!(structure_target, &owner);
     let structure = *structure;
     rt.state.reload_table_page();
-    let (reload, reloaded_target, _) = rt.state.bound_table.as_ref().expect("bound reload");
+    let (reload, reloaded_target, _) = rt.state.table.active.bound_table.as_ref().expect("bound reload");
     assert_ne!(*reload, read);
     assert_eq!(reloaded_target, &owner);
 
@@ -227,15 +227,15 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
         .set_mounted_table_view(tab, None, TableView::Columns);
     rt.state.set_table_view(TableView::ForeignKeys);
     assert_eq!(
-        rt.state.table_view,
+        rt.state.table.table_view,
         TableView::Data,
         "obsolete or unsupported views do not change owner"
     );
-    assert_eq!(rt.state.bound_structure.as_ref().unwrap().0, structure);
+    assert_eq!(rt.state.schema.bound_structure.as_ref().unwrap().0, structure);
     rt.state
         .set_mounted_table_view(tab, Some(&owner), TableView::Columns);
-    assert_eq!(rt.state.table_view, TableView::Columns);
-    let (refresh, refreshed_target, _) = rt.state.bound_structure.as_ref().unwrap();
+    assert_eq!(rt.state.table.table_view, TableView::Columns);
+    let (refresh, refreshed_target, _) = rt.state.schema.bound_structure.as_ref().unwrap();
     assert_ne!(*refresh, structure);
     assert_eq!(refreshed_target, &owner);
 }

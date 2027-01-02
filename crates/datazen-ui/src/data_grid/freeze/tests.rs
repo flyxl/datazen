@@ -57,7 +57,7 @@ fn customer_table_with_copy_data(typed: bool) -> AppState {
             vec!["2".into(), "".into(), "\u{fffd}".into()],
         ];
         page.total_rows = 2;
-        state.grid.load_native_table_page(&NativeTablePage {
+        state.table.active.grid.load_native_table_page(&NativeTablePage {
             applied_plan: None,
             page,
             column_types: vec![],
@@ -70,9 +70,9 @@ fn customer_table_with_copy_data(typed: bool) -> AppState {
             ],
         });
     } else {
-        state.grid.load_page(&page);
+        state.table.active.grid.load_page(&page);
     }
-    state.grid.select(0, 1);
+    state.table.active.grid.select(0, 1);
     state
 }
 
@@ -92,18 +92,18 @@ fn action_is_bound_to_the_open_popup_and_keeps_raw_prefix_and_selection() {
     let point = PointerPress { x: 20.0, y: 30.0 };
     assert_eq!(frozen_columns(&state), Some(0));
     open(&mut state, lease, 0, point);
-    let superseded = state.table_freeze.nonce;
+    let superseded = state.table.table_freeze.nonce;
     open(&mut state, lease, 1, point);
-    let current = state.table_freeze.nonce;
+    let current = state.table.table_freeze.nonce;
     apply(&mut state, superseded, true);
     assert_eq!(frozen_columns(&state), Some(0));
     apply(&mut state, current, true);
     assert_eq!(frozen_columns(&state), Some(2));
-    assert_eq!(state.grid.focus(), (0, 1));
-    assert_eq!(state.grid.copy_tsv(), "Ana");
-    assert_eq!(state.grid.dirty_cells(), 0);
+    assert_eq!(state.table.active.grid.focus(), (0, 1));
+    assert_eq!(state.table.active.grid.copy_tsv(), "Ana");
+    assert_eq!(state.table.active.grid.dirty_cells(), 0);
     assert_eq!(
-        state.table_freeze.tabs[&lease.tab].columns,
+        state.table.table_freeze.tabs[&lease.tab].columns,
         ["id", "first name"]
     );
 
@@ -128,15 +128,15 @@ fn visibility_changes_remap_the_displayed_prefix_and_invalidate_old_header_actio
     let lease = header_lease(&state).unwrap();
     let point = PointerPress { x: 20.0, y: 30.0 };
     open(&mut state, lease, 1, point);
-    let nonce = state.table_freeze.nonce;
+    let nonce = state.table.table_freeze.nonce;
     apply(&mut state, nonce, true);
     assert_eq!(frozen_columns(&state), Some(2));
 
     state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["first name".into(), "分数".into()]));
-    assert_eq!(state.grid.displayed_raw(0), Some(1));
-    assert_eq!(state.grid.displayed_raw(1), Some(2));
+    assert_eq!(state.table.active.grid.displayed_raw(0), Some(1));
+    assert_eq!(state.table.active.grid.displayed_raw(1), Some(2));
     assert_eq!(frozen_columns(&state), Some(2));
     apply(&mut state, nonce, false);
     assert_eq!(
@@ -144,9 +144,9 @@ fn visibility_changes_remap_the_displayed_prefix_and_invalidate_old_header_actio
         Some(2),
         "old viewport menu cannot unfreeze"
     );
-    state.grid.set_displayed_columns(Some(&[]));
+    state.table.active.grid.set_displayed_columns(Some(&[]));
     assert_eq!(frozen_columns(&state), Some(0));
-    state.grid.set_displayed_columns(None);
+    state.table.active.grid.set_displayed_columns(None);
     assert_eq!(
         frozen_columns(&state),
         Some(2),
@@ -159,20 +159,20 @@ fn scope_rejects_inline_edits_loading_and_out_of_scope_routes() {
     let mut state = customer_table();
     let lease = header_lease(&state).unwrap();
     let point = PointerPress { x: 20.0, y: 30.0 };
-    state.grid.begin_edit();
-    assert!(state.grid.is_editing());
+    state.table.active.grid.begin_edit();
+    assert!(state.table.active.grid.is_editing());
     open(&mut state, lease, 1, point);
     assert!(current_menu(&state).is_none());
-    state.grid.cancel_edit();
-    state.table_loading = Some(1);
+    state.table.active.grid.cancel_edit();
+    state.table.table_loading = Some(1);
     open(&mut state, lease, 1, point);
     assert!(current_menu(&state).is_none());
-    state.table_loading = None;
+    state.table.table_loading = None;
     open(&mut state, lease, 1, point);
-    state.table_view = TableView::Ddl;
+    state.table.table_view = TableView::Ddl;
     assert!(retire_stale_menu(&mut state));
     assert_eq!(frozen_columns(&state), None);
-    state.table_view = TableView::Data;
+    state.table.table_view = TableView::Data;
     state.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
     assert!(header_lease(&state).is_none());
 }
@@ -232,15 +232,15 @@ fn stale_cell_commands_cannot_dismiss_a_new_header_or_change_the_selected_column
     };
     let point = PointerPress { x: 20.0, y: 30.0 };
     open_cell(&mut state, lease, 0, 1, 1, point, true);
-    let old = state.table_freeze.nonce;
+    let old = state.table.table_freeze.nonce;
     assert!(menu_is_current(&state, old));
     open(&mut state, lease, 2, point);
-    let header = state.table_freeze.nonce;
+    let header = state.table.table_freeze.nonce;
     assert!(take_cell(&mut state, old).is_none());
     assert!(take_cell(&mut state, header).is_none());
     assert!(menu_is_current(&state, header));
     open_cell(&mut state, lease, 0, 2, 2, point, false);
-    let live = state.table_freeze.nonce;
+    let live = state.table.table_freeze.nonce;
     assert!(take_cell(&mut state, old).is_none());
     let Some((owner, display, cell)) = take_cell(&mut state, live) else {
         panic!("expected current cell")

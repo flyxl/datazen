@@ -51,10 +51,10 @@ struct Review {
 }
 
 pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
-    if state.table_loading.is_some()
-        || state.table_read_error.is_some()
+    if state.table.table_loading.is_some()
+        || state.table.table_read_error.is_some()
         || state.connect_loading.is_some()
-        || !state.grid.has_page()
+        || !state.table.active.grid.has_page()
     {
         return None;
     }
@@ -62,7 +62,7 @@ pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
         Page {
             connection: state.desktop_connection.clone()?,
             session: state.navigator_value_search_session_generation?,
-            generation: state.read_generation,
+            generation: state.table.read_generation,
             table: state.selected_table()?,
             bound: state.selected_bound_table().cloned(),
         },
@@ -72,16 +72,16 @@ pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
 
 fn page(state: &AppState) -> Option<(Page, u32)> {
     (state.active == Section::Workspace
-        && state.table_view == crate::TableView::Data
-        && state.grid.rows != 0
-        && state.grid.displayed_count() != 0
+        && state.table.table_view == crate::TableView::Data
+        && state.table.active.grid.rows != 0
+        && state.table.active.grid.displayed_count() != 0
         && state.desktop.supports_native_grid_export())
     .then(|| displayed_page(state))
     .flatten()
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    let slot = &state.native_grid_export;
+    let slot = &state.table.native_grid_export;
     slot.form.open
         && slot.review.as_ref().is_some_and(|review| {
             page(state)
@@ -100,7 +100,7 @@ pub(super) fn trigger(
     let (owner, tab) = page(state)?;
     let row_owner = row.and_then(|row| {
         state
-            .grid
+            .table.active.grid
             .detail_row_owner()
             .filter(|(selected, _)| *selected == row)
     });
@@ -115,7 +115,7 @@ pub(super) fn trigger(
         .help(hint);
     let run = move |state: &mut AppState, tx: &mut Tx| {
         if page(state).as_ref() != Some(&(owner.clone(), tab))
-            || (row_owner.is_some() && state.grid.detail_row_owner() != row_owner)
+            || (row_owner.is_some() && state.table.active.grid.detail_row_owner() != row_owner)
         {
             return;
         }
@@ -135,23 +135,23 @@ pub(super) fn open(
     scope: ExportScope,
     row: Option<u32>,
 ) {
-    if state.native_grid_export.form.open || state.native_grid_export.job.is_some() {
+    if state.table.native_grid_export.form.open || state.table.native_grid_export.job.is_some() {
         return;
     }
     let Some((page, tab)) = page(state) else {
         return;
     };
     let selected = row
-        .filter(|&row| row < state.grid.rows)
+        .filter(|&row| row < state.table.active.grid.rows)
         .map(|row| vec![row])
-        .or_else(|| state.grid.selected_row_indices())
-        .or_else(|| state.grid.selected_row().map(|row| vec![row]))
+        .or_else(|| state.table.active.grid.selected_row_indices())
+        .or_else(|| state.table.active.grid.selected_row().map(|row| vec![row]))
         .unwrap_or_default();
-    let columns = (0..state.grid.displayed_count())
+    let columns = (0..state.table.active.grid.displayed_count())
         .filter_map(|position| {
-            let raw = state.grid.displayed_raw(position)?;
-            let column = DataExportColumn::new(state.grid.column_name(raw)?);
-            Some(if let Some(kind) = state.grid.column_type(raw) {
+            let raw = state.table.active.grid.displayed_raw(position)?;
+            let column = DataExportColumn::new(state.table.active.grid.column_name(raw)?);
+            Some(if let Some(kind) = state.table.active.grid.column_type(raw) {
                 column.with_type(kind)
             } else {
                 column
@@ -164,17 +164,17 @@ pub(super) fn open(
     let engine = state
         .desktop_profile(&page.connection)
         .map(|profile| profile.engine.clone());
-    let primary_key_columns = state.grid.primary_key_columns().to_vec();
-    let detail = row.filter(|&row| row < state.grid.rows);
+    let primary_key_columns = state.table.active.grid.primary_key_columns().to_vec();
+    let detail = row.filter(|&row| row < state.table.active.grid.rows);
     let verified_sql_update_available = state.desktop.supports_verified_sql_update_export();
-    let form = &mut state.native_grid_export.form;
+    let form = &mut state.table.native_grid_export.form;
     form.verified_sql_update_available = verified_sql_update_available;
     form.open = true;
     form.open_epoch = form.open_epoch.wrapping_add(1);
     form.table_name.clone_from(&page.table);
     form.database_type = engine;
     form.db_session_id = detail.is_none().then(|| page.session.to_string());
-    form.total_rows = match state.grid.row_count() {
+    form.total_rows = match state.table.active.grid.row_count() {
         NativeTableRowCount::Exact(total) => Some(total),
         _ => None,
     };
@@ -183,7 +183,7 @@ pub(super) fn open(
     form.rows_len = if detail.is_some() {
         1
     } else {
-        state.grid.rows as usize
+        state.table.active.grid.rows as usize
     };
     form.selected_rows_len = if detail.is_none() { selected.len() } else { 0 };
     form.initial_scope = Some(scope);
@@ -194,7 +194,7 @@ pub(super) fn open(
         DataExportCapability::FullTable
     };
     form.reset_on_open();
-    state.native_grid_export.review = Some(Review {
+    state.table.native_grid_export.review = Some(Review {
         page,
         tab,
         opener,
@@ -205,7 +205,7 @@ pub(super) fn open(
 }
 
 fn close(state: &mut AppState, tx: &mut Tx) {
-    let slot = &mut state.native_grid_export;
+    let slot = &mut state.table.native_grid_export;
     if slot.form.status == DataExportStatus::Exporting {
         return;
     }
@@ -222,23 +222,23 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !active(state) {
         return;
     }
-    let form = &state.native_grid_export.form;
+    let form = &state.table.native_grid_export.form;
     DataExportDialog::new(DIALOG, form)
         .on_close_tx(close)
-        .on_scope_change(|state, scope| state.native_grid_export.form.pick_scope(scope))
-        .on_scope_open(|state| state.native_grid_export.form.toggle_scope_menu())
-        .on_scope_close(|state| state.native_grid_export.form.scope_open = false)
-        .on_format_change(|state, format| state.native_grid_export.form.pick_format(format))
-        .on_format_open(|state| state.native_grid_export.form.toggle_format_menu())
-        .on_format_close(|state| state.native_grid_export.form.format_open = false)
-        .picker_is_selected(|state, key| state.native_grid_export.form.is_column_selected(key))
-        .picker_on_toggle(|state, key| state.native_grid_export.form.toggle_column(key))
-        .picker_on_select_all(|state| state.native_grid_export.form.select_all_columns())
-        .picker_on_clear_all(|state| state.native_grid_export.form.selected_cols.clear())
-        .picker_on_reset_default(|state| state.native_grid_export.form.select_all_columns())
+        .on_scope_change(|state, scope| state.table.native_grid_export.form.pick_scope(scope))
+        .on_scope_open(|state| state.table.native_grid_export.form.toggle_scope_menu())
+        .on_scope_close(|state| state.table.native_grid_export.form.scope_open = false)
+        .on_format_change(|state, format| state.table.native_grid_export.form.pick_format(format))
+        .on_format_open(|state| state.table.native_grid_export.form.toggle_format_menu())
+        .on_format_close(|state| state.table.native_grid_export.form.format_open = false)
+        .picker_is_selected(|state, key| state.table.native_grid_export.form.is_column_selected(key))
+        .picker_on_toggle(|state, key| state.table.native_grid_export.form.toggle_column(key))
+        .picker_on_select_all(|state| state.table.native_grid_export.form.select_all_columns())
+        .picker_on_clear_all(|state| state.table.native_grid_export.form.selected_cols.clear())
+        .picker_on_reset_default(|state| state.table.native_grid_export.form.select_all_columns())
         .on_export_tx(choose_path)
         .on_cancel_export(|state| {
-            let slot = &mut state.native_grid_export;
+            let slot = &mut state.table.native_grid_export;
             if let Some(job) = &slot.job {
                 job.cancel.store(true, Ordering::SeqCst);
                 slot.form.cancelling = true;
@@ -251,7 +251,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, options: DataExportRequest) {
     if !active(state) {
         return;
     }
-    let slot = &mut state.native_grid_export;
+    let slot = &mut state.table.native_grid_export;
     let Some(review) = &slot.review else {
         return;
     };
@@ -290,7 +290,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, options: DataExportRequest) {
     slot.form.error = None;
     slot.form.cancelling = false;
     tx.save_file(picker, move |state: &mut AppState, reply, tx| {
-        if state.native_grid_export.form.open_epoch != epoch || !active(state) {
+        if state.table.native_grid_export.form.open_epoch != epoch || !active(state) {
             return;
         }
         let failure = match reply {
@@ -302,7 +302,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, options: DataExportRequest) {
                 path,
             }) {
                 Ok(job) => {
-                    state.native_grid_export.job = Some(job);
+                    state.table.native_grid_export.job = Some(job);
                     if streaming {
                         tx.return_focus(FOOTER_CANCEL_EXPORT, true);
                     }
@@ -314,15 +314,15 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, options: DataExportRequest) {
             Ok(None) => None,
             Err(_) => Some("The file picker was unavailable.".to_owned()),
         };
-        state.native_grid_export.form.error = failure;
-        state.native_grid_export.form.status = DataExportStatus::Form;
+        state.table.native_grid_export.form.error = failure;
+        state.table.native_grid_export.form.status = DataExportStatus::Form;
         tx.return_focus(FOOTER_EXPORT, true);
     });
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    if state.native_grid_export.form.open && !active(state) {
-        let slot = &mut state.native_grid_export;
+    if state.table.native_grid_export.form.open && !active(state) {
+        let slot = &mut state.table.native_grid_export;
         if let Some(job) = slot.job.take() {
             job.cancel.store(true, Ordering::SeqCst);
         }
@@ -330,7 +330,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         slot.review = None;
         return true;
     }
-    let slot = &mut state.native_grid_export;
+    let slot = &mut state.table.native_grid_export;
     let Some(job) = slot.job.as_ref() else {
         return false;
     };

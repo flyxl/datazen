@@ -21,8 +21,8 @@ pub(crate) struct NativeTableTransactionState {
 impl AppState {
     pub(crate) fn request_native_table_transaction(&mut self, table: &str, operation: Operation) {
         if !self.desktop.supports_native_table_transactions()
-            || (self.grid.table_label() != table
-                && !(operation == Operation::Refresh && self.table_read_error.is_some()))
+            || (self.table.active.grid.table_label() != table
+                && !(operation == Operation::Refresh && self.table.table_read_error.is_some()))
             || !self
                 .tabs
                 .selected_table()
@@ -30,11 +30,11 @@ impl AppState {
         {
             return;
         }
-        if operation == Operation::Refresh && self.native_table_transactions.pending.is_some() {
+        if operation == Operation::Refresh && self.table.native_table_transactions.pending.is_some() {
             return;
         }
         let generation = self
-            .native_table_transactions
+            .table.native_table_transactions
             .generation
             .wrapping_add(1)
             .max(1);
@@ -44,18 +44,18 @@ impl AppState {
             operation,
         }) {
             if operation == Operation::Refresh
-                && self.native_table_transactions.table.as_deref() != Some(table)
+                && self.table.native_table_transactions.table.as_deref() != Some(table)
             {
-                self.native_table_transactions.state =
+                self.table.native_table_transactions.state =
                     datazen_ui_api::native_table_transaction::State::None;
-                self.native_table_transactions.lost = false;
-                self.native_table_transactions.error = None;
+                self.table.native_table_transactions.lost = false;
+                self.table.native_table_transactions.error = None;
             }
-            self.native_table_transactions.generation = generation;
-            self.native_table_transactions.table = Some(table.to_owned());
-            self.native_table_transactions.pending = Some((generation, operation));
+            self.table.native_table_transactions.generation = generation;
+            self.table.native_table_transactions.table = Some(table.to_owned());
+            self.table.native_table_transactions.pending = Some((generation, operation));
             if operation != Operation::Refresh {
-                self.native_table_transactions.error = None;
+                self.table.native_table_transactions.error = None;
             }
         }
     }
@@ -65,24 +65,24 @@ impl AppState {
         generation: u32,
         snapshot: datazen_ui_api::native_table_transaction::Snapshot,
     ) {
-        let Some((current, operation)) = self.native_table_transactions.pending else {
+        let Some((current, operation)) = self.table.native_table_transactions.pending else {
             return;
         };
         if generation != current {
             return;
         }
-        self.native_table_transactions.pending = None;
-        self.native_table_transactions.state = snapshot.state;
-        self.native_table_transactions.lost = snapshot.lost;
-        self.native_table_transactions.error = snapshot.error;
-        if self.native_table_transactions.error.is_none()
+        self.table.native_table_transactions.pending = None;
+        self.table.native_table_transactions.state = snapshot.state;
+        self.table.native_table_transactions.lost = snapshot.lost;
+        self.table.native_table_transactions.error = snapshot.error;
+        if self.table.native_table_transactions.error.is_none()
             && matches!(operation, Operation::Rollback | Operation::OpenNewSession)
         {
             self.reload_table_page();
         }
         if self.live_native_table_page()
             && self.tabs.selected().is_some_and(|tab| {
-                self.native_table_transactions.table.as_deref() != Some(tab.title.as_str())
+                self.table.native_table_transactions.table.as_deref() != Some(tab.title.as_str())
             })
         {
             if let Some(table) = self.tabs.selected().map(|tab| tab.title.clone()) {
@@ -122,21 +122,21 @@ pub(crate) fn transaction_controls(state: &AppState, dark: bool) -> Option<rune:
         return None;
     }
     let snapshot_is_current =
-        state.native_table_transactions.table.as_deref() == Some(state.grid.table_label());
+        state.table.native_table_transactions.table.as_deref() == Some(state.table.active.grid.table_label());
     let vm = table_pending_changes_bar::TransactionControlsVm {
-        is_editable: state.grid.read_only_reason().is_none(),
-        loading: state.table_loading.is_some() || state.commit_loading.is_some(),
+        is_editable: state.table.active.grid.read_only_reason().is_none(),
+        loading: state.table.table_loading.is_some() || state.table.commit_loading.is_some(),
         in_tx: snapshot_is_current
             && matches!(
-                state.native_table_transactions.state,
+                state.table.native_table_transactions.state,
                 datazen_ui_api::native_table_transaction::State::Active
                     | datazen_ui_api::native_table_transaction::State::Aborted
             ),
-        tx_busy: snapshot_is_current && state.native_table_transactions.pending.is_some(),
-        tx_lost: snapshot_is_current && state.native_table_transactions.lost,
+        tx_busy: snapshot_is_current && state.table.native_table_transactions.pending.is_some(),
+        tx_lost: snapshot_is_current && state.table.native_table_transactions.lost,
         tx_error: if snapshot_is_current {
             state
-                .native_table_transactions
+                .table.native_table_transactions
                 .error
                 .clone()
                 .unwrap_or_default()
@@ -154,10 +154,10 @@ pub(crate) fn transaction_controls(state: &AppState, dark: bool) -> Option<rune:
 }
 
 pub(crate) fn pending_changes(state: &AppState, dark: bool) -> Option<rune::El> {
-    if !state.live_native_table_page() || state.grid.read_only_reason().is_some() {
+    if !state.live_native_table_page() || state.table.active.grid.read_only_reason().is_some() {
         return None;
     }
-    let counts = state.grid.pending_display_counts()?;
+    let counts = state.table.active.grid.pending_display_counts()?;
     let delete_count = counts.delete_rows;
     let update_count = counts.update_rows;
     let pending_count = delete_count + update_count;
@@ -171,12 +171,12 @@ pub(crate) fn pending_changes(state: &AppState, dark: bool) -> Option<rune::El> 
             total_cells: dirty,
             cells_on_page: dirty,
         }),
-        busy: state.commit_loading.is_some() || state.table_loading.is_some(),
+        busy: state.table.commit_loading.is_some() || state.table.table_loading.is_some(),
     };
     let action =
         Rc::new(|state: &mut AppState, action| state.native_table_transaction_action(action));
     let commit = Rc::new(|state: &mut AppState, tx: &mut rune::Tx| {
-        if state.grid.has_any_staged_row_deletion() {
+        if state.table.active.grid.has_any_staged_row_deletion() {
             state.request_pending_table_commit(tx);
         } else {
             state.commit_staged_edits();
@@ -188,24 +188,24 @@ pub(crate) fn pending_changes(state: &AppState, dark: bool) -> Option<rune::El> 
 }
 
 pub(crate) fn commit_status(state: &AppState, dark: bool) -> Option<rune::El> {
-    let error = state.table_commit_error.as_ref()?;
+    let error = state.table.active.table_commit_error.as_ref()?;
     let hosted_table = !state.demo_fallback_allowed()
         && state.selected_bound_table().is_none()
-        && state.grid.dirty_cells() > 0
+        && state.table.active.grid.dirty_cells() > 0
         && state
             .tabs
             .selected_table()
-            .is_some_and(|tab| tab.title == state.grid.table_label());
+            .is_some_and(|tab| tab.title == state.table.active.grid.table_label());
     if !state.live_native_table_page() && !hosted_table {
         return None;
     }
     let vm = table_status_banners::TableStatusBannersVm {
         error: Some(error.clone()),
-        has_work: state.grid.dirty_cells() > 0,
+        has_work: state.table.active.grid.dirty_cells() > 0,
         insert_notice: None,
     };
     let action = Rc::new(|state: &mut AppState, _| {
-        state.table_commit_error = None;
+        state.table.active.table_commit_error = None;
         state.commit_staged_edits();
     });
     Some(table_status_banners::build::<AppState>(

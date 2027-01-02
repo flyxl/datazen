@@ -32,9 +32,9 @@ impl Conditions<'_> {
     fn logic(&self, extra: Option<usize>, inherited: Option<Logic>) -> El {
         let k = crate::ui::kit::kit(self.dark);
         let owner = self.owner;
-        let disabled = self.state.table_loading.is_some();
+        let disabled = self.state.table.table_loading.is_some();
         let explicit = extra.is_none() && filter_sql::has_explicit_logic(self.state);
-        let current = inherited.unwrap_or(self.state.grid.filter_draft_logic);
+        let current = inherited.unwrap_or(self.state.table.active.grid.filter_draft_logic);
         let mut buttons = if let Some(i) = extra {
             let row = row()
                 .key(format!("filter-condition-connector-{i}"))
@@ -54,11 +54,11 @@ impl Conditions<'_> {
                     return;
                 }
                 if let Some(i) = extra {
-                    if let Some(row) = s.grid.filter_extra.get_mut(i) {
+                    if let Some(row) = s.table.active.grid.filter_extra.get_mut(i) {
                         row.connector = Some(option);
                     }
                 } else if !filter_sql::has_explicit_logic(s) {
-                    s.grid.filter_draft_logic = option;
+                    s.table.active.grid.filter_draft_logic = option;
                 }
             };
             let (key, label) = match extra {
@@ -103,7 +103,7 @@ impl Conditions<'_> {
     fn row(&self, index: usize, draft: &Draft, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let owner = self.owner;
-        let loading = state.table_loading.is_some();
+        let loading = state.table.table_loading.is_some();
         let k = crate::ui::kit::kit(self.dark);
         let mut line = row().gap(6.0).items_center().min_w(0.0);
         if let Some(i) = index.checked_sub(1) {
@@ -113,7 +113,7 @@ impl Conditions<'_> {
         if let Some(rule) = filter_sql::draft_row(state, index)
             .ok()
             .flatten()
-            .filter(|_| state.grid.filter_editing != Some(index))
+            .filter(|_| state.table.active.grid.filter_editing != Some(index))
         {
             let target = if rule.value.is_some() {
                 value_key
@@ -125,7 +125,7 @@ impl Conditions<'_> {
                     .disabled(loading)
                     .on_edit_tx(move |s: &mut AppState, tx| {
                         if editable(s, owner) {
-                            s.grid.filter_editing = Some(index);
+                            s.table.active.grid.filter_editing = Some(index);
                             tx.focus(target.clone(), tx.by_keys());
                         }
                     })
@@ -137,10 +137,10 @@ impl Conditions<'_> {
             .child(picker(state, owner, Picker::Column(index), layer, k))
             .child(picker(state, owner, Picker::Operator(index), layer, k));
         if filter_sql::needs_value(draft.operator) {
-            let column = state.grid.column_name(draft.column).unwrap_or("-");
+            let column = state.table.active.grid.column_name(draft.column).unwrap_or("-");
             let input = TextField::standard(&value_key, &draft.value)
                 .on_edit(move |s: &mut AppState| {
-                    let grid = &mut s.grid;
+                    let grid = &mut s.table.active.grid;
                     index
                         .checked_sub(1)
                         .and_then(|i| grid.filter_extra.get_mut(i))
@@ -172,11 +172,11 @@ impl Conditions<'_> {
 }
 fn can_refresh_table_data(state: &crate::AppState, owner: (u32, u32)) -> bool {
     filter_sql::panel_owner(state) == Some(owner)
-        && state.table_loading.is_none()
+        && state.table.table_loading.is_none()
         && state.connect_loading.is_none()
-        && state.commit_loading.is_none()
-        && !state.grid.is_editing()
-        && state.grid.dirty_cells() == 0
+        && state.table.commit_loading.is_none()
+        && !state.table.active.grid.is_editing()
+        && state.table.active.grid.dirty_cells() == 0
 }
 
 fn table_data_refresh(state: &crate::AppState, owner: (u32, u32), dark: bool) -> El {
@@ -225,20 +225,20 @@ pub(super) fn filter_bar(
     toolbar_controls: Option<El>,
     layer: &mut Vec<El>,
 ) -> El {
-    let column = state.grid.column_name(state.filter_column).unwrap_or("-");
+    let column = state.table.active.grid.column_name(state.table.active.filter_column).unwrap_or("-");
     let label = text(format!("in: {column}")).font(label_style()).color(ink);
     let chip = compact_button("filter-column")
         .fill(well)
         .on_press(|state: &mut crate::AppState| state.cycle_filter_column());
-    let field = TextField::standard("filter-input", &state.filter_editor)
+    let field = TextField::standard("filter-input", &state.table.active.filter_editor)
         .text_style(label_style())
-        .on_edit(|state: &mut crate::AppState| &mut state.filter_editor)
+        .on_edit(|state: &mut crate::AppState| &mut state.table.active.filter_editor)
         .on_submit(|state: &mut crate::AppState, tx| {
             state.apply_filter();
             tx.blur();
         });
     let count =
-        styled_text(table_count_text(&state.grid), label_style(), muted).key("grid-filter-count");
+        styled_text(table_count_text(&state.table.active.grid), label_style(), muted).key("grid-filter-count");
     let mut bar = crate::ui::layout::full_row("grid-filter")
         .gap(if state.selected_bound_view() {
             2.0
@@ -266,10 +266,10 @@ pub(super) fn filter_bar(
         let owner = filter_sql::panel_owner(state);
         let open = filter_sql::panel_open(state);
         let vm = table_filter_toolbar::TableFilterToolbarVm {
-            loading: state.table_loading.is_some(),
+            loading: state.table.table_loading.is_some(),
             filter_panel_open: open,
             applied_filter_count: filter_sql::applied(state).len(),
-            draft_filter_count: usize::from(!state.filter_editor.text.trim().is_empty()),
+            draft_filter_count: usize::from(!state.table.active.filter_editor.text.trim().is_empty()),
         };
         if let Some(owner) = owner {
             bar = bar.child(table_data_refresh(state, owner, dark)).child(
@@ -373,10 +373,10 @@ pub(super) fn filter_bar(
         };
 
         use crate::components::filter_editor::{FilterColumn, FilterEditor, FilterPanelMode};
-        let columns: Vec<_> = (0..state.grid.cols)
+        let columns: Vec<_> = (0..state.table.active.grid.cols)
             .filter_map(|index| {
-                let name = state.grid.column_name(index)?;
-                Some(FilterColumn::new(name, state.grid.column_type(index)))
+                let name = state.table.active.grid.column_name(index)?;
+                Some(FilterColumn::new(name, state.table.active.grid.column_type(index)))
             })
             .collect();
         let applied_plan = filter_sql::applied(state);
@@ -391,9 +391,9 @@ pub(super) fn filter_bar(
         let editor = FilterEditor::<crate::AppState>::new(
             &columns,
             &applied,
-            state.structured_logic,
+            state.table.active.structured_logic,
             &draft,
-            state.grid.filter_draft_logic,
+            state.table.active.grid.filter_draft_logic,
             open,
         )
         .loading(vm.loading)
@@ -402,8 +402,8 @@ pub(super) fn filter_bar(
             any_scope.searchable_columns.len(),
             any_scope.skipped_columns.len(),
         )
-        .host_state(&state.grid.filter_editor_host)
-        .host_mut(|s| &mut s.grid.filter_editor_host)
+        .host_state(&state.table.active.grid.filter_editor_host)
+        .host_mut(|s| &mut s.table.active.grid.filter_editor_host)
         .raw_preview_only()
         .raw_where_supported(filter_sql::raw_mode_supported(state))
         .on_apply_raw_where(move |s, value| {
@@ -418,13 +418,13 @@ pub(super) fn filter_bar(
         .on_add(move |s, _| filter_sql::set_panel(s, owner, true))
         .on_clear(move |s| {
             if filter_sql::panel_owner(s) == Some(owner) {
-                s.grid.filter_first.value = rune::TextEdit::new(String::new());
-                s.grid.filter_extra.clear();
-                s.grid.filter_first_present = false;
-                s.grid.filter_editing = None;
-                s.grid.filter_first.operator = 0;
-                s.grid.filter_picker = None;
-                s.filter_editor = rune::TextEdit::new(String::new());
+                s.table.active.grid.filter_first.value = rune::TextEdit::new(String::new());
+                s.table.active.grid.filter_extra.clear();
+                s.table.active.grid.filter_first_present = false;
+                s.table.active.grid.filter_editing = None;
+                s.table.active.grid.filter_first.operator = 0;
+                s.table.active.grid.filter_picker = None;
+                s.table.active.filter_editor = rune::TextEdit::new(String::new());
                 s.apply_filter();
             }
         });
@@ -439,7 +439,7 @@ pub(super) fn filter_bar(
                     vm.loading
                         || draft_plan.as_ref().is_err()
                         || (draft_plan.as_ref().ok() == Some(&applied_plan)
-                            && state.grid.filter_draft_logic == state.structured_logic),
+                            && state.table.active.grid.filter_draft_logic == state.table.active.structured_logic),
                 )
                 .on_press(move |s: &mut crate::AppState| {
                     filter_sql::apply_panel(s, owner);
@@ -451,8 +451,8 @@ pub(super) fn filter_bar(
                 .build_keyed(k, "filter-add");
 
             let mut body = col().gap(6.0);
-            if state.grid.filter_first_present {
-                body = body.child(rows.row(0, &state.grid.filter_first, layer));
+            if state.table.active.grid.filter_first_present {
+                body = body.child(rows.row(0, &state.table.active.grid.filter_first, layer));
             } else {
                 body = body.child(
                     styled_text(t("filter.noActive"), label_style(), muted).key("filter-no-active"),
@@ -465,21 +465,21 @@ pub(super) fn filter_bar(
                 );
             }
 
-            for (i, extra) in state.grid.filter_extra.iter().enumerate() {
+            for (i, extra) in state.table.active.grid.filter_extra.iter().enumerate() {
                 body = body.child(rows.row(i + 1, extra, layer));
             }
             let mut actions = rows.logic(None, None);
             if filter_sql::has_explicit_logic(state) {
                 let reset = move |s: &mut crate::AppState| {
                     if editable(s, owner) {
-                        for row in &mut s.grid.filter_extra {
+                        for row in &mut s.table.active.grid.filter_extra {
                             row.connector = None;
                         }
                     }
                 };
                 let label = t("filter.connectorReset").replace(
                     "{logic}",
-                    &state.grid.filter_draft_logic.as_str().to_ascii_uppercase(),
+                    &state.table.active.grid.filter_draft_logic.as_str().to_ascii_uppercase(),
                 );
                 let key = "filter-connector-reset";
                 let button = button::small(label, ButtonVariant::Ghost)
@@ -492,7 +492,7 @@ pub(super) fn filter_bar(
                     move |s, tx| {
                         reset(s);
                         tx.focus(
-                            format!("filter-logic-{}", s.grid.filter_draft_logic.as_str()),
+                            format!("filter-logic-{}", s.table.active.grid.filter_draft_logic.as_str()),
                             tx.by_keys(),
                         );
                     },

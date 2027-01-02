@@ -57,22 +57,22 @@ pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut 
     if state.selected_bound_table().is_some() && ev.is_command('c') {
         return true;
     }
-    if ev.key == Key::Enter && state.selected_bound_view() && state.grid.has_selection() {
-        state.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
+    if ev.key == Key::Enter && state.selected_bound_view() && state.table.active.grid.has_selection() {
+        state.table.active.grid.view_read_only_tip_until = Some(tx.clock() + 3.0);
         return true;
     }
-    let projected = state.grid.is_projected();
+    let projected = state.table.active.grid.is_projected();
     if projected
-        && (state.grid.displayed_count() == 0
+        && (state.table.active.grid.displayed_count() == 0
             || super::freeze::Owner::active_read_grid(state).is_none())
     {
         return false;
     }
-    if ev.key == Key::Enter && !state.grid.is_editing() && state.grid.is_editable() {
-        return begin_cell_edit(&mut state.grid, tx);
+    if ev.key == Key::Enter && !state.table.active.grid.is_editing() && state.table.active.grid.is_editable() {
+        return begin_cell_edit(&mut state.table.active.grid, tx);
     }
     if !projected {
-        return on_key(&mut state.grid, ev, tx);
+        return on_key(&mut state.table.active.grid, ev, tx);
     }
     let pinned = super::freeze::frozen_columns(state).unwrap_or(0);
     let gutter = if state
@@ -84,7 +84,7 @@ pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut 
     } else {
         0.0
     };
-    let consumed = on_key(&mut state.grid, ev, tx);
+    let consumed = on_key(&mut state.table.active.grid, ev, tx);
     if consumed
         && matches!(
             ev.key,
@@ -98,11 +98,11 @@ pub(crate) fn on_table_key(state: &mut crate::AppState, ev: &KeyEvent, tx: &mut 
                 | Key::PageDown
         )
     {
-        if let Some(x) = state.grid.projected_key_reveal(
+        if let Some(x) = state.table.active.grid.projected_key_reveal(
             pinned,
             gutter,
-            state.grid.table_viewport_width().get(),
-            state.grid.scroll_x().get(),
+            state.table.active.grid.table_viewport_width().get(),
+            state.table.active.grid.scroll_x().get(),
         ) {
             tx.scroll_to_x("data-grid-scroll", x);
         }

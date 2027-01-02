@@ -38,10 +38,10 @@ impl Owner {
 
     fn can_apply(&self, state: &AppState) -> bool {
         Owner::current(state).as_ref() == Some(self)
-            && state.table_loading.is_none()
-            && state.commit_loading.is_none()
-            && state.grid.dirty_cells() == 0
-            && !state.grid.is_editing()
+            && state.table.table_loading.is_none()
+            && state.table.commit_loading.is_none()
+            && state.table.active.grid.dirty_cells() == 0
+            && !state.table.active.grid.is_editing()
             && state.active_cell_preview().is_none()
     }
 }
@@ -58,8 +58,8 @@ impl Toolbar {
         if Owner::current(state).as_ref() != Some(owner) {
             return false;
         }
-        if state.grid.toolbar.owner.as_ref() != Some(owner) {
-            state.grid.toolbar = Self {
+        if state.table.active.grid.toolbar.owner.as_ref() != Some(owner) {
+            state.table.active.grid.toolbar = Self {
                 owner: Some(owner.clone()),
                 ..Default::default()
             };
@@ -78,8 +78,8 @@ pub(super) fn controls(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (Ve
     let smart = smart::mount(state, &owner, dark);
     let narrow = rune::memo::layout_size("grid-filter").is_some_and(|[width, _]| width < 490.0);
     if narrow
-        && state.grid.toolbar.owner.as_ref() == Some(&owner)
-        && state.grid.toolbar.smart.expanded()
+        && state.table.active.grid.toolbar.owner.as_ref() == Some(&owner)
+        && state.table.active.grid.toolbar.smart.expanded()
     {
         let k = crate::ui::kit::kit(dark);
         let composer = rune::row()
@@ -96,10 +96,10 @@ pub(super) fn controls(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (Ve
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let next = Owner::current(state).filter(|_| state.desktop.supports_native_table_toolbar());
-    if state.grid.toolbar.owner != next {
-        state.grid.toolbar = Toolbar::default();
+    if state.table.active.grid.toolbar.owner != next {
+        state.table.active.grid.toolbar = Toolbar::default();
         if let Some(next) = next {
-            state.grid.toolbar.owner = Some(next);
+            state.table.active.grid.toolbar.owner = Some(next);
             state.refresh_native_ai_profiles();
         }
         return true;

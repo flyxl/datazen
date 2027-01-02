@@ -99,7 +99,7 @@ fn assert_raw_preview(submit: impl FnOnce(&mut rune::Runtime<AppState>)) {
     };
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     let (mut s, jobs) = filter_table();
-    let generation = s.read_generation;
+    let generation = s.table.read_generation;
     s.deliver_host_job(AdapterDelivery::NativeTablePage {
         generation,
         page: Ok(NativeTablePage {
@@ -151,8 +151,8 @@ fn assert_raw_preview(submit: impl FnOnce(&mut rune::Runtime<AppState>)) {
     assert!(matches!(&jobs.borrow()[..], [AdapterJob::PreviewTableRead {
         raw_preview: Some(raw), filter: None, structured, ..
     }] if raw == "id >= 2" && structured.is_empty()));
-    assert_eq!(rt.state.read_generation, generation);
-    assert!(rt.state.table_loading.is_none() && rt.state.effective_structured_filter().is_empty());
+    assert_eq!(rt.state.table.read_generation, generation);
+    assert!(rt.state.table.table_loading.is_none() && rt.state.effective_structured_filter().is_empty());
     assert!(rt.find("filter-sql-preview-loading").is_some());
 }
 
@@ -160,7 +160,7 @@ fn assert_raw_preview(submit: impl FnOnce(&mut rune::Runtime<AppState>)) {
 fn filter_any_column_typing_and_mode_switch_do_not_enqueue_a_table_read() {
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
     let (s, jobs) = filter_table();
-    let generation = s.read_generation;
+    let generation = s.table.read_generation;
     let mut rt = Runtime::new(
         s,
         crate::view,
@@ -180,13 +180,13 @@ fn filter_any_column_typing_and_mode_switch_do_not_enqueue_a_table_read() {
     });
     rt.frame(0.0);
     assert_eq!(
-        rt.state.grid.filter_editor_host.any_column_edit.text,
+        rt.state.table.active.grid.filter_editor_host.any_column_edit.text,
         "a%_b"
     );
     click(&mut rt, "filter-mode-structured");
     assert!(rt.state.effective_structured_filter().is_empty());
-    assert_eq!(rt.state.read_generation, generation);
-    assert!(rt.state.table_loading.is_none());
+    assert_eq!(rt.state.table.read_generation, generation);
+    assert!(rt.state.table.table_loading.is_none());
     assert!(
         jobs.borrow().is_empty(),
         "draft changes do not request a preview"
@@ -203,8 +203,8 @@ fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
     use rune::{Env, Runtime};
 
     let (mut s, jobs) = filter_table();
-    s.structured_logic = Or;
-    s.structured_filter = ["1", "2", "3"]
+    s.table.active.structured_logic = Or;
+    s.table.active.structured_filter = ["1", "2", "3"]
         .into_iter()
         .map(|value| FilterCondition {
             column: "id".into(),
@@ -214,7 +214,7 @@ fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
         })
         .collect();
     let original = s.effective_structured_filter();
-    let generation = s.read_generation;
+    let generation = s.table.read_generation;
     let mut rt = Runtime::new(
         s,
         crate::view,
@@ -227,10 +227,10 @@ fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
     rt.frame(0.0);
     click(&mut rt, "table-filter-toggle");
     click(&mut rt, "filter-logic-and");
-    assert_eq!(rt.state.grid.filter_draft_logic, And);
+    assert_eq!(rt.state.table.active.grid.filter_draft_logic, And);
     click(&mut rt, "filter-condition-and-0");
-    assert_eq!(rt.state.grid.filter_extra[0].connector, Some(And));
-    assert_eq!(rt.state.grid.filter_extra[1].connector, None);
+    assert_eq!(rt.state.table.active.grid.filter_extra[0].connector, Some(And));
+    assert_eq!(rt.state.table.active.grid.filter_extra[1].connector, None);
     let reset = "filter-connector-reset";
     let (x, y) = rt.find(reset).expect("explicit logic offers a reset");
     let hit = rt.element_at_with(x, y, rune::Pick::new().interactive(true));
@@ -243,18 +243,18 @@ fn filter_global_and_explicit_draft_changes_do_not_enqueue_a_table_read() {
     click(&mut rt, reset);
     assert!(rt
         .state
-        .grid
+        .table.active.grid
         .filter_extra
         .iter()
         .all(|r| r.connector.is_none()));
-    assert_eq!(rt.state.grid.filter_draft_logic, And);
-    assert_eq!(rt.state.structured_logic, Or);
+    assert_eq!(rt.state.table.active.grid.filter_draft_logic, And);
+    assert_eq!(rt.state.table.active.structured_logic, Or);
     assert_eq!(rt.state.effective_structured_filter(), original);
     assert_eq!(
-        rt.state.read_generation, generation,
+        rt.state.table.read_generation, generation,
         "draft actions cannot enqueue a page read"
     );
-    assert!(rt.state.table_loading.is_none());
+    assert!(rt.state.table.table_loading.is_none());
     assert!(
         jobs.borrow().is_empty(),
         "draft changes do not request a preview"
@@ -273,10 +273,10 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
             column: "id".into(),
             contains: v.into(),
         });
-        s.filter = filter.clone();
-        s.read_generation += 1;
+        s.table.active.filter = filter.clone();
+        s.table.read_generation += 1;
         s.deliver_host_job(AdapterDelivery::NativeTablePage {
-            generation: s.read_generation,
+            generation: s.table.read_generation,
             page: Ok(NativeTablePage {
                 page: TablePage {
                     table: "customers".into(),
@@ -338,7 +338,7 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
             if filter.is_some() {
                 deliver(&mut rt.state, filter, sql);
             }
-            rt.state.grid.filter_first.value.text = "未提交".into();
+            rt.state.table.active.grid.filter_first.value.text = "未提交".into();
             rt.invalidate();
             rt.frame(0.0);
             click(&mut rt, "filter-preview-sql");
@@ -357,13 +357,13 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
             let before = clip.text();
             click(&mut rt, "filter-sql-preview-copy");
             assert_eq!(clip.text(), before, "pending Copy cannot change clipboard");
-            let epoch = rt.state.filter_sql_request_id;
+            let epoch = rt.state.table.filter_sql_request_id;
             rt.state
                 .deliver_host_job(AdapterDelivery::TableReadPreview {
                     epoch: epoch - 1,
                     result: Err("stale result".into()),
                 });
-            assert!(rt.state.grid.filter_sql_result.is_none());
+            assert!(rt.state.table.active.grid.filter_sql_result.is_none());
             rt.state
                 .deliver_host_job(AdapterDelivery::TableReadPreview {
                     epoch,
@@ -406,7 +406,7 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
                 && e.key.as_deref() == Some("filter-preview-sql")));
         }
         click(&mut rt, "filter-preview-sql");
-        let epoch = rt.state.filter_sql_request_id;
+        let epoch = rt.state.table.filter_sql_request_id;
         rt.state
             .deliver_host_job(AdapterDelivery::TableReadPreview {
                 epoch,
@@ -422,13 +422,13 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         let before = clip.text();
         click(&mut rt, "filter-sql-preview-copy");
         assert_eq!(clip.text(), before, "failed Copy cannot change clipboard");
-        rt.state.read_generation += 1;
+        rt.state.table.read_generation += 1;
         assert!(filter_sql::retire_stale(&mut rt.state, 0.0));
         rt.invalidate();
         rt.frame(0.0);
         click(&mut rt, "filter-preview-sql");
         assert!(!filter_sql::blocks_grid_keys(&rt.state));
-        assert!(rt.state.grid.filter_sql_menu.is_none());
+        assert!(rt.state.table.active.grid.filter_sql_menu.is_none());
     }
 }
 
@@ -438,7 +438,7 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
     for size in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [false, true] {
             let (state, jobs) = filter_table();
-            let generation = state.read_generation;
+            let generation = state.table.read_generation;
             let mut rt = Runtime::new(
                 state,
                 crate::view,
@@ -466,41 +466,41 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
             assert!(rt.find("smart-filter-toggle").is_none());
             assert!(rt.find("table-quick-filter-error").is_none());
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
-            assert!(rt.state.grid.filter_draft_owner.is_none());
+            assert!(rt.state.table.active.grid.filter_draft_owner.is_none());
             assert!(rt.find("filter-body").is_none());
             assert!(rt.state.effective_structured_filter().is_empty());
             let owner = filter_sql::panel_owner(&rt.state).expect("real grid owner");
             click(&mut rt, "table-filter-toggle");
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(true));
-            assert_eq!(rt.state.grid.filter_draft_owner, Some(owner));
-            assert!(rt.state.grid.filter_first_present);
-            assert_eq!(rt.state.grid.filter_editing, Some(0));
-            assert_eq!(rt.state.grid.filter_first.column, 0);
-            assert_eq!(rt.state.grid.column_name(0), Some("id"));
-            assert!(rt.state.grid.filter_extra.is_empty());
-            rt.state.grid.filter_first.value = rune::TextEdit::new("draft retained");
+            assert_eq!(rt.state.table.active.grid.filter_draft_owner, Some(owner));
+            assert!(rt.state.table.active.grid.filter_first_present);
+            assert_eq!(rt.state.table.active.grid.filter_editing, Some(0));
+            assert_eq!(rt.state.table.active.grid.filter_first.column, 0);
+            assert_eq!(rt.state.table.active.grid.column_name(0), Some("id"));
+            assert!(rt.state.table.active.grid.filter_extra.is_empty());
+            rt.state.table.active.grid.filter_first.value = rune::TextEdit::new("draft retained");
             click(&mut rt, "table-filter-toggle");
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
             assert!(rt.find("filter-body").is_none());
-            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
+            assert_eq!(rt.state.table.active.grid.filter_first.value.text, "draft retained");
             click(&mut rt, "table-filter-toggle");
-            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
-            assert!(rt.state.grid.filter_extra.is_empty());
+            assert_eq!(rt.state.table.active.grid.filter_first.value.text, "draft retained");
+            assert!(rt.state.table.active.grid.filter_extra.is_empty());
             assert!(rt.state.effective_structured_filter().is_empty());
-            assert_eq!(rt.state.read_generation, generation);
+            assert_eq!(rt.state.table.read_generation, generation);
             assert!(
                 jobs.borrow().is_empty(),
                 "opening, closing and editing a draft do not query rows"
             );
 
-            rt.state.table_loading = Some(generation);
+            rt.state.table.table_loading = Some(generation);
             rt.invalidate();
             rt.frame(0.0);
             assert!(element(&rt, "table-filter-toggle").disabled);
             assert!(element(&rt, "table-quick-filter").disabled);
             click(&mut rt, "table-filter-toggle");
             assert!(filter_sql::panel_open(&rt.state));
-            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
+            assert_eq!(rt.state.table.active.grid.filter_first.value.text, "draft retained");
             assert!(jobs.borrow().is_empty());
         }
     }

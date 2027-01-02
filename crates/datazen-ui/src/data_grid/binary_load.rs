@@ -38,16 +38,16 @@ pub(crate) struct State {
 pub(super) fn offered(state: &AppState, row: u32, column: u32) -> bool {
     state.desktop.supports_native_binary_cell_write()
         && header_lease(state).is_some()
-        && state.grid.binary_edit_source(row, column).is_some()
+        && state.table.active.grid.binary_edit_source(row, column).is_some()
 }
 
 fn owns(state: &AppState, target: &Target) -> bool {
     header_lease(state) == Some(target.lease)
         && state
-            .grid
+            .table.active.grid
             .binary_edit_source(target.row, target.column)
             .is_some_and(|(name, _)| name == target.name)
-        && state.grid.staged_binary(target.row, target.column) == target.draft.as_ref()
+        && state.table.active.grid.staged_binary(target.row, target.column) == target.draft.as_ref()
 }
 
 pub(super) fn open(
@@ -61,7 +61,7 @@ pub(super) fn open(
     if !offered(state, row, column) || header_lease(state) != Some(lease) {
         return;
     }
-    let Some((name, _)) = state.grid.binary_edit_source(row, column) else {
+    let Some((name, _)) = state.table.active.grid.binary_edit_source(row, column) else {
         return;
     };
     let target = Target {
@@ -70,10 +70,10 @@ pub(super) fn open(
         column,
         name,
         nonce,
-        draft: state.grid.staged_binary(row, column).cloned(),
+        draft: state.table.active.grid.staged_binary(row, column).cloned(),
         ring: tx.by_keys() || tx.focus_visible(),
     };
-    state.table_binary_load.pending = Some((target.clone(), Phase::Picking));
+    state.table.table_binary_load.pending = Some((target.clone(), Phase::Picking));
     let options = with_language(state.builtin_language(), || {
         FileDialogOptions {
             title: t("dataTable.loadBinaryFromFile").into(),
@@ -87,7 +87,7 @@ pub(super) fn open(
     tx.open_file(options, move |state: &mut AppState, answer, tx| {
         if !owns(state, &target)
             || !state
-                .table_binary_load
+                .table.table_binary_load
                 .pending
                 .as_ref()
                 .is_some_and(|(current, phase)| {
@@ -98,7 +98,7 @@ pub(super) fn open(
         }
         let phase = match answer {
             Ok(None) => {
-                state.table_binary_load.pending = None;
+                state.table.table_binary_load.pending = None;
                 tx.return_focus(GRID, target.ring);
                 return;
             }
@@ -125,20 +125,20 @@ pub(super) fn open(
         if matches!(phase, Phase::Failed(_)) {
             tx.return_focus(GRID, target.ring);
         }
-        state.table_binary_load.pending = Some((target.clone(), phase));
+        state.table.table_binary_load.pending = Some((target.clone(), phase));
     });
 }
 
 fn answer(state: &mut AppState, nonce: u64, accept: bool, tx: &mut Tx) {
     if !state
-        .table_binary_load
+        .table.table_binary_load
         .pending
         .as_ref()
         .is_some_and(|(target, _)| target.nonce == nonce)
     {
         return;
     }
-    let Some((target, Phase::Confirm { bytes, .. })) = state.table_binary_load.pending.take()
+    let Some((target, Phase::Confirm { bytes, .. })) = state.table.table_binary_load.pending.take()
     else {
         return;
     };
@@ -147,7 +147,7 @@ fn answer(state: &mut AppState, nonce: u64, accept: bool, tx: &mut Tx) {
     }
     if accept {
         state
-            .grid
+            .table.active.grid
             .stage_binary_file(target.row, target.column, bytes);
     }
     tx.return_focus(GRID, target.ring || tx.by_keys());
@@ -155,14 +155,14 @@ fn answer(state: &mut AppState, nonce: u64, accept: bool, tx: &mut Tx) {
 
 pub(crate) fn active(state: &AppState) -> bool {
     state
-        .table_binary_load
+        .table.table_binary_load
         .pending
         .as_ref()
         .is_some_and(|(target, phase)| !matches!(phase, Phase::Failed(_)) && owns(state, target))
 }
 
 pub(crate) fn current_error(state: &AppState) -> Option<&str> {
-    let (target, Phase::Failed(error)) = state.table_binary_load.pending.as_ref()? else {
+    let (target, Phase::Failed(error)) = state.table.table_binary_load.pending.as_ref()? else {
         return None;
     };
     owns(state, target).then_some(error.as_str())
@@ -170,19 +170,19 @@ pub(crate) fn current_error(state: &AppState) -> Option<&str> {
 
 pub(crate) fn retire_stale(state: &mut AppState) -> bool {
     if state
-        .table_binary_load
+        .table.table_binary_load
         .pending
         .as_ref()
         .is_some_and(|(target, _)| !owns(state, target))
     {
-        state.table_binary_load.pending = None;
+        state.table.table_binary_load.pending = None;
         return true;
     }
     false
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some((target, Phase::Confirm { name, bytes })) = state.table_binary_load.pending.as_ref()
+    let Some((target, Phase::Confirm { name, bytes })) = state.table.table_binary_load.pending.as_ref()
     else {
         return;
     };

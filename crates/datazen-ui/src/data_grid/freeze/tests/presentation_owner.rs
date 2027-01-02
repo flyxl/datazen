@@ -106,7 +106,7 @@ fn actual_detail_presentation_mounts_only_for_open_current_living_column() {
     rt.update(|s, _| {
         use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
         s.next_read_generation();
-        s.grid.load_native_table_page_owned(NativeTablePage {
+        s.table.active.grid.load_native_table_page_owned(NativeTablePage {
             page: TablePage {
                 table: "customers".into(),
                 columns: vec!["id".into(), "分数".into()],
@@ -126,7 +126,7 @@ fn actual_detail_presentation_mounts_only_for_open_current_living_column() {
             row_count: NativeTableRowCount::Exact(1),
             cell_copy_kinds: vec![vec![NativeCellCopyKind::Text, NativeCellCopyKind::Text]],
         });
-        s.grid.select(0, 0);
+        s.table.active.grid.select(0, 0);
         assert_ne!(column_header_lease(s), Some(lease));
     });
     rt.frame(1.0 / 60.0);
@@ -163,5 +163,5 @@ fn actual_detail_presentation_mounts_only_for_open_current_living_column() {
     assert!(mounted(&rt, DIALOG));
     assert_eq!(reads.get(), before + 3);
     assert_eq!(writes.get(), 0);
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
 }

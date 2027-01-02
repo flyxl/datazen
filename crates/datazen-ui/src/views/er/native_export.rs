@@ -38,12 +38,12 @@ impl Owner {
         if s.active != Section::Workspace
             || super::super::query_selected(s)
             || s.connect_loading.is_some()
-            || s.er_auto_fit_pending
+            || s.schema.er_auto_fit_pending
             || !s.desktop.supports_native_er_export()
         {
             return None;
         }
-        let (database, schema) = s.er_schema.clone()?;
+        let (database, schema) = s.schema.er_schema.clone()?;
         let attachment = s.desktop.native_navigator_objects_attachment()?;
         let owns_database = attachment.default_database.as_deref() == Some(database.as_str())
             || attachment.object_databases.contains(&database);
@@ -51,7 +51,7 @@ impl Owner {
             return None;
         }
         Some(Self {
-            epoch: s.er_graph_epoch,
+            epoch: s.schema.er_graph_epoch,
             database,
             schema,
             attachment,
@@ -71,8 +71,8 @@ struct Snapshot {
 impl Snapshot {
     fn current(&self, s: &AppState) -> bool {
         if Owner::capture(s).as_ref() != Some(&self.owner)
-            || s.er_graph_interaction.size() != self.size
-            || s.er_search.text.as_str() != self.search.as_str()
+            || s.schema.er_graph_interaction.size() != self.size
+            || s.schema.er_search.text.as_str() != self.search.as_str()
         {
             return false;
         }
@@ -160,7 +160,7 @@ pub(crate) fn controls(
     theme: tok::Theme,
 ) -> Option<El> {
     let owner = Owner::capture(s)?;
-    let size = s.er_graph_interaction.size();
+    let size = s.schema.er_graph_interaction.size();
     if !ready
         || graph.owner != owner.epoch
         || size.iter().any(|n| !n.is_finite() || *n <= 0.0)
@@ -177,7 +177,7 @@ pub(crate) fn controls(
         palette,
         decor: decor.clone(),
         size,
-        search: s.er_search.text.to_string(),
+        search: s.schema.er_search.text.to_string(),
     });
     let button = |format: Format, key: &'static str, title: &'static str| {
         let snap = snapshot.clone();
@@ -202,9 +202,9 @@ pub(crate) fn controls(
                     .a11y_hidden(),
             )
             .child(crate::ui::typography::label(theme, short));
-        if !s.er_native_export.choosing {
+        if !s.schema.er_native_export.choosing {
             let activate = move |s: &mut AppState, tx: &mut Tx| {
-                if !s.er_native_export.choosing && snap.current(s) {
+                if !s.schema.er_native_export.choosing && snap.current(s) {
                     choose(s, tx, snap.clone(), format, key, title);
                 }
             };
@@ -225,7 +225,7 @@ pub(crate) fn controls(
 
 pub(crate) fn status(s: &AppState, theme: tok::Theme) -> Option<El> {
     Owner::capture(s)?;
-    let (key, label) = s.er_native_export.status?;
+    let (key, label) = s.schema.er_native_export.status?;
     Some(
         row()
             .key("er-export-status")
@@ -257,7 +257,7 @@ fn choose(
     key: &'static str,
     title: &'static str,
 ) {
-    let state = &mut s.er_native_export;
+    let state = &mut s.schema.er_native_export;
     state.clear();
     let nonce = state.nonce;
     state.choosing = true;
@@ -268,10 +268,10 @@ fn choose(
     }
     .filter(format.extension().to_uppercase(), &[format.extension()]);
     tx.save_file(picker, move |s: &mut AppState, result, tx| {
-        if s.er_native_export.nonce != nonce || !s.er_native_export.choosing {
+        if s.schema.er_native_export.nonce != nonce || !s.schema.er_native_export.choosing {
             return;
         }
-        s.er_native_export.choosing = false;
+        s.schema.er_native_export.choosing = false;
         if Owner::capture(s).as_ref() != Some(&snap.owner) {
             return;
         }
@@ -302,7 +302,7 @@ fn choose(
                 }
             },
         };
-        s.er_native_export.status = Some(if saved {
+        s.schema.er_native_export.status = Some(if saved {
             ("er-export-saved", "export.success")
         } else {
             (

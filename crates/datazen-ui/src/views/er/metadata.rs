@@ -32,7 +32,7 @@ pub(crate) fn prediction(
     &[super::build_er_graph::ErPredictedRelation],
 )> {
     let preference = state.desktop.native_fk_prediction()?;
-    let State::Ready(request, tables, cache) = &state.er_metadata else {
+    let State::Ready(request, tables, cache) = &state.schema.er_metadata else {
         return None;
     };
     if !matches(state, request) {
@@ -51,7 +51,7 @@ pub(crate) fn prediction(
 
 fn matches(state: &AppState, req: &Request) -> bool {
     state
-        .er_schema
+        .schema.er_schema
         .as_ref()
         .is_some_and(|(db, schema)| db == &req.database && schema == &req.display_schema)
         && state.desktop_connection.as_ref() == Some(&req.attachment.connection)
@@ -74,7 +74,7 @@ fn permits_legacy(error: Error, bound: bool) -> bool {
 }
 
 pub(crate) fn begin(state: &mut AppState, tables: &[String]) -> bool {
-    state.er_metadata = State::Legacy;
+    state.schema.er_metadata = State::Legacy;
     if tables.is_empty() {
         return true;
     }
@@ -82,27 +82,27 @@ pub(crate) fn begin(state: &mut AppState, tables: &[String]) -> bool {
         return false;
     }
     let Some(request) = state
-        .er_schema
+        .schema.er_schema
         .as_ref()
         .zip(state.desktop.native_navigator_objects_attachment())
         .map(|((database, schema), attachment)| Request {
             attachment,
-            epoch: state.er_graph_epoch,
+            epoch: state.schema.er_graph_epoch,
             database: database.clone(),
             display_schema: schema.clone(),
             tables: tables.to_vec(),
         })
         .filter(|req| matches(state, req))
     else {
-        state.er_metadata = State::Unavailable;
+        state.schema.er_metadata = State::Unavailable;
         return true;
     };
     match state.desktop.begin_native_er_catalog(request.clone()) {
-        Ok(pending) => state.er_metadata = State::Pending(request, pending),
+        Ok(pending) => state.schema.er_metadata = State::Pending(request, pending),
         Err(error) if permits_legacy(error, state.selected_bound_table().is_some()) => {
             return false
         }
-        Err(_) => state.er_metadata = State::Unavailable,
+        Err(_) => state.schema.er_metadata = State::Unavailable,
     }
     true
 }
@@ -135,18 +135,18 @@ fn complete(request: &Request, output: Vec<Table>) -> Option<BTreeMap<String, Ta
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
-    if let State::Ready(req, _, _) = &state.er_metadata {
+    if let State::Ready(req, _, _) = &state.schema.er_metadata {
         if !matches(state, req) {
-            state.er_metadata = State::Unavailable;
+            state.schema.er_metadata = State::Unavailable;
             return true;
         }
         return false;
     }
-    let State::Pending(req, receive) = &state.er_metadata else {
+    let State::Pending(req, receive) = &state.schema.er_metadata else {
         return false;
     };
-    if !matches(state, req) || state.er_graph_epoch != req.epoch {
-        state.er_metadata = State::Unavailable;
+    if !matches(state, req) || state.schema.er_graph_epoch != req.epoch {
+        state.schema.er_metadata = State::Unavailable;
         return true;
     }
     match receive.try_recv() {
@@ -160,35 +160,35 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
             let tables = request.tables.len();
             if let Err(error) = &reply.result {
                 if permits_legacy(*error, state.selected_bound_table().is_some()) {
-                    state.er_metadata = State::Legacy;
+                    state.schema.er_metadata = State::Legacy;
                     for table in &request.tables {
                         state.begin_structure_read(table);
                     }
                     return true;
                 }
             }
-            state.er_metadata = reply
+            state.schema.er_metadata = reply
                 .result
                 .ok()
                 .and_then(|result| complete(&request, result))
                 .map(|output| State::Ready(request, output, ReadyCache::default()))
                 .unwrap_or(State::Unavailable);
             #[cfg(not(target_arch = "wasm32"))]
-            if matches!(state.er_metadata, State::Ready(..)) {
+            if matches!(state.schema.er_metadata, State::Ready(..)) {
                 log_timing("ui_metadata_accepted", epoch, tables, 0);
             }
             let _ = (epoch, tables);
             true
         }
         _ => {
-            state.er_metadata = State::Unavailable;
+            state.schema.er_metadata = State::Unavailable;
             true
         }
     }
 }
 
 pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
-    match &state.er_metadata {
+    match &state.schema.er_metadata {
         State::Ready(request, _, _) | State::Pending(request, _) => {
             matches(state, request) && request.tables == tables
         }
@@ -198,7 +198,7 @@ pub(crate) fn current(state: &AppState, tables: &[String]) -> bool {
 }
 
 pub(super) fn bulk_targets(state: &AppState) -> Option<(&Request, &BTreeMap<String, Table>)> {
-    let State::Ready(request, tables, _) = &state.er_metadata else {
+    let State::Ready(request, tables, _) = &state.schema.er_metadata else {
         return None;
     };
     matches(state, request).then_some((request, tables))
@@ -213,25 +213,25 @@ pub(crate) fn bulk_target<'a>(
 }
 
 pub(crate) fn pending(state: &AppState) -> bool {
-    matches!(state.er_metadata, State::Pending(..))
+    matches!(state.schema.er_metadata, State::Pending(..))
 }
 
 pub(crate) fn table<'a>(state: &'a AppState, name: &str) -> Result<Option<Cow<'a, Table>>, ()> {
     let legacy_id = |table: &str| {
-        state.er_schema.as_ref().map(|(database, schema)| Identity {
+        state.schema.er_schema.as_ref().map(|(database, schema)| Identity {
             database: database.clone(),
             schema: Some(schema.clone()),
             table: table.into(),
         })
     };
-    match &state.er_metadata {
+    match &state.schema.er_metadata {
         State::Ready(_, tables, _) => tables
             .get(name)
             .map(|table| Some(Cow::Borrowed(table)))
             .ok_or(()),
         State::Pending(_, _) => Ok(None),
         State::Unavailable => Err(()),
-        State::Legacy => match state.structures.get(name) {
+        State::Legacy => match state.schema.structures.get(name) {
             Some(entry) if entry.error.is_some() => Err(()),
             Some(entry) if !entry.loading => {
                 Ok(entry
@@ -301,7 +301,7 @@ fn log_timing(phase: &str, epoch: u64, nodes: usize, elapsed_us: u128) {
 
 pub(crate) fn timing<T>(state: &AppState, phase: &str, nodes: usize, f: impl FnOnce() -> T) -> T {
     #[cfg(not(target_arch = "wasm32"))]
-    if let State::Ready(request, _, sampled) = &state.er_metadata {
+    if let State::Ready(request, _, sampled) = &state.schema.er_metadata {
         use std::time::Instant;
         if timing_enabled() && !sampled.timed.replace(true) {
             let start = Instant::now();

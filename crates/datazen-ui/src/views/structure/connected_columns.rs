@@ -35,16 +35,16 @@ struct ColumnReview {
 
 impl ColumnReview {
     fn is_current(&self, state: &AppState) -> bool {
-        self.generation == state.structure_generation
+        self.generation == state.schema.structure_generation
             && state.tabs.selected().map(|tab| tab.id) == Some(self.tab)
             && target(state, &self.target.table).as_ref() == Some(&self.target)
-            && state.column_drafts.get(&self.target.table) == Some(&self.drafts)
+            && state.schema.column_drafts.get(&self.target.table) == Some(&self.drafts)
     }
 }
 
 fn target(state: &AppState, table: &str) -> Option<NativeStructureTarget> {
     if !super::panel::owns_table(state, table, TableView::Columns)
-        || state.grid.read_only_reason().is_some()
+        || state.table.active.grid.read_only_reason().is_some()
     {
         return None;
     }
@@ -52,7 +52,7 @@ fn target(state: &AppState, table: &str) -> Option<NativeStructureTarget> {
 }
 
 fn submit(state: &mut AppState, table: &str) {
-    if state.native_column_submission.pending.is_some() {
+    if state.schema.native_column_submission.pending.is_some() {
         return;
     }
     if state.desktop_connection.is_none() {
@@ -62,7 +62,7 @@ fn submit(state: &mut AppState, table: &str) {
     let Some(target) = target(state, table) else {
         return;
     };
-    let Some(drafts) = state.column_drafts.get(table) else {
+    let Some(drafts) = state.schema.column_drafts.get(table) else {
         return;
     };
     match state
@@ -70,24 +70,24 @@ fn submit(state: &mut AppState, table: &str) {
         .start_native_column_change(target.clone(), drafts.clone())
     {
         Ok(reply) => {
-            state.native_column_submission.error = None;
-            state.native_column_submission.pending = Some((target, reply));
+            state.schema.native_column_submission.error = None;
+            state.schema.native_column_submission.pending = Some((target, reply));
         }
-        Err(error) => state.native_column_submission.error = Some((target, error)),
+        Err(error) => state.schema.native_column_submission.error = Some((target, error)),
     }
 }
 
 fn request_apply(state: &mut AppState, table: &str, tx: &mut Tx) {
-    let Some(drafts) = state.column_drafts.get(table) else {
+    let Some(drafts) = state.schema.column_drafts.get(table) else {
         return;
     };
-    if state.native_column_submission.pending.is_some() || drafts.is_empty() {
+    if state.schema.native_column_submission.pending.is_some() || drafts.is_empty() {
         return;
     }
     let rewrites = drafts
         .iter()
         .any(|draft| matches!(draft, ColumnDraft::ChangeType { .. }));
-    let large_table_rows = match state.grid.row_count() {
+    let large_table_rows = match state.table.active.grid.row_count() {
         NativeTableRowCount::Exact(rows) | NativeTableRowCount::Estimated(rows)
             if rows >= LARGE_TABLE_ROWS =>
         {
@@ -102,14 +102,14 @@ fn request_apply(state: &mut AppState, table: &str, tx: &mut Tx) {
     let (Some(target), Some(tab)) = (target(state, table), state.tabs.selected()) else {
         return;
     };
-    let slot = &mut state.native_column_submission;
+    let slot = &mut state.schema.native_column_submission;
     let Some(serial) = slot.next_review.checked_add(1) else {
         return;
     };
     slot.next_review = serial;
     slot.review = Some(ColumnReview {
         serial,
-        generation: state.structure_generation,
+        generation: state.schema.structure_generation,
         tab: tab.id,
         target,
         drafts: drafts.clone(),
@@ -122,7 +122,7 @@ fn request_apply(state: &mut AppState, table: &str, tx: &mut Tx) {
 
 pub(crate) fn column_review_active(state: &AppState) -> bool {
     state
-        .native_column_submission
+        .schema.native_column_submission
         .review
         .as_ref()
         .is_some_and(|review| review.is_current(state))
@@ -130,7 +130,7 @@ pub(crate) fn column_review_active(state: &AppState) -> bool {
 
 pub(crate) fn mount_column_review(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
     let Some(review) = state
-        .native_column_submission
+        .schema.native_column_submission
         .review
         .as_ref()
         .filter(|review| review.is_current(state))
@@ -169,7 +169,7 @@ pub(crate) fn mount_column_review(state: &AppState, dark: bool, layer: &mut Vec<
 
 fn answer_review(state: &mut AppState, serial: u64, confirmed: bool, tx: &mut Tx) {
     if state
-        .native_column_submission
+        .schema.native_column_submission
         .review
         .as_ref()
         .map(|review| review.serial)
@@ -177,7 +177,7 @@ fn answer_review(state: &mut AppState, serial: u64, confirmed: bool, tx: &mut Tx
     {
         return;
     }
-    let Some(review) = state.native_column_submission.review.take() else {
+    let Some(review) = state.schema.native_column_submission.review.take() else {
         return;
     };
     if !review.is_current(state) {
@@ -198,14 +198,14 @@ fn draft_label(draft: &ColumnDraft) -> String {
 
 pub(crate) fn poll_column_submission(state: &mut AppState) -> bool {
     let stale_review = state
-        .native_column_submission
+        .schema.native_column_submission
         .review
         .as_ref()
         .is_some_and(|review| !review.is_current(state));
     if stale_review {
-        state.native_column_submission.review = None;
+        state.schema.native_column_submission.review = None;
     }
-    let Some((owner, pending)) = state.native_column_submission.pending.as_ref() else {
+    let Some((owner, pending)) = state.schema.native_column_submission.pending.as_ref() else {
         return stale_review;
     };
     let outcome = match pending.try_recv() {
@@ -216,20 +216,20 @@ pub(crate) fn poll_column_submission(state: &mut AppState) -> bool {
         }
     };
     let owner = owner.clone();
-    state.native_column_submission.pending = None;
+    state.schema.native_column_submission.pending = None;
     match outcome {
         Ok(())
             if state.desktop_connection.as_deref() == Some(owner.connection.as_str())
                 && state.navigator_value_search_session_generation == Some(owner.session) =>
         {
-            state.column_drafts.remove(&owner.table);
+            state.schema.column_drafts.remove(&owner.table);
             if target(state, &owner.table).as_ref() == Some(&owner) {
                 state.begin_structure_read(&owner.table);
             } else {
-                state.structures.remove(&owner.table);
+                state.schema.structures.remove(&owner.table);
             }
         }
-        Err(error) => state.native_column_submission.error = Some((owner, error)),
+        Err(error) => state.schema.native_column_submission.error = Some((owner, error)),
         Ok(()) => {}
     }
     true
@@ -294,7 +294,7 @@ pub(super) fn connected_column_rows(
         let key = format!("column-row-{index}");
         let mut line = rule(crate::ui::layout::full_row(key.clone()).h(34.0));
         if let Some((tab, generation)) = owner {
-            let selected = state.connected_column_selection.as_ref().is_some_and(
+            let selected = state.schema.connected_column_selection.as_ref().is_some_and(
                 |(saved_tab, saved_generation, name)| {
                     *saved_tab == tab && *saved_generation == generation && name == &column.name
                 },
@@ -309,10 +309,10 @@ pub(super) fn connected_column_rows(
                 {
                     return;
                 }
-                state.connected_column_selection = Some((tab, generation, name.clone()));
-                if state.grid.read_only_reason().is_none() {
-                    state.draft_name = TextEdit::new(name.clone());
-                    state.draft_type = TextEdit::new(sql_type.clone());
+                state.schema.connected_column_selection = Some((tab, generation, name.clone()));
+                if state.table.active.grid.read_only_reason().is_none() {
+                    state.schema.draft_name = TextEdit::new(name.clone());
+                    state.schema.draft_type = TextEdit::new(sql_type.clone());
                 }
             };
             let pointer = activate.clone();
@@ -424,11 +424,11 @@ pub(super) fn column_drafts_section(
     theme: tok::Theme,
     dark: bool,
 ) -> El {
-    let drafts = state.column_drafts.get(title).cloned().unwrap_or_default();
+    let drafts = state.schema.column_drafts.get(title).cloned().unwrap_or_default();
     let owner = target(state, title);
-    let pending = state.native_column_submission.pending.is_some();
+    let pending = state.schema.native_column_submission.pending.is_some();
     let error = state
-        .native_column_submission
+        .schema.native_column_submission
         .error
         .as_ref()
         .filter(|(target, _)| Some(target) == owner.as_ref());
@@ -439,28 +439,28 @@ pub(super) fn column_drafts_section(
             .gap(8.0)
             .center_y()
             .child(
-                TextField::standard("draft-name-input", &state.draft_name)
+                TextField::standard("draft-name-input", &state.schema.draft_name)
                     .label(t("structView.fieldName"))
                     .disabled(pending)
                     .height(24.0)
                     .width(140.0)
-                    .on_edit(|state: &mut AppState| &mut state.draft_name)
+                    .on_edit(|state: &mut AppState| &mut state.schema.draft_name)
                     .build(dark),
             )
             .child(
-                TextField::standard("draft-type-input", &state.draft_type)
+                TextField::standard("draft-type-input", &state.schema.draft_type)
                     .label(t("structView.type"))
                     .disabled(pending)
                     .height(24.0)
                     .width(110.0)
-                    .on_edit(|state: &mut AppState| &mut state.draft_type)
+                    .on_edit(|state: &mut AppState| &mut state.schema.draft_type)
                     .build(dark),
             )
             .child(
                 crate::ui::toolbar::compact_action("draft-add", theme)
                     .child(typography::label(theme, crate::i18n::t("hub.addColumn")))
                     .on_press(|state: &mut AppState| {
-                        if state.native_column_submission.pending.is_none() {
+                        if state.schema.native_column_submission.pending.is_none() {
                             state.add_column_draft();
                         }
                     }),
@@ -469,7 +469,7 @@ pub(super) fn column_drafts_section(
                 crate::ui::toolbar::compact_action("draft-retype", theme)
                     .child(typography::label(theme, crate::i18n::t("hub.retype")))
                     .on_press(|state: &mut AppState| {
-                        if state.native_column_submission.pending.is_none() {
+                        if state.schema.native_column_submission.pending.is_none() {
                             state.add_retype_draft();
                         }
                     }),
@@ -505,11 +505,11 @@ pub(super) fn column_drafts_section(
                     button::small(t("common.cancel"), rune_kit::ButtonVariant::Neutral)
                         .build_keyed(crate::ui::kit::kit(dark), "draft-cancel")
                         .on_press(move |state: &mut AppState| {
-                            if state.native_column_submission.pending.is_none()
+                            if state.schema.native_column_submission.pending.is_none()
                                 && state.selected_table().as_deref() == Some(cancel_owner.as_str())
                             {
-                                state.column_drafts.remove(&cancel_owner);
-                                state.native_column_submission.error = None;
+                                state.schema.column_drafts.remove(&cancel_owner);
+                                state.schema.native_column_submission.error = None;
                             }
                         }),
                 ),

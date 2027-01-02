@@ -39,9 +39,9 @@ impl<'a> Owner<'a> {
         let tab = state.tabs.selected()?;
         (state.selected_bound_view()
             && state.bound_structure_is_current(target)
-            && state.table_read_error.is_none()
-            && state.grid.has_page()
-            && state.grid.table_label() == target.table)
+            && state.table.table_read_error.is_none()
+            && state.table.active.grid.has_page()
+            && state.table.active.grid.table_label() == target.table)
             .then_some(Self {
                 tab: tab.id,
                 session: target.session,
@@ -51,13 +51,13 @@ impl<'a> Owner<'a> {
     }
 
     pub(super) fn active_read_grid(state: &'a AppState) -> Option<Self> {
-        (state.active == Section::Workspace && state.table_view == TableView::Data)
+        (state.active == Section::Workspace && state.table.table_view == TableView::Data)
             .then(|| Self::read_grid(state))
             .flatten()
     }
 
     pub(super) fn current(state: &'a AppState) -> Option<Self> {
-        (state.active == Section::Workspace && state.table_view == TableView::Data)
+        (state.active == Section::Workspace && state.table.table_view == TableView::Data)
             .then(|| Self::loaded(state))
             .flatten()
     }
@@ -65,14 +65,14 @@ impl<'a> Owner<'a> {
     pub(super) fn loaded(state: &'a AppState) -> Option<Self> {
         if state.selected_bound_table().is_some()
             || state.native_kv.is_some()
-            || state.er_schema.is_some()
-            || state.table_read_error.is_some()
-            || !state.grid.has_page()
+            || state.schema.er_schema.is_some()
+            || state.table.table_read_error.is_some()
+            || !state.table.active.grid.has_page()
         {
             return None;
         }
         let tab = state.tabs.selected_table()?;
-        if state.grid.table_label() != tab.title.as_str() {
+        if state.table.active.grid.table_label() != tab.title.as_str() {
             return None;
         }
         let connection = state.desktop_connection.as_deref()?;
@@ -145,7 +145,7 @@ impl TableFreeze {
 
 pub(super) fn frozen_columns(state: &AppState) -> Option<u32> {
     let owner = Owner::current(state)?;
-    let prefix = state.table_freeze.tabs.get(&owner.tab).filter(|entry| {
+    let prefix = state.table.table_freeze.tabs.get(&owner.tab).filter(|entry| {
         entry.session == owner.session
             && entry.connection == owner.connection
             && entry.table == owner.table
@@ -155,15 +155,15 @@ pub(super) fn frozen_columns(state: &AppState) -> Option<u32> {
             .columns
             .iter()
             .enumerate()
-            .take_while(|(i, name)| state.grid.column_name(*i as u32) == Some(name.as_str()))
+            .take_while(|(i, name)| state.table.active.grid.column_name(*i as u32) == Some(name.as_str()))
             .count() as u32;
         if matched == entry.columns.len() as u32 {
-            entry.count.min(state.grid.displayed_count())
+            entry.count.min(state.table.active.grid.displayed_count())
         } else {
-            (0..state.grid.displayed_count())
+            (0..state.table.active.grid.displayed_count())
                 .take_while(|at| {
                     state
-                        .grid
+                        .table.active.grid
                         .displayed_raw(*at)
                         .is_some_and(|raw| raw < matched)
                 })
@@ -200,9 +200,9 @@ pub(super) fn table_data_resize_lease(state: &AppState) -> Option<HeaderLease> {
 
 pub(super) fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> {
     if state.connect_loading.is_some()
-        || state.table_loading.is_some()
-        || state.commit_loading.is_some()
-        || state.grid.is_editing()
+        || state.table.table_loading.is_some()
+        || state.table.commit_loading.is_some()
+        || state.table.active.grid.is_editing()
         || state.active_cell_preview().is_some()
     {
         return None;
@@ -210,19 +210,19 @@ pub(super) fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<He
     Some(HeaderLease {
         tab: owner.tab,
         session: owner.session,
-        read: state.read_generation,
-        display: state.grid.display_revision(),
+        read: state.table.read_generation,
+        display: state.table.active.grid.display_revision(),
     })
 }
 
 pub(super) fn open(state: &mut AppState, lease: HeaderLease, column: u32, point: PointerPress) {
-    if column_header_lease(state) != Some(lease) || state.grid.displayed_raw(column).is_none() {
+    if column_header_lease(state) != Some(lease) || state.table.active.grid.displayed_raw(column).is_none() {
         return;
     }
-    state.table_freeze.nonce = state.table_freeze.nonce.wrapping_add(1);
-    state.table_freeze.menu = Some(Menu {
+    state.table.table_freeze.nonce = state.table.table_freeze.nonce.wrapping_add(1);
+    state.table.table_freeze.menu = Some(Menu {
         lease,
-        nonce: state.table_freeze.nonce,
+        nonce: state.table.table_freeze.nonce,
         column,
         point,
         cell: None,
@@ -239,23 +239,23 @@ pub(super) fn open_cell(
     restore_grid: bool,
 ) {
     if header_lease(state) != Some(lease)
-        || state.grid.displayed_raw(display) != Some(raw)
-        || !state.grid.has_loaded_cell(row, raw)
+        || state.table.active.grid.displayed_raw(display) != Some(raw)
+        || !state.table.active.grid.has_loaded_cell(row, raw)
     {
         return;
     }
     let Some(name) = state
-        .grid
+        .table.active.grid
         .column_name(raw)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
     else {
         return;
     };
-    state.table_freeze.nonce = state.table_freeze.nonce.wrapping_add(1);
-    state.table_freeze.menu = Some(Menu {
+    state.table.table_freeze.nonce = state.table.table_freeze.nonce.wrapping_add(1);
+    state.table.table_freeze.menu = Some(Menu {
         lease,
-        nonce: state.table_freeze.nonce,
+        nonce: state.table.table_freeze.nonce,
         column: display,
         point,
         cell: Some(ClickedCell {
@@ -270,14 +270,14 @@ pub(super) fn open_cell(
 }
 
 fn current_menu(state: &AppState) -> Option<&Menu> {
-    let menu = state.table_freeze.menu.as_ref()?;
+    let menu = state.table.table_freeze.menu.as_ref()?;
     if column_header_lease(state) != Some(menu.lease) {
         return None;
     }
     if let Some(cell) = &menu.cell {
-        if state.grid.displayed_raw(menu.column) != Some(cell.raw)
-            || !state.grid.has_loaded_cell(cell.row, cell.raw)
-            || state.grid.column_name(cell.raw) != Some(cell.name.as_str())
+        if state.table.active.grid.displayed_raw(menu.column) != Some(cell.raw)
+            || !state.table.active.grid.has_loaded_cell(cell.row, cell.raw)
+            || state.table.active.grid.column_name(cell.raw) != Some(cell.name.as_str())
         {
             return None;
         }
@@ -288,7 +288,7 @@ fn current_menu(state: &AppState) -> Option<&Menu> {
 pub(crate) fn writable_table(state: &AppState) -> Option<&str> {
     let owner = Owner::current(state)?;
     state
-        .grid
+        .table.active.grid
         .read_only_reason()
         .is_none()
         .then_some(owner.table)
@@ -303,8 +303,8 @@ pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
 }
 
 pub(crate) fn retire_stale_menu(state: &mut AppState) -> bool {
-    if state.table_freeze.menu.is_some() && current_menu(state).is_none() {
-        state.table_freeze.dismiss();
+    if state.table.table_freeze.menu.is_some() && current_menu(state).is_none() {
+        state.table.table_freeze.dismiss();
         return true;
     }
     false
@@ -326,16 +326,16 @@ fn apply(state: &mut AppState, nonce: u64, freeze: bool) {
         return;
     }
     if next_count == 0 {
-        state.table_freeze.tabs.remove(&tab);
+        state.table.table_freeze.tabs.remove(&tab);
     } else {
         let Some(owner) = Owner::current(state) else {
             return;
         };
-        let Some(last_raw) = state.grid.displayed_raw(next_count - 1) else {
+        let Some(last_raw) = state.table.active.grid.displayed_raw(next_count - 1) else {
             return;
         };
         let Some(columns) = (0..=last_raw)
-            .map(|column| state.grid.column_name(column).map(str::to_owned))
+            .map(|column| state.table.active.grid.column_name(column).map(str::to_owned))
             .collect::<Option<Vec<_>>>()
         else {
             return;
@@ -347,7 +347,7 @@ fn apply(state: &mut AppState, nonce: u64, freeze: bool) {
             columns,
             count: next_count,
         };
-        state.table_freeze.tabs.insert(tab, entry);
+        state.table.table_freeze.tabs.insert(tab, entry);
     }
 }
 
@@ -356,7 +356,7 @@ pub(super) fn open_column_presentation(state: &mut AppState, nonce: u64, tx: &mu
         return;
     };
     let (lease, column) = (menu.lease, menu.column);
-    state.table_freeze.dismiss();
+    state.table.table_freeze.dismiss();
     super::native_column_presentation::open_from_header(state, lease, column, tx);
 }
 
@@ -380,12 +380,12 @@ pub(crate) fn mount_menu(
     let _ = popup
         .on_close(move |state| {
             if state
-                .table_freeze
+                .table.table_freeze
                 .menu
                 .as_ref()
                 .is_some_and(|menu| menu.nonce == nonce)
             {
-                state.table_freeze.dismiss();
+                state.table.table_freeze.dismiss();
             }
         })
         .build(kit(dark), layer);
@@ -400,7 +400,7 @@ fn current_cell(state: &AppState, nonce: u64) -> Option<&ClickedCell> {
 
 fn take_cell(state: &mut AppState, nonce: u64) -> Option<(HeaderLease, u32, ClickedCell)> {
     current_cell(state, nonce)?;
-    let menu = state.table_freeze.menu.take()?;
+    let menu = state.table.table_freeze.menu.take()?;
     Some((menu.lease, menu.column, menu.cell?))
 }
 
@@ -433,7 +433,7 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
         .submenu(vec![Entry::item(copy)], more_open)
         .on_submenu_change(move |s: &mut AppState, open| {
             if menu_is_current(s, nonce) {
-                if let Some(cell) = s.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
+                if let Some(cell) = s.table.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
                     cell.more_open = open;
                 }
             }
@@ -443,13 +443,13 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
         el().size(0.0, 0.0).a11y_hidden(),
         Some(menu.point),
     );
-    if state.grid.copy_source_cell(cell.row, cell.raw).is_some() {
+    if state.table.active.grid.copy_source_cell(cell.row, cell.raw).is_some() {
         popup = popup.item(Item::new(t("common.copy")).on_select_tx(
             move |s: &mut AppState, tx| {
                 let Some(cell) = current_cell(s, nonce) else {
                     return;
                 };
-                if let Some(value) = s.grid.copy_source_cell(cell.row, cell.raw) {
+                if let Some(value) = s.table.active.grid.copy_source_cell(cell.row, cell.raw) {
                     tx.copy(value);
                 }
             },
@@ -478,7 +478,7 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
             .submenu(actions, cell.set_value_open)
             .on_submenu_change(move |s: &mut AppState, open| {
                 if menu_is_current(s, nonce) {
-                    if let Some(cell) = s.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
+                    if let Some(cell) = s.table.table_freeze.menu.as_mut().and_then(|m| m.cell.as_mut()) {
                         cell.set_value_open = open;
                     }
                 }
@@ -499,7 +499,7 @@ fn cell_menu(state: &AppState, menu: &Menu, cell: &ClickedCell) -> crate::ui::me
     if super::native_export::can_context_export(state) {
         popup = popup.item(Item::new(t("export.export")).on_select_tx(move |s: &mut AppState, tx| {
                 if !menu_is_current(s,nonce) { return; }
-                s.table_freeze.dismiss();
+                s.table.table_freeze.dismiss();
                 super::native_export::open(s, tx, "data-grid-scroll",
                     crate::components::data_table::data_export_dialog_options::ExportScope::CurrentPage, None);
             }));
@@ -538,7 +538,7 @@ fn header_menu(state: &AppState, menu: &Menu) -> crate::ui::menu::Menu<AppState>
                     return;
                 };
                 let (lease, column) = (menu.lease, menu.column);
-                state.table_freeze.dismiss();
+                state.table.table_freeze.dismiss();
                 super::native_column_stats::open(state, lease, column, tx);
             }),
         );

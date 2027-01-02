@@ -149,7 +149,7 @@ impl AppState {
         if let Some(schema) = schema {
             let database = database.name.clone();
             let existing = self
-                .er_database_tab
+                .schema.er_database_tab
                 .as_ref()
                 .filter(|tab| {
                     tab.scope.0 == database
@@ -215,10 +215,10 @@ impl AppState {
             return None;
         }
         let _ = self.retire_stale_database_row_er();
-        if let Some(tab) = &self.er_database_tab {
+        if let Some(tab) = &self.schema.er_database_tab {
             let id = tab.id;
             if tab.scope == scope && tab.owner == owner {
-                if let Some(tab) = &mut self.er_database_tab {
+                if let Some(tab) = &mut self.schema.er_database_tab {
                     tab.opener = opener;
                 }
                 return self.select_tab(id).then_some(id);
@@ -229,7 +229,7 @@ impl AppState {
             crate::i18n::t("common.erDiagram").to_owned()
         });
         let id = self.tabs.open(TabKind::Object, &title)?;
-        self.er_database_tab = Some(ErDatabaseTab {
+        self.schema.er_database_tab = Some(ErDatabaseTab {
             id,
             owner,
             scope,
@@ -292,11 +292,11 @@ impl AppState {
     }
 
     pub(crate) fn database_er_tab_id(&self) -> Option<u32> {
-        self.er_database_tab.as_ref().map(|tab| tab.id)
+        self.schema.er_database_tab.as_ref().map(|tab| tab.id)
     }
 
     pub(crate) fn database_er_tab_connection(&self, id: u32) -> Option<&str> {
-        let tab = self.er_database_tab.as_ref().filter(|tab| tab.id == id)?;
+        let tab = self.schema.er_database_tab.as_ref().filter(|tab| tab.id == id)?;
         match &tab.owner {
             ErTabOwner::File(owner) => Some(owner.connection_id.as_str()),
             ErTabOwner::Navigator(owner) => Some(owner.connection.as_str()),
@@ -304,7 +304,7 @@ impl AppState {
     }
 
     pub(crate) fn database_er_tab_lease(&self, id: u32) -> Option<std::rc::Rc<()>> {
-        self.er_database_tab
+        self.schema.er_database_tab
             .as_ref()
             .filter(|tab| tab.id == id && self.er_database_tab_current(tab))
             .map(|tab| tab.lease.clone())
@@ -320,7 +320,7 @@ impl AppState {
     }
 
     pub(crate) fn sync_er_to_selected_tab(&mut self) {
-        let target = self.er_database_tab.as_ref().filter(|tab| {
+        let target = self.schema.er_database_tab.as_ref().filter(|tab| {
             self.tabs
                 .selected()
                 .is_some_and(|selected| selected.id == tab.id)
@@ -330,16 +330,16 @@ impl AppState {
             if !tab.mounted {
                 let scope = tab.scope.clone();
                 let mounted = self.mount_er_schema(&scope.0, &scope.1);
-                if let Some(tab) = self.er_database_tab.as_mut() {
+                if let Some(tab) = self.schema.er_database_tab.as_mut() {
                     tab.mounted = mounted;
                 }
             }
             return;
         }
-        if let Some(tab) = self.er_database_tab.as_mut() {
+        if let Some(tab) = self.schema.er_database_tab.as_mut() {
             tab.mounted = false;
         }
-        self.clear_er_view();
+        self.schema.clear_er_view();
     }
 
     fn mount_er_schema(&mut self, database: &str, schema: &str) -> bool {
@@ -353,9 +353,9 @@ impl AppState {
         else {
             return false;
         };
-        self.clear_er_view();
-        self.er_schema = Some((database.to_owned(), schema.to_owned()));
-        self.er_auto_fit_pending = !tables.is_empty();
+        self.schema.clear_er_view();
+        self.schema.er_schema = Some((database.to_owned(), schema.to_owned()));
+        self.schema.er_auto_fit_pending = !tables.is_empty();
         self.active = Section::Workspace;
         if !crate::views::er::metadata::begin(self, &tables) {
             for table in tables {
@@ -368,20 +368,20 @@ impl AppState {
     pub(crate) fn database_row_er_foreground(&self) -> bool {
         self.active == Section::Workspace
             && self.native_kv.is_none()
-            && self.er_database_tab.as_ref().is_some_and(|tab| {
+            && self.schema.er_database_tab.as_ref().is_some_and(|tab| {
                 tab.mounted
                     && self
                         .tabs
                         .selected()
                         .is_some_and(|selected| selected.id == tab.id)
-                    && self.er_schema.as_ref() == Some(&tab.scope)
+                    && self.schema.er_schema.as_ref() == Some(&tab.scope)
                     && self.er_database_tab_current(tab)
             })
     }
 
     pub(crate) fn database_er_focus(&self) -> Option<&datazen_ui_api::native_er_catalog::Identity> {
         self.database_row_er_foreground()
-            .then(|| self.er_database_tab.as_ref()?.focus.as_ref())
+            .then(|| self.schema.er_database_tab.as_ref()?.focus.as_ref())
             .flatten()
     }
 
@@ -392,12 +392,12 @@ impl AppState {
         if !self.database_row_er_foreground() {
             return;
         }
-        let Some(tab) = self.er_database_tab.as_mut() else {
+        let Some(tab) = self.schema.er_database_tab.as_mut() else {
             return;
         };
         if tab.focus.as_ref() != Some(&relation) {
             tab.focus = Some(relation);
-            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+            self.schema.er_graph_epoch = self.schema.er_graph_epoch.wrapping_add(1);
         }
     }
 
@@ -405,7 +405,7 @@ impl AppState {
         if self.active != Section::Workspace || self.native_kv.is_some() {
             return None;
         }
-        if self.er_database_tab.as_ref().is_some_and(|tab| {
+        if self.schema.er_database_tab.as_ref().is_some_and(|tab| {
             tab.mounted
                 || self
                     .tabs
@@ -413,18 +413,18 @@ impl AppState {
                     .is_some_and(|selected| selected.id == tab.id)
         }) {
             return self
-                .er_schema
+                .schema.er_schema
                 .as_ref()
                 .filter(|_| self.database_row_er_foreground());
         }
-        self.er_schema
+        self.schema.er_schema
             .as_ref()
             .filter(|_| !crate::views::query_selected(self))
     }
 
     pub(crate) fn retire_stale_database_row_er(&mut self) -> bool {
         let stale = self
-            .er_database_tab
+            .schema.er_database_tab
             .as_ref()
             .filter(|tab| !self.er_database_tab_current(tab))
             .map(|tab| tab.id);
@@ -432,7 +432,7 @@ impl AppState {
     }
 
     pub(crate) fn close_database_er_tab(&mut self, id: u32) -> bool {
-        let Some(tab) = self.er_database_tab.take_if(|tab| tab.id == id) else {
+        let Some(tab) = self.schema.er_database_tab.take_if(|tab| tab.id == id) else {
             return false;
         };
         let active = self
@@ -444,7 +444,7 @@ impl AppState {
             .flatten();
         let removed = self.tabs.close(id);
         if tab.mounted {
-            self.clear_er_view();
+            self.schema.clear_er_view();
         }
         if let Some(next) = next {
             self.tabs.select(next);
@@ -460,7 +460,7 @@ impl AppState {
         connection_id: &str,
         database: &str,
     ) -> bool {
-        let id = self.er_database_tab.as_ref().and_then(|tab| {
+        let id = self.schema.er_database_tab.as_ref().and_then(|tab| {
             let owned = match &tab.owner {
                 ErTabOwner::File(owner) => owner.connection_id == connection_id,
                 ErTabOwner::Navigator(owner) => owner.connection == connection_id,
@@ -476,7 +476,7 @@ impl AppState {
         lease: &std::rc::Rc<()>,
         tx: &mut Tx,
     ) {
-        let Some(tab) = self.er_database_tab.as_ref().filter(|tab| {
+        let Some(tab) = self.schema.er_database_tab.as_ref().filter(|tab| {
             tab.id == id
                 && std::rc::Rc::ptr_eq(&tab.lease, lease)
                 && self.er_database_tab_current(tab)
@@ -498,35 +498,17 @@ impl AppState {
     }
 
     pub(crate) fn close_er_with_focus(&mut self, epoch: u64, _tx: &mut Tx) {
-        if self.er_graph_epoch == epoch
+        if self.schema.er_graph_epoch == epoch
             && self.visible_er_schema().is_some()
             && !self.database_row_er_foreground()
         {
-            self.clear_er_view();
+            self.schema.clear_er_view();
         }
     }
 
     pub fn close_er(&mut self) {
-        self.er_database_tab = None;
-        self.clear_er_view();
-    }
-
-    fn clear_er_view(&mut self) {
-        self.er_layered_cache.clear();
-        self.er_metadata = Default::default();
-        self.er_open_menu.close();
-        #[cfg(not(target_arch = "wasm32"))]
-        self.er_native_export.clear();
-        self.er_schema = None;
-        self.er_selected = None;
-        self.er_search.clear();
-        self.er_zoom = 1.0;
-        self.er_pan = (0.0, 0.0);
-        self.er_positions.clear();
-        self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
-        self.er_graph_interaction.reset();
-        self.er_auto_fit_pending = false;
-        self.er_collapsed_overrides.clear();
+        self.schema.er_database_tab = None;
+        self.schema.clear_er_view();
     }
 
     pub fn selected_table(&self) -> Option<String> {
@@ -538,28 +520,28 @@ impl AppState {
         let Some(table) = self.selected_table() else {
             return;
         };
-        let name = self.draft_name.text.trim().to_owned();
+        let name = self.schema.draft_name.text.trim().to_owned();
         if name.is_empty() {
             return;
         }
-        let sql_type = if self.draft_type.text.trim().is_empty() {
+        let sql_type = if self.schema.draft_type.text.trim().is_empty() {
             "text".to_owned()
         } else {
-            self.draft_type.text.trim().to_owned()
+            self.schema.draft_type.text.trim().to_owned()
         };
-        self.column_drafts
+        self.schema.column_drafts
             .entry(table)
             .or_default()
             .push(ColumnDraft::AddColumn { name, sql_type });
-        self.draft_name = TextEdit::new(String::new());
-        self.draft_type = TextEdit::new(String::new());
+        self.schema.draft_name = TextEdit::new(String::new());
+        self.schema.draft_type = TextEdit::new(String::new());
     }
 
     pub fn apply_column_drafts(&mut self) {
         let Some(table) = self.selected_table() else {
             return;
         };
-        let Some(drafts) = self.column_drafts.get(&table) else {
+        let Some(drafts) = self.schema.column_drafts.get(&table) else {
             return;
         };
         if drafts.is_empty() {
@@ -571,7 +553,7 @@ impl AppState {
             .collect::<Vec<_>>()
             .join("\n");
         if self.workspace.apply_ddl(&table, &sql).is_ok() {
-            self.column_drafts.remove(&table);
+            self.schema.column_drafts.remove(&table);
             self.begin_structure_read(&table);
         }
     }
@@ -580,21 +562,21 @@ impl AppState {
         let Some(table) = self.selected_table() else {
             return;
         };
-        let column = self.draft_name.text.trim().to_owned();
+        let column = self.schema.draft_name.text.trim().to_owned();
         if column.is_empty() {
             return;
         }
-        let sql_type = if self.draft_type.text.trim().is_empty() {
+        let sql_type = if self.schema.draft_type.text.trim().is_empty() {
             "text".to_owned()
         } else {
-            self.draft_type.text.trim().to_owned()
+            self.schema.draft_type.text.trim().to_owned()
         };
-        self.column_drafts
+        self.schema.column_drafts
             .entry(table)
             .or_default()
             .push(ColumnDraft::ChangeType { column, sql_type });
-        self.draft_name = TextEdit::new(String::new());
-        self.draft_type = TextEdit::new(String::new());
+        self.schema.draft_name = TextEdit::new(String::new());
+        self.schema.draft_type = TextEdit::new(String::new());
     }
     pub fn save_workflow_through_host(
         &mut self,

@@ -135,7 +135,7 @@ fn fixture() -> AppState {
     };
     state.desktop = Box::new(OrdinaryAdapter(attachment.clone()));
     state.active = Section::Workspace;
-    state.table_view = TableView::Data;
+    state.table.table_view = TableView::Data;
     state.desktop_connection = Some("fixture".into());
     state.desktop_connections = Some(vec![ConnectionProfile {
         id: "fixture".into(),
@@ -162,13 +162,13 @@ fn fixture() -> AppState {
     committed.transition(PreferenceState::CanonicalNativeIsoEnabled);
     let preference_epoch = committed.enabled_epoch().unwrap();
     assert!(state.show_table("events"));
-    let generation = state.read_generation;
+    let generation = state.table.read_generation;
     let page = page(state.effective_table_page_size("events"));
     state.deliver_host_job(AdapterDelivery::NativeTablePage {
         generation,
         page: Ok(page),
     });
-    state.grid.temporal_paint_fixture = Some(Fixture {
+    state.table.active.grid.temporal_paint_fixture = Some(Fixture {
         committed_preference: committed,
         receipt: Some(QualifiedReceipt {
             attachment,
@@ -180,8 +180,8 @@ fn fixture() -> AppState {
             physical_namespace: None,
             raw_table: "events".into(),
             temporal_text: TemporalTextIndex::from_markers(
-                state.grid.rows,
-                state.grid.cols,
+                state.table.active.grid.rows,
+                state.table.active.grid.cols,
                 [
                     ((0, 1), instant_text()),
                     ((1, 1), instant_text()),
@@ -276,14 +276,14 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
     assert_cell(&rt, "cell-0-3", RAW, None);
     assert_cell(&rt, "cell-1-1", RAW, None);
     assert_cell(&rt, "cell-2-1", RAW, None);
-    assert_eq!(rt.state.grid.original(0, 1), RAW);
-    assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
-    assert_eq!(rt.state.grid.sort(), Some((1, true)));
-    rt.state.grid.select(0, 1);
-    assert_eq!(rt.state.grid.copy_tsv(), RAW);
-    rt.state.grid.begin_edit();
-    assert!(rt.state.grid.is_editing());
-    assert_eq!(rt.state.grid.editor.text.as_str(), RAW);
+    assert_eq!(rt.state.table.active.grid.original(0, 1), RAW);
+    assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(RAW));
+    assert_eq!(rt.state.table.active.grid.sort(), Some((1, true)));
+    rt.state.table.active.grid.select(0, 1);
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), RAW);
+    rt.state.table.active.grid.begin_edit();
+    assert!(rt.state.table.active.grid.is_editing());
+    assert_eq!(rt.state.table.active.grid.editor.text.as_str(), RAW);
     rt.invalidate();
     rt.frame(0.0);
     assert!(rt.find("grid-editor").is_some());
@@ -297,8 +297,8 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
     );
 
     const DRAFT: &str = "2030-08-01T02:03:04+03:00";
-    rt.state.grid.editor = rune::TextEdit::new(DRAFT);
-    rt.state.grid.commit_edit();
+    rt.state.table.active.grid.editor = rune::TextEdit::new(DRAFT);
+    rt.state.table.active.grid.commit_edit();
     rt.invalidate();
     rt.frame(0.0);
     rt.settle_all();
@@ -306,7 +306,7 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
     assert_cell(&rt, "cell-0-1", DRAFT, None);
     let batch = rt
         .state
-        .grid
+        .table.active.grid
         .commit_batch()
         .expect("the original edit is intact");
     assert_eq!(
@@ -319,7 +319,7 @@ fn native_sqlite_time_display_mounts_the_real_sheet_and_leaves_raw_reads_alone()
 fn native_sqlite_time_display_uses_the_raw_ordinal_after_column_projection() {
     let mut state = fixture();
     let proof = state
-        .grid
+        .table.active.grid
         .temporal_paint_fixture
         .as_mut()
         .unwrap()
@@ -342,7 +342,7 @@ fn native_sqlite_time_display_uses_the_raw_ordinal_after_column_projection() {
         },
     );
     state
-        .grid
+        .table.active.grid
         .set_displayed_columns(Some(&["instant".into(), "note".into(), "date".into()]));
     let rt = render_fixture(state);
     assert!(rt.find("cell-0-0").is_none());
@@ -399,10 +399,10 @@ fn proof_index_and_preference_epoch_never_guess_duplicates_or_recycle() {
 fn native_sqlite_time_display_rejects_an_in_flight_receipt_from_before_off_or_invalid() {
     for disabled in [PreferenceState::Off, PreferenceState::InvalidOrUnsupported] {
         let mut state = fixture();
-        let mut staged = state.grid.temporal_paint_fixture.take().unwrap();
+        let mut staged = state.table.active.grid.temporal_paint_fixture.take().unwrap();
         let before = staged.committed_preference.enabled_epoch();
         state.reload_table_page();
-        let generation = state.read_generation;
+        let generation = state.table.read_generation;
         let queued = staged.receipt.as_mut().unwrap();
         queued.read_generation = generation;
         assert_eq!(Some(queued.preference_epoch), before);
@@ -416,7 +416,7 @@ fn native_sqlite_time_display_rejects_an_in_flight_receipt_from_before_off_or_in
             generation,
             page: Ok(delivery),
         });
-        state.grid.temporal_paint_fixture = Some(staged);
+        state.table.active.grid.temporal_paint_fixture = Some(staged);
         let rt = render_fixture(state);
         assert_cell(&rt, "cell-0-1", RAW, None);
     }
@@ -425,20 +425,20 @@ fn native_sqlite_time_display_rejects_an_in_flight_receipt_from_before_off_or_in
 #[test]
 fn native_sqlite_time_display_rejects_the_previous_tab_with_identical_table_and_preference() {
     let mut state = fixture();
-    let mut staged = state.grid.temporal_paint_fixture.take().unwrap();
+    let mut staged = state.table.active.grid.temporal_paint_fixture.take().unwrap();
     let old_tab = state.tabs.selected().unwrap().id;
     assert!(state.tabs.close(old_tab));
     let new_tab = state.tabs.open(TabKind::Table, "events").unwrap();
     assert_ne!(old_tab, new_tab);
     assert!(state.show_table("events"));
-    let generation = state.read_generation;
+    let generation = state.table.read_generation;
     let delivery = page(state.effective_table_page_size("events"));
     state.deliver_host_job(AdapterDelivery::NativeTablePage {
         generation,
         page: Ok(delivery),
     });
     staged.receipt.as_mut().unwrap().read_generation = generation;
-    state.grid.temporal_paint_fixture = Some(staged);
+    state.table.active.grid.temporal_paint_fixture = Some(staged);
     let rt = render_fixture(state);
     assert_cell(&rt, "cell-0-1", RAW, None);
 }
@@ -587,7 +587,7 @@ fn bridge_fixture() -> BridgeFixture {
     });
     assert!(state.show_table("events"));
     assert!(!state.can_request_table_time_display());
-    let generation = state.read_generation;
+    let generation = state.table.read_generation;
     let page = accepted_read_only_page(state.effective_table_page_size("events"));
     state.deliver_host_job(AdapterDelivery::NativeTablePage {
         generation,
@@ -876,7 +876,7 @@ fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() 
         None,
     ];
     let raw_only = [Some(NAIVE), Some(""), Some(NEAR_INVALID), None];
-    let prior_generation = rt.state.read_generation;
+    let prior_generation = rt.state.table.read_generation;
     click(&mut rt, "table-time-display-refresh");
     let unproven = last_candidate(&calls);
     let (empty_page, _) = temporal_page(&unproven, &[]);
@@ -888,8 +888,8 @@ fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() 
             proof: None,
         },
     );
-    assert_eq!(rt.state.read_generation, prior_generation);
-    assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
+    assert_eq!(rt.state.table.read_generation, prior_generation);
+    assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(RAW));
     assert!(matches!(calls.borrow().as_slice(),
             [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Retire(retired)]
             if request == &unproven && retired == &unproven));
@@ -899,7 +899,7 @@ fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() 
         (&raw_only[..], FRESH_RAW, Some(NAIVE)),
         (&[][..], NAIVE, None),
     ] {
-        let prior_generation = rt.state.read_generation;
+        let prior_generation = rt.state.table.read_generation;
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
         let (page, proof) = temporal_page(&candidate, stamps);
@@ -911,15 +911,15 @@ fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() 
                 proof: Some(proof),
             },
         );
-        assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(old_first));
-        assert_eq!(rt.state.read_generation, prior_generation);
+        assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(old_first));
+        assert_eq!(rt.state.table.read_generation, prior_generation);
         assert!(matches!(calls.borrow().last(), Some(BridgeCall::Ack(ack))
                 if ack.owner == candidate.owner));
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
-        assert_eq!(rt.state.read_generation, candidate.owner.read_generation);
-        assert_eq!(rt.state.grid.copy_source_cell(0, 1), new_first);
-        assert_eq!(rt.state.grid.rows, stamps.len() as u32);
-        assert!(rt.state.table_loading.is_none());
+        assert_eq!(rt.state.table.read_generation, candidate.owner.read_generation);
+        assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), new_first);
+        assert_eq!(rt.state.table.active.grid.rows, stamps.len() as u32);
+        assert!(rt.state.table.table_loading.is_none());
         match new_first {
             Some(FRESH_RAW) => {
                 assert_cell(
@@ -930,8 +930,8 @@ fn mixed_raw_and_empty_pages_replace_old_paint_only_after_exact_worker_commit() 
                 );
                 assert_cell(&rt, "cell-1-1", NAIVE, None);
                 assert_cell(&rt, "cell-3-1", NEAR_INVALID, None);
-                assert_eq!(rt.state.grid.copy_source_cell(2, 1), Some(""));
-                assert_eq!(rt.state.grid.copy_source_cell(4, 1), Some(""));
+                assert_eq!(rt.state.table.active.grid.copy_source_cell(2, 1), Some(""));
+                assert_eq!(rt.state.table.active.grid.copy_source_cell(4, 1), Some(""));
             }
             Some(NAIVE) => assert_cell(&rt, "cell-0-1", NAIVE, None),
             None => assert!(rt.find("cell-0-1").is_none()),
@@ -953,7 +953,7 @@ fn native_sqlite_time_display_explicit_control_acks_once_and_ordinary_refresh_st
         calls.borrow().as_slice(),
         [BridgeCall::Stock, BridgeCall::Stock]
     ));
-    let generation = rt.state.read_generation;
+    let generation = rt.state.table.read_generation;
     let page = accepted_read_only_page(rt.state.effective_table_page_size("events"));
     apply_delivery(
         &mut rt,
@@ -976,12 +976,12 @@ fn native_sqlite_time_display_explicit_control_acks_once_and_ordinary_refresh_st
     assert_cell(&rt, "cell-0-1", RAW, None);
     apply_delivery(&mut rt, scoped_delivery(&candidate, false));
     assert_cell(&rt, "cell-0-1", RAW, None);
-    assert_eq!(rt.state.read_generation, generation);
-    assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
+    assert_eq!(rt.state.table.read_generation, generation);
+    assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(RAW));
     apply_delivery(&mut rt, scoped_commit(&candidate, 43, true));
     assert_cell(&rt, "cell-0-1", RAW, None);
     assert_eq!(
-        rt.state.table_loading,
+        rt.state.table.table_loading,
         Some(candidate.owner.read_generation)
     );
     apply_delivery(&mut rt, scoped_delivery(&candidate, false));
@@ -992,9 +992,9 @@ fn native_sqlite_time_display_explicit_control_acks_once_and_ordinary_refresh_st
         FRESH_UTC,
         Some(&format!("UTC: {FRESH_UTC}")),
     );
-    assert_eq!(rt.state.read_generation, candidate.owner.read_generation);
-    assert_eq!(rt.state.grid.original(0, 1), FRESH_RAW);
-    assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
+    assert_eq!(rt.state.table.read_generation, candidate.owner.read_generation);
+    assert_eq!(rt.state.table.active.grid.original(0, 1), FRESH_RAW);
+    assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
     assert!(matches!(calls.borrow().last(), Some(BridgeCall::Ack(ack))
             if ack.owner == candidate.owner && ack.ticket == Ticket::new(nonzero(42))));
     apply_delivery(&mut rt, scoped_delivery(&candidate, false));
@@ -1013,7 +1013,7 @@ fn native_sqlite_time_display_explicit_control_acks_once_and_ordinary_refresh_st
     rt.settle_all();
     rt.frame(0.0);
     assert_cell(&rt, "cell-0-1", FRESH_RAW, None);
-    assert_eq!(rt.state.grid.original(0, 1), FRESH_RAW);
+    assert_eq!(rt.state.table.active.grid.original(0, 1), FRESH_RAW);
 }
 
 #[test]
@@ -1039,8 +1039,8 @@ fn native_sqlite_time_display_bridge_refuses_stale_duplicate_and_unacknowledged_
         apply_delivery(&mut rt, scoped_delivery(&candidate, duplicate_marker));
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         assert_cell(&rt, "cell-0-1", RAW, None);
-        assert_eq!(rt.state.grid.original(0, 1), RAW);
-        assert!(rt.state.table_loading.is_none());
+        assert_eq!(rt.state.table.active.grid.original(0, 1), RAW);
+        assert!(rt.state.table.table_loading.is_none());
         assert!(matches!(calls.borrow().as_slice(),
                 [BridgeCall::Stock, BridgeCall::Scoped(request), BridgeCall::Retire(retired)]
                 if request == retired));
@@ -1050,16 +1050,16 @@ fn native_sqlite_time_display_bridge_refuses_stale_duplicate_and_unacknowledged_
 #[test]
 fn native_sqlite_time_display_retires_actual_data_route_even_when_reselected_before_delivery() {
     let BridgeFixture { mut rt, calls, .. } = bridge_fixture();
-    let stock_generation = rt.state.read_generation;
+    let stock_generation = rt.state.table.read_generation;
     let old_control = rt.state.table_time_display_control().unwrap();
     click(&mut rt, "table-time-display-refresh");
     let first = last_candidate(&calls);
-    assert_eq!(rt.state.read_generation, stock_generation);
-    let before_structure = rt.state.structure_generation;
+    assert_eq!(rt.state.table.read_generation, stock_generation);
+    let before_structure = rt.state.schema.structure_generation;
     rt.state.set_table_view(TableView::Ddl);
     rt.state.set_table_view(TableView::Data);
-    assert!(rt.state.table_loading.is_none());
-    assert_eq!(rt.state.read_generation, stock_generation);
+    assert!(rt.state.table.table_loading.is_none());
+    assert_eq!(rt.state.table.read_generation, stock_generation);
     assert!(rt.state.table_page_size_control_owner().is_some());
     rt.state
         .request_table_time_display(old_control.0, &old_control.1);
@@ -1081,7 +1081,7 @@ fn native_sqlite_time_display_retires_actual_data_route_even_when_reselected_bef
     assert_ne!(first.owner.read_generation, second.owner.read_generation);
     assert_eq!(second.prior_read_generation, stock_generation);
     apply_delivery(&mut rt, scoped_delivery(&first, false));
-    assert_eq!(rt.state.table_loading, Some(second.owner.read_generation));
+    assert_eq!(rt.state.table.table_loading, Some(second.owner.read_generation));
     apply_delivery(&mut rt, scoped_delivery(&second, false));
     apply_delivery(&mut rt, scoped_commit(&second, 42, true));
     assert_cell(
@@ -1090,7 +1090,7 @@ fn native_sqlite_time_display_retires_actual_data_route_even_when_reselected_bef
         FRESH_UTC,
         Some(&format!("UTC: {FRESH_UTC}")),
     );
-    assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
+    assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(FRESH_RAW));
     assert!(matches!(calls.borrow().as_slice(),
             [BridgeCall::Stock, BridgeCall::Scoped(_), BridgeCall::Retire(_),
                 BridgeCall::Structure { .. }, BridgeCall::Structure { .. },
@@ -1112,14 +1112,14 @@ fn native_sqlite_time_display_worker_refusal_timeout_or_route_race_preserves_raw
             calls,
             ..
         } = bridge_fixture();
-        let published = rt.state.read_generation;
+        let published = rt.state.table.read_generation;
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         assert_cell(&rt, "cell-0-1", RAW, None);
-        assert_eq!(rt.state.read_generation, published);
-        let before_structure = rt.state.structure_generation;
+        assert_eq!(rt.state.table.read_generation, published);
+        let before_structure = rt.state.schema.structure_generation;
         match outcome {
             "worker-refusal" => apply_delivery(&mut rt, scoped_commit(&candidate, 42, false)),
             "timeout" => {
@@ -1137,9 +1137,9 @@ fn native_sqlite_time_display_worker_refusal_timeout_or_route_race_preserves_raw
             _ => unreachable!(),
         }
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
-        assert_eq!(rt.state.read_generation, published, "{outcome}");
-        assert_eq!(rt.state.grid.copy_source_cell(0, 1), Some(RAW));
-        assert!(rt.state.table_loading.is_none());
+        assert_eq!(rt.state.table.read_generation, published, "{outcome}");
+        assert_eq!(rt.state.table.active.grid.copy_source_cell(0, 1), Some(RAW));
+        assert!(rt.state.table.table_loading.is_none());
         assert_eq!(
             rt.state.table_page_size_control_owner().unwrap().2,
             published
@@ -1175,27 +1175,27 @@ fn native_sqlite_time_display_transient_verification_waits_but_never_publishes_u
             calls,
             ..
         } = bridge_fixture();
-        let published = rt.state.read_generation;
+        let published = rt.state.table.read_generation;
         click(&mut rt, "table-time-display-refresh");
         let candidate = last_candidate(&calls);
         let mut tx = rune::Tx::default();
         context_ready.set(false);
         assert!(!rt.state.poll_table_time_display(0.0, &mut tx));
         assert_eq!(
-            rt.state.table_loading,
+            rt.state.table.table_loading,
             Some(candidate.owner.read_generation)
         );
         context_ready.set(true);
         apply_delivery(&mut rt, scoped_delivery(&candidate, false));
         context_ready.set(false);
         assert!(!rt.state.poll_table_time_display(1.0, &mut tx));
-        assert_eq!(rt.state.read_generation, published);
+        assert_eq!(rt.state.table.read_generation, published);
         assert_cell(&rt, "cell-0-1", RAW, None);
 
         context_ready.set(finish_verified);
         apply_delivery(&mut rt, scoped_commit(&candidate, 42, true));
         assert_eq!(
-            rt.state.read_generation,
+            rt.state.table.read_generation,
             if finish_verified {
                 candidate.owner.read_generation
             } else {
@@ -1203,10 +1203,10 @@ fn native_sqlite_time_display_transient_verification_waits_but_never_publishes_u
             }
         );
         assert_eq!(
-            rt.state.grid.copy_source_cell(0, 1),
+            rt.state.table.active.grid.copy_source_cell(0, 1),
             Some(if finish_verified { FRESH_RAW } else { RAW })
         );
-        assert!(rt.state.table_loading.is_none());
+        assert!(rt.state.table.table_loading.is_none());
     }
 }
 
@@ -1214,7 +1214,7 @@ fn native_sqlite_time_display_transient_verification_waits_but_never_publishes_u
 fn native_sqlite_time_display_stays_raw_off_pending_stale_and_mismatched() {
     fn proof(state: &mut AppState) -> &mut QualifiedReceipt {
         state
-            .grid
+            .table.active.grid
             .temporal_paint_fixture
             .as_mut()
             .unwrap()
@@ -1223,9 +1223,9 @@ fn native_sqlite_time_display_stays_raw_off_pending_stale_and_mismatched() {
             .unwrap()
     }
     let variants: [fn(&mut AppState); 14] = [
-        |s| s.grid.temporal_paint_fixture = None,
+        |s| s.table.active.grid.temporal_paint_fixture = None,
         |s| {
-            s.grid
+            s.table.active.grid
                 .temporal_paint_fixture
                 .as_mut()
                 .unwrap()
@@ -1281,10 +1281,10 @@ fn native_sqlite_time_display_stays_raw_off_pending_stale_and_mismatched() {
         assert_cell(&rt, "cell-0-1", RAW, None);
     }
     let mut state = fixture();
-    assert!(current_receipt(&state, &state.grid, GridSlot::Result).is_none());
-    let fixture = state.grid.temporal_paint_fixture.take().unwrap();
-    state.grid.load_page(&page(25).page);
-    state.grid.temporal_paint_fixture = Some(fixture);
+    assert!(current_receipt(&state, &state.table.active.grid, GridSlot::Result).is_none());
+    let fixture = state.table.active.grid.temporal_paint_fixture.take().unwrap();
+    state.table.active.grid.load_page(&page(25).page);
+    state.table.active.grid.temporal_paint_fixture = Some(fixture);
     let rt = render_fixture(state);
     assert_cell(&rt, "cell-0-1", RAW, None);
 }

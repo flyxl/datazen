@@ -5,20 +5,20 @@ use datazen_ui_api::{AdapterJob, ColumnFilter, DESKTOP_NOT_IMPLEMENTED};
 
 impl AppState {
     pub fn outbound_fk_of_focus(&self) -> Option<(datazen_ui_api::ForeignKeySpec, usize)> {
-        let table = self.grid.table_label().to_owned();
-        let column = self.grid.column_name(self.grid.focus().1)?.to_owned();
+        let table = self.table.active.grid.table_label().to_owned();
+        let column = self.table.active.grid.column_name(self.table.active.grid.focus().1)?.to_owned();
         let structure = if let Some(target) = self.selected_bound_table() {
             self.desktop_connections.as_ref()?.iter().find(|profile| {
                 profile.id == target.connection
                     && matches!(profile.engine.as_str(), "postgresql" | "mysql")
             })?;
-            let (_, owner, result) = self.bound_structure.as_ref()?;
+            let (_, owner, result) = self.schema.bound_structure.as_ref()?;
             if owner != target || !self.bound_structure_is_current(target) {
                 return None;
             }
             result.as_ref()?.as_ref().ok()?
         } else {
-            self.structures.get(&table)?.data.as_ref()?
+            self.schema.structures.get(&table)?.data.as_ref()?
         };
         structure.foreign_keys.iter().find_map(|key| {
             let index = key.columns.iter().position(|name| *name == column)?;
@@ -27,11 +27,11 @@ impl AppState {
     }
 
     pub fn go_to_referenced_row(&mut self) {
-        let table = self.grid.table_label().to_owned();
+        let table = self.table.active.grid.table_label().to_owned();
         let not_ready = if self.selected_bound_table().is_some() {
             None
         } else {
-            match self.structures.get(&table) {
+            match self.schema.structures.get(&table) {
                 None | Some(StructureState { loading: true, .. }) => Some(
                     "the table's structure is still loading — try again once it lands".to_owned(),
                 ),
@@ -46,10 +46,10 @@ impl AppState {
             }
         };
         if let Some(sentence) = not_ready {
-            self.fk_error = Some(sentence);
+            self.table.fk_error = Some(sentence);
             return;
         }
-        self.fk_error = None;
+        self.table.fk_error = None;
         let Some((key, index)) = self.outbound_fk_of_focus() else {
             return;
         };
@@ -57,7 +57,7 @@ impl AppState {
             let (target, scoped, filters) = match filters {
                 Ok(jump) => jump,
                 Err(error) => {
-                    self.fk_error = Some(error.into());
+                    self.table.fk_error = Some(error.into());
                     return;
                 }
             };
@@ -68,10 +68,10 @@ impl AppState {
                 self.open_table_tab(&target.table)
             };
             if opened.is_none() {
-                self.fk_breadcrumbs.pop();
+                self.table.fk_breadcrumbs.pop();
                 return;
             }
-            self.structured_filter = filters;
+            self.table.active.structured_filter = filters;
             self.reload_table_page();
             return;
         }
@@ -81,7 +81,7 @@ impl AppState {
         let Some(target_column) = key.target_columns.get(index).cloned() else {
             return;
         };
-        let value = self.grid.cell(self.grid.focus().0, self.grid.focus().1);
+        let value = self.table.active.grid.cell(self.table.active.grid.focus().0, self.table.active.grid.focus().1);
         let target_table = key.target_table.clone();
         let label = format!("{table} → {target_table}");
         self.push_fk_breadcrumb(label);
@@ -89,91 +89,91 @@ impl AppState {
     }
 
     pub fn load_inbound_refs(&mut self) {
-        let table = self.grid.table_label().to_owned();
+        let table = self.table.active.grid.table_label().to_owned();
         let generation = self.next_inbound_generation();
         let job = AdapterJob::InboundRefs {
             generation,
             table: table.clone(),
         };
         if self.desktop.begin_job(job) {
-            self.inbound_loading = Some(generation);
-            self.inbound_refs = None;
-            self.fk_error = None;
+            self.table.inbound_loading = Some(generation);
+            self.table.inbound_refs = None;
+            self.table.fk_error = None;
             return;
         }
         match self.desktop.table_inbound_references(&table) {
             Ok(refs) => {
-                self.inbound_refs = Some(refs);
-                self.fk_error = None;
+                self.table.inbound_refs = Some(refs);
+                self.table.fk_error = None;
             }
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                self.inbound_refs = None;
-                self.fk_error = Some("the live host lists the references".into());
+                self.table.inbound_refs = None;
+                self.table.fk_error = Some("the live host lists the references".into());
             }
             Err(error) => {
-                self.inbound_refs = None;
-                self.fk_error = Some(error);
+                self.table.inbound_refs = None;
+                self.table.fk_error = Some(error);
             }
         }
     }
 
     pub fn next_inbound_generation(&mut self) -> u32 {
-        self.inbound_generation += 1;
-        self.inbound_generation
+        self.table.inbound_generation += 1;
+        self.table.inbound_generation
     }
 
     pub fn close_inbound_refs(&mut self) {
-        self.inbound_refs = None;
-        self.fk_error = None;
+        self.table.inbound_refs = None;
+        self.table.fk_error = None;
     }
 
     pub fn locate_inbound_ref(&mut self, index: usize) {
-        let Some(list) = self.inbound_refs.as_ref() else {
+        let Some(list) = self.table.inbound_refs.as_ref() else {
             return;
         };
         let Some(reference) = list.get(index).cloned() else {
             return;
         };
-        let Some(referenced_index) = (0..self.grid.cols)
-            .find(|col| self.grid.column_name(*col) == Some(reference.referenced_column.as_str()))
+        let Some(referenced_index) = (0..self.table.active.grid.cols)
+            .find(|col| self.table.active.grid.column_name(*col) == Some(reference.referenced_column.as_str()))
         else {
-            self.fk_error = Some(format!(
+            self.table.fk_error = Some(format!(
                 "the loaded page has no column {}",
                 reference.referenced_column
             ));
             return;
         };
-        let value = self.grid.cell(self.grid.focus().0, referenced_index);
-        let from = self.grid.table_label().to_owned();
+        let value = self.table.active.grid.cell(self.table.active.grid.focus().0, referenced_index);
+        let from = self.table.active.grid.table_label().to_owned();
         let label = format!("{from} ← {}", reference.table);
         self.push_fk_breadcrumb(label);
         self.open_table_with_filter(&reference.table, &reference.column, &value);
     }
 
     pub fn push_fk_breadcrumb(&mut self, label: String) {
-        if !self.grid.has_page() {
+        if !self.table.active.grid.has_page() {
             return;
         }
         let crumb = FkBreadcrumb {
             label,
-            table: self.grid.table_label().to_owned(),
-            page: self.grid.page(),
-            sort: self.manual_sort_for_table(self.grid.table_label()).cloned(),
-            filter: self.filter.clone(),
-            structured_filter: self.structured_filter.clone(),
-            structured_logic: self.structured_logic,
+            table: self.table.active.grid.table_label().to_owned(),
+            page: self.table.active.grid.page(),
+            sort: self.manual_sort_for_table(self.table.active.grid.table_label()).cloned(),
+            filter: self.table.active.filter.clone(),
+            structured_filter: self.table.active.structured_filter.clone(),
+            structured_logic: self.table.active.structured_logic,
             bound: self.selected_bound_table().cloned(),
             bound_filter: self.selected_bound_value_filter().cloned(),
         };
-        self.fk_breadcrumbs.push(crumb);
+        self.table.fk_breadcrumbs.push(crumb);
     }
 
     pub fn navigate_fk_breadcrumb(&mut self, index: usize) {
-        if index >= self.fk_breadcrumbs.len() {
+        if index >= self.table.fk_breadcrumbs.len() {
             return;
         }
-        let crumb = self.fk_breadcrumbs[index].clone();
-        self.fk_breadcrumbs.truncate(index);
+        let crumb = self.table.fk_breadcrumbs[index].clone();
+        self.table.fk_breadcrumbs.truncate(index);
         self.active = Section::Workspace;
         let opened = if let Some(target) = crumb.bound {
             self.open_bound_table_tab_with_value_filter(target, crumb.bound_filter)
@@ -183,11 +183,11 @@ impl AppState {
         if opened.is_none() {
             return;
         }
-        self.filter = crumb.filter;
-        self.structured_filter = crumb.structured_filter;
-        self.structured_logic = crumb.structured_logic;
+        self.table.active.filter = crumb.filter;
+        self.table.active.structured_filter = crumb.structured_filter;
+        self.table.active.structured_logic = crumb.structured_logic;
         self.set_selected_table_manual_sort(crumb.sort);
-        self.table_page = crumb.page;
+        self.table.active.table_page = crumb.page;
         self.reload_table_page();
     }
 
@@ -196,11 +196,11 @@ impl AppState {
         if self.open_table_tab(table).is_none() {
             return;
         }
-        self.filter = Some(ColumnFilter {
+        self.table.active.filter = Some(ColumnFilter {
             column: column.to_owned(),
             contains: value.to_owned(),
         });
-        self.table_page = 0;
+        self.table.active.table_page = 0;
         self.reload_table_page();
     }
 

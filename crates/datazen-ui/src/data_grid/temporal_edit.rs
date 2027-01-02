@@ -31,7 +31,7 @@ pub(super) fn kind(grid: &DataGrid, (row, column): (u32, u32)) -> Option<Tempora
 pub(super) fn nullable(state: &AppState, grid: &DataGrid, name: &str) -> bool {
     let structure = match state.selected_bound_table() {
         Some(bound) => state
-            .bound_structure
+            .schema.bound_structure
             .as_ref()
             .and_then(|(_, owner, result)| {
                 (owner == bound)
@@ -39,7 +39,7 @@ pub(super) fn nullable(state: &AppState, grid: &DataGrid, name: &str) -> bool {
                     .flatten()
             }),
         None => state
-            .structures
+            .schema.structures
             .get(grid.table_label())
             .and_then(|entry| entry.data.as_ref()),
     };
@@ -68,9 +68,9 @@ pub(super) fn editor(
             .return_to(GRID)
             .tab_to(GRID)
             .on_actions(
-                |state: &mut AppState| &mut state.grid.editor,
-                |state, value| state.grid.commit_temporal_edit(value),
-                |state| state.grid.cancel_edit(),
+                |state: &mut AppState| &mut state.table.active.grid.editor,
+                |state, value| state.table.active.grid.commit_temporal_edit(value),
+                |state| state.table.active.grid.cancel_edit(),
             )
             .build(dark),
     )

@@ -10,7 +10,7 @@ fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
     let mut state = AppState::default();
     state.desktop = Box::new(crate::data_grid::tests::FileGrid);
     state.active = Section::Workspace;
-    state.table_view = TableView::Data;
+    state.table.table_view = TableView::Data;
     state.desktop_connection = Some("fixture".into());
     state.navigator_value_search_session_generation = Some(10);
     state.desktop_connections = Some(vec![ConnectionProfile {
@@ -30,7 +30,7 @@ fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
         }],
     });
     state.tabs.open(TabKind::Table, "a").unwrap();
-    state.grid.load_native_table_page(&NativeTablePage {
+    state.table.active.grid.load_native_table_page(&NativeTablePage {
         page: TablePage {
             table: "a".into(),
             columns: vec!["name".into()],
@@ -56,20 +56,20 @@ fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
 
     assert!(available(&state));
     assert!(!can_hint_space_when_focused(&state));
-    state.grid.select(0, 0);
-    assert!(state.table_detail.grid_focus.is_none());
+    state.table.active.grid.select(0, 0);
+    assert!(state.table.table_detail.grid_focus.is_none());
     assert!(can_hint_space_when_focused(&state));
-    state.grid.click_cell(1, 0, true);
+    state.table.active.grid.click_cell(1, 0, true);
     assert!(!can_hint_space_when_focused(&state));
-    state.grid.select(1, 0);
+    state.table.active.grid.select(1, 0);
     assert!(can_hint_space_when_focused(&state));
 
-    state.table_loading = Some(42);
+    state.table.table_loading = Some(42);
     assert!(!can_hint_space_when_focused(&state));
-    state.table_loading = None;
-    state.table_detail.serial = u64::MAX;
+    state.table.table_loading = None;
+    state.table.table_detail.serial = u64::MAX;
     assert!(!can_hint_space_when_focused(&state));
-    state.table_detail.serial = 0;
+    state.table.table_detail.serial = 0;
     state.tabs.open(TabKind::Query, "Query").unwrap();
     assert!(!can_hint_space_when_focused(&state));
 }

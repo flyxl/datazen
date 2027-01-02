@@ -19,12 +19,12 @@ pub(super) fn column_resize(
         .hover(color.alpha(0.45))
         .on_drag(move |state: &mut AppState, drag, _| {
             if super::freeze::table_data_resize_lease(state) != Some(owner)
-                || state.grid.column_name(column) != Some(name.as_str())
+                || state.table.active.grid.column_name(column) != Some(name.as_str())
             {
                 return;
             }
             if drag.phase == rune::Phase::Down {
-                drag.data = state.grid.col_w(column);
+                drag.data = state.table.active.grid.col_w(column);
                 return;
             }
             let width = if drag.cancelled() {
@@ -32,9 +32,9 @@ pub(super) fn column_resize(
             } else {
                 (drag.data + drag.dx).max(60.0)
             };
-            state.grid.set_col_w(column, width.round() as u32);
+            state.table.active.grid.set_col_w(column, width.round() as u32);
             if drag.phase == rune::Phase::Up && !drag.cancelled() {
-                let table = state.grid.table_label().to_owned();
+                let table = state.table.active.grid.table_label().to_owned();
                 let _ = state.set_table_column_width(&table, &name, width.round() as u32);
             }
         })
@@ -96,23 +96,23 @@ pub(super) fn selection(
 }
 
 pub(super) fn selection_summary(state: &AppState, dark: bool) -> Option<El> {
-    let selected = state.grid.selected_row_count();
+    let selected = state.table.active.grid.selected_row_count();
     (selected > 0).then(|| {
         let label = t("tableData.selectedCount")
             .replace("{selected}", &selected.to_string())
-            .replace("{total}", &state.grid.rows.to_string());
+            .replace("{total}", &state.table.active.grid.rows.to_string());
         styled_text(label, label_style(), kit(dark).c.text_faint)
     })
 }
 
 pub(super) fn select_all_checkbox(state: &AppState, dark: bool) -> El {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     crate::ui::toggle::Checkbox::new("table-data-select-all", grid.all_selected())
         .label(t("common.selectAll"))
         .disabled(grid.rows == 0 || grid.displayed_count() == 0)
         .on_toggle_tx(|state: &mut crate::AppState, tx| {
             let had_bulk_input = super::detail::owns_bulk_input(state);
-            state.grid.toggle_select_all();
+            state.table.active.grid.toggle_select_all();
             if had_bulk_input {
                 tx.focus("table-data-select-all", tx.by_keys());
             }
@@ -122,7 +122,7 @@ pub(super) fn select_all_checkbox(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn status(state: &AppState, dark: bool) -> Vec<El> {
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     if !state.selected_bound_view() || !grid.has_page() {
         return Vec::new();
     }

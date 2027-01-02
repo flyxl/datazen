@@ -24,7 +24,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         super::super::structure::bound_structure_result(state)
             .map(|result| result.as_ref().map_err(String::as_str))
     } else {
-        match state.structures.get(title) {
+        match state.schema.structures.get(title) {
             Some(entry) if entry.loading => None,
             Some(entry) => Some(entry.error.as_deref().map_or_else(
                 || entry.data.as_ref().ok_or_else(|| t("ddl.loadFailed")),
@@ -60,7 +60,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         }
     };
     let tab = state.tabs.selected().map(|tab| tab.id);
-    let generation = state.structure_generation;
+    let generation = state.schema.structure_generation;
     let owner = format!("table-ddl:{tab:?}:{generation}");
     let copied = home_row_copied(state, &owner);
     let label = if copied {
@@ -71,9 +71,9 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
     let definition: Rc<str> = ddl.into();
     let copy = move |state: &mut AppState, tx: &mut Tx| {
         if state.active == Section::Workspace
-            && state.table_view == TableView::Ddl
+            && state.table.table_view == TableView::Ddl
             && state.tabs.selected().map(|tab| tab.id) == tab
-            && state.structure_generation == generation
+            && state.schema.structure_generation == generation
         {
             copy_home_row(state, tx, &owner, &definition);
         }
@@ -110,16 +110,16 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         ));
     let viewport = read_only_sql_code_block(ddl, Some(state.sql_syntax_theme()), dark);
     if let Some((owner, point)) = state
-        .table_ddl_context
+        .schema.table_ddl_context
         .filter(|(owner, _)| *owner == generation)
     {
         let copy = copy.clone();
         let close = move |state: &mut AppState| {
             if state
-                .table_ddl_context
+                .schema.table_ddl_context
                 .is_some_and(|(generation, _)| generation == owner)
             {
-                state.table_ddl_context = None;
+                state.schema.table_ddl_context = None;
             }
         };
         let _ = menu::context_menu("table-ddl-context", rune::el(), Some(point))
@@ -136,11 +136,11 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         )
         .on_secondary_press(move |state: &mut AppState, point, _| {
             if state.active == Section::Workspace
-                && state.table_view == TableView::Ddl
+                && state.table.table_view == TableView::Ddl
                 && state.tabs.selected().map(|tab| tab.id) == tab
-                && state.structure_generation == generation
+                && state.schema.structure_generation == generation
             {
-                state.table_ddl_context = Some((generation, point));
+                state.schema.table_ddl_context = Some((generation, point));
             }
         })
 }

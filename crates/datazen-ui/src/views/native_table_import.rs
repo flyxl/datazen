@@ -35,7 +35,7 @@ struct Open {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.table_csv_import.open.is_some()
+    state.table.table_csv_import.open.is_some()
 }
 
 fn grid_import_target(state: &AppState) -> Option<NativeStructureTarget> {
@@ -51,7 +51,7 @@ pub(crate) fn grid_item(state: &AppState, nonce: u64) -> Option<Item<AppState>> 
             {
                 return;
             }
-            state.table_freeze.dismiss();
+            state.table.table_freeze.dismiss();
             open(state, target.clone(), "data-grid-scroll".into(), tx);
         }),
     )
@@ -100,7 +100,7 @@ pub(crate) fn open(
         table_options,
         ..Default::default()
     };
-    state.table_csv_import.open = Some(Open {
+    state.table.table_csv_import.open = Some(Open {
         ticket,
         target,
         opener,
@@ -117,22 +117,22 @@ pub(crate) fn open(
 
 fn close(state: &mut AppState, tx: &mut Tx) {
     if !state
-        .table_csv_import
+        .table.table_csv_import
         .open
         .as_ref()
         .is_some_and(|draft| draft.vm.phase != WizardPhase::Running)
     {
         return;
     }
-    if let Some(draft) = state.table_csv_import.open.take() {
-        state.table_csv_import.target_search.close();
+    if let Some(draft) = state.table.table_csv_import.open.take() {
+        state.table.table_csv_import.target_search.close();
         tx.instant();
         tx.return_focus(draft.opener, tx.by_keys() || tx.focus_visible());
     }
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let Some(draft) = &state.table_csv_import.open else {
+    let Some(draft) = &state.table.table_csv_import.open else {
         return false;
     };
     if draft.vm.phase != WizardPhase::Running && !available(state, &draft.target) {
@@ -153,14 +153,14 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             failed_rows: progress.failed_rows,
         });
     let mut dirty = false;
-    if let Some(draft) = state.table_csv_import.open.as_mut() {
+    if let Some(draft) = state.table.table_csv_import.open.as_mut() {
         if draft.vm.progress != progress {
             draft.vm.progress = progress;
             dirty = true;
         }
     }
     let Some(mut picker) = state
-        .table_csv_import
+        .table.table_csv_import
         .open
         .as_mut()
         .and_then(|draft| draft.picker.take())
@@ -178,7 +178,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     .filter("CSV, JSON, XLSX", &["csv", "json", "xlsx"]);
     tx.open_file(options, move |state: &mut AppState, outcome, tx| {
         let Some(draft) = state
-            .table_csv_import
+            .table.table_csv_import
             .open
             .as_mut()
             .filter(|draft| draft.ticket == ticket)
@@ -212,7 +212,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn start_review(state: &mut AppState) {
-    let Some(draft) = &state.table_csv_import.open else {
+    let Some(draft) = &state.table.table_csv_import.open else {
         return;
     };
     let Some(path) = draft.source.as_ref().and_then(|path| path.to_str()) else {
@@ -239,7 +239,7 @@ fn start_review(state: &mut AppState) {
         },
     };
     let epoch = state.next_csv_epoch();
-    let Some(draft) = state.table_csv_import.open.as_mut() else {
+    let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
     draft.vm.parse_error_message.clear();
@@ -259,14 +259,14 @@ fn start_review(state: &mut AppState) {
 
 pub(crate) fn owns_delivery(state: &AppState, epoch: u32) -> bool {
     state
-        .table_csv_import
+        .table.table_csv_import
         .open
         .as_ref()
         .is_some_and(|draft| draft.pending == Some(epoch))
 }
 
 pub(crate) fn reviewed(state: &mut AppState, outcome: Result<CsvImportReview, String>) {
-    let Some(draft) = state.table_csv_import.open.as_mut() else {
+    let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
     draft.pending = None;
@@ -341,14 +341,14 @@ pub(crate) fn reviewed(state: &mut AppState, outcome: Result<CsvImportReview, St
 }
 
 fn start_import(state: &mut AppState) {
-    let Some(draft) = &state.table_csv_import.open else {
+    let Some(draft) = &state.table.table_csv_import.open else {
         return;
     };
     if !draft.vm.can_start() || draft.pending.is_some() || !available(state, &draft.target) {
         return;
     }
     let epoch = state.next_csv_epoch();
-    let Some(draft) = state.table_csv_import.open.as_mut() else {
+    let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
     let Some(review) = draft.review.take() else {
@@ -390,7 +390,7 @@ pub(crate) fn appended(
     state: &mut AppState,
     outcome: Result<datazen_ui_api::ImportRunResult, String>,
 ) {
-    let Some(draft) = state.table_csv_import.open.as_mut() else {
+    let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
     draft.pending = None;
@@ -442,25 +442,25 @@ pub(crate) fn appended(
         && (state.selected_bound_table() == Some(&target)
             || grid_import_target(state).as_ref() == Some(&target))
     {
-        let grid_has_edits = state.grid.dirty_cells() > 0
-            || state.grid.is_editing()
-            || state.commit_loading.is_some();
+        let grid_has_edits = state.table.active.grid.dirty_cells() > 0
+            || state.table.active.grid.is_editing()
+            || state.table.commit_loading.is_some();
         let refreshed = if grid_has_edits {
             false
         } else if state.selected_bound_table().is_some() {
-            state.request_bound_table(target, state.table_page)
+            state.request_bound_table(target, state.table.active.table_page)
         } else {
             state.reload_table_page();
-            state.table_read_error.is_none()
+            state.table.table_read_error.is_none()
         };
-        if let Some(draft) = state.table_csv_import.open.as_mut() {
+        if let Some(draft) = state.table.table_csv_import.open.as_mut() {
             draft.vm.refresh_failed = !refreshed;
         }
     }
 }
 
 fn action(state: &mut AppState, action: ImportAction) {
-    let Some(draft) = state.table_csv_import.open.as_mut() else {
+    let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
     if draft.vm.phase == WizardPhase::Running {
@@ -541,14 +541,14 @@ fn action(state: &mut AppState, action: ImportAction) {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    if let Some(draft) = &state.table_csv_import.open {
+    if let Some(draft) = &state.table.table_csv_import.open {
         layer.push(
             rune::el()
                 .key("table-import-viewport")
                 .cover_parent()
                 .a11y_hidden()
                 .on_layout(|state: &mut AppState, [_, _, _, height]| {
-                    if let Some(draft) = state.table_csv_import.open.as_mut() {
+                    if let Some(draft) = state.table.table_csv_import.open.as_mut() {
                         draft.vm.body_height_limit = Some(height * 0.7);
                     }
                 }),
@@ -584,9 +584,9 @@ fn target_field(state: &AppState, vm: &ImportDialogVm, dark: bool, layer: &mut V
     let k = crate::ui::kit::kit(dark);
     let field = Combobox::new(
         &key,
-        &state.table_csv_import.target_search,
+        &state.table.table_csv_import.target_search,
         &tables,
-        |state: &mut AppState| &mut state.table_csv_import.target_search,
+        |state: &mut AppState| &mut state.table.table_csv_import.target_search,
     )
     .current(Some(&vm.target_table))
     .label(t("import.targetTable"))
@@ -609,9 +609,9 @@ fn target_field(state: &AppState, vm: &ImportDialogVm, dark: bool, layer: &mut V
         {
             return false;
         }
-        if !tx.key_repeat() && !state.table_csv_import.target_search.is_open() {
+        if !tx.key_repeat() && !state.table.table_csv_import.target_search.is_open() {
             state
-                .table_csv_import
+                .table.table_csv_import
                 .target_search
                 .step(ComboboxEvent::Toggle {
                     current: Some(&current),

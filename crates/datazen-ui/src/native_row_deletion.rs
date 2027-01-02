@@ -17,16 +17,16 @@ pub(super) struct Deletion {
 impl AppState {
     fn row_deletion_tab(&self) -> Option<u32> {
         if self.active != crate::types::Section::Workspace
-            || self.table_view != crate::types::TableView::Data
+            || self.table.table_view != crate::types::TableView::Data
             || self.selected_bound_table().is_some()
-            || self.table_loading.is_some()
+            || self.table.table_loading.is_some()
             || self.connect_loading.is_some()
-            || self.commit_loading.is_some()
+            || self.table.commit_loading.is_some()
             || self.table_commit_confirmation_active()
             || self.cell_preview_loading()
             || self.active_cell_preview().is_some()
             || !self.desktop.supports_native_cell_preview()
-            || self.selected_table().as_deref() != Some(self.grid.table_label())
+            || self.selected_table().as_deref() != Some(self.table.active.grid.table_label())
         {
             return None;
         }
@@ -34,9 +34,9 @@ impl AppState {
     }
 
     fn owns_row_deletion(&self, deletion: &Deletion) -> bool {
-        self.read_generation == deletion.generation
+        self.table.read_generation == deletion.generation
             && self.row_deletion_tab() == Some(deletion.tab)
-            && self.grid.matches_row_deletion(&deletion.rows)
+            && self.table.active.grid.matches_row_deletion(&deletion.rows)
     }
 
     pub(crate) fn request_native_row_deletion(
@@ -47,17 +47,17 @@ impl AppState {
         let Some(tab) = self.row_deletion_tab() else {
             return false;
         };
-        let Some(candidates) = self.grid.deletion_candidates() else {
+        let Some(candidates) = self.table.active.grid.deletion_candidates() else {
             return false;
         };
-        if self.edit_preview.row_deletion.is_some() {
+        if self.table.edit_preview.row_deletion.is_some() {
             return false;
         }
         if self.desktop.read_native_confirm_row_delete() == Ok(false) {
-            return self.grid.stage_row_deletions(candidates);
+            return self.table.active.grid.stage_row_deletions(candidates);
         }
-        self.edit_preview.row_deletion = Some(Deletion {
-            generation: self.read_generation,
+        self.table.edit_preview.row_deletion = Some(Deletion {
+            generation: self.table.read_generation,
             tab,
             rows: candidates,
             opener,
@@ -68,7 +68,7 @@ impl AppState {
     }
 
     pub(crate) fn native_row_deletion_active(&self) -> bool {
-        self.edit_preview
+        self.table.edit_preview
             .row_deletion
             .as_ref()
             .is_some_and(|ask| self.owns_row_deletion(ask))
@@ -76,7 +76,7 @@ impl AppState {
 
     pub(crate) fn mount_native_row_deletion(&self, dark: bool, layer: &mut Vec<El>) -> bool {
         let Some(ask) = self
-            .edit_preview
+            .table.edit_preview
             .row_deletion
             .as_ref()
             .filter(|ask| self.owns_row_deletion(ask))
@@ -95,39 +95,39 @@ impl AppState {
 
     pub(crate) fn retire_stale_row_deletion(&mut self) {
         if !self.native_row_deletion_active() {
-            self.edit_preview.row_deletion = None;
+            self.table.edit_preview.row_deletion = None;
         }
     }
 
     fn answer_row_deletion(&mut self, confirmed: bool, tx: &mut Tx) {
-        let Some(ask) = self.edit_preview.row_deletion.take() else {
+        let Some(ask) = self.table.edit_preview.row_deletion.take() else {
             return;
         };
         if !self.owns_row_deletion(&ask) {
             return;
         }
         if confirmed {
-            self.grid.stage_row_deletions(ask.rows);
+            self.table.active.grid.stage_row_deletions(ask.rows);
         }
         tx.return_focus(ask.opener, ask.ring);
     }
 
     fn toggle_row_deletion(&mut self, tx: &mut Tx) {
         if self.row_deletion_tab().is_some() {
-            if let Some(rows) = self.grid.selected_row_indices() {
+            if let Some(rows) = self.table.active.grid.selected_row_indices() {
                 if !rows.is_empty()
                     && rows
                         .iter()
-                        .all(|&row| self.grid.has_staged_row_deletion(row))
+                        .all(|&row| self.table.active.grid.has_staged_row_deletion(row))
                 {
                     for row in rows {
-                        self.grid.unstage_row_deletion(row);
+                        self.table.active.grid.unstage_row_deletion(row);
                     }
                     return;
                 }
-            } else if let Some(row) = self.grid.selected_row() {
-                if self.grid.has_staged_row_deletion(row) {
-                    self.grid.unstage_row_deletion(row);
+            } else if let Some(row) = self.table.active.grid.selected_row() {
+                if self.table.active.grid.has_staged_row_deletion(row) {
+                    self.table.active.grid.unstage_row_deletion(row);
                     return;
                 }
             }
@@ -138,20 +138,20 @@ impl AppState {
 
 pub(crate) fn button(state: &AppState, ink: Color) -> Option<El> {
     state.row_deletion_tab()?;
-    let all_selected_deleted = state.grid.selected_row_indices().is_some_and(|rows| {
+    let all_selected_deleted = state.table.active.grid.selected_row_indices().is_some_and(|rows| {
         !rows.is_empty()
             && rows
                 .iter()
-                .all(|&row| state.grid.has_staged_row_deletion(row))
+                .all(|&row| state.table.active.grid.has_staged_row_deletion(row))
     });
     let selected_deleted = state
-        .grid
+        .table.active.grid
         .selected_row()
-        .is_some_and(|row| state.grid.has_staged_row_deletion(row));
+        .is_some_and(|row| state.table.active.grid.has_staged_row_deletion(row));
     let label = if all_selected_deleted || selected_deleted {
         t("tableData.restoreRow")
     } else {
-        if !state.grid.can_delete_selection() {
+        if !state.table.active.grid.can_delete_selection() {
             return None;
         }
         t("dataTable.deleteRow")

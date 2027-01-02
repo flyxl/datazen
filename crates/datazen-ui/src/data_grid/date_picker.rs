@@ -50,7 +50,7 @@ pub(crate) struct State {
 
 pub(super) fn offered(state: &AppState, row: u32, column: u32) -> Option<PickerKind> {
     header_lease(state)?;
-    let grid = &state.grid;
+    let grid = &state.table.active.grid;
     let name = grid.column_name(column)?;
     if !grid.is_editable()
         || grid.read_only_reason().is_some()
@@ -78,11 +78,11 @@ pub(super) fn open(
     let Some(kind) = offered(state, row, column) else {
         return;
     };
-    let Some(name) = state.grid.column_name(column).map(str::to_owned) else {
+    let Some(name) = state.table.active.grid.column_name(column).map(str::to_owned) else {
         return;
     };
-    let value = state.grid.cell(row, column);
-    state.table_date_picker = State {
+    let value = state.table.active.grid.cell(row, column);
+    state.table.table_date_picker = State {
         target: Some(Target {
             lease,
             row,
@@ -94,7 +94,7 @@ pub(super) fn open(
         vm: SetValueDateDialogVm {
             open: true,
             column_name: name,
-            column_type: state.grid.column_type(column).map(str::to_owned),
+            column_type: state.table.active.grid.column_type(column).map(str::to_owned),
             kind,
             draft: TextEdit::new(value),
         },
@@ -104,17 +104,17 @@ pub(super) fn open(
 }
 
 fn target(state: &AppState) -> Option<&Target> {
-    let target = state.table_date_picker.target.as_ref()?;
+    let target = state.table.table_date_picker.target.as_ref()?;
     (header_lease(state) == Some(target.lease)
         && offered(state, target.row, target.column).is_some()
-        && state.grid.column_name(target.column) == Some(target.name.as_str())
-        && state.grid.cell(target.row, target.column) == target.original_draft)
+        && state.table.active.grid.column_name(target.column) == Some(target.name.as_str())
+        && state.table.active.grid.cell(target.row, target.column) == target.original_draft)
         .then_some(target)
 }
 
 pub(crate) fn retire_stale(state: &mut AppState) -> bool {
-    if state.table_date_picker.target.is_some() && target(state).is_none() {
-        state.table_date_picker = State::default();
+    if state.table.table_date_picker.target.is_some() && target(state).is_none() {
+        state.table.table_date_picker = State::default();
         return true;
     }
     false
@@ -137,7 +137,7 @@ fn parse_time(text: &str) -> Option<TimeValue> {
 }
 
 fn close_calendar(state: &mut AppState, tx: &mut Tx) {
-    state.table_date_picker.calendar_open = false;
+    state.table.table_date_picker.calendar_open = false;
     tx.return_focus(BUTTON, tx.by_keys());
 }
 
@@ -145,11 +145,11 @@ fn toggle_calendar(state: &mut AppState, tx: &mut Tx) {
     if target(state).is_none() {
         return;
     }
-    if state.table_date_picker.calendar_open {
+    if state.table.table_date_picker.calendar_open {
         close_calendar(state, tx);
         return;
     }
-    let picker = &mut state.table_date_picker;
+    let picker = &mut state.table.table_date_picker;
     let selected = parse_date(&picker.vm.draft.text).and_then(date_value);
     let today = date_value(Local::now().date_naive());
     picker.calendar = match selected.or(today) {
@@ -178,7 +178,7 @@ fn pick_day(state: &mut AppState, day: DateValue, tx: &mut Tx) {
     if target(state).is_none() {
         return;
     }
-    let picker = &mut state.table_date_picker;
+    let picker = &mut state.table.table_date_picker;
     let date = format!("{:04}-{:02}-{:02}", day.year(), day.month(), day.day());
     let value = if picker.vm.kind == PickerKind::DateTime {
         let time = picker.time.value().unwrap_or(TimeValue::MIDNIGHT);
@@ -196,7 +196,7 @@ fn pick_time(state: &mut AppState, time: Option<TimeValue>) {
     let Some(time) = time.filter(|_| target(state).is_some()) else {
         return;
     };
-    let picker = &mut state.table_date_picker;
+    let picker = &mut state.table.table_date_picker;
     let date = parse_date(&picker.vm.draft.text).unwrap_or_else(|| Local::now().date_naive());
     picker.vm.draft.replace_text(format!("{date}T{time}"));
 }
@@ -224,8 +224,8 @@ fn calendar_placement(kind: PickerKind) -> (Placement, f32) {
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(target) = target(state) else { return };
     let nonce = target.nonce;
-    let nullable = temporal_edit::nullable(state, &state.grid, &target.name);
-    let picker = &state.table_date_picker;
+    let nullable = temporal_edit::nullable(state, &state.table.active.grid, &target.name);
+    let picker = &state.table.table_date_picker;
     let k = kit(dark);
     let trigger = focused_enter(
         IconButton::new(&rune_kit::glyphs::CALENDAR)
@@ -255,7 +255,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .allow_empty(false)
                 .height(24.0)
                 .width(Some(112.0))
-                .on_edit(|state: &mut AppState| &mut state.table_date_picker.time)
+                .on_edit(|state: &mut AppState| &mut state.table.table_date_picker.time)
                 .on_change(pick_time)
                 .on_key(|state: &mut AppState, event, tx| {
                     if event.key == rune::Key::Escape {
@@ -272,11 +272,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     set_value_date_dialog::build_with_controls(
         &picker.vm,
         Some(Rc::new(|state: &mut AppState| {
-            &mut state.table_date_picker.vm.draft
+            &mut state.table.table_date_picker.vm.draft
         })),
         Some(Rc::new(move |state: &mut AppState, action, tx| {
             if state
-                .table_date_picker
+                .table.table_date_picker
                 .target
                 .as_ref()
                 .map(|target| target.nonce)
@@ -288,11 +288,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 SetValueDateAction::Apply(value) => {
                     if let Some(target) = self::target(state) {
                         let cell = (target.row, target.column);
-                        state.grid.stage_temporal_edit(cell, &value);
+                        state.table.active.grid.stage_temporal_edit(cell, &value);
                     }
                 }
                 SetValueDateAction::Close => {
-                    state.table_date_picker = State::default();
+                    state.table.table_date_picker = State::default();
                     tx.return_focus(GRID, tx.by_keys());
                 }
             }

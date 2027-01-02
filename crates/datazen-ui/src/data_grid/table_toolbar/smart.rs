@@ -37,10 +37,10 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {
         }
     }
 
-    let owner_matches = state.grid.toolbar.owner.as_ref() == Some(owner);
+    let owner_matches = state.table.active.grid.toolbar.owner.as_ref() == Some(owner);
     let empty = Smart::default();
     let smart = if owner_matches {
-        &state.grid.toolbar.smart
+        &state.table.active.grid.toolbar.smart
     } else {
         &empty
     };
@@ -59,11 +59,11 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {
     NlFilterInput::new(&vm)
         .dark(dark)
         .input_edit(&smart.input)
-        .on_input_edit(|state: &mut AppState| &mut state.grid.toolbar.smart.input)
+        .on_input_edit(|state: &mut AppState| &mut state.table.active.grid.toolbar.smart.input)
         .on_expand(move |state| {
             if Toolbar::bind(state, &expand_owner) {
-                state.grid.toolbar.smart.expanded = true;
-                state.grid.toolbar.smart.focus = Some("nl-filter-input-field");
+                state.table.active.grid.toolbar.smart.expanded = true;
+                state.table.active.grid.toolbar.smart.focus = Some("nl-filter-input-field");
             }
         })
         .on_parse(move |state| parse(state, &parse_owner))
@@ -76,7 +76,7 @@ fn parse(state: &mut AppState, owner: &Owner) {
         return;
     }
     let language = state.builtin_language();
-    let smart = &mut state.grid.toolbar.smart;
+    let smart = &mut state.table.active.grid.toolbar.smart;
     let prompt = smart.input.text.trim();
     if prompt.is_empty() || smart.waiting.is_some() {
         return;
@@ -86,7 +86,7 @@ fn parse(state: &mut AppState, owner: &Owner) {
     smart.waiting = state
         .desktop
         .begin_native_table_ai_filter(owner.target.clone(), prompt.to_owned(), language)
-        .map(|receive| (state.read_generation, receive));
+        .map(|receive| (state.table.read_generation, receive));
     if smart.waiting.is_none() {
         smart.error = Some("AI filter is unavailable.".into());
     }
@@ -96,7 +96,7 @@ fn clear(state: &mut AppState, owner: &Owner) {
     if Owner::current(state).as_ref() != Some(owner) {
         return;
     }
-    state.grid.toolbar.smart = Smart {
+    state.table.active.grid.toolbar.smart = Smart {
         focus: Some("smart-filter-toggle"),
         ..Default::default()
     };
@@ -106,7 +106,7 @@ fn clear(state: &mut AppState, owner: &Owner) {
 }
 
 pub(super) fn poll(state: &mut AppState, owner: &Owner, tx: &mut Tx) -> bool {
-    let smart = &mut state.grid.toolbar.smart;
+    let smart = &mut state.table.active.grid.toolbar.smart;
     if let Some(focus) = smart.focus.take() {
         tx.focus(focus, tx.by_keys());
     }
@@ -123,7 +123,7 @@ pub(super) fn poll(state: &mut AppState, owner: &Owner, tx: &mut Tx) -> bool {
         Err(TryRecvError::Disconnected) => Err("AI filter is unavailable.".into()),
     };
     smart.waiting = None;
-    if state.read_generation != generation || !owner.can_apply(state) {
+    if state.table.read_generation != generation || !owner.can_apply(state) {
         return true;
     }
     match answer {
@@ -131,20 +131,20 @@ pub(super) fn poll(state: &mut AppState, owner: &Owner, tx: &mut Tx) -> bool {
             if !filters.is_empty()
                 && filters
                     .iter()
-                    .all(|filter| state.grid.column_index(&filter.column).is_some()) =>
+                    .all(|filter| state.table.active.grid.column_index(&filter.column).is_some()) =>
         {
-            state.grid.toolbar.smart.parsed_count = Some(filters.len());
+            state.table.active.grid.toolbar.smart.parsed_count = Some(filters.len());
             super::super::filter_sql::apply_toolbar_conditions(state, filters);
         }
         Ok(filters) if filters.is_empty() => {
-            state.grid.toolbar.smart.error =
+            state.table.active.grid.toolbar.smart.error =
                 Some("The model did not return a usable filter.".into());
         }
         Ok(_) => {
-            state.grid.toolbar.smart.error =
+            state.table.active.grid.toolbar.smart.error =
                 Some("The model returned a filter for an unavailable column.".into());
         }
-        Err(error) => state.grid.toolbar.smart.error = Some(error),
+        Err(error) => state.table.active.grid.toolbar.smart.error = Some(error),
     }
     tx.focus("nl-filter-input-field", tx.by_keys());
     true

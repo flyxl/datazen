@@ -14,7 +14,7 @@ pub(super) const ER_METRICS: GraphMetrics = GraphMetrics {
 
 pub(super) fn er_columns_collapsed(state: &AppState, table: &str, columns: usize) -> bool {
     state
-        .er_collapsed_overrides
+        .schema.er_collapsed_overrides
         .get(table)
         .copied()
         .unwrap_or(columns > super::node_metrics::ER_AUTO_COLLAPSE_COLUMNS)
@@ -31,9 +31,9 @@ pub(super) struct Diagram {
 
 pub(super) fn viewport(state: &AppState) -> GraphViewport {
     GraphViewport {
-        pan_x: state.er_pan.0,
-        pan_y: state.er_pan.1,
-        zoom: state.er_zoom,
+        pan_x: state.schema.er_pan.0,
+        pan_y: state.schema.er_pan.1,
+        zoom: state.schema.er_zoom,
     }
 }
 
@@ -101,7 +101,7 @@ pub(super) fn er_graph(
             position: GraphPoint::default(),
             columns,
             summary,
-            selected: state.er_selected.as_deref() == Some(table.as_str()),
+            selected: state.schema.er_selected.as_deref() == Some(table.as_str()),
             removable: false,
         };
         nodes.push(node);
@@ -230,9 +230,9 @@ pub(super) fn er_graph(
                 &mut nodes,
                 &edges,
                 ER_METRICS,
-                &state.er_positions,
-                &state.er_layered_cache,
-                state.er_graph_epoch,
+                &state.schema.er_positions,
+                &state.schema.er_layered_cache,
+                state.schema.er_graph_epoch,
             )
         })
     });
@@ -286,7 +286,7 @@ pub(super) fn er_graph(
         t("erDiagram.declaredRelationCount").replace("{count}", &declared.to_string())
     };
     let graph = GraphView {
-        owner: state.er_graph_epoch,
+        owner: state.schema.er_graph_epoch,
         key_prefix: "er".into(),
         viewport: viewport(state),
         nodes,

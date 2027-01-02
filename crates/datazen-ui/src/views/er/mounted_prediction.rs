@@ -130,10 +130,10 @@ pub(crate) fn legend(
         er_relation_legend::{er_relation_legend, ErRelationLegendVm},
         metadata::State,
     };
-    let State::Ready(_, tables, cache) = &state.er_metadata else {
+    let State::Ready(_, tables, cache) = &state.schema.er_metadata else {
         return rune::col();
     };
-    let epoch = state.er_graph_epoch;
+    let epoch = state.schema.er_graph_epoch;
     let vm = ErRelationLegendVm {
         declared_count: tables.values().map(|t| t.foreign_keys.len()).sum(),
         predicted_count,
@@ -144,14 +144,14 @@ pub(crate) fn legend(
         dark,
         Some(std::rc::Rc::new(
             move |state: &mut crate::AppState, enabled| {
-                if state.er_graph_epoch != epoch
+                if state.schema.er_graph_epoch != epoch
                     || state.visible_er_schema().is_none()
                     || !super::metadata::prediction(state).is_some_and(|(p, _)| p == preference)
                 {
                     return;
                 }
                 let failed = state.save_fk_prediction(preference, enabled).is_err();
-                if let State::Ready(_, _, cache) = &state.er_metadata {
+                if let State::Ready(_, _, cache) = &state.schema.er_metadata {
                     cache.prediction_error.set(failed);
                 }
             },
