@@ -11,7 +11,7 @@ use crate::{
     types::Section,
     ui::confirm_dialog::{ConfirmDialog, ConfirmKind},
     views::execute_sql_file_dialog::{
-        build_execute_sql_file_dialog, ExecuteSqlFileHostPort, ExecuteSqlFileVm, EXECUTE_KEY,
+        build_execute_sql_file_dialog, ExecuteSqlFileVm, EXECUTE_KEY,
     },
 };
 
@@ -74,7 +74,6 @@ pub(crate) fn open(
             open: true,
             connection_name: name,
             database: Some(selected.database.clone()),
-            db_session_id: selected.attachment.clone(),
             ..Default::default()
         },
         phase: Phase::Ready,
@@ -265,11 +264,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(run) = state.query.workspace_sql_file.as_ref() else {
         return;
     };
-    let host = ExecuteSqlFileHostPort {
-        on_close: Some(Rc::new(close)),
-        ..Default::default()
-    };
-    build_execute_sql_file_dialog(&run.vm, dark, layer, host, Some(ask));
+    build_execute_sql_file_dialog(&run.vm, dark, layer, close, ask);
     if matches!(run.phase, Phase::Confirm) {
         ConfirmDialog::new(
             "workspace-sql-file-confirm",
@@ -283,3 +278,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .build(dark, layer);
     }
 }
+
+#[cfg(test)]
+#[path = "native_workspace_sql_file/tests.rs"]
+mod tests;

@@ -1,6 +1,5 @@
 
 use crate::ui::prelude::*;
-use std::rc::Rc;
 
 use crate::icons::{ICON_CHECK, ICON_X};
 use crate::ui::dialog::Dialog;
@@ -70,26 +69,10 @@ impl ExecuteSqlFileState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SqlFileRequest {
-    pub db_session_id: String,
-    pub database: String,
-}
-
-crate::state_macros::state_with_defaults! {
-    pub struct ExecuteSqlFileHostPort<S> {
-        pub on_close: Option<Rc<dyn Fn(&mut S) + 'static>>,
-        pub on_execute: Option<Rc<dyn Fn(&mut S, SqlFileRequest) + 'static>>,
-        pub on_executed: Option<Rc<dyn Fn(&mut S) + 'static>>,
-        pub on_confirm: Option<Rc<dyn Fn(&mut S) -> bool + 'static>>,
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecuteSqlFileVm {
     pub open: bool,
     pub connection_name: String,
     pub database: Option<String>,
-    pub db_session_id: String,
     pub state: ExecuteSqlFileState,
 }
 
@@ -99,27 +82,17 @@ impl Default for ExecuteSqlFileVm {
             open: false,
             connection_name: String::new(),
             database: None,
-            db_session_id: String::new(),
             state: ExecuteSqlFileState::default(),
         }
     }
 }
 
-pub fn execute_sql_file_dialog<S: 'static>(
+pub fn build_execute_sql_file_dialog<S: 'static>(
     vm: &ExecuteSqlFileVm,
     dark: bool,
     layer: &mut Vec<El>,
-    host: ExecuteSqlFileHostPort<S>,
-) {
-    build_execute_sql_file_dialog(vm, dark, layer, host, None);
-}
-
-pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
-    vm: &ExecuteSqlFileVm,
-    dark: bool,
-    layer: &mut Vec<El>,
-    host: ExecuteSqlFileHostPort<S>,
-    ask: Option<fn(&mut S, &mut Tx)>,
+    close: fn(&mut S),
+    ask: fn(&mut S, &mut Tx),
 ) {
     let k = kit(dark);
     let target_label = match vm.database.as_deref() {
@@ -133,15 +106,12 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
         .description(description)
         .width(672.0)
         .on_close({
-            let on_close = host.on_close.clone();
             let running = vm.state.running;
             move |s: &mut S| {
                 if running {
                     return;
                 }
-                if let Some(on_close) = &on_close {
-                    on_close(s);
-                }
+                close(s);
             }
         });
 
@@ -182,7 +152,7 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
 
     let cancel = button::extra_large(t("common.close"), ButtonVariant::Ghost)
         .disabled(vm.state.running)
-        .on_optional_press(&host.on_close);
+        .on_press(close);
     dialog = dialog.footer(cancel.build_keyed(k, format!("{DIALOG_KEY}-cancel")));
 
     let execute_label = if vm.state.running {
@@ -193,29 +163,11 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
     let disabled = vm.state.running || vm.database.as_deref().map_or(true, str::is_empty);
     let mut execute =
         button::extra_large(execute_label, ButtonVariant::Contrast).disabled(disabled);
-    let request = vm.database.as_deref().map(|database| SqlFileRequest {
-        db_session_id: vm.db_session_id.clone(),
-        database: database.to_owned(),
-    });
-    if let (Some(on_execute), Some(req)) = (host.on_execute.clone(), request) {
-        let on_confirm = host.on_confirm.clone();
-        let on_executed = host.on_executed.clone();
-        execute = execute.on_press(move |s: &mut S| {
-            let confirmed = on_confirm.as_ref().map_or(true, |cb| cb(s));
-            if !confirmed {
-                return;
-            }
-            on_execute(s, req.clone());
-            if let Some(on_executed) = &on_executed {
-                on_executed(s);
-            }
-        });
-    }
-    if let Some(ask) = ask.filter(|_| !disabled) {
+    if !disabled {
         execute = execute.on_press(ask);
     }
     let mut execute_button = execute.build_keyed(k, EXECUTE_KEY);
-    if let Some(ask) = ask.filter(|_| !disabled) {
+    if !disabled {
         execute_button = crate::ui::dialog::focused_enter(execute_button, EXECUTE_KEY.into(), ask);
     }
     dialog = dialog.footer(

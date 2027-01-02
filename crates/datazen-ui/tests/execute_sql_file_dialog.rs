@@ -1,18 +1,16 @@
 
-use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::execute_sql_file_dialog::{
-    execute_sql_file_dialog, ExecuteSqlFileHostPort, ExecuteSqlFileState, ExecuteSqlFileVm,
-    SqlFileRequest, SqlFileStatusKind, DIALOG_KEY, EXECUTE_KEY, STATUS_KEY,
+    build_execute_sql_file_dialog, ExecuteSqlFileState, ExecuteSqlFileVm,
+    SqlFileStatusKind, DIALOG_KEY, EXECUTE_KEY, STATUS_KEY,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Event {
     Close,
-    Execute(SqlFileRequest),
-    Executed,
+    AskReview,
 }
 
 #[derive(Clone)]
@@ -20,7 +18,6 @@ struct Probe {
     vm: ExecuteSqlFileVm,
     dark: bool,
     events: Vec<Event>,
-    confirm: bool,
 }
 
 fn probe(database: Option<&str>) -> Probe {
@@ -29,26 +26,22 @@ fn probe(database: Option<&str>) -> Probe {
             open: true,
             connection_name: "Local PG".to_owned(),
             database: database.map(str::to_owned),
-            db_session_id: "sess-1".to_owned(),
             state: ExecuteSqlFileState::default(),
         },
         dark: true,
         events: Vec::new(),
-        confirm: true,
     }
 }
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
-    let host = ExecuteSqlFileHostPort {
-        on_close: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Close))),
-        on_execute: Some(Rc::new(|st: &mut Probe, request: SqlFileRequest| {
-            st.events.push(Event::Execute(request))
-        })),
-        on_executed: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Executed))),
-        on_confirm: Some(Rc::new(|st: &mut Probe| st.confirm)),
-    };
-    execute_sql_file_dialog(&s.vm, s.dark, &mut layer, host);
+    build_execute_sql_file_dialog(
+        &s.vm,
+        s.dark,
+        &mut layer,
+        |st: &mut Probe| st.events.push(Event::Close),
+        |st: &mut Probe, _| st.events.push(Event::AskReview),
+    );
     rune_kit::root(col().w_full().h_full(), layer)
 }
 
@@ -133,7 +126,7 @@ fn validation_disables_execute_without_a_database() {
 }
 
 #[test]
-fn execute_and_close_reach_the_host_port() {
+fn execute_requests_review_and_close_reaches_the_owner() {
     let mut rt = runtime(probe(Some("postgres")), (1440.0, 816.0));
     let rendered = texts(&rt);
     let target = datazen_ui::i18n::t("sqlFile.targetDatabase").replace("{database}", "postgres");
@@ -142,14 +135,8 @@ fn execute_and_close_reach_the_host_port() {
     click(&mut rt, EXECUTE_KEY);
     assert_eq!(
         rt.state.events,
-        [
-            Event::Execute(SqlFileRequest {
-                db_session_id: "sess-1".to_owned(),
-                database: "postgres".to_owned(),
-            }),
-            Event::Executed,
-        ],
-        "the host gets the session/database request then the success hook"
+        [Event::AskReview],
+        "the renderer only requests review; it never reports execution success"
     );
 
     click(&mut rt, &format!("{DIALOG_KEY}-cancel"));
@@ -157,12 +144,13 @@ fn execute_and_close_reach_the_host_port() {
 }
 
 #[test]
-fn confirmation_gate_can_cancel_execution() {
+fn running_dialog_blocks_new_review_and_footer_close() {
     let mut p = probe(Some("postgres"));
-    p.confirm = false;
+    p.vm.state.running = true;
     let mut rt = runtime(p, (1440.0, 816.0));
     click(&mut rt, EXECUTE_KEY);
-    assert!(rt.state.events.is_empty(), "a declined confirmation sends no request");
+    click(&mut rt, &format!("{DIALOG_KEY}-cancel"));
+    assert!(rt.state.events.is_empty(), "running never starts another review or closes");
 }
 
 #[test]

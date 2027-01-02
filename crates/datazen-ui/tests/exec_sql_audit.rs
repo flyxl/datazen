@@ -1,18 +1,16 @@
 
-use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::views::execute_sql_file_dialog::{
-    execute_sql_file_dialog, ExecuteSqlFileHostPort, ExecuteSqlFileState, ExecuteSqlFileVm,
-    SqlFileRequest, SqlFileStatusKind, DIALOG_KEY, STATUS_KEY,
+    build_execute_sql_file_dialog, ExecuteSqlFileState, ExecuteSqlFileVm,
+    SqlFileStatusKind, DIALOG_KEY, STATUS_KEY,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Event {
     Close,
-    Execute(SqlFileRequest),
-    Executed,
+    AskReview,
 }
 
 #[derive(Clone)]
@@ -28,7 +26,6 @@ fn probe() -> Probe {
             open: true,
             connection_name: "Local PG".to_owned(),
             database: Some("postgres".to_owned()),
-            db_session_id: "sess-1".to_owned(),
             state: ExecuteSqlFileState::default(),
         },
         dark: true,
@@ -38,13 +35,13 @@ fn probe() -> Probe {
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
-    let host = ExecuteSqlFileHostPort {
-        on_close: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Close))),
-        on_execute: Some(Rc::new(|st: &mut Probe, r: SqlFileRequest| st.events.push(Event::Execute(r)))),
-        on_executed: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Executed))),
-        on_confirm: None,
-    };
-    execute_sql_file_dialog(&s.vm, s.dark, &mut layer, host);
+    build_execute_sql_file_dialog(
+        &s.vm,
+        s.dark,
+        &mut layer,
+        |st: &mut Probe| st.events.push(Event::Close),
+        |st: &mut Probe, _| st.events.push(Event::AskReview),
+    );
     rune_kit::root(col().w_full().h_full(), layer)
 }
 
@@ -116,8 +113,8 @@ fn progress_log_lines_render_verbatim() {
 #[test]
 fn connection_owned_sql_file_workflow_mounts_the_real_port() {
     let src = include_str!("../src/app/native_workspace_sql_file.rs");
-    assert!(src.contains("build_execute_sql_file_dialog(&run.vm"));
-    assert!(src.contains("ExecuteSqlFileHostPort"));
+    assert!(src.contains("build_execute_sql_file_dialog(&run.vm, dark, layer, close, ask)"));
+    assert!(src.contains(".open_workspace_sql_file_port(&run.target, &run.vm.connection_name)"));
     assert!(src.contains(".on_confirm_tx(choose)"));
     assert!(src.contains(".on_cancel_tx(cancel_confirm)"));
 }
