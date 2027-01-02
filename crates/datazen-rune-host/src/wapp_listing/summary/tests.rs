@@ -1,4 +1,7 @@
 use super::*;
+use datazen::workspace_apps::summary::{
+    WappPageSummary as CorePage, WappThemeSummary as CoreTheme,
+};
 
 fn old_decoder(summary: CoreSummary) -> Result<WappSummary, ()> {
     let json = serde_json::to_value(summary).map_err(|_| ())?;
@@ -74,8 +77,12 @@ fn assert_matches_wire(summary: CoreSummary) -> WappSummary {
     let expected_core_wire = serde_json::to_value(&summary).unwrap();
     let expected = old_decoder(summary.clone()).unwrap();
     let name_ptr = summary.name.as_ptr();
+    let page_ptr = summary.pages.as_ptr();
+    let theme_ptr = summary.themes.as_ptr();
     let actual = from_core(summary).unwrap();
     assert_eq!(actual.name.as_ptr(), name_ptr);
+    assert_eq!(actual.pages.as_ptr(), page_ptr);
+    assert_eq!(actual.themes.as_ptr(), theme_ptr);
     assert_eq!(actual, expected);
     assert_eq!(serde_json::to_value(&actual).unwrap(), expected_core_wire);
     assert_eq!(

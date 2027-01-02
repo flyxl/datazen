@@ -10,22 +10,7 @@ use serde::Serialize;
 
 use super::manager::LoadedWapp;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WappPageSummary {
-    pub id: String,
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WappThemeSummary {
-    pub id: String,
-    pub name: String,
-    pub modes: Vec<String>,
-}
+pub use datazen_domain_contracts::wapp::{WappPageSummary, WappThemeSummary};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

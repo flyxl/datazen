@@ -1,10 +1,5 @@
-use datazen::workspace_apps::summary::{
-    WappAiToolSummary as CoreAiTool, WappPageSummary as CorePage, WappSummary as CoreSummary,
-    WappThemeSummary as CoreTheme,
-};
-use datazen_ui_api::types::wapp::{
-    WappAiToolSummary, WappPageSummary, WappPermission, WappSummary, WappThemeSummary,
-};
+use datazen::workspace_apps::summary::{WappAiToolSummary as CoreAiTool, WappSummary as CoreSummary};
+use datazen_ui_api::types::wapp::{WappAiToolSummary, WappPermission, WappSummary};
 
 pub(super) fn from_core(summary: CoreSummary) -> Result<WappSummary, ()> {
     let CoreSummary {
@@ -42,14 +37,8 @@ pub(super) fn from_core(summary: CoreSummary) -> Result<WappSummary, ()> {
         icon,
         enabled,
         permissions,
-        pages: pages
-            .into_iter()
-            .map(|CorePage { id, title, icon }| WappPageSummary { id, title, icon })
-            .collect(),
-        themes: themes
-            .into_iter()
-            .map(|CoreTheme { id, name, modes }| WappThemeSummary { id, name, modes })
-            .collect(),
+        pages,
+        themes,
         ai_tools: (!ai_tools.is_empty()).then(|| {
             ai_tools
                 .into_iter()

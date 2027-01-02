@@ -6,3 +6,4 @@ pub mod dashboard;
 pub mod editor_preferences;
 pub mod snippets;
 pub mod named_views;
+pub mod wapp;
