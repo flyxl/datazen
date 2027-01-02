@@ -14,6 +14,7 @@ fn schema(step: MigrationStep) -> (AppState, Requests) {
     s.desktop = Box::new(WindowAdapter {
         recovery_jobs: Some(requests.clone()),
         schema_deploy: true,
+        ..WindowAdapter::default()
     });
     s.desktop_connections = Some(vec![
         ConnectionProfile {

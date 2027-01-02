@@ -1,8 +1,9 @@
+use rune::{col, Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime};
 
-use rune::{col, Cx, El, Env, Ime, KeyEvent, Key, Mods, Runtime};
-
-use datazen_ui::components::sql_code_block::{resolve_dialect, SqlCodeBlock, SqlCodeBlockState};
+use datazen_ui::components::sql_code_block::read_only_sql_code_block;
 use datazen_ui::components::sql_editor::contracts::{resolve_cm_dialect, CmSqlDialect};
+use datazen_ui::sql_editor::{on_ime, on_key, SqlEditor};
+use datazen_ui_api::SqlSyntaxTheme;
 
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
@@ -10,41 +11,48 @@ const DESIGN: (f32, f32) = (1440.0, 816.0);
 const AUDIT_DOC: &str = "-- the DDL\nCREATE TABLE t (id INT);\nDROP TABLE t;";
 
 struct Scene {
-    block: SqlCodeBlockState,
-    changes: Vec<String>,
-    editable: bool,
+    doc: String,
+    preset: Option<SqlSyntaxTheme>,
 }
-
 impl Default for Scene {
     fn default() -> Self {
         Self {
-            block: SqlCodeBlockState::new(AUDIT_DOC, "mysql"),
-            changes: Vec::new(),
-            editable: false,
+            doc: AUDIT_DOC.into(),
+            preset: None,
         }
     }
 }
-
 fn view(scene: &Scene, cx: &mut Cx<Scene>) -> El {
-    let dark = cx.system_dark();
-    let mut block = SqlCodeBlock::<Scene>::new(&scene.block);
-    if scene.editable {
-        block = block
-            .state_access(|s: &mut Scene| &mut s.block)
-            .on_change(|s: &mut Scene, doc| s.changes.push(doc));
-    }
-    let built = block.build(dark);
-    col().key("audit-page").w_full().h_full().padding(24.0).child(built)
+    col()
+        .key("audit-page")
+        .w_full()
+        .h_full()
+        .padding(24.0)
+        .child(read_only_sql_code_block(
+            &scene.doc,
+            scene.preset,
+            cx.system_dark(),
+        ))
 }
 
 fn runtime(scene: Scene, size: (f32, f32), dark: bool) -> Runtime<Scene> {
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -55,85 +63,104 @@ fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 }
 
 fn text_key(value: &str, mods: Mods) -> KeyEvent {
-    KeyEvent { key: Key::Text(value.to_owned()), mods }
+    KeyEvent {
+        key: Key::Text(value.to_owned()),
+        mods,
+    }
 }
 
-
 #[test]
-fn the_component_map_contrasts_with_the_editor_contract_on_sqlserver() {
-    assert_eq!(resolve_cm_dialect(Some("sqlserver"), None), CmSqlDialect::MsSql);
-    assert_eq!(resolve_dialect("sqlserver"), CmSqlDialect::StandardSql);
-
-    assert_eq!(resolve_dialect("PostgreSQL"), CmSqlDialect::StandardSql);
-    assert_eq!(resolve_dialect("MySQL"), CmSqlDialect::StandardSql);
-
-    assert_eq!(resolve_cm_dialect(Some("kiwi"), Some("mysql")), CmSqlDialect::MySql);
-    assert_eq!(resolve_dialect("kiwi"), CmSqlDialect::StandardSql);
+fn actual_editor_dialect_uses_registry_family_for_unknown_drivers() {
+    assert_eq!(
+        resolve_cm_dialect(Some("sqlserver"), None),
+        CmSqlDialect::MsSql
+    );
+    assert_eq!(
+        resolve_cm_dialect(Some("PostgreSQL"), None),
+        CmSqlDialect::StandardSql
+    );
+    assert_eq!(
+        resolve_cm_dialect(Some("MySQL"), None),
+        CmSqlDialect::StandardSql
+    );
+    assert_eq!(
+        resolve_cm_dialect(Some("kiwi"), Some("mysql")),
+        CmSqlDialect::MySql
+    );
+    assert_eq!(
+        resolve_cm_dialect(Some("kiwi"), None),
+        CmSqlDialect::StandardSql
+    );
 }
 
-
 #[test]
-fn command_gated_typing_never_inserts() {
-    let mut block = SqlCodeBlockState::new("AB", "sqlite");
-    block.focus();
+fn command_gated_typing_never_inserts_in_the_actual_sql_editor() {
+    let mut editor = SqlEditor::from_doc("AB");
+    editor.focus();
     let mut tx = rune::Tx::default();
-
-    let (consumed, changed) = block.handle_key(&text_key("x", Mods { cmd: true, ..Default::default() }), &mut tx);
-    assert_eq!((consumed, changed.is_none()), (false, true));
-    let (consumed, changed) = block.handle_key(&text_key("x", Mods { ctrl: true, ..Default::default() }), &mut tx);
-    assert_eq!((consumed, changed.is_none()), (false, true));
-    assert_eq!(block.doc(), "AB");
-
-    let (consumed, changed) = block.handle_key(&text_key("C", Mods::default()), &mut tx);
-    assert!(consumed);
-    assert_eq!(changed.as_deref(), Some("CAB"));
+    for mods in [
+        Mods {
+            cmd: true,
+            ..Default::default()
+        },
+        Mods {
+            ctrl: true,
+            ..Default::default()
+        },
+    ] {
+        assert!(!on_key(&mut editor, &text_key("x", mods), &mut tx));
+        assert_eq!(editor.doc(), "AB");
+    }
+    assert!(on_key(
+        &mut editor,
+        &text_key("C", Mods::default()),
+        &mut tx
+    ));
+    assert_eq!(editor.doc(), "CAB");
 }
 
 #[test]
-fn an_ime_commit_streams_through_the_editable_path() {
-    let mut block = SqlCodeBlockState::new("", "postgresql");
-    block.focus();
-
-    let (consumed, changed) = block.handle_ime(&Ime::Enabled);
-    assert_eq!((consumed, changed.is_none()), (true, true));
-
-    let (consumed, changed) = block.handle_ime(&Ime::Commit("表".to_owned()));
-    assert!(consumed);
-    assert_eq!(changed.as_deref(), Some("表"));
-    assert_eq!(block.doc(), "表");
-
-    let mut unfocused = SqlCodeBlockState::new("", "postgresql");
-    let (consumed, changed) = unfocused.handle_ime(&Ime::Commit("x".to_owned()));
-    assert_eq!((consumed, changed.is_none()), (false, true));
+fn an_ime_commit_uses_the_actual_sql_editor() {
+    let mut editor = SqlEditor::from_doc("");
+    editor.focus();
+    assert!(on_ime(&mut editor, &Ime::Enabled));
+    assert_eq!(editor.doc(), "");
+    assert!(on_ime(&mut editor, &Ime::Commit("表".to_owned())));
+    assert_eq!(editor.doc(), "表");
+    let mut unfocused = SqlEditor::from_doc("");
+    assert!(!on_ime(&mut unfocused, &Ime::Commit("x".to_owned())));
     assert_eq!(unfocused.doc(), "");
 }
 
 #[test]
-fn a_remote_sync_resets_the_caret_and_keeps_editing() {
-    let mut block = SqlCodeBlockState::new("DROP", "mariadb");
-    block.focus();
-    let mut tx = rune::Tx::default();
-
-    block.set_code("CREATE TABLE t (id INT);");
-    assert_eq!(block.doc(), "CREATE TABLE t (id INT);");
-
-    let (consumed, changed) = block.handle_key(&text_key("-", Mods::default()), &mut tx);
-    assert!(consumed);
-    assert_eq!(changed.as_deref(), Some("-CREATE TABLE t (id INT);"));
-
-    block.set_code("CREATE TABLE t (id INT);");
-    assert_eq!(block.doc(), "CREATE TABLE t (id INT);");
+fn the_selected_syntax_preset_paints_a_replaced_read_only_document() {
+    let preset = SqlSyntaxTheme::from_id("monokai").unwrap();
+    let mut rt = runtime(
+        Scene {
+            preset: Some(preset),
+            ..Scene::default()
+        },
+        DESIGN,
+        true,
+    );
+    rt.state.doc = "SELECT 2;".into();
+    rt.invalidate();
+    let refreshed = rt.frame_snapshot(0.0).snapshot;
+    let mut same = runtime(
+        Scene {
+            doc: "SELECT 2;".into(),
+            preset: Some(preset),
+        },
+        DESIGN,
+        true,
+    );
+    same.invalidate();
+    assert_eq!(
+        refreshed.commands,
+        same.frame_snapshot(0.0).snapshot.commands
+    );
+    assert!(!element(&rt, "sql-code-block").focusable);
 }
-
-#[test]
-fn the_preset_seam_survives_a_doc_sync() {
-    let mut block = SqlCodeBlockState::new("SELECT 1;", "postgresql");
-    block.set_syntax_preset(Some("monokai"));
-    block.set_code("SELECT 2;");
-    assert_eq!(block.syntax_preset(), Some("monokai"));
-    assert_eq!(block.doc(), "SELECT 2;");
-}
-
 
 #[test]
 fn the_gutter_washes_follow_the_react_hexes_in_both_themes() {
@@ -147,7 +174,11 @@ fn the_gutter_washes_follow_the_react_hexes_in_both_themes() {
         let bg = rune::color::hex(expected_bg).unwrap_or(rune::Color::WHITE);
         let fg = rune::color::hex(expected_fg).unwrap_or(rune::Color::WHITE);
         assert_eq!(gutter.fill, bg, "the {expected_bg} wash (dark={dark})");
-        assert_eq!(number.text_color, Some(fg), "the {expected_fg} ink (dark={dark})");
+        assert_eq!(
+            number.text_color,
+            Some(fg),
+            "the {expected_fg} ink (dark={dark})"
+        );
     }
 }
 
@@ -155,28 +186,6 @@ fn the_gutter_washes_follow_the_react_hexes_in_both_themes() {
 fn a_read_only_block_swallows_typing_without_streaming() {
     let rt = runtime(Scene::default(), DESIGN, true);
     assert!(!element(&rt, "sql-code-block").focusable);
-}
-
-#[test]
-fn an_editable_block_streams_after_a_remote_seed() {
-    let mut scene = Scene::default();
-    scene.editable = true;
-    scene.block.set_code("SEED");
-    let mut rt = runtime(scene, DESIGN, true);
-
-    let (x, y) = rt.find("sql-code-block").expect("the block is pressable");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
-
-    rt.key(KeyEvent { key: Key::Text("L".to_owned()), mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.changes, vec!["LSEED"]);
-    assert_eq!(rt.state.block.doc(), "LSEED");
-
-    rt.state.block.set_code("REPLACED");
-    assert_eq!(rt.state.block.doc(), "REPLACED");
-    assert_eq!(rt.state.changes.len(), 1);
 }
 
 #[test]
@@ -188,7 +197,7 @@ fn a_forty_line_document_fits_both_windows_in_both_themes() {
                 .map(|index| format!("SELECT {index} AS col_{index} FROM table_{index};"))
                 .collect::<Vec<_>>()
                 .join("\n");
-            scene.block.set_code(&doc);
+            scene.doc = doc;
             let rt = runtime(scene, (w, h), dark);
             assert!(has(&rt, "sql-code-block-gutter-0"));
             assert!(has(&rt, "sql-code-block-gutter-39"));
@@ -215,6 +224,3 @@ fn a_forty_line_document_fits_both_windows_in_both_themes() {
         }
     }
 }
-
-#[path = "sql_code_block/borrowed.rs"]
-mod borrowed;

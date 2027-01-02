@@ -25,6 +25,7 @@ const MINIMUM: (f32, f32) = (960.0, 640.0);
 struct WindowAdapter {
     recovery_jobs: Option<std::rc::Rc<std::cell::RefCell<Vec<AdapterJob>>>>,
     schema_deploy: bool,
+    discarded_confirmations: Option<std::rc::Rc<std::cell::Cell<usize>>>,
 }
 datazen_ui_api::default_desktop_ports!(WindowAdapter, except TransferPort);
 
@@ -82,6 +83,11 @@ impl datazen_ui_api::ports::TransferPort for WindowAdapter {
 
     fn supports_native_transfer_sql_file(&self) -> bool {
         true
+    }
+    fn discard_native_transfer_confirmation(&mut self) {
+        if let Some(count) = &self.discarded_confirmations {
+            count.set(count.get() + 1);
+        }
     }
 }
 

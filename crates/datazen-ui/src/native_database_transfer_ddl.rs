@@ -89,3 +89,72 @@ impl DdlDrafts {
 pub(crate) fn editor_key(source: &str) -> String {
     format!("data-transfer-ddl-editor-{source}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::native_database_transfer::Statement;
+
+    fn review(source: &str, target: &str, sql: &str) -> Reviewed {
+        Reviewed {
+            token: "reviewed".into(),
+            generated_scope: "scope".into(),
+            destructive: false,
+            warnings: Vec::new(),
+            tables: Vec::new(),
+            statements: vec![Statement {
+                source: source.into(),
+                target: target.into(),
+                kind: StatementKind::CreateTable,
+                sql: sql.into(),
+            }],
+        }
+    }
+
+    #[test]
+    fn generated_ddl_refreshes_only_the_unedited_reviewed_draft() {
+        let mut drafts = DdlDrafts::default();
+        drafts.seed(&review("source", "target", "A"));
+        drafts.seed(&review("source", "target", "A"));
+        assert_eq!(drafts.editor("source").unwrap().text, "A");
+        assert!(drafts.override_for("source", "target").is_none());
+        drafts.seed(&review("source", "target", "B"));
+        assert_eq!(drafts.editor("source").unwrap().text, "B");
+        drafts.seed(&review("source", "target", ""));
+        assert_eq!(drafts.editor("source").unwrap().text, "");
+        drafts.seed(&review("source", "target", "C"));
+        drafts.editor_mut("source").text = "reviewed user draft".into();
+        drafts.seed(&review("source", "target", "D"));
+        assert_eq!(drafts.editor("source").unwrap().text, "reviewed user draft");
+        assert_eq!(
+            drafts.override_for("source", "target"),
+            Some("reviewed user draft")
+        );
+        assert!(drafts.dirty);
+    }
+
+    #[test]
+    fn ddl_seed_replaces_the_target_owner_without_carrying_old_edits() {
+        let mut drafts = DdlDrafts::default();
+        drafts.seed(&review("source", "old", "GENERATED OLD"));
+        drafts.seed(&review("other", "other-target", "OTHER DDL"));
+        drafts.editor_mut("source").text = "user old target edit".into();
+        assert_eq!(
+            drafts.override_for("source", "old"),
+            Some("user old target edit")
+        );
+        assert_eq!(drafts.override_for("source", "new"), None);
+        let mut next = review("source", "new", "GENERATED NEW");
+        next.statements.push(Statement {
+            source: "source".into(),
+            target: "new".into(),
+            kind: StatementKind::CreateIndex,
+            sql: "INDEX".into(),
+        });
+        drafts.seed(&next);
+        assert_eq!(drafts.editor("source").unwrap().text, "GENERATED NEW");
+        assert_eq!(drafts.override_for("source", "old"), None);
+        assert_eq!(drafts.override_for("source", "new"), None);
+        assert_eq!(drafts.editor("other").unwrap().text, "OTHER DDL");
+    }
+}

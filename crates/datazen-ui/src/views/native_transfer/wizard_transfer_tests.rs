@@ -694,3 +694,112 @@ fn actual_mapping_mounts_only_parent_owned_scope_and_keeps_it_during_column_chan
         assert_eq!(selected.source_selection, selection);
     }
 }
+
+#[test]
+fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
+    use datazen_ui_api::native_database_transfer::Request;
+    use rune::{Key, KeyEvent};
+    let mut s = reviewed(true);
+    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let retired = std::rc::Rc::new(std::cell::Cell::new(0));
+    s.desktop = Box::new(WindowAdapter {
+        recovery_jobs: Some(requests.clone()),
+        discarded_confirmations: Some(retired.clone()),
+        ..WindowAdapter::default()
+    });
+    let mut rt = mount(s, DESIGN, false);
+    let key = "data-transfer-ddl-editor-t1";
+    click(&mut rt, key);
+    assert!(
+        rt.state
+            .native_transfer
+            .database_transfer
+            .ddl
+            .editor("t1")
+            .unwrap()
+            .focused
+    );
+    let original = "CREATE TABLE t1(id INTEGER)";
+    for (event, expected) in [
+        (Key::Home, original.to_owned()),
+        (Key::Text("-- draft".into()), format!("-- draft{original}")),
+        (Key::Enter, format!("-- draft\n{original}")),
+        (Key::Backspace, format!("-- draft{original}")),
+        (Key::Enter, format!("-- draft\n{original}")),
+    ] {
+        rt.key(KeyEvent::from(event));
+        for _ in 0..4 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(
+            rt.state
+                .native_transfer
+                .database_transfer
+                .ddl
+                .editor("t1")
+                .unwrap()
+                .text,
+            expected
+        );
+    }
+    let form = &rt.state.native_transfer.database_transfer;
+    assert!(form.ddl.dirty);
+    assert_eq!(form.ddl.last_edited.as_deref(), Some("t1"));
+    assert!(retired.get() >= 4);
+    assert!(!form.running && !form.reviewing);
+    assert!(requests.borrow().is_empty());
+    assert!(has(&rt, "data-transfer-ddl-preview-t1-index-1"));
+    assert!(!has(&rt, "data-transfer-ddl-editor-t1-index"));
+    click(&mut rt, "data-transfer-execute");
+    let jobs = requests.borrow();
+    let [AdapterJob::NativeDatabaseTransfer {
+        request: Request::Review(plan),
+        ..
+    }] = jobs.as_slice()
+    else {
+        panic!("dirty typed DDL must review, not execute")
+    };
+    let row = plan
+        .tables
+        .iter()
+        .find(|row| row.source_table == "t1")
+        .unwrap();
+    assert_eq!(
+        row.ddl_override.as_deref(),
+        Some("-- draft\nCREATE TABLE t1(id INTEGER)")
+    );
+    assert!(rt.state.native_transfer.database_transfer.reviewing);
+    assert!(!rt.state.native_transfer.database_transfer.running);
+    assert!(!has(&rt, key));
+}
+
+#[test]
+fn actual_transfer_editor_accepts_the_generated_review_seed_and_keeps_the_user_draft() {
+    use rune::{Key, KeyEvent};
+    let mut s = reviewed(true);
+    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    let form = &mut s.native_transfer.database_transfer;
+    let next = form.review.as_mut().unwrap();
+    next.statements[0].sql = "CREATE TABLE t1(id INTEGER, value TEXT)".into();
+    form.ddl.seed(next);
+    let mut rt = mount(s, DESIGN, true);
+    let key = "data-transfer-ddl-editor-t1";
+    click(&mut rt, key);
+    rt.key(KeyEvent::from(Key::Home));
+    rt.key(KeyEvent::from(Key::Text("-- user".into())));
+    rt.key(KeyEvent::from(Key::Enter));
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    let draft = "-- user\nCREATE TABLE t1(id INTEGER, value TEXT)";
+    let form = &mut rt.state.native_transfer.database_transfer;
+    assert_eq!(form.ddl.editor("t1").unwrap().text, draft);
+    let next = form.review.as_mut().unwrap();
+    next.statements[0].sql = "CREATE TABLE t1(id INTEGER, updated TEXT)".into();
+    form.ddl.seed(next);
+    assert_eq!(form.ddl.editor("t1").unwrap().text, draft);
+    assert_eq!(form.ddl.override_for("t1", "t1"), Some(draft));
+    assert!(form.ddl.dirty);
+    assert!(!form.reviewing && !form.running);
+}

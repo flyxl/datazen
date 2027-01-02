@@ -1,7 +1,5 @@
-
-use datazen_ui::components::sql_code_block::{
-    read_only_sql_code_block, SqlCodeBlock, SqlCodeBlockState,
-};
+use super::{build_surface, read_only_sql_code_block};
+use crate::sql_editor::SqlEditor;
 use datazen_ui_api::SqlSyntaxTheme;
 use rune::{col, Cx, El, Env, PaintCommand, Runtime};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -9,9 +7,21 @@ use std::cell::Cell;
 use std::hint::black_box;
 
 fn previous_read_only_block(doc: &str, preset: Option<SqlSyntaxTheme>, dark: bool) -> El {
-    let mut block = SqlCodeBlockState::new(doc, "postgresql");
-    block.set_syntax_preset(preset.map(SqlSyntaxTheme::id));
-    SqlCodeBlock::<()>::new(&block).build(dark)
+    let editor = SqlEditor::from_doc(doc);
+    let preset = preset.map(SqlSyntaxTheme::id).map(str::to_owned);
+    build_surface(
+        editor.doc(),
+        preset.as_deref().and_then(SqlSyntaxTheme::from_id),
+        Some(&editor),
+        dark,
+    )
+}
+
+fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key}: is laid out"))
 }
 
 struct Scene {
@@ -135,7 +145,7 @@ fn borrowed_block_keeps_actual_scroll_and_sticky_gutter_geometry() {
     let mut old = runtime(&doc, preset, false, (960.0, 640.0), true);
     let mut new = runtime(&doc, preset, false, (960.0, 640.0), false);
     assert_same_frame(&mut old, &mut new);
-    let first_rect = super::element(&new, "sql-line-0").rect;
+    let first_rect = element(&new, "sql-line-0").rect;
     for rt in [&mut old, &mut new] {
         let (x, y) = rt.find("sql-code-block").expect("viewport");
         rt.wheel_xy(x, y, -240.0, -400.0);
@@ -144,9 +154,9 @@ fn borrowed_block_keeps_actual_scroll_and_sticky_gutter_geometry() {
         }
     }
     assert_same_frame(&mut old, &mut new);
-    assert!(super::element(&new, "sql-line-0").rect[1] < first_rect[1]);
-    let gutter = super::element(&new, "sql-code-block-gutters");
-    let viewport = super::element(&new, "sql-code-block");
+    assert!(element(&new, "sql-line-0").rect[1] < first_rect[1]);
+    let gutter = element(&new, "sql-code-block-gutters");
+    let viewport = element(&new, "sql-code-block");
     assert!(gutter.rect[0] >= viewport.rect[0]);
 }
 
