@@ -8,6 +8,8 @@ pub(super) struct LiveSession {
     pub(super) kv_epoch: Option<u32>,
     pub(super) kv_state: native_kv::KvSessionState,
     pub(super) driver: Option<Arc<dyn DatabaseDriver>>,
+    #[cfg(unix)]
+    pub(super) committed_export: Option<Arc<crate::backend::committed_export::Attachment>>,
     pub(super) handle: Option<ConnectionHandle>,
     pub(super) database: Option<String>,
     pub(super) dashboard_save_database_verified: bool,

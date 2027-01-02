@@ -55,6 +55,10 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             match action {
                 ExportAction::FormatSelectOpen(open) => state.vm.format_select_open = open,
                 ExportAction::ScopeSelectOpen(open) => state.vm.scope_select_open = open,
+                ExportAction::ToggleCommittedSnapshot => {
+                    state.vm.committed_snapshot_selected = !state.vm.committed_snapshot_selected;
+                    state.actions.borrow_mut().push(ExportAction::ToggleCommittedSnapshot);
+                }
                 other => state.actions.borrow_mut().push(other),
             }
             let _ = &actions;
@@ -445,4 +449,47 @@ fn selects_open_their_option_lists_and_write_back_a_choice() {
         rt.state.actions.borrow().contains(&ExportAction::SetScope(ExportScope::EntireTable))
     );
     assert!(!rt.state.vm.scope_select_open);
+}
+
+#[test]
+fn committed_snapshot_choice_is_explicit_navigator_only_and_preserves_key_guard() {
+    let mut vm = base_vm();
+    vm.navigator = true;
+    vm.is_desktop = true;
+    vm.scope = ExportScope::EntireTable;
+    vm.verified_sql_update_available = false;
+    vm.committed_snapshot_available = true;
+    vm.columns.push(column("tenant", true));
+    vm.columns.push(column("payload", false));
+    vm.select_all();
+    let enabled = |vm: &ExportVm| vm.format_options().iter()
+        .any(|option| option.format == DataFormat::SqlUpdate && !option.disabled);
+    assert!(!enabled(&vm));
+    for size in [MIN, DESIGN] {
+        let mut rt = runtime(scene(vm.clone(), true), size);
+        let key = format!("{ROOT}-committed-snapshot");
+        assert!(has_key(&rt, &key));
+        assert_eq!(text_of(&rt, &format!("{ROOT}-committed-snapshot-description")), t("export.committedSnapshotDescription"));
+        click(&mut rt, &key);
+        assert!(rt.state.vm.committed_snapshot());
+        assert!(enabled(&rt.state.vm));
+        assert_eq!(rt.state.vm.format, DataFormat::Csv);
+        rt.state.vm.format = DataFormat::SqlUpdate;
+        assert!(!rt.state.vm.export_disabled());
+        rt.state.vm.toggle_column("tenant");
+        assert!(rt.state.vm.export_disabled());
+        rt.state.vm.toggle_column("tenant");
+        rt.state.vm.toggle_column("payload");
+        assert!(rt.state.vm.export_disabled());
+        rt.state.vm.select_all();
+        rt.state.vm.reset_on_open();
+        assert!(!rt.state.vm.committed_snapshot());
+        assert!(rt.state.vm.export_disabled());
+    }
+    vm.navigator = false;
+    vm.committed_snapshot_selected = true;
+    let rt = runtime(scene(vm, true), DESIGN);
+    assert!(!has_key(&rt, &format!("{ROOT}-committed-snapshot")));
+    assert!(!rt.state.vm.committed_snapshot());
+    assert!(!enabled(&rt.state.vm));
 }

@@ -98,6 +98,10 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                     workflow_projection_proof = None;
                     if let Ok(mut clear) = worker_workflow_widget_physical.lock() { *clear = None; }
                 }
+                #[cfg(unix)]
+                if worker_backend.committed_export_close_pending() {
+                    runtime.block_on(worker_backend.retry_committed_export_close());
+                }
                 let current = live_result_write::attachment(&worker_session);
                 runtime.block_on(result_leases.prune(&worker_runtime, current.as_deref()));
                 let attached_generation = worker_session.lock().ok()
@@ -213,7 +217,11 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                         continue;
                     }
                     HostJob::NavigatorBatchExport(work) => {
-                        runtime.block_on(work.run(&worker_session));
+                        runtime.block_on(work.run(
+                            &worker_session,
+                            #[cfg(unix)] &worker_backend,
+                            #[cfg(unix)] worker_delete_repository.as_deref(),
+                        ));
                         continue;
                     }
                     HostJob::NavigatorObjects(request, reply) => {
@@ -773,6 +781,8 @@ pub(super) fn spawn(resources: WorkerResources) -> thread::JoinHandle<()> {
                     break;
                 }
             }
+            #[cfg(unix)]
+            runtime.block_on(worker_backend.retry_committed_export_close());
             runtime.block_on(retained.shutdown(&worker_session));
             runtime.block_on(worker_transactions.prune(&worker_runtime, None));
             runtime.block_on(worker_native_mcp_clients.disconnect_all());

@@ -931,6 +931,11 @@ def with_tcp_journeys(suite, configs):
 
         setattr(suite, f"test_{engine}_native_catalog_query_edit", journey)
         if engine == "mysql":
+            def committed_navigator_export(self, config=config):
+                return self.run_mysql_committed_navigator_export(config)
+
+            setattr(suite, "test_mysql_navigator_committed_persistent_sql_update", committed_navigator_export)
+
             def probe_authentication(self, config=config):
                 return self.run_legacy_mysql_probe_authentication(config)
 

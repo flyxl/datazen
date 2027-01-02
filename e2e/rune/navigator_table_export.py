@@ -221,3 +221,96 @@ class NavigatorTableExportJourney:
         focused(dismissed, TABLE)
         self.assertTrue(finished.is_file())
         self.assertFalse(wrong.exists())
+
+    def run_mysql_committed_navigator_export(self, config):
+        import uuid
+        from tcp_sql import DisposableSql
+
+        database = DisposableSql("mysql", config)
+        self.assertNotIn("mariadb", database.query("SELECT VERSION()").lower())
+        tag = uuid.uuid4().hex[:12]
+        compound = f"aaa_committed_{tag}_compound"
+        single = f"aaa_committed_{tag}_single"
+        reader = f"r_{tag}"
+        password = uuid.uuid4().hex
+        database.query(f"CREATE TABLE {compound}(payload VARCHAR(40),tenant VARCHAR(40) NOT NULL,item INT NOT NULL,PRIMARY KEY(tenant,item)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;")
+        self.addCleanup(database.query, f"DROP TABLE {compound};")
+        database.query(f"INSERT INTO {compound} VALUES ('base-a','shared',7),('base-b','shared',8);")
+        database.query(f"CREATE TABLE {single}(payload VARCHAR(40),id INT PRIMARY KEY) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;")
+        self.addCleanup(database.query, f"DROP TABLE {single};")
+        database.query(f"INSERT INTO {single} VALUES ('base',7);")
+        database.query(f"CREATE USER '{reader}'@'127.0.0.1' IDENTIFIED BY '{password}';")
+        self.addCleanup(database.query, f"DROP USER '{reader}'@'127.0.0.1';")
+        database.query(f"GRANT SELECT ON datazen_e2e.{compound} TO '{reader}'@'127.0.0.1'; GRANT SELECT ON datazen_e2e.{single} TO '{reader}'@'127.0.0.1';")
+        before = lambda: database.query(f"SELECT payload,tenant,item FROM {compound} ORDER BY item; SELECT payload,id FROM {single} ORDER BY id;")
+        baseline = before()
+        self.write_tcp_profiles([{
+            "id": "e2e-tcp-sql", "name": "Disposable committed snapshot",
+            "databaseType": "mysql", "host": "127.0.0.1", "port": database.port,
+            "database": database.database, "username": reader, "password": password,
+            "readOnly": True, "maxPoolSize": 1, "connectionTimeout": 8,
+        }])
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui":{"language":"en","themeMode":"light"}}), encoding="utf-8")
+        choice = f"{DIALOG}-committed-snapshot"
+        fmt = f"{DIALOG}-format-trigger"
+        opts = {"size":"960x640", "theme":"light"}
+
+        def option(tree, label):
+            found = [el["key"] for el in tree["elements"] if el.get("role") == "option"
+                     and not el.get("exiting") and visible(tree,text=label,within=el["key"])]
+            self.assertEqual(len(found), 1, label)
+            return found[0]
+
+        for table, other in [(compound,single),(single,compound)]:
+            table_key = f"tree-table-{table}"
+            actions = [tap(.5,"conn-open-e2e-tcp-sql"), tap(4,f"tree-table-{other}"),
+                       dict(tap(5.4,table_key),button="secondary")]
+            menu = self.replay(actions,until=6.4,**opts)
+            items = [el["key"] for el in menu["elements"] if el.get("key","").startswith("navigator-table-structure-item")
+                     and visible(menu,text="Export Data",within=el["key"])]
+            self.assertEqual(len(items),1)
+            opened = [*actions,tap(6.7,items[0])]
+            form = self.replay(opened,until=8.6,**opts)
+            self.expect_rendered(form,key=choice)
+            self.expect_rendered(form,key=f"{choice}-description")
+            self.expect_rendered(form,text="Entire Table",within=f"{DIALOG}-scope-trigger")
+            self.expect_rendered(form,text="CSV",within=fmt)
+            if table == compound:
+                before_choice = self.replay([*opened,tap(8.8,fmt)],until=9.4,**opts)
+                attempted = self.replay([*opened,tap(8.8,fmt),tap(9.6,option(before_choice,"SQL UPDATE"))],
+                                        until=10.3,**opts)
+                self.expect_rendered(attempted,text="CSV",within=fmt)
+
+            selected = [*opened,tap(8.8,choice),tap(9.3,fmt)]
+            formats = self.replay(selected,until=10.0,**opts)
+            ready = [*selected,tap(10.2,option(formats,"SQL UPDATE"))]
+            if table == compound:
+                partial = self.replay([*ready,tap(10.8,f"{DIALOG}-columns-column-tenant-checkbox"),
+                                       tap(11.4,CONFIRM)],until=12.3,**opts)
+                self.assertFalse(partial.get("fileDialog"))
+                self.expect_rendered(partial,key=DIALOG)
+            confirmed = [*ready,tap(11.2,CONFIRM)]
+            picker = self.replay(confirmed,until=11.95,**opts)
+            self.assertEqual(picker["fileDialog"]["kind"],"save")
+            self.assertEqual(picker["fileDialog"]["filters"][0]["extensions"],["sql"])
+            destination = self.root / f"{table}.sql"
+            self.assertFalse(destination.exists())
+            cancelled = self.replay([*confirmed,{"t":12.15,"type":"file-dialog-cancel"}],until=12.9,**opts)
+            self.assertFalse(destination.exists())
+            self.expect_rendered(cancelled,key=DIALOG)
+            saved_actions = [*confirmed,{"t":12.15,"type":"file-dialog","path":str(destination)}]
+            saved = self.replay(saved_actions,until=14.8,**opts)
+            self.expect_rendered(saved,key=f"{DIALOG}-success")
+            original = destination.read_bytes()
+            statements = sorted(line for line in original.decode("utf-8").splitlines() if line.startswith("UPDATE "))
+            expected = (
+                [f"UPDATE `{compound}` SET `payload` = CONVERT(X'626173652d61' USING utf8mb4) WHERE `tenant` = CONVERT(X'736861726564' USING utf8mb4) AND `item` = 7;",
+                 f"UPDATE `{compound}` SET `payload` = CONVERT(X'626173652d62' USING utf8mb4) WHERE `tenant` = CONVERT(X'736861726564' USING utf8mb4) AND `item` = 8;"]
+                if table == compound else
+                [f"UPDATE `{single}` SET `payload` = CONVERT(X'62617365' USING utf8mb4) WHERE `id` = 7;"])
+            self.assertEqual(statements,expected,"generated SQL is inspected only, never executed")
+            collision = self.replay(saved_actions,until=14.8,**opts)
+            self.expect_rendered(collision,key=f"{DIALOG}-error")
+            self.assertEqual(destination.read_bytes(),original)
+            self.assertEqual(before(),baseline)

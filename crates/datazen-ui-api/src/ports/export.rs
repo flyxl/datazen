@@ -5,6 +5,17 @@ pub trait ExportPort {
         false
     }
 
+    fn supports_committed_snapshot_table_export(&self, _target: &NativeStructureTarget) -> bool {
+        false
+    }
+
+    fn begin_committed_native_table_export(
+        &mut self,
+        _request: native_batch_export::Request,
+    ) -> Result<native_batch_export::Job, String> {
+        Err("Committed persistent table export is unavailable.".into())
+    }
+
     desktop_fallback! {
         Err(DESKTOP_NOT_IMPLEMENTED.into());
         fn begin_owned_binary_file_save(

@@ -28,9 +28,15 @@ pub(super) struct StagedTable {
     _directory: TempDir,
 }
 
+enum Authority {
+    Live(ConnectionHandle),
+    #[cfg(unix)]
+    Committed(Arc<crate::backend::committed_export::Lease>),
+}
+
 pub(super) struct Source {
     pub(super) driver: Arc<dyn DatabaseDriver>,
-    pub(super) handle: ConnectionHandle,
+    authority: Authority,
     cancel: CancelToken,
     current: Arc<AtomicUsize>,
 }
@@ -43,9 +49,33 @@ impl Source {
     ) -> Self {
         Self {
             driver,
-            handle,
+            authority: Authority::Live(handle),
             cancel,
             current: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    #[cfg(unix)]
+    pub(super) fn committed(
+        driver: Arc<dyn DatabaseDriver>,
+        lease: Arc<crate::backend::committed_export::Lease>,
+        cancel: CancelToken,
+    ) -> Self {
+        Self {
+            driver,
+            authority: Authority::Committed(lease),
+            cancel,
+            current: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    pub(super) fn live_handle(&self) -> Result<&ConnectionHandle, ExportError> {
+        match &self.authority {
+            Authority::Live(handle) => Ok(handle),
+            #[cfg(unix)]
+            Authority::Committed(_) => Err(ExportError::Validation(
+                "A committed persistent snapshot cannot execute live SQL.".into(),
+            )),
         }
     }
 
@@ -63,7 +93,7 @@ impl Source {
         create_parent: bool,
     ) -> Result<StagedTable, ExportError> {
         let request = ExportTablesRequest {
-            db_session_id: self.handle.id.clone(),
+            db_session_id: self.live_handle()?.id.clone(),
             cancel_token: None,
             database_type: Some(self.driver.driver_type()),
             database: Some(target.database),
@@ -177,6 +207,22 @@ impl ExportSource for Source {
                 "SQL UPDATE requires an exact selected schema.".into(),
             ));
         }
+        if self.cancel.is_cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        #[cfg(unix)]
+        if let Authority::Committed(lease) = &self.authority {
+            return lease
+                .provider
+                .committed_export_schema(&lease.handle, &lease.identity, &table.table_name, target)
+                .await
+                .map_err(|_| {
+                    ExportError::Validation(
+                        "Could not verify the committed persistent table's primary key.".into(),
+                    )
+                });
+        }
+        let handle = self.live_handle()?;
         let relation_sql = self
             .driver
             .exact_table_read_relation(&table.table_name, target)
@@ -186,7 +232,7 @@ impl ExportSource for Source {
                 )
             })?;
         tokio::select! {
-            schema = self.driver.get_table_schema(&self.handle, &table.table_name, database, target.schema()) => {
+            schema = self.driver.get_table_schema(handle, &table.table_name, database, target.schema()) => {
                 schema.map(|schema| VerifiedSqlUpdateSource { schema, relation_sql }).map_err(|_| ExportError::Validation("Could not verify the selected table's primary key.".into()))
             }
             _ = wait_for_cancel(&self.cancel) => Err(ExportError::Cancelled),
@@ -203,10 +249,19 @@ impl ExportSource for Source {
         if self.cancel.is_cancelled() {
             return Err(ExportError::Cancelled);
         }
-        let result = self
-            .driver
-            .stream_verified_table_read(&self.handle, read, callback)
-            .await;
+        let result = match &self.authority {
+            Authority::Live(handle) => self
+                .driver
+                .stream_verified_table_read(handle, read, callback)
+                .await
+                .map_err(|_| ()),
+            #[cfg(unix)]
+            Authority::Committed(lease) => lease
+                .provider
+                .stream_committed_export(&lease.handle, &lease.identity, read, callback)
+                .await
+                .map_err(|_| ()),
+        };
         if self.cancel.is_cancelled() {
             return Err(ExportError::Cancelled);
         }
@@ -224,9 +279,10 @@ impl ExportSource for Source {
         target: SqlTarget<'_>,
         callback: QueryStreamCallback,
     ) -> Result<(), ExportError> {
+        let handle = self.live_handle()?;
         self.current.fetch_add(1, Ordering::Relaxed);
         tokio::select! {
-            result = self.driver.query_stream_at(&self.handle, sql, None, target, callback) => {
+            result = self.driver.query_stream_at(handle, sql, None, target, callback) => {
                 result.map_err(|_| ExportError::Validation("Could not stream a selected table.".into()))
             }
             _ = wait_for_cancel(&self.cancel) => Err(ExportError::Cancelled),

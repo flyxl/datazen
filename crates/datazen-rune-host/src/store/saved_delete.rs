@@ -174,6 +174,21 @@ impl FileConnectionRepository {
     }
 
     #[cfg(unix)]
+    pub(crate) fn with_locked_export_profile<T>(
+        &self,
+        scope: &ConnectionScope,
+        id: &str,
+        action: impl FnOnce(super::ConnectionConfig) -> T,
+    ) -> Result<Option<T>, ConnectionRepositoryError> {
+        check_scope(scope)?;
+        let _lock = super::disk::try_catalog_write_lock(&self.path).map_err(file_version_error)?;
+        let Some((_, config)) = self.open_with_saved_revision(scope, id)? else {
+            return Ok(None);
+        };
+        Ok(Some(action(config)))
+    }
+
+    #[cfg(unix)]
     pub(crate) fn saved_delete_ticket_current(
         &self,
         scope: &ConnectionScope,

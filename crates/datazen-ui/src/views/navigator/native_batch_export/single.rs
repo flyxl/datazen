@@ -94,6 +94,9 @@ pub(crate) fn open(
             is_desktop: true,
             navigator: true,
             verified_sql_update_available: state.desktop.supports_verified_sql_update_export(),
+            committed_snapshot_available: state
+                .desktop
+                .supports_committed_snapshot_table_export(&target),
             capability: DataExportCapability::FullTable,
             scope: ExportScope::EntireTable,
             error: if started {
@@ -179,6 +182,14 @@ fn open_path(state: &mut AppState, tx: &mut Tx) {
         format: form.format,
         output: OutputMode::Single,
     };
+    let committed = form.format == DataFormat::SqlUpdate && form.committed_snapshot();
+    if committed
+        && !state
+            .desktop
+            .supports_committed_snapshot_table_export(&origin.target)
+    {
+        return;
+    }
     let destination = match state.desktop.native_batch_export_destination(&spec) {
         Ok(value) => value,
         Err(error) => {
@@ -195,7 +206,7 @@ fn open_path(state: &mut AppState, tx: &mut Tx) {
             ..Default::default()
         }
         .filter(spec.format.label(), &[destination.extension]),
-        move |state, result, tx| picked(state, generation, spec, result, tx),
+        move |state, result, tx| picked(state, generation, spec, committed, result, tx),
     );
 }
 
@@ -203,6 +214,7 @@ fn picked(
     state: &mut AppState,
     generation: u32,
     spec: Spec,
+    committed: bool,
     result: FileDialogResult,
     tx: &mut Tx,
 ) {
@@ -220,10 +232,15 @@ fn picked(
     let outcome = match result {
         Ok(None) => ExportResult::Cancelled,
         Err(_) => ExportResult::Failed(label(state, "common.exportFailed")),
-        Ok(Some(path)) => match state
-            .desktop
-            .begin_native_batch_export(Request { spec, path })
-        {
+        Ok(Some(path)) => match if committed {
+            state
+                .desktop
+                .begin_committed_native_table_export(Request { spec, path })
+        } else {
+            state
+                .desktop
+                .begin_native_batch_export(Request { spec, path })
+        } {
             Ok(job) => {
                 state.navigator_single_export.job = Some(job);
                 tx.return_focus(CANCEL_EXPORT, true);
@@ -280,7 +297,15 @@ fn form_action(state: &mut AppState, action: ExportAction) {
         return;
     }
     match action {
-        ExportAction::SetFormat(format) => form.format = format,
+        ExportAction::SetFormat(format) => {
+            if format != DataFormat::SqlUpdate {
+                form.committed_snapshot_selected = false;
+            }
+            form.format = format;
+        }
+        ExportAction::ToggleCommittedSnapshot if form.committed_snapshot_available => {
+            form.committed_snapshot_selected = !form.committed_snapshot_selected;
+        }
         ExportAction::FormatSelectOpen(open) => form.format_select_open = open,
         ExportAction::ScopeSelectOpen(open) => form.scope_select_open = open,
         ExportAction::ToggleColumn(column) => toggle(state, column),

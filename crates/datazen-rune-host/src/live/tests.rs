@@ -473,6 +473,8 @@ mod query_execution;
 mod settings_persistence;
 mod editor_preferences;
 mod backup_and_export;
+#[cfg(unix)]
+mod committed_mysql_export;
 mod connection_import;
 mod workflow_execution;
 mod workspace_persistence;

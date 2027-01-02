@@ -10,6 +10,48 @@ impl datazen_ui_api::ports::ExportPort for LiveAdapter {
         })
     }
 
+    #[cfg(unix)]
+    fn supports_committed_snapshot_table_export(
+        &self,
+        target: &datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        let Some((repository, attachment)) = self.rename_repository.as_ref().zip(
+            navigator_batch_export::committed_target_attachment(&self.session, target),
+        ) else {
+            return false;
+        };
+        repository
+            .with_locked_export_profile(
+                &crate::host_connection_scope(),
+                &target.connection,
+                |config| attachment.matches(&config),
+            )
+            .ok()
+            .flatten()
+            == Some(true)
+    }
+
+    #[cfg(unix)]
+    fn begin_committed_native_table_export(
+        &mut self,
+        request: datazen_ui_api::native_batch_export::Request,
+    ) -> Result<datazen_ui_api::native_batch_export::Job, String> {
+        if self.rename_repository.is_none() {
+            return Err(
+                "Committed persistent table export requires a reviewed saved connection.".into(),
+            );
+        }
+        navigator_batch_export::committed_destination(&self.session, &request.spec)?;
+        navigator_batch_export::destination(&self.session, &request.spec)?;
+        let (work, job) = navigator_batch_export::Work::new_committed(request);
+        self.jobs
+            .get_mut()
+            .map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?
+            .send(HostJob::NavigatorBatchExport(work))
+            .map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?;
+        Ok(job)
+    }
+
     fn supports_native_grid_export(&self) -> bool {
         true
     }

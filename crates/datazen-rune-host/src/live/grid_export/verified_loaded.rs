@@ -34,7 +34,7 @@ pub(super) async fn format(
         source: TableDataSource::Table,
     };
     let verified = source
-        .verified_sql_update_source(&source.handle.id, &table, target)
+        .verified_sql_update_source(&source.live_handle()?.id, &table, target)
         .await?;
     if !verified
         .schema
@@ -77,7 +77,7 @@ pub(super) async fn format(
     .map_err(|_| stale())?;
     format_verified_loaded_update(
         source,
-        &source.handle.id,
+        &source.live_handle()?.id,
         VerifiedLoadedUpdate {
             target,
             schema: &verified.schema,

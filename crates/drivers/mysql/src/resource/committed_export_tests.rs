@@ -108,6 +108,15 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
                 .unwrap();
             assert_eq!(sql(&format!("SELECT COUNT(*) FROM `{side}`")), "0");
         }
+        if !has_live_temp {
+            driver
+                .execute(
+                    &live,
+                    "SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY",
+                )
+                .await
+                .unwrap();
+        }
         let identity = driver
             .observe_committed_export_identity(&live)
             .await
@@ -323,6 +332,19 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
                 .execute(&live, &format!("DROP TEMPORARY TABLE `{table}`"))
                 .await
                 .unwrap();
+        }
+        if !has_live_temp {
+            driver
+                .execute(
+                    &live,
+                    "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY",
+                )
+                .await
+                .unwrap();
+            let warnings = driver.query(&live, "SHOW WARNINGS").await.unwrap().rows;
+            assert!(warnings.iter().any(|row| matches!(row.get(1), Some(Some(Value::Integer(138))))),
+                "pending live READ COMMITTED must survive; the server still warns that consistent snapshot was ignored");
+            driver.execute(&live, "ROLLBACK").await.unwrap();
         }
         driver.disconnect(live).await.unwrap();
     }

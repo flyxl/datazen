@@ -782,6 +782,8 @@ const pack = {
   'export.exporting': 'Exporting…',
   'export.export': 'Export',
   'export.success': 'Export completed successfully',
+  'export.committedSnapshot': 'Allow SQL UPDATE from a committed persistent snapshot',
+  'export.committedSnapshotDescription': 'Uses the saved connection and its default role. Temporary tables, uncommitted changes and current session settings are excluded.',
   'export.disabledByDriver': 'This driver does not allow exporting data.',
   'export.resetColumns': 'Reset to Default',
   'export.formatDisabledStream':

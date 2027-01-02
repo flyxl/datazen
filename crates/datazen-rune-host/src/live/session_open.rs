@@ -1,4 +1,3 @@
-
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -213,6 +212,15 @@ pub(super) async fn open_connection_config(
     } else {
         None
     };
+    #[cfg(unix)]
+    let committed_export = crate::backend::committed_export::Attachment::observe(
+        registry,
+        &config,
+        driver.as_ref(),
+        &handle,
+        tunnel.is_none(),
+    )
+    .await;
     let read_only = config.read_only;
     let workspace_sql_file_services = if has_workspace_sql_file && !databases.is_empty() {
         workspace_sql_file_service_keys(config, &databases, driver.as_ref())
@@ -232,6 +240,8 @@ pub(super) async fn open_connection_config(
                 handle: Some(handle),
                 database,
                 dashboard_save_database_verified,
+                #[cfg(unix)]
+                committed_export,
                 workspace_sql_file_services,
                 catalog_databases: databases,
                 opened_file_identity,

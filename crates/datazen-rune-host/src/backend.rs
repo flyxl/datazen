@@ -19,6 +19,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+#[cfg(unix)]
+pub(crate) mod committed_export;
 mod fresh_profile;
 pub(crate) mod profile_review;
 mod profile_store;
@@ -72,6 +74,8 @@ pub struct HostSessionBackend {
     resources: RwLock<HashMap<String, Arc<HostResource>>>,
     sink: OnceLock<RuntimeResultSink>,
     query_read_only_receipts: query_read_only_receipts::Receipts,
+    #[cfg(unix)]
+    committed_export: committed_export::Slot,
 }
 
 use datazen::execution::application::orchestration::RuntimeResultSink;
@@ -90,6 +94,8 @@ impl HostSessionBackend {
             resources: RwLock::new(HashMap::new()),
             sink: OnceLock::new(),
             query_read_only_receipts: Default::default(),
+            #[cfg(unix)]
+            committed_export: Default::default(),
         }
     }
 

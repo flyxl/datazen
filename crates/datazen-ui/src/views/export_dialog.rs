@@ -68,6 +68,8 @@ pub struct ExportVm {
     pub is_desktop: bool,
     pub navigator: bool,
     pub verified_sql_update_available: bool,
+    pub committed_snapshot_available: bool,
+    pub committed_snapshot_selected: bool,
 
     pub format: DataFormat,
     pub scope: ExportScope,
@@ -97,8 +99,16 @@ impl ExportVm {
         }
     }
 
+    pub fn committed_snapshot(&self) -> bool {
+        self.navigator
+            && self.is_desktop
+            && self.committed_snapshot_available
+            && self.committed_snapshot_selected
+            && self.effective_scope() == ExportScope::EntireTable
+    }
+
     fn has_key_column(&self) -> bool {
-        self.verified_sql_update_available
+        (self.verified_sql_update_available || self.committed_snapshot())
             && self.columns.iter().any(|column| column.is_primary_key)
             && self
                 .columns
@@ -233,6 +243,7 @@ impl ExportVm {
         self.cancelling = false;
         self.partial_deleted = false;
         self.exporting = false;
+        self.committed_snapshot_selected = false;
         self.select_all();
     }
 
@@ -274,6 +285,7 @@ pub enum ExportResult {
 pub enum ExportAction {
     Close,
     SetFormat(DataFormat),
+    ToggleCommittedSnapshot,
     SetScope(ExportScope),
     ToggleColumn(String),
     SelectAll,
@@ -470,6 +482,36 @@ fn build_body<S: 'static>(
             .wrap()
     });
 
+    if vm.navigator && vm.committed_snapshot_available {
+        let mut choice = crate::ui::toggle::Checkbox::new(
+            format!("{ROOT}-committed-snapshot"),
+            vm.committed_snapshot_selected,
+        )
+        .label(t("export.committedSnapshot"))
+        .disabled(vm.exporting);
+        if let Some(callback) = on_action.clone() {
+            choice = choice.on_toggle(move |state: &mut S| {
+                callback(state, ExportAction::ToggleCommittedSnapshot)
+            });
+        }
+        body = body.child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(
+                    choice
+                        .build(k)
+                        .description(t("export.committedSnapshotDescription")),
+                )
+                .child(
+                    text(t("export.committedSnapshotDescription"))
+                        .key(format!("{ROOT}-committed-snapshot-description"))
+                        .font(k.ty.text_xsmall)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+        );
+    }
     let options = vm.format_options();
     let reasons = disabled_reasons(&options);
     let mut select = Select::from_pairs(

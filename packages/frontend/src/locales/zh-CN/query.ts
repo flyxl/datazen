@@ -778,6 +778,8 @@ const pack = {
   'export.exporting': '导出中...',
   'export.export': '导出',
   'export.success': '导出成功',
+  'export.committedSnapshot': '允许从已提交的持久表快照导出 SQL UPDATE',
+  'export.committedSnapshotDescription': '使用已保存的连接及其默认角色，不包含临时表、未提交的更改或当前会话设置。',
   'export.disabledByDriver': '该驱动不允许导出数据。',
   'export.resetColumns': '恢复默认',
   'export.formatDisabledStream':
