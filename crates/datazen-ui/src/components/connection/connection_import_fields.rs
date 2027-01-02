@@ -4,36 +4,9 @@ use std::rc::Rc;
 
 use rune::TextEdit;
 
-pub fn import_file_display_name(path: &str) -> &str {
-    for (i, c) in path.char_indices().rev() {
-        if c == '/' || c == '\\' {
-            return &path[i + 1..];
-        }
-    }
-    path
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PasswordPolicy {
-    Required,
-    Optional,
-}
-
-impl PasswordPolicy {
-    pub fn from_path(path: &str) -> Self {
-        let base = import_file_display_name(path);
-        let ext = match base.rfind('.') {
-            Some(i) => base[i + 1..].to_ascii_lowercase(),
-            None => String::new(),
-        };
-        if ext == "datazenconnection" || ext == "datazenconnections" || ext == "tableplusconnection"
-        {
-            PasswordPolicy::Required
-        } else {
-            PasswordPolicy::Optional
-        }
-    }
-}
+pub use datazen_ui_api::{
+    import_file_basename as import_file_display_name, ImportPasswordPolicy as PasswordPolicy,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrowseKind {

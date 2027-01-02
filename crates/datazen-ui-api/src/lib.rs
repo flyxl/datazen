@@ -325,8 +325,8 @@ pub use grid_clipboard::{
     ClipboardFormat as SerializeFormat, SerializeCellsOptions,
 };
 pub use import_connection_file::{
-    import_file_display_name, import_file_password_policy, ImportPasswordPolicy, ImportPreview,
-    ImportedConnectionSpec,
+    import_file_basename, import_file_display_name, import_file_password_policy, ImportPasswordPolicy,
+    ImportPreview, ImportedConnectionSpec,
 };
 pub use import_data::{
     dedupe_columns, detect_csv_delimiter, detect_import_format, is_supported_encoding,

@@ -6,14 +6,18 @@ wire_enum! {
     }
 }
 
-fn basename(path: &str) -> &str {
-    path.split(|ch| ch == '/' || ch == '\\')
-        .last()
-        .unwrap_or(path)
+pub fn import_file_basename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+impl ImportPasswordPolicy {
+    pub fn from_path(path: &str) -> Self {
+        import_file_password_policy(path)
+    }
 }
 
 pub fn import_file_password_policy(path: &str) -> ImportPasswordPolicy {
-    let base = basename(path);
+    let base = import_file_basename(path);
     let extension = match base.rfind('.') {
         Some(dot) => base[dot + 1..].to_lowercase(),
         None => String::new(),
@@ -29,7 +33,7 @@ pub fn import_file_password_policy(path: &str) -> ImportPasswordPolicy {
 }
 
 pub fn import_file_display_name(path: &str) -> String {
-    basename(path).to_owned()
+    import_file_basename(path).to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
