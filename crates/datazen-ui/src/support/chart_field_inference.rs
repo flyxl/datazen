@@ -53,17 +53,26 @@ impl PlotValue {
     }
 }
 
-pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> InferredFieldType {
-    let dt = column.data_type.to_lowercase();
+const FIELD_SAMPLE_ROWS: usize = 50;
+
+fn declared_field_type(data_type: &str) -> Option<InferredFieldType> {
+    let dt = data_type.to_lowercase();
     if dt.contains("bool") {
-        return InferredFieldType::Boolean;
+        Some(InferredFieldType::Boolean)
+    } else if is_numeric_type(&dt) {
+        Some(InferredFieldType::Numeric)
+    } else if is_datetime_type(&dt) {
+        Some(InferredFieldType::Datetime)
+    } else {
+        None
     }
-    if is_numeric_type(&dt) {
-        return InferredFieldType::Numeric;
-    }
-    if is_datetime_type(&dt) {
-        return InferredFieldType::Datetime;
-    }
+}
+
+pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> InferredFieldType {
+    declared_field_type(&column.data_type).unwrap_or_else(|| infer_sample_type(sample_values))
+}
+
+fn infer_sample_type(sample_values: &[ChartValue]) -> InferredFieldType {
     let non_null: Vec<&ChartValue> = sample_values.iter().filter(|v| !is_null(v)).collect();
     if non_null.is_empty() {
         return InferredFieldType::Unknown;
@@ -101,7 +110,7 @@ pub(crate) fn infer_rows<T>(
         .map(|(col_idx, col)| {
             let samples: Vec<ChartValue> = rows
                 .iter()
-                .take(50)
+                .take(FIELD_SAMPLE_ROWS)
                 .map(|row| row.get(col_idx).map_or(ChartValue::Null, &value))
                 .collect();
             let mut distinct = Vec::new();
@@ -128,16 +137,26 @@ pub(crate) fn infer_rows<T>(
 }
 
 pub fn is_chartable_result(result: &ChartResult) -> bool {
-    if result.rows.is_empty() || result.columns.is_empty() {
-        return false;
-    }
-    has_numeric_field(&infer_all_fields(result))
+    is_chartable_columns(
+        result.columns.iter().map(|column| column.data_type.as_str()),
+        result.rows.len(),
+        |row, column| result.rows[row].get(column).cloned().unwrap_or(ChartValue::Null),
+    )
 }
 
-pub(crate) fn has_numeric_field(fields: &[ChartField]) -> bool {
-    fields
-        .iter()
-        .any(|field| field.inferred_type == InferredFieldType::Numeric)
+pub(crate) fn is_chartable_columns<'a>(
+    columns: impl Iterator<Item = &'a str>,
+    rows: usize,
+    value: impl Fn(usize, usize) -> ChartValue,
+) -> bool {
+    rows != 0 && columns.enumerate().any(|(column, data_type)| {
+        declared_field_type(data_type).unwrap_or_else(|| {
+            let samples = (0..rows.min(FIELD_SAMPLE_ROWS))
+                .map(|row| value(row, column))
+                .collect::<Vec<_>>();
+            infer_sample_type(&samples)
+        }) == InferredFieldType::Numeric
+    })
 }
 
 fn is_null(value: &ChartValue) -> bool {

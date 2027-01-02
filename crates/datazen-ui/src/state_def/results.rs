@@ -3,9 +3,9 @@ use crate::components::chart::{
     chart_canvas::ChartConfig,
     chart_view::{ColumnInfo, StatementCell, StatementResult},
     native_export::ChartExportStatus,
-    native_pipeline::NativeChartPipeline,
 };
 use crate::data_grid::DataGrid;
+use crate::support::chart_field_inference::{self, ChartValue};
 use crate::types::{ResultView, Section};
 use std::{
     collections::HashMap,
@@ -40,10 +40,8 @@ impl ChartState {
                     .iter()
                     .enumerate()
                     .map(|(index, _)| {
-                        if grid.is_result_null(row as usize, index as u32) {
-                            return StatementCell::Null;
-                        }
-                        StatementCell::Text(grid.unfiltered_cell(row as usize, index as u32))
+                        Self::source_text(grid, row as usize, index as u32)
+                            .map_or(StatementCell::Null, StatementCell::Text)
                     })
                     .collect()
             })
@@ -51,8 +49,19 @@ impl ChartState {
         StatementResult { columns, rows }
     }
 
+    fn source_text(grid: &DataGrid, row: usize, column: u32) -> Option<String> {
+        (!grid.is_result_null(row, column)).then(|| grid.unfiltered_cell(row, column))
+    }
+
     pub(crate) fn available(grid: &DataGrid) -> bool {
-        grid.total_rows() > 0 && NativeChartPipeline::is_chartable(&Self::statement(grid, 50))
+        chart_field_inference::is_chartable_columns(
+            (0..grid.cols).map(|column| grid.query_column_type(column).unwrap_or_default()),
+            grid.total_rows() as usize,
+            |row, column| {
+                Self::source_text(grid, row, column as u32)
+                    .map_or(ChartValue::Null, ChartValue::String)
+            },
+        )
     }
 
     pub(crate) fn dismiss_overlays(&mut self) {
@@ -61,6 +70,10 @@ impl ChartState {
         self.axis_open.clear();
     }
 }
+
+#[cfg(test)]
+#[path = "results/chart_available_tests.rs"]
+mod chart_available_tests;
 
 #[derive(Default)]
 pub(crate) struct WorkflowStepChart {

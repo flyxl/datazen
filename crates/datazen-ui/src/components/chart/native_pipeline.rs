@@ -12,10 +12,6 @@ use crate::support::{chart_field_inference as inference, chart_recommend::recomm
 pub(crate) struct NativeChartPipeline(Vec<ChartField>);
 
 impl NativeChartPipeline {
-    pub(crate) fn is_chartable(result: &StatementResult) -> bool {
-        !result.rows.is_empty() && inference::has_numeric_field(&Self::new(result).0)
-    }
-
     pub(crate) fn new(result: &StatementResult) -> Self {
         Self(inference::infer_rows(
             &result.columns,
