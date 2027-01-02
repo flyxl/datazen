@@ -630,6 +630,31 @@ impl DatabaseDriver for ReuseDriver {
         self.inner.open_databases(handle).await
     }
 
+    fn supports_verified_table_reads(&self) -> bool {
+        false
+    }
+
+    fn exact_table_read_relation(
+        &self,
+        _table: &str,
+        _target: SqlTarget<'_>,
+    ) -> Result<String, DriverError> {
+        Err(DriverError::Unsupported(
+            "Exact verified table reads are not established for this reused driver.".into(),
+        ))
+    }
+
+    async fn stream_verified_table_read(
+        &self,
+        _handle: &ConnectionHandle,
+        _read: crate::verified_table_read::VerifiedTableRead<'_>,
+        _callback: QueryStreamCallback,
+    ) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported(
+            "Verified physical table streaming is not established for this reused driver.".into(),
+        ))
+    }
+
     fn qualified_sql(&self, sql: &str, target: SqlTarget<'_>) -> String {
         self.inner.qualified_sql(sql, target)
     }
