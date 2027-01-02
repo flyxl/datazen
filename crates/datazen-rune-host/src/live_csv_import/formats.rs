@@ -239,3 +239,6 @@ fn xlsx_number(number: f64) -> Value {
         Value::from(number)
     }
 }
+
+#[cfg(test)]
+mod tests;
