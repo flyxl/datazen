@@ -161,7 +161,7 @@ fn the_selected_syntax_preset_paints_a_replaced_read_only_document() {
     assert!(has(&rt, "sql-code-block-gutter-0"));
     assert!(immediate.commands.iter().any(|command| matches!(
         command,
-        rune::PaintCommand::Text(run) if run.display == "SELECT 2;"
+        rune::PaintCommand::Text(run) if run.display.as_ref() == "SELECT 2;"
     )));
     for key in retired_keys {
         assert!(!has(&rt, key), "{key} must not remain active after replacement");
