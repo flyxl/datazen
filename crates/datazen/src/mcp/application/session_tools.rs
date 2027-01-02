@@ -23,7 +23,9 @@ use crate::execution::application::use_cases::ConnectionUseCases;
 use crate::execution::application::RuntimeConnectionUseCases;
 use crate::execution::domain::permission::{self, McpPermissionMode};
 use crate::execution::target::{ExecutionTarget, NamespaceTarget, TargetNamespaceLayer};
-use crate::execution::{ExecutionState, ExecutionView, OpenSessionReceipt, ResourceRelease};
+use crate::execution::{
+    ExecutionState, ExecutionView, OpenSessionReceipt, ResourceRelease, ResultChunk,
+};
 use crate::mcp::application::session::{sanitize_ttl, McpSessionRegistry, SessionBinding};
 use crate::shared::context::{OwnerRef, RequestContext};
 use crate::shared::error::ApiError;
@@ -294,7 +296,7 @@ pub async fn use_session(
     if receipt.state == ExecutionState::Succeeded {
         let (columns, rows, truncated) = read_rows(&call, &receipt.artifact_ids).await?;
         report["columns"] = columns;
-        report["rows"] = serde_json::json!(rows);
+        report["rows"] = serde_json::Value::Array(rows);
         report["rowsTruncated"] = serde_json::json!(truncated);
     }
     Ok(report.to_string())
@@ -404,64 +406,76 @@ async fn read_rows(
             .read_artifact_chunk(&call.context, artifact.clone(), Counter::ZERO)
             .await
             .map_err(|error| internal(error.to_string()))?;
-        for index in 0..first.published_chunk_count.get() {
-            let chunk = if index == 0 {
-                first.clone()
+        let count = first.published_chunk_count.get();
+        let mut first = Some(first);
+        for index in 0..count {
+            let chunk = if let Some(first) = first.take() {
+                first
             } else {
                 call.runtime
                     .read_artifact_chunk(&call.context, artifact.clone(), Counter::new(index))
                     .await
                     .map_err(|error| internal(error.to_string()))?
             };
-            // 块载荷走 `output` JSON 词汇表（kind: rows / statementColumns）——
-            // 与 resource_execution 装配器同源；宿主发布器（desktop
-            // platform/adapter.rs 与 server publisher.rs 同构）把全部语句
-            // 载荷放进 output 通道，`chunk.rows`/`chunk.columns` 结构体字段
-            // 是 typed 发布通道（`publish_rows`），双通道都认。
-            let typed_rows = chunk.rows.clone();
-            let typed_columns = chunk.columns.clone();
-            let payload = chunk.output.unwrap_or_else(|| serde_json::json!({}));
-            match payload.get("kind").and_then(serde_json::Value::as_str) {
-                Some("rows") => {
-                    if columns.is_null() && payload["columns"].is_array() {
-                        columns = payload["columns"].clone();
-                    }
-                    if let Some(incoming) = payload["rows"].as_array() {
-                        for row in incoming {
-                            if rows.len() >= MCP_SESSION_ROW_LIMIT {
-                                truncated = true;
-                                return Ok((columns, rows, truncated));
-                            }
-                            rows.push(row.clone());
-                        }
-                    }
-                }
-                Some("statementColumns") | Some("statementMetadata") => {
-                    if columns.is_null() {
-                        columns = payload["columns"].clone();
-                    }
-                    if payload["truncated"].as_bool() == Some(true) {
-                        truncated = true;
-                    }
-                }
-                _ => {
-                    // 无 output 词汇的块：typed 通道回退（publish_rows 形状）。
-                    if columns.is_null() && typed_columns.is_array() {
-                        columns = typed_columns;
-                    }
-                    for row in typed_rows {
-                        if rows.len() >= MCP_SESSION_ROW_LIMIT {
-                            truncated = true;
-                            return Ok((columns, rows, truncated));
-                        }
-                        rows.push(row);
-                    }
-                }
+            if consume_result_chunk(chunk, &mut columns, &mut rows, &mut truncated) {
+                return Ok((columns, rows, true));
             }
         }
     }
     Ok((columns, rows, truncated))
 }
+
+fn consume_result_chunk(
+    chunk: ResultChunk,
+    columns: &mut serde_json::Value,
+    rows: &mut Vec<serde_json::Value>,
+    truncated: &mut bool,
+) -> bool {
+    use serde_json::Value;
+
+    let mut payload = chunk.output.unwrap_or(Value::Null);
+    match payload.get("kind").and_then(Value::as_str) {
+        Some("rows") => {
+            if columns.is_null() && payload["columns"].is_array() {
+                *columns = payload["columns"].take();
+            }
+            if let Some(incoming) = payload.get_mut("rows").and_then(Value::as_array_mut) {
+                return append_limited_rows(rows, std::mem::take(incoming));
+            }
+        }
+        Some("statementColumns" | "statementMetadata") => {
+            if columns.is_null() {
+                if let Some(incoming) = payload.get_mut("columns") {
+                    *columns = incoming.take();
+                }
+            }
+            if payload["truncated"].as_bool() == Some(true) {
+                *truncated = true;
+            }
+        }
+        _ => {
+            if columns.is_null() && chunk.columns.is_array() {
+                *columns = chunk.columns;
+            }
+            return append_limited_rows(rows, chunk.rows);
+        }
+    }
+    false
+}
+
+fn append_limited_rows(
+    rows: &mut Vec<serde_json::Value>,
+    incoming: Vec<serde_json::Value>,
+) -> bool {
+    let remaining = MCP_SESSION_ROW_LIMIT.saturating_sub(rows.len());
+    let overflow = incoming.len() > remaining;
+    rows.extend(incoming.into_iter().take(remaining));
+    overflow
+}
+
+#[cfg(test)]
+#[path = "session_result_tests.rs"]
+mod session_result_tests;
 
 /// `close_session`：释放一条本客户端持有的映射。
 ///
