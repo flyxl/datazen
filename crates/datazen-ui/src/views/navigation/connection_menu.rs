@@ -9,7 +9,7 @@ use datazen_ui_api::{
     ConnectionProfile,
 };
 use rune::{El, PointerPress, Tx};
-use std::rc::Rc;
+use std::{cell::OnceCell, rc::Rc};
 
 const KEY: &str = "navigator-connection-context";
 
@@ -28,7 +28,7 @@ pub(crate) struct Request {
     shown_prefix_items: (bool, bool, bool),
     lease: Rc<()>,
     origin_key: String,
-    pinned: Option<(NativeFolderView, bool)>,
+    pinned: Option<(Rc<NativeFolderView>, bool)>,
     submenu: Option<Submenu>,
     server_scope: Option<datazen_ui_api::native_navigator_objects::Attachment>,
     create_database_target: Option<datazen_ui_api::NativeQueryToolTarget>,
@@ -92,11 +92,22 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
     state.connection.navigator_value_search_session_generation
 }
 
+fn capture_pinned(
+    view: &NativeFolderView,
+    id: &str,
+    folder_snapshot: &OnceCell<Rc<NativeFolderView>>,
+) -> Option<(Rc<NativeFolderView>, bool)> {
+    let pinned = view.navigator.as_ref()?.iter().find(|entry| entry.id == id)?.pinned;
+    let snapshot = folder_snapshot.get_or_init(|| Rc::new(view.clone()));
+    Some((Rc::clone(snapshot), pinned))
+}
+
 pub(crate) fn bind(
     row: El,
     state: &AppState,
     rendered: &ConnectionProfile,
     origin_key: String,
+    folder_snapshot: &OnceCell<Rc<NativeFolderView>>,
 ) -> El {
     if mounted_name(state, &rendered.id) != Some(rendered.name.as_str()) {
         return row;
@@ -110,15 +121,8 @@ pub(crate) fn bind(
     let rendered_disconnect = disconnect_target(state, &id);
     let rendered_server_scope = native_monitor::scope(state, &id);
     let rendered_filter_target = super::saved_object_filter::scope(state, &id, &shown_name);
-    let pinned = state.connection.native_folders.view.as_ref().and_then(|view| {
-        let pinned = view
-            .navigator
-            .as_ref()?
-            .iter()
-            .find(|entry| entry.id == id)?
-            .pinned;
-        Some((view.clone(), pinned))
-    });
+    let pinned = state.connection.native_folders.view.as_ref()
+        .and_then(|view| capture_pinned(view, &id, folder_snapshot));
     let shown_inventory = state.connection.navigator_saved_delete.inventory_revision();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section
@@ -408,7 +412,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some((snapshot, pinned)) = &request.pinned {
         menu = menu
             .separator()
-            .item(manage_menu(request, snapshot, *pinned));
+            .item(manage_menu(request, snapshot.as_ref(), *pinned));
     }
     if request.shown_rename && state.can_start_connection_rename(&request.id) {
         let rename = request.action(t("navigator.connection.rename"), |state, request, _| {
@@ -536,7 +540,7 @@ fn apply_manage(state: &mut AppState, request: Request, action: &ManageAction) {
             ordered_ids: None,
         },
     };
-    crate::views::navigator::order_live::apply(state, &snapshot, &edit);
+    crate::views::navigator::order_live::apply(state, snapshot.as_ref(), &edit);
 }
 
 fn manage_menu(request: &Request, snapshot: &NativeFolderView, pinned: bool) -> Item<AppState> {
@@ -612,6 +616,49 @@ mod tests {
         assert_eq!(name_for_id(&changed, "target"), Some("新的名称"));
         let ambiguous = [profile("target", "one"), profile("target", "two")];
         assert_eq!(name_for_id(&ambiguous, "target"), None);
+    }
+
+    #[test]
+    fn pin_menu_snapshot_is_lazy_shared_per_render_and_retains_the_old_inventory() {
+        use datazen_ui_api::native_connection_folders::NativeNavigatorEntry;
+
+        let entry = |id: &str, pinned| NativeNavigatorEntry {
+            id: id.into(),
+            group: Some(" Team ".into()),
+            pinned,
+            last_connected_at: Some("2026-01-01T00:00:00Z".into()),
+        };
+        let mut view = NativeFolderView {
+            names: vec![" Team ".into(), "empty".into()],
+            deletable_names: vec!["empty".into()],
+            memberships: vec![("a".into(), " Team ".into()), ("a".into(), "other".into())],
+            navigator: None,
+        };
+        let snapshot = OnceCell::new();
+        assert!(capture_pinned(&view, "a", &snapshot).is_none());
+        assert!(snapshot.get().is_none());
+        view.navigator = Some(vec![entry("a", true), entry("a", false), entry("b", false)]);
+        assert!(capture_pinned(&view, "missing", &snapshot).is_none());
+        assert!(snapshot.get().is_none());
+
+        let (a, pinned) = capture_pinned(&view, "a", &snapshot).unwrap();
+        let (duplicate, duplicate_pinned) = capture_pinned(&view, "a", &snapshot).unwrap();
+        let (b, b_pinned) = capture_pinned(&view, "b", &snapshot).unwrap();
+        assert!(pinned && duplicate_pinned);
+        assert!(!b_pinned);
+        assert!(Rc::ptr_eq(&a, &duplicate));
+        assert!(Rc::ptr_eq(&a, &b));
+        assert_eq!(a.as_ref(), &view);
+
+        let old = view.clone();
+        view.names.push("changed".into());
+        view.navigator.as_mut().unwrap()[0].pinned = false;
+        let next_render = OnceCell::new();
+        let (new, now_pinned) = capture_pinned(&view, "a", &next_render).unwrap();
+        assert!(!now_pinned);
+        assert!(!Rc::ptr_eq(&a, &new));
+        assert_eq!(a.as_ref(), &old);
+        assert_eq!(new.as_ref(), &view);
     }
 
     #[test]

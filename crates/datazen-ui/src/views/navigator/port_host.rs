@@ -1,11 +1,13 @@
 
 use crate::ui::layout::Flexible;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::workspace_state::catalog_deferred::DeferredDatabase;
 use datazen_ui_api::{
-    native_connection_folders::NativeNavigatorEntry, ConnectionProfile, WorkspaceApi,
+    native_connection_folders::{NativeFolderView, NativeNavigatorEntry}, ConnectionProfile,
+    WorkspaceApi,
 };
 use rune::{col, El, ScrollSpec};
 
@@ -550,6 +552,7 @@ fn bind_context(
     state: &AppState,
     row: &NavigatorRow,
     profiles: &[ConnectionProfile],
+    folder_snapshot: &OnceCell<Rc<NativeFolderView>>,
 ) -> El {
     match row {
         NavigatorRow::Category { cat_id, .. } | NavigatorRow::Object { cat_id, .. }
@@ -569,7 +572,7 @@ fn bind_context(
         NavigatorRow::Connection { id, .. } => {
             if let Some(profile) = profiles.iter().find(|profile| &profile.id == id) {
                 let key = row_key(row).unwrap_or_else(|| format!("nav-conn-{id}"));
-                connection_menu::bind(el, state, profile, key)
+                connection_menu::bind(el, state, profile, key, folder_snapshot)
             } else {
                 el
             }
@@ -651,6 +654,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
     if let Some(targets) = &drag_targets {
         tree = tree.drawn_rect_into(&targets.viewport);
     }
+    let folder_snapshot = OnceCell::new();
     let mut emitted_keys = HashMap::new();
     let generation = state.connection.navigator_value_search_session_generation;
     let scope = Rc::new((
@@ -782,7 +786,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         if let Some(targets) = &drag_targets {
             el = targets.bind(el, index);
         }
-        tree = tree.child(bind_context(el, key.as_deref(), state, row, profiles));
+        tree = tree.child(bind_context(el, key.as_deref(), state, row, profiles, &folder_snapshot));
     }
     tree
 }

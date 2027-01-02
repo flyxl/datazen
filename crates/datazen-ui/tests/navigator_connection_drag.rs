@@ -449,13 +449,14 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
     use std::{cell::RefCell, rc::Rc};
 
     struct Host {
-        view: NativeFolderView,
+        view: Rc<RefCell<NativeFolderView>>,
         edits: Rc<RefCell<Vec<NativeNavigatorEdit>>>,
+        stale: Rc<RefCell<Vec<(NativeFolderView, NativeNavigatorEdit)>>>,
     }
 
     impl NativeConnectionFolders for Host {
         fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
-            Ok(self.view.clone())
+            Ok(self.view.borrow().clone())
         }
         fn begin(&self, _: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
             Err(NativeFolderError::Unavailable)
@@ -469,7 +470,10 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
             expected: &NativeFolderView,
             edit: &NativeNavigatorEdit,
         ) -> Result<NativeFolderOutcome, NativeFolderError> {
-            assert_eq!(&self.view, expected);
+            if &*self.view.borrow() != expected {
+                self.stale.borrow_mut().push((expected.clone(), edit.clone()));
+                return Ok(NativeFolderOutcome::Stale);
+            }
             self.edits.borrow_mut().push(edit.clone());
             Ok(NativeFolderOutcome::Unchanged)
         }
@@ -534,10 +538,13 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
                 .collect(),
         ),
     };
+    let external_view = Rc::new(RefCell::new(view_snapshot.clone()));
+    let stale = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
     state.desktop = Box::new(Host {
-        view: view_snapshot,
+        view: external_view.clone(),
         edits: edits.clone(),
+        stale: stale.clone(),
     });
     state.sync_desktop_connections();
     let mut rt = Runtime::new(
@@ -601,4 +608,30 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
             pinned: true
         })
     );
+    assert_eq!(edits.borrow().len(), 2);
+    assert!(stale.borrow().is_empty());
+
+    let (x, y) = rt.find("nav-conn-c2").expect("new menu opening");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt);
+    click(&mut rt, "navigator-manage-connection");
+    {
+        let mut view = external_view.borrow_mut();
+        view.names.push("external-change".into());
+        view.navigator.as_mut().unwrap()
+            .iter_mut().find(|entry| entry.id == "c2").unwrap().pinned = true;
+    }
+    let externally_changed = external_view.borrow().clone();
+    click(&mut rt, "navigator-pin-connection");
+    assert_eq!(edits.borrow().len(), 2, "stale menu does not apply another edit");
+    assert_eq!(
+        stale.borrow().as_slice(),
+        [(view_snapshot, NativeNavigatorEdit::Pin {
+            id: "c2".into(),
+            pinned: true,
+        })],
+        "the old menu carries the exact old inventory and displayed pin value"
+    );
+    assert_eq!(*external_view.borrow(), externally_changed);
 }
