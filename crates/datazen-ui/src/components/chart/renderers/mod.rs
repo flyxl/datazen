@@ -10,6 +10,8 @@ mod plot;
 pub mod scatter_chart_renderer;
 mod series;
 
+pub(crate) use series::text_to_number;
+
 use std::rc::Rc;
 
 use super::chart_canvas::{ChartRenderer, ChartType};

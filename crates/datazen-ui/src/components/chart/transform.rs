@@ -6,6 +6,7 @@ use crate::components::chart::chart_canvas::{
 };
 use crate::components::chart::chart_view::{StatementCell, StatementResult, TransformResult};
 use crate::components::chart::renderers::area_chart_renderer::{js_string, to_number};
+use crate::components::chart::renderers::text_to_number;
 
 const GROUP_KEY: &str = "__group__";
 const INDEX_KEY: &str = "__index";
@@ -61,7 +62,7 @@ fn cell_display(cell: Option<&StatementCell>) -> String {
 fn cell_to_number(cell: Option<&StatementCell>) -> Option<f64> {
     match cell {
         Some(StatementCell::Number(n)) => Some(*n),
-        Some(StatementCell::Text(s)) => to_number(&ChartValue::Text(s.clone())),
+        Some(StatementCell::Text(s)) => text_to_number(s),
         _ => None,
     }
 }
@@ -263,34 +264,31 @@ fn value_display(value: Option<&ChartValue>) -> String {
 }
 
 fn aggregate(values: &[Option<&StatementCell>], aggregation: AggregationType) -> Option<f64> {
-    let nums: Vec<f64> = values
-        .iter()
-        .filter_map(|value| cell_to_number(*value))
-        .collect();
     match aggregation {
-        AggregationType::Count => {
-            return Some(values.len() as f64);
-        }
+        AggregationType::Count => return Some(values.len() as f64),
         AggregationType::DistinctCount => {
-            let mut distinct: Vec<StatementCell> = Vec::new();
+            let mut distinct: Vec<&StatementCell> = Vec::new();
             for value in values.iter().flatten() {
-                if !distinct.iter().any(|seen| seen == *value) {
-                    distinct.push((*value).clone());
+                if !distinct.contains(value) {
+                    distinct.push(*value);
                 }
             }
             return Some(distinct.len() as f64);
         }
         _ => {}
     }
-    if nums.is_empty() {
-        return None;
-    }
-    let sum: f64 = nums.iter().sum();
+    let mut nums = values.iter().filter_map(|value| cell_to_number(*value));
+    let first = nums.next()?;
+    let nums = std::iter::once(first).chain(nums);
     match aggregation {
-        AggregationType::Sum => Some(sum),
-        AggregationType::Avg => Some(sum / nums.len() as f64),
-        AggregationType::Min => Some(nums.iter().copied().fold(f64::INFINITY, f64::min)),
-        AggregationType::Max => Some(nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
+        AggregationType::Sum => Some(nums.sum()),
+        AggregationType::Avg => {
+            let mut len = 0usize;
+            let sum: f64 = nums.inspect(|_| len += 1).sum();
+            Some(sum / len as f64)
+        }
+        AggregationType::Min => Some(nums.fold(f64::INFINITY, f64::min)),
+        AggregationType::Max => Some(nums.fold(f64::NEG_INFINITY, f64::max)),
         AggregationType::None | AggregationType::Count | AggregationType::DistinctCount => None,
     }
 }
@@ -621,3 +619,6 @@ mod transform_tests {
         assert_eq!(out.data[1].get("y"), Some(&ChartValue::Null));
     }
 }
+
+#[cfg(test)]
+mod aggregate_tests;

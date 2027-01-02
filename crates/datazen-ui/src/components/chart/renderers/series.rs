@@ -13,6 +13,11 @@ fn js_number(s: &str) -> f64 {
     }
 }
 
+pub(crate) fn text_to_number(s: &str) -> Option<f64> {
+    let n = js_number(s);
+    (!n.is_nan()).then_some(n)
+}
+
 pub fn js_string(n: f64) -> String {
     if n.is_nan() {
         "NaN".to_string()
@@ -48,10 +53,7 @@ pub(super) fn entry_line(name: &str, value: String) -> String {
 pub fn to_number(v: &ChartValue) -> Option<f64> {
     match v {
         ChartValue::Number(n) => Some(*n),
-        ChartValue::Text(s) => {
-            let n = js_number(s);
-            (!n.is_nan()).then_some(n)
-        }
+        ChartValue::Text(s) => text_to_number(s),
         ChartValue::Null => None,
     }
 }
