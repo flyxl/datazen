@@ -133,7 +133,7 @@ Host **不拼任何方言分页子句**：每次读取都向驱动要 `paginatio
 
 其余消费者按调用链逐步迁移；收窄函数形参（如 `fetch_target_table_schema`）留待其调用方迁完后统一做。
 
-版本：`datazen-driver-api` 0.0.13 → 0.0.21——0.0.14 `SqlDialect`、0.0.15 `CatalogReader`、0.0.16 `ReuseDriver` 显式转发补齐、0.0.17 `CommandCatalog`、0.0.18 `SchemaMigration`、0.0.19 `BackupDialect`、0.0.20 退役 `DatabaseDriver::split_restore_sql`（唯一一次 trait 表面删除，故单独记一版）、0.0.21 事件出口契约（`DriverEventOutlet` / `DriverEventSink`，见 §2.11；纯新增 trait，无既有 trait 表面变动）。新契约本身都是 additive（新 trait + 适配器），`PROTOCOL_VERSION` 保持 6（2026-10-21 起协议版本冻结于 6，兼容门禁族退役——治理决定见 §2.5）；crate 版本记录的是**本仓库**的 trait 表面变化，仓库内各驱动按最新 trait 实现即可。
+版本：`datazen-driver-api` 0.0.13 → 0.0.22——0.0.14 `SqlDialect`、0.0.15 `CatalogReader`、0.0.16 `ReuseDriver` 显式转发补齐、0.0.17 `CommandCatalog`、0.0.18 `SchemaMigration`、0.0.19 `BackupDialect`、0.0.20 退役 `DatabaseDriver::split_restore_sql`（唯一一次 trait 表面删除，故单独记一版）、0.0.21 事件出口契约（`DriverEventOutlet` / `DriverEventSink`，见 §2.11；纯新增 trait，无既有 trait 表面变动）、0.0.22 显式已提交持久快照导出能力（`CommittedSnapshotExportPort` 与 `ResourceProvider::committed_snapshot_export_port`；后者是无默认体的必需方法，属于 source-breaking）。`PROTOCOL_VERSION` 保持 6（2026-10-21 起协议版本冻结于 6，兼容门禁族退役——治理决定见 §2.5）；crate 版本记录的是**本仓库**的 trait 表面变化，仓库内各驱动按最新 trait 实现即可。
 
 ### 2.5 协议版本闸门
 
@@ -169,6 +169,8 @@ Host **不拼任何方言分页子句**：每次读取都向驱动要 `paginatio
 2. git 驱动接入时，其兼容性核对发生在**接入那一刻**（clone 后一次全树编译绿），而不是每次交付时。
 
 **`source-breaking` 的判据**：把改动判成 breaking 并升 `PROTOCOL_VERSION` 是谎报——协议号表达的是**线上兼容**，而 `#[non_exhaustive]`（FOREVER 冻结）这类改动线上一个字节都没变：已经编好的老驱动照常运行，只有**还没编译**的代码编不出来。正解是只动 crate 版本，并在说明里写清楚「以后不能再加字段」与迁移配方。判成 additive 同样是谎报：它对还没编译的代码承诺「你没事」，而那正是会炸的地方。
+
+**0.0.22 source-breaking 迁移**：每个 `ResourceProvider` 实现必须显式实现 `fn committed_snapshot_export_port(&self) -> Option<&dyn CommittedSnapshotExportPort>`。未实现独占、计入容量、物理来源可证的已提交持久快照导出时返回 `None`；支持者实现该可选能力的三个必需异步方法，返回自身或内部借用的能力对象，并继续使用同一个 provider 的已有关闭与容量核算。普通 `ExportJob` 语义不变，不允许将当前会话、Loaded/Selected 或 Filtered 请求静默替换为已提交快照。仓内 provider 与消费方须一起迁移；按需接入的 git 驱动在实际接入时编译核对。本次仅记录 Rust crate 源码兼容变化，`PROTOCOL_VERSION = 6`、`MIN_PROTOCOL_VERSION = 1` 不变。
 
 ### 2.6 备份能力的判定方式
 

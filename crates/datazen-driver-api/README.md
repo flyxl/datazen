@@ -51,6 +51,10 @@ The Cargo crate version and the Driver protocol version are separate concepts:
 
 A breaking public API change should be evaluated for both versions. Internal dependency changes that do not affect public API types do not require a protocol-version change.
 
+### Migrating to source version 0.0.22
+
+Every `ResourceProvider` implementation must explicitly implement `committed_snapshot_export_port() -> Option<&dyn CommittedSnapshotExportPort>`. Return `None` if the provider cannot prove an isolated, capacity-accounted committed persistent snapshot; the existing ordinary export path is unchanged. A supporting provider implements the three required asynchronous methods on `CommittedSnapshotExportPort` and uses the same provider's existing resource closure and capacity accounting. This is a Rust source-compatibility change, not a wire change: `PROTOCOL_VERSION` remains 6 and `MIN_PROTOCOL_VERSION` remains 1. The source version does not imply that this crate version has been published.
+
 ## Development in the DataZen workspace
 
 The crate is a workspace member, so DataZen itself uses it through a local path dependency. Changes to `crates/datazen-driver-api` are therefore immediately available to the DataZen application and local driver integration builds.
