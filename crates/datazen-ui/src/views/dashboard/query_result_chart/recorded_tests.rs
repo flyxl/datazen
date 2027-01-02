@@ -177,6 +177,7 @@ fn mounted_recorded_chart_uses_the_saved_binding_without_altering_the_capture() 
         widget_run_chart(run, config.as_ref(), false)
     }
     let run = report(&["label", "amount"], vec![vec![json!("a"), json!(7)]]);
+    let captured_rows = run.rows.as_ptr();
     let mut rt = Runtime::new(
         (run, Some(config())),
         render,
@@ -187,8 +188,16 @@ fn mounted_recorded_chart_uses_the_saved_binding_without_altering_the_capture() 
     rt.frame(0.0);
     assert!(rt.find("dashboard-recorded-chart").is_some());
     assert!(rt.find("chart-empty-state").is_none());
-    rt.state.1 = None;
+    // A host delivery changes state through Runtime::update, dirtying the view.
+    rt.update(|state, _| state.1 = None);
     rt.frame(0.0);
+    rt.settle_all();
     assert!(rt.find("chart-empty-state-text").is_some());
+    assert!(rt.elements().iter().any(|element| {
+        element.key.as_deref() == Some("chart-empty-state-text")
+            && element.text.as_deref()
+                == Some(crate::i18n::t(ChartEmptyReason::NoConfig.message_key()))
+    }));
+    assert_eq!(rt.state.0.rows.as_ptr(), captured_rows);
     assert_eq!(rt.state.0.rows, [vec![json!("a"), json!(7)]]);
 }
