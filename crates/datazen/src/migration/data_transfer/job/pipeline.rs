@@ -689,7 +689,13 @@ pub async fn execute_bounded_table(
                         break;
                     }
                 }
-                if let Err(error) = context.target_driver.commit(tx).await {
+                #[cfg(test)]
+                let commit_result = super::tests::commit_with_test_ack_loss(
+                    context.target_driver, tx, &context.table.target_table, batch_index,
+                ).await;
+                #[cfg(not(test))]
+                let commit_result = context.target_driver.commit(tx).await;
+                if let Err(error) = commit_result {
                     budget.release(converted_bytes + param_bytes);
                     return Ok(finish_unknown_target(
                         context,

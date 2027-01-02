@@ -7,11 +7,11 @@ use crate::migration::data_transfer::resume::resumable_primary_key;
 use datazen_driver_api::sql_identifiers::quote_ident_sql;
 use datazen_driver_api::{LegacySqlDialect, SqlDialect};
 
-fn required(name: &str) -> String {
+pub(super) fn required(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("live fixture field {name} is missing"))
 }
 
-fn config(prefix: &str, driver: &str, role: &str) -> ConnectionConfig {
+pub(super) fn config(prefix: &str, driver: &str, role: &str) -> ConnectionConfig {
     let host = required(&format!("{prefix}HOST"));
     assert_eq!(host, "127.0.0.1");
     let database = required(&format!("{prefix}DATABASE"));
@@ -276,3 +276,6 @@ async fn mysql_real_bound_keyset_and_filtered_offset_share_current_snapshot() {
     )
     .await;
 }
+
+pub(super) mod live_fixture;
+mod direct_checkpoint;

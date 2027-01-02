@@ -401,3 +401,5 @@ async fn later_invalidated_checkpoint_rejection_retains_actual_prior_ack_and_fen
     let source = actual.source.state.lock().unwrap();
     assert!(source.source_queries.iter().all(|(sql, _)| sql.contains("OFFSET ") && !sql.contains("z_later")));
 }
+
+mod live_ack_pair;

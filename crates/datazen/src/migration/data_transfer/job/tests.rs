@@ -57,6 +57,56 @@ fn emit_stream(
 
 type Rows = Vec<Vec<Option<Value>>>;
 
+// Unit-test-only, exact disposable target and second batch. The physical
+// disposition is kept outside the executor; both confirmed test dispositions
+// give it the identical unconfirmed commit response.
+struct BoundedTestAckLoss {
+    target: String,
+    applied: bool,
+    confirmed: Arc<AtomicBool>,
+}
+
+static BOUNDED_TEST_ACK_LOSS: Mutex<Option<BoundedTestAckLoss>> = Mutex::new(None);
+
+fn arm_bounded_test_ack_loss(target: &str, applied: bool) -> Arc<AtomicBool> {
+    assert!(target.starts_with("dz_transfer_ack_target_"));
+    let confirmed = Arc::new(AtomicBool::new(false));
+    let mut armed = BOUNDED_TEST_ACK_LOSS.lock().unwrap();
+    assert!(armed.is_none());
+    *armed = Some(BoundedTestAckLoss { target: target.into(), applied, confirmed: confirmed.clone() });
+    confirmed
+}
+
+fn clear_bounded_test_ack_loss() -> bool {
+    BOUNDED_TEST_ACK_LOSS.lock().unwrap().take().is_some()
+}
+
+pub(super) async fn commit_with_test_ack_loss(
+    driver: &dyn DatabaseDriver,
+    tx: TransactionHandle,
+    target: &str,
+    batch_index: u64,
+) -> Result<(), DriverError> {
+    let fault = {
+        let mut armed = BOUNDED_TEST_ACK_LOSS.lock().unwrap();
+        if batch_index == 1 && armed.as_ref().is_some_and(|entry| entry.target == target) {
+            armed.take()
+        } else {
+            None
+        }
+    };
+    if let Some(fault) = fault {
+        if fault.applied {
+            driver.commit(tx).await?;
+        } else {
+            driver.rollback(tx).await?;
+        }
+        fault.confirmed.store(true, Ordering::SeqCst);
+        return Err(DriverError::TransactionError("controlled lost commit acknowledgement".into()));
+    }
+    driver.commit(tx).await
+}
+
 // ------------------------------------------------------------------ fake DB
 
 #[derive(Default)]

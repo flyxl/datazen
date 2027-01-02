@@ -24,11 +24,30 @@ enum Mutation {
     FabricatedOffsetProgress,
 }
 
-struct ActualPrior {
+pub(super) struct ActualPrior {
     inner: InMemoryTransferCheckpoint,
     first_ack_cancel: Option<Arc<AtomicBool>>,
     mutation: Option<Mutation>,
     prior_from_checkpoint: Option<ResumeTableProgress>,
+}
+
+impl ActualPrior {
+    pub(super) fn cancel_after_ack(cancel: Arc<AtomicBool>) -> Self {
+        Self {
+            inner: InMemoryTransferCheckpoint::new(),
+            first_ack_cancel: Some(cancel),
+            mutation: None,
+            prior_from_checkpoint: None,
+        }
+    }
+
+    pub(super) fn corrupt_raw_cursor_type(&mut self) {
+        self.mutation = Some(Mutation::WrongRawType);
+    }
+
+    pub(super) fn corrupt_cursor_ordinal(&mut self) {
+        self.mutation = Some(Mutation::WrongOrdinal);
+    }
 }
 
 impl TransferResumeCheckpoint for ActualPrior {
