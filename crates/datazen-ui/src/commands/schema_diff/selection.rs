@@ -51,12 +51,6 @@ pub enum ObjectSide {
     Target,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct SchemaDiffObjectCatalog {
-    pub source_objects: Vec<SchemaDiffObjectIdentityVm>,
-    pub target_objects: Vec<SchemaDiffObjectIdentityVm>,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SchemaDiffObjectSelectionRestore {
     pub missing_source: usize,
@@ -130,23 +124,20 @@ impl ObjectSelectionState {
         request_id: u64,
         source: (Vec<SchemaDiffObjectIdentityVm>, ObjectLoadErrors),
         target: (Vec<SchemaDiffObjectIdentityVm>, ObjectLoadErrors),
-    ) -> Option<SchemaDiffObjectCatalog> {
+    ) -> Option<()> {
         if request_id != self.request_id {
             return None;
         }
         self.catalog_load_state = CatalogLoadState::Completed;
-        self.source_objects = source.0.clone();
-        self.target_objects = target.0.clone();
+        self.source_objects = source.0;
+        self.target_objects = target.0;
         self.selected_source_keys.clear();
         self.selected_target_keys.clear();
         self.errors = SchemaDiffObjectLoadErrors {
             source: source.1,
             target: target.1,
         };
-        Some(SchemaDiffObjectCatalog {
-            source_objects: source.0,
-            target_objects: target.0,
-        })
+        Some(())
     }
 
     pub fn clear(&mut self) {
@@ -164,7 +155,6 @@ impl ObjectSelectionState {
 
     pub fn restore_selection(
         &mut self,
-        catalog: &SchemaDiffObjectCatalog,
         desired_source: &[SchemaDiffObjectIdentityVm],
         desired_target: &[SchemaDiffObjectIdentityVm],
     ) -> SchemaDiffObjectSelectionRestore {
@@ -185,8 +175,8 @@ impl ObjectSelectionState {
             let missing = desired.len() - selected.len();
             (selected, missing)
         };
-        let (source_keys, missing_source) = restore_side(desired_source, &catalog.source_objects);
-        let (target_keys, missing_target) = restore_side(desired_target, &catalog.target_objects);
+        let (source_keys, missing_source) = restore_side(desired_source, &self.source_objects);
+        let (target_keys, missing_target) = restore_side(desired_target, &self.target_objects);
         self.selected_source_keys = source_keys;
         self.selected_target_keys = target_keys;
         SchemaDiffObjectSelectionRestore {

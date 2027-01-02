@@ -60,7 +60,7 @@ impl SchemaObjectsForm {
         (source_catalog, target_catalog): (ObjectCatalog, ObjectCatalog),
         restore: Option<ObjectSelection>,
     ) -> Option<String> {
-        let catalog = self.picker.on_load_answer(
+        self.picker.on_load_answer(
             epoch,
             dialog_catalog(source_catalog),
             dialog_catalog(target_catalog),
@@ -69,7 +69,7 @@ impl SchemaObjectsForm {
         let (source, target) = restore?;
         let source: Vec<_> = source.into_iter().filter_map(to_vm).collect();
         let target: Vec<_> = target.into_iter().filter_map(to_vm).collect();
-        let missing = self.picker.restore_selection(&catalog, &source, &target);
+        let missing = self.picker.restore_selection(&source, &target);
         (missing.missing_source + missing.missing_target != 0).then(|| {
             format!(
                 "Saved objects are missing from the selected scopes (source {}, target {}).",

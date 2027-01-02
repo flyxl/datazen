@@ -105,10 +105,9 @@ fn a_load_completes_the_lifecycle_and_resets_the_selection() {
         vec![identity(SchemaDiffObjectKindVm::Sequence, "s1", None)],
         Vec::new(),
     );
-    let catalog = hook
-        .on_load_answer(request, source, target)
-        .expect("publishes");
-    assert_eq!(catalog.source_objects.len(), 1);
+    assert_eq!(hook.on_load_answer(request, source, target), Some(()));
+    assert_eq!(hook.source_objects()[0].name, "v1");
+    assert_eq!(hook.target_objects()[0].name, "s1");
     assert_eq!(hook.catalog_load_state(), CatalogLoadState::Completed);
     assert_eq!(hook.source_objects().len(), 1);
     assert_eq!(hook.errors().source.len(), 1);
@@ -169,18 +168,20 @@ fn clear_invalidates_a_started_lifecycle_and_empties_everything() {
 #[test]
 fn restore_selection_intersects_dedupes_and_counts_the_missing() {
     let mut hook = ObjectSelectionState::default();
-    let catalog = SchemaDiffObjectCatalog {
-        source_objects: vec![
-            identity(SchemaDiffObjectKindVm::View, "v1", None),
-            identity(SchemaDiffObjectKindVm::View, "v2", None),
-        ],
-        target_objects: vec![identity(SchemaDiffObjectKindVm::Sequence, "s1", None)],
-    };
     let request = hook.begin_load();
     hook.on_load_answer(
         request,
-        (catalog.source_objects.clone(), Vec::new()),
-        (catalog.target_objects.clone(), Vec::new()),
+        (
+            vec![
+                identity(SchemaDiffObjectKindVm::View, "v1", None),
+                identity(SchemaDiffObjectKindVm::View, "v2", None),
+            ],
+            Vec::new(),
+        ),
+        (
+            vec![identity(SchemaDiffObjectKindVm::Sequence, "s1", None)],
+            Vec::new(),
+        ),
     )
     .expect("publishes");
     let desired_source = vec![
@@ -192,7 +193,7 @@ fn restore_selection_intersects_dedupes_and_counts_the_missing() {
         identity(SchemaDiffObjectKindVm::Sequence, "s1", None),
         identity(SchemaDiffObjectKindVm::Sequence, "missing", None),
     ];
-    let restore = hook.restore_selection(&catalog, &desired_source, &desired_target);
+    let restore = hook.restore_selection(&desired_source, &desired_target);
     assert_eq!(restore.missing_source, 2);
     assert_eq!(restore.missing_target, 1);
     assert_eq!(hook.selected_source_keys().len(), 1);
@@ -233,4 +234,50 @@ fn select_all_takes_the_whole_side_or_nothing() {
     hook.select_all(ObjectSide::Source, false);
     assert!(hook.selected_source_keys().is_empty());
     assert!(hook.selected_source_objects().is_empty());
+}
+
+
+#[test]
+fn accepted_catalog_moves_raw_identity_and_restores_only_against_current_owned_rows() {
+    let mut hook = ObjectSelectionState::default();
+    let first = hook.begin_load();
+    let current = hook.begin_load();
+    let raw = SchemaDiffObjectIdentityVm {
+        kind: SchemaDiffObjectKindVm::Trigger,
+        schema: Some("schema.dot".to_owned()),
+        name: "trigger.名".to_owned(),
+        signature: Some("quoted.'signature".to_owned()),
+        target_schema: Some("target.dot".to_owned()),
+        target_name: Some("literal.name".to_owned()),
+    };
+    let mut other = raw.clone();
+    other.target_name = Some("decoy".to_owned());
+    let source = vec![raw.clone()];
+    let target = vec![other.clone()];
+    let source_storage = source.as_ptr();
+    let target_storage = target.as_ptr();
+    let name_storage = source[0].name.as_ptr();
+
+    assert!(hook
+        .on_load_answer(first, (vec![other.clone()], Vec::new()), (Vec::new(), Vec::new()))
+        .is_none());
+    assert_eq!(hook.catalog_load_state(), CatalogLoadState::Loading);
+    assert_eq!(
+        hook.on_load_answer(current, (source, Vec::new()), (target, Vec::new())),
+        Some(())
+    );
+    assert_eq!(hook.source_objects().as_ptr(), source_storage);
+    assert_eq!(hook.target_objects().as_ptr(), target_storage);
+    assert_eq!(hook.source_objects()[0].name.as_ptr(), name_storage);
+    assert_eq!(hook.source_objects(), std::slice::from_ref(&raw));
+    assert_eq!(hook.target_objects(), std::slice::from_ref(&other));
+
+    let restore = hook.restore_selection(
+        &[other.clone(), raw.clone(), raw.clone()],
+        &[raw.clone(), other.clone()],
+    );
+    assert_eq!(restore.missing_source, 2);
+    assert_eq!(restore.missing_target, 1);
+    assert_eq!(hook.selected_source_objects(), vec![raw]);
+    assert_eq!(hook.selected_target_objects(), vec![other]);
 }
