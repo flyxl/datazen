@@ -2,7 +2,17 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第318轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+## 第319轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确当前255d2ea（318发布d99a161，四独立候选/14互斥后像、5个顺序合流提交逐一核对），共用连接导入basename/password policy−22、Server upload artifact metadata leaf−5是真实去重−27；实际IME commit buffer所有权+17、Navigator每次render不可变菜单快照+7为实测性能成本+24，**规范净减3**。UI214,846 / UIAPI25,431 / Host77,481＝317,758（+2），外围7,774（−5），**严格325,532（−3），距236,138仍需净减89,394**；历史472,278累计少146,746（31.07%）。代码收益、性能成本、测试和未验候选分列，生产TS无变。
+
+详见[交接台账](../rune-simplify-handoff.md)。当前官方58唯一actual PASS（UIAPI6、UI12、连接表单mounted2、Navigator drag24、Server storage7+transfer7；0失败/ignored）、Native/WASM/Pro兼容check均实际绿；默认真实Native5（wrapped UTF8 selective Run/跨tab Undo、IME preedit/commit/cancel、negative/positive synthetic连接导入、pin/unpin重启）全部通过。直接修改Server上传artifact owner因此按新节奏实际验 affected storage/transfer14（已计入58、真实隔离admin SQLite与临时文件服务测试），**无无关Query HTTP/CLI实际复跑**、无PG query/browser或新周期Tauri截图。所有本轮选定产品链接首次实绿；仅原始Pro scratch launcher locked种子解析初始化另有原101，public lock不改。完整最终聚合8549c8e29c4809ddb63a55742bc9237784636b5c4cfbff57d3e64594b39d569a。
+
+IME同一个官方UI ELF中的原/新callback局部共3×11实际paired承认分配收益（不是追加正式测试数）：1KB/128KiB/1MiB每对分配调用9→8，申请3,763→2,739/263,859→132,787/2,098,867→1,050,291B，精确状态/指针/Undo/history不变；128KiB p50/p95有+0.55%/+4.36%小回退，现存buffer容量较旧compact clone高，不能宣称峰值RSS/全编辑器提速。独立Navigator capture见证2/2，200/1000 profiles五对actual旧新结果/错误完全一致，1000规模6,126,541→6,249次、254,641,189→223,800B，callback字段clone5,029→0、209,053→0B；仅真实快照capture/request clone局部，不代表整个render/frame/SQL/HTTP。
+
+继续按318最新用户指示：无直接Server生产源码变更，不例行重复Server/HTTP实际；直接改Server只覆盖其受影响真实正式/必要实际路径，阶段末集中累计真实Server/HTTP。Tauri0.3.0阶段末集中累计受影响页面同场景实际基线/对照，旧每五轮截图已被覆盖，预算刷新独立保留。累计Grid/Find/Filter、SQL/Export、MCP、迁移Wizard、Settings、Navigator/Connection、Dashboard/Workflow、History、Onboarding S1+与本轮编辑器/导入视觉闸仍开放，原S0仅Welcome；stock树/数据精确不代替实际Tauri视觉。完整真实Web browser、EP React平价与现行≥90%覆盖、default detached/system chooser/Driver全平台正式包、低优先隔夜断连不宣称完成。未合入下一轮Dashboard/Workflow/迁移picker等候选，无新CI/Mac/WGSL/Driver-wide。
+
+## 第318轮指定功能实绩与未完成闸（历史验收）
 
 精确当前91d5628（317发布dd3ff28，四独立候选及22路径后像逐一精确），Workflow merge/transform所有权+7、owned结果单元格/Server原wire编码+30、Dashboard借用PlotCell+33、Navigator借用目录/分组+10，均为经独立实测的局部性能成本，**净增80，不是减量**。UI214,847 / UIAPI25,428 / Host77,481＝317,756（+49），外围7,779（+31），**严格325,535（+80），距236,138仍需净减89,397**；历史基线472,278累计少146,743（31.07%）。测试/纯搬移/未经实测候选不计，生产TS无变。
 
