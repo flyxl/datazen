@@ -363,8 +363,11 @@ impl PostgresDriver {
                     if !batcher.started() {
                         batcher.start(Self::columns_of_row(&row));
                     }
-                    let (_, mut decoded) =
-                        Self::decode_query_rows(std::slice::from_ref(&row), track_null);
+                    let (_, mut decoded) = Self::decode_rows_for_mode(
+                        std::slice::from_ref(&row),
+                        track_null,
+                        track_null,
+                    );
                     if !batcher.push(decoded.pop().unwrap_or_default()) {
                         break;
                     }

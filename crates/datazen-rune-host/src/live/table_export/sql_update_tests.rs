@@ -331,6 +331,8 @@ async fn postgres_generated_update_uses_exact_schema_not_same_header_decoy() {
         CREATE TABLE {decoy}.export_rows(payload TEXT, tenant TEXT, item INTEGER);
         INSERT INTO {decoy}.export_rows VALUES ('decoy-a','shared',7),('decoy-b','shared',7);
         CREATE TABLE {selected}.included_key(id INTEGER NOT NULL, payload TEXT, PRIMARY KEY(id) INCLUDE(payload));
+        CREATE TABLE {selected}.jsonb_keys(payload TEXT, k JSONB PRIMARY KEY);
+        INSERT INTO {selected}.jsonb_keys VALUES ('precise-a','{{\"n\":1.00000000000000000000000001}}'),('precise-b','{{\"n\":1.00000000000000000000000002}}'),('decoy','{{\"n\":1}}');
         CREATE TABLE {selected}.deferrable_key(id INTEGER PRIMARY KEY DEFERRABLE INITIALLY DEFERRED, payload TEXT);
         INSERT INTO {selected}.deferrable_key VALUES (7,'unchanged');
         CREATE TABLE {selected}.\"MixedCase\"(id INTEGER PRIMARY KEY,payload TEXT);
@@ -492,6 +494,47 @@ async fn postgres_generated_update_uses_exact_schema_not_same_header_decoy() {
     assert_eq!(
         sql(&format!("SELECT id,payload FROM {selected}.deferrable_key")),
         "7|unchanged"
+    );
+    let mut jsonb = item("jsonb_keys");
+    jsonb.columns = vec!["payload".into(), "k".into()];
+    let before_jsonb = sql(&format!(
+        "SELECT payload,k::text FROM {selected}.jsonb_keys ORDER BY payload;"
+    ));
+    let path = root.path().join("jsonb.sql");
+    let staged = source
+        .stage_table(
+            target.clone(),
+            jsonb,
+            DataFormat::SqlUpdate,
+            &path,
+            None,
+            false,
+        )
+        .await
+        .expect("exact raw JSONB key text");
+    let body = std::fs::read_to_string(staged.file.path()).unwrap();
+    assert_eq!(updates(&body).len(), 3);
+    assert_eq!(
+        updates(&body)
+            .iter()
+            .filter(|line| line.contains("1.00000000000000000000000001"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        updates(&body)
+            .iter()
+            .filter(|line| line.contains("1.00000000000000000000000002"))
+            .count(),
+        1
+    );
+    drop(staged);
+    assert!(!path.exists());
+    assert_eq!(
+        sql(&format!(
+            "SELECT payload,k::text FROM {selected}.jsonb_keys ORDER BY payload;"
+        )),
+        before_jsonb
     );
     let unstable = root.path().join("inherited-generated.sql");
     let error = source
