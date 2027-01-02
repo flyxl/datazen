@@ -169,3 +169,231 @@ impl LiveAdapter {
         )
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
+pub(super) fn run_worker_job(
+    runtime: &tokio::runtime::Runtime,
+    worker_session: &Arc<Mutex<LiveSession>>,
+    worker_data_dir: &Path,
+    worker_dashboard_store: &Arc<crate::dashboards::FileDashboardStore>,
+    worker_workflow_store: &Arc<crate::dashboards::FileWorkflowStore>,
+    worker_workflow_widget_physical: &Arc<
+        Mutex<
+            Option<(
+                workflow_widget_ui::Ticket,
+                Arc<datazen_driver_bundle::file::ProjectionMainProof>,
+            )>,
+        >,
+    >,
+    workflow_projection_proof: &mut Option<(
+        workflow_widget_ui::Ticket,
+        QueuedSqlOwner,
+        Arc<datazen_driver_bundle::file::ProjectionMainProof>,
+    )>,
+    intent: crate::dashboards::workflow_widget_history::RunIntent,
+    owner: QueuedSqlOwner,
+    main_id: String,
+    operation: NativeWorkflowWidgetJob,
+) {
+    let read_session = || {
+        let live = worker_session.lock().ok()?;
+        if QueuedSqlAdmission::snapshot(&live).as_ref() != Some(&owner)
+            || !live.read_only
+            || live.database.as_deref() != Some(local_db::CATALOG)
+            || live.opened_file_identity.as_ref() != Some(&main_id)
+        {
+            return None;
+        }
+        Some((live.driver.clone()?, live.handle.clone()?))
+    };
+    match operation {
+        NativeWorkflowWidgetJob::Interactive {
+            operation,
+            ticket,
+            reply,
+        } => {
+            use workflow_widget_ui::{Operation, Outcome};
+            let result = read_session()
+                .and_then(|(driver, handle)| {
+                    if intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id) != ticket {
+                        return None;
+                    }
+                    let current = || read_session().is_some();
+                    let definition_store = worker_workflow_store;
+                    let dashboard_store = worker_dashboard_store;
+                    let data = worker_data_dir;
+                    let connection = &owner.connection;
+                    match operation {
+                        Operation::Check => {
+                            *workflow_projection_proof = None;
+                            *worker_workflow_widget_physical.lock().ok()? = None;
+                            let physical = runtime.block_on(intent.preflight(
+                                data,
+                                dashboard_store,
+                                definition_store,
+                                connection,
+                                &driver,
+                                &handle,
+                                current,
+                            ))?;
+                            let scoped = worker_session
+                                .lock()
+                                .ok()
+                                .and_then(|live| QueuedSqlAdmission::snapshot(&live))?;
+                            if scoped != owner {
+                                return None;
+                            }
+                            let latest = if intent.pending_report {
+                                let current = || current() && physical.still_current();
+                                match intent
+                                    .list(
+                                        data,
+                                        dashboard_store,
+                                        definition_store,
+                                        connection,
+                                        current,
+                                    )?
+                                    .first()
+                                {
+                                    Some(row) => {
+                                        let exact = row.execution;
+                                        let table = intent.read(
+                                            data,
+                                            dashboard_store,
+                                            definition_store,
+                                            connection,
+                                            exact,
+                                            current,
+                                        )?;
+                                        Some((exact.to_string(), table))
+                                    }
+                                    None => None,
+                                }
+                            } else {
+                                None
+                            };
+                            let physical = Arc::new(physical);
+                            *worker_workflow_widget_physical.lock().ok()? =
+                                Some((ticket, physical.clone()));
+                            *workflow_projection_proof = Some((ticket, scoped, physical));
+                            if intent.pending_report {
+                                Some(Outcome::QualifiedPending { ticket, latest })
+                            } else {
+                                Some(Outcome::Qualified(ticket))
+                            }
+                        }
+                        Operation::Run(proof) if proof == ticket => {
+                            let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                            if qualified != &ticket || !physical.still_current() {
+                                return None;
+                            }
+                            let execution = runtime.block_on(intent.run(
+                                data,
+                                dashboard_store,
+                                definition_store,
+                                connection,
+                                &driver,
+                                &handle,
+                                physical,
+                                current,
+                            ))?;
+                            let table = intent.read(
+                                data,
+                                dashboard_store,
+                                definition_store,
+                                connection,
+                                execution,
+                                current,
+                            )?;
+                            physical.still_current().then_some(Outcome::Completed {
+                                execution: execution.to_string(),
+                                table,
+                            })
+                        }
+                        Operation::History(proof) if proof == ticket => {
+                            let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                            if qualified != &ticket || !physical.still_current() {
+                                return None;
+                            }
+                            let list = intent.list(
+                                data,
+                                dashboard_store,
+                                definition_store,
+                                connection,
+                                current,
+                            )?;
+                            physical.still_current().then_some(Outcome::History(
+                                list.into_iter()
+                                    .map(|r| workflow_widget_ui::RunSummary {
+                                        execution: r.execution.to_string(),
+                                        completed_at_ms: r.completed_at_ms,
+                                        row_count: r.row_count,
+                                    })
+                                    .collect(),
+                            ))
+                        }
+                        Operation::Detail(proof, id) if proof == ticket => {
+                            let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                            if qualified != &ticket || !physical.still_current() {
+                                return None;
+                            }
+                            let execution = uuid::Uuid::parse_str(&id).ok()?;
+                            if execution.to_string() != id {
+                                return None;
+                            }
+                            let table = intent.read(
+                                data,
+                                dashboard_store,
+                                definition_store,
+                                connection,
+                                execution,
+                                current,
+                            )?;
+                            physical.still_current().then_some(Outcome::Detail {
+                                execution: id,
+                                table,
+                            })
+                        }
+                        _ => None,
+                    }
+                })
+                .unwrap_or(Outcome::Unavailable);
+            let _ = reply.send(result);
+        }
+        NativeWorkflowWidgetJob::Check(reply) => {
+            let qualified = read_session()
+                .and_then(|(driver, handle)| {
+                    runtime.block_on(intent.preflight(
+                        worker_data_dir,
+                        worker_dashboard_store,
+                        worker_workflow_store,
+                        &owner.connection,
+                        &driver,
+                        &handle,
+                        || read_session().is_some(),
+                    ))
+                })
+                .is_some();
+            let _ = reply.send(qualified);
+        }
+        NativeWorkflowWidgetJob::Run(reply) => {
+            let result = read_session().and_then(|(driver, handle)| {
+                let (qualified, _, physical) = workflow_projection_proof.as_ref()?;
+                if &intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id) != qualified {
+                    return None;
+                }
+                runtime.block_on(intent.run(
+                    worker_data_dir,
+                    worker_dashboard_store,
+                    worker_workflow_store,
+                    &owner.connection,
+                    &driver,
+                    &handle,
+                    physical,
+                    || read_session().is_some(),
+                ))
+            });
+            let _ = reply.send(result);
+        }
+    }
+}
