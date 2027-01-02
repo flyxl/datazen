@@ -188,7 +188,7 @@ impl AppState {
                 running_panes: 1,
                 return_focus,
             };
-            self.ask_running_execution_close(request);
+            self.shell.ask_running_execution_close(request);
         }
         true
     }

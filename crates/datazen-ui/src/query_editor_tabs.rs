@@ -191,6 +191,33 @@ impl QueryEditorTabs {
 }
 
 impl QueryStore {
+    fn switch_editor_draft(
+        &mut self,
+        next: Option<u32>,
+        retain_previous: Option<u32>,
+        new_connection: Option<String>,
+    ) -> Vec<QueryResultTab> {
+        let old = std::mem::replace(
+            &mut self.active_editor,
+            QueryEditorDraft::empty_for_switch(next),
+        );
+        let released = if let Some(id) = retain_previous {
+            self.query_editor_tabs.parked.insert(id, old);
+            Vec::new()
+        } else {
+            old.results.tabs
+        };
+        self.query_editor_tabs.scroll_mount = None;
+        if let Some(draft) = next.and_then(|id| self.query_editor_tabs.parked.remove(&id)) {
+            self.query_editor_tabs.pending_scroll = Some(draft.scroll.get());
+            self.active_editor = draft;
+        } else if next.is_some() {
+            self.active_editor.connection = new_connection;
+        }
+        self.active_editor.results.focused = false;
+        released
+    }
+
     pub(crate) fn result_slot(
         &mut self,
         slot: ResultSlot,
@@ -359,28 +386,18 @@ impl AppState {
         for tab in &mut self.query.active_editor.results.tabs {
             tab.dismiss_overlays();
         }
-        let old = std::mem::replace(
-            &mut self.query.active_editor,
-            QueryEditorDraft::empty_for_switch(next),
-        );
-        if let Some(id) = previous.filter(|id| {
+        let retain_previous = previous.filter(|id| {
             self.tabs
                 .get(*id)
                 .is_some_and(|tab| tab.kind == TabKind::Query)
-        }) {
-            self.query.query_editor_tabs.parked.insert(id, old);
-        } else {
-            self.release_result_resources(old.results.tabs);
-        }
-        self.query.query_editor_tabs.scroll_mount = None;
-        if let Some(draft) = next.and_then(|id| self.query.query_editor_tabs.parked.remove(&id)) {
-            self.query.query_editor_tabs.pending_scroll = Some(draft.scroll.get());
-            self.query.active_editor = draft;
-        } else if next.is_some() {
-            self.query.active_editor.connection =
-                self.query_editor_current_connection().map(str::to_owned);
-        }
-        self.query.active_editor.results.focused = false;
+        });
+        let new_connection = next
+            .filter(|id| !self.query.query_editor_tabs.parked.contains_key(id))
+            .and_then(|_| self.query_editor_current_connection().map(str::to_owned));
+        let released = self
+            .query
+            .switch_editor_draft(next, retain_previous, new_connection);
+        self.release_result_resources(released);
     }
 
     pub(crate) fn discard_query_editor_tab(&mut self, tab: u32) {

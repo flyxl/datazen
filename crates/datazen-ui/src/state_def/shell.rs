@@ -59,3 +59,18 @@ impl Default for ShellStore {
         }
     }
 }
+
+impl ShellStore {
+    pub fn ask_running_execution_close(&mut self, request: RunningExecutionCloseRequest) {
+        self.running_close_request = Some(request);
+        self.running_close_epoch = self.running_close_epoch.wrapping_add(1);
+        self.running_close_outcome = None;
+        self.running_close_sql_copied_until = None;
+    }
+
+    pub(crate) fn take_running_execution_close(&mut self) -> Option<RunningExecutionCloseRequest> {
+        let request = self.running_close_request.take()?;
+        self.running_close_sql_copied_until = None;
+        Some(request)
+    }
+}

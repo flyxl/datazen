@@ -714,25 +714,14 @@ impl AppState {
         true
     }
 
-    pub fn ask_running_execution_close(
-        &mut self,
-        request: crate::views::RunningExecutionCloseRequest,
-    ) {
-        self.running_close_request = Some(request);
-        self.running_close_epoch = self.running_close_epoch.wrapping_add(1);
-        self.running_close_outcome = None;
-        self.running_close_sql_copied_until = None;
-    }
-
     pub fn answer_running_execution_close(&mut self, allowed: bool) {
-        if let Some(request) = self.running_close_request.take() {
-            self.running_close_sql_copied_until = None;
+        if let Some(request) = self.shell.take_running_execution_close() {
             if allowed {
                 self.stop_confirmed_tab(&request);
             } else {
                 self.discard_running_close_intent(&request);
             }
-            self.running_close_outcome = Some((request, allowed));
+            self.shell.running_close_outcome = Some((request, allowed));
         }
     }
 }

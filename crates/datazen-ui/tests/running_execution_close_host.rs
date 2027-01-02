@@ -56,7 +56,7 @@ fn escape(rt: &mut Runtime<AppState>) {
 }
 
 fn ask(rt: &mut Runtime<AppState>, request: RunningExecutionCloseRequest) {
-    rt.state.ask_running_execution_close(request);
+    rt.state.shell.ask_running_execution_close(request);
     rt.settle_all();
     rt.frame(0.0);
 }
@@ -137,7 +137,7 @@ fn an_ask_opens_the_prompt_naming_the_tab_and_its_sql() {
             let rt = main_runtime(
                 {
                     let mut state = AppState::default();
-                    state.ask_running_execution_close(request());
+                    state.shell.ask_running_execution_close(request());
                     state
                 },
                 (w, h),
