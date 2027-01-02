@@ -12,7 +12,7 @@ pub mod inputs;
 pub use super::types::{row_key, DepthPair, NavigatorRow};
 
 use crate::views::navigator::utils::{
-    flatten_namespace_tree, group_by_schema, should_use_multi_database_tree,
+    flatten_namespace_tree, should_use_multi_database_tree,
     CONNECTION_CHILD_DEPTH, DATABASE_CHILD_DEPTH,
 };
 use deps::groups::format_group_label;

@@ -215,3 +215,41 @@ fn actual_owned_delete_review_mounts_and_cancels_without_confirming() {
         .iter()
         .any(|name| name == "Reviewed folder"));
 }
+
+#[test]
+fn folder_partition_borrows_profiles_and_preserves_duplicates_and_unknown_memberships() {
+    let mut state = AppState::default();
+    let profiles: Vec<_> = ["a", "b", "a", "c", "d"].iter().enumerate().map(|(i, id)| {
+        ConnectionProfile {
+            id: (*id).into(),
+            name: format!("profile {i}"),
+            engine: "sqlite".into(),
+            host: Some(format!("private-fixture-{i}")),
+        }
+    }).collect();
+    let (groups, ungrouped) = group_rows(&state, &profiles);
+    assert!(groups.is_empty());
+    assert_eq!(ungrouped, profiles.iter().collect::<Vec<_>>());
+    assert!(std::ptr::eq(ungrouped[2], &profiles[2]));
+
+    state.connection.native_folders.view = Some(NativeFolderView {
+        names: vec!["second".into(), "first".into(), "second".into(), "".into(), "empty".into()],
+        deletable_names: vec![],
+        memberships: vec![
+            ("a".into(), "second".into()),
+            ("b".into(), "second".into()),
+            ("b".into(), "first".into()),
+            ("c".into(), "missing".into()),
+            ("d".into(), "".into()),
+        ],
+        navigator: None,
+    });
+    let (groups, ungrouped) = group_rows(&state, &profiles);
+    assert_eq!(groups.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+        ["second", "first", "empty"]);
+    assert_eq!(groups[0].1, vec![&profiles[0], &profiles[2]]);
+    assert!(std::ptr::eq(groups[0].1[1], &profiles[2]));
+    assert_eq!(groups[1].1, vec![&profiles[1]]);
+    assert!(groups[2].1.is_empty());
+    assert_eq!(ungrouped, vec![&profiles[3], &profiles[4]]);
+}

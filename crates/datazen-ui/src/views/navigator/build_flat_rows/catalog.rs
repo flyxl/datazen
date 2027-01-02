@@ -1,15 +1,17 @@
 use super::deps::categories::get_categories_for_driver;
 use super::deps::object_filter::{
-    filter_table_items, matches_table_name_filter, should_show_database, should_show_schema,
+    matches_table_name_filter, should_show_database, should_show_schema, table_item_matches,
     ObjectFilterPrefs,
 };
 use super::helpers::{collapse_single_database_schema, is_database_open};
 use super::inputs::{ConnectionSnapshot, TableType};
 use super::{
-    effective_expanded, group_by_schema, searched_row_levels, BuildFlatRowsParams,
+    effective_expanded, searched_row_levels, BuildFlatRowsParams,
     DepthPair, DriverMeta, NavigatorRow, SchemaStateSnapshot, TableInfo,
     CONNECTION_CHILD_DEPTH, DATABASE_CHILD_DEPTH,
 };
+
+use crate::views::navigator::utils::group_by_schema_refs;
 
 pub(super) struct Catalog<'a> {
     pub params: &'a BuildFlatRowsParams,
@@ -64,7 +66,9 @@ impl Catalog<'_> {
                             &names
                         }
                     };
-                    self.children(rows, name, tables, schemas, self.params.db_errors.get(&key));
+                    self.children(
+                        rows, name, tables.iter(), schemas, self.params.db_errors.get(&key),
+                    );
                 }
             }
         } else if let Some(name) = state
@@ -77,11 +81,10 @@ impl Catalog<'_> {
             let loading = self.params.loading_dbs.contains(&key)
                 || (state.loading && state.tables.is_empty());
             if self.database(rows, name, loading, false) {
-                let items: Vec<_> = state.tables.iter().chain(&state.views).cloned().collect();
                 self.children(
                     rows,
                     name,
-                    &items,
+                    state.tables.iter().chain(&state.views),
                     &state.schema_names,
                     self.params.db_errors.get(&key).or(state.error.as_ref()),
                 );
@@ -132,16 +135,16 @@ impl Catalog<'_> {
         expanded && !loading
     }
 
-    fn children(
+    fn children<'a>(
         &self,
         rows: &mut Vec<NavigatorRow>,
         db: &str,
-        items: &[TableInfo],
-        names: &[String],
+        items: impl Iterator<Item = &'a TableInfo> + Clone,
+        names: &'a [String],
         error: Option<&String>,
     ) {
         let id = &self.connection.id;
-        if let Some(message) = error.filter(|_| items.is_empty()) {
+        if let Some(message) = error.filter(|_| items.clone().next().is_none()) {
             rows.push(NavigatorRow::DbError {
                 depth_pair: self.levels(DATABASE_CHILD_DEPTH),
                 owner_key: format!("db:{id}::{db}"),
@@ -149,19 +152,20 @@ impl Catalog<'_> {
             });
             return;
         }
-        let Some(groups) = collapse_single_database_schema(group_by_schema(items, names), db)
+        let Some(groups) =
+            collapse_single_database_schema(group_by_schema_refs(items.clone(), names), db)
         else {
             return self.categories(rows, db, None, items);
         };
         let mut schemas: Vec<_> = groups.into_iter().collect();
         schemas.sort_by_cached_key(|(name, _)| {
             (
-                self.meta.default_schema.as_ref() != Some(name),
+                self.meta.default_schema.as_deref() != Some(*name),
                 name.to_lowercase(),
             )
         });
         for (schema, tables) in schemas {
-            if !should_show_schema(&schema, self.filter) {
+            if !should_show_schema(schema, self.filter) {
                 continue;
             }
             let expanded = effective_expanded(
@@ -174,26 +178,26 @@ impl Catalog<'_> {
                 depth_pair: self.levels(DATABASE_CHILD_DEPTH),
                 connection_id: id.clone(),
                 db_name: db.to_owned(),
-                schema_name: schema.clone(),
+                schema_name: schema.to_owned(),
                 expanded,
             });
             if expanded {
-                self.categories(rows, db, Some(&schema), &tables);
+                self.categories(rows, db, Some(schema), tables.into_iter());
             }
         }
     }
 
-    fn categories(
+    fn categories<'a>(
         &self,
         rows: &mut Vec<NavigatorRow>,
         db: &str,
         schema: Option<&str>,
-        items: &[TableInfo],
+        items: impl Iterator<Item = &'a TableInfo>,
     ) {
         let id = &self.connection.id;
         let depth = DATABASE_CHILD_DEPTH + usize::from(schema.is_some());
-        let (tables, views): (Vec<_>, Vec<_>) = filter_table_items(items, self.filter)
-            .into_iter()
+        let (tables, views): (Vec<_>, Vec<_>) = items
+            .filter(|t| table_item_matches(t, self.filter))
             .filter(|t| !t.name.is_empty() && self.matches(&t.name))
             .partition(|t| matches!(t.table_type, TableType::Table | TableType::SystemTable));
         for category in get_categories_for_driver(Some(self.meta)) {
@@ -253,7 +257,7 @@ impl Catalog<'_> {
             for item in entries {
                 rows.push(NavigatorRow::Table {
                     depth_pair,
-                    item: item.clone(),
+                    item: (**item).clone(),
                     cat_id,
                     is_selected: false,
                     connection_id: id.clone(),

@@ -22,17 +22,18 @@ pub fn filter_table_items<'a>(
     items: impl IntoIterator<Item = &'a TableInfo>,
     filter: &ObjectFilterPrefs,
 ) -> Vec<TableInfo> {
-    let hide = filter.hide_system_schemas == Some(true);
     items
         .into_iter()
-        .filter(|item| {
-            !(hide && item.table_type == TableType::SystemTable)
-                && item
-                    .schema
-                    .as_deref()
-                    .is_none_or(|name| should_show_schema(name, filter))
-                && matches_table_name_filter(&item.name, filter)
-        })
+        .filter(|item| table_item_matches(item, filter))
         .cloned()
         .collect()
+}
+
+pub(crate) fn table_item_matches(item: &TableInfo, filter: &ObjectFilterPrefs) -> bool {
+    !(filter.hide_system_schemas == Some(true) && item.table_type == TableType::SystemTable)
+        && item
+            .schema
+            .as_deref()
+            .is_none_or(|name| should_show_schema(name, filter))
+        && matches_table_name_filter(&item.name, filter)
 }

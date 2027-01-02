@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-pub(super) fn collapse_single_database_schema<T>(
-    groups: Option<BTreeMap<String, T>>,
+pub(super) fn collapse_single_database_schema<'a, T>(
+    groups: Option<BTreeMap<&'a str, T>>,
     database_name: &str,
-) -> Option<BTreeMap<String, T>> {
+) -> Option<BTreeMap<&'a str, T>> {
     let collapse = groups
         .as_ref()
         .is_some_and(|groups| groups.len() == 1 && groups.contains_key(database_name));
@@ -38,20 +38,20 @@ mod tests {
     #[test]
     fn collapses_only_the_single_schema_named_after_its_database() {
         assert!(collapse_single_database_schema(
-            Some(BTreeMap::from([("main".into(), 1)])),
+            Some(BTreeMap::from([("main", 1)])),
             "main"
         )
         .is_none());
         assert_eq!(
-            collapse_single_database_schema(Some(BTreeMap::from([("public".into(), 1)])), "main"),
-            Some(BTreeMap::from([("public".into(), 1)])),
+            collapse_single_database_schema(Some(BTreeMap::from([("public", 1)])), "main"),
+            Some(BTreeMap::from([("public", 1)])),
         );
         assert_eq!(
             collapse_single_database_schema(
-                Some(BTreeMap::from([("main".into(), 1), ("aux".into(), 2)])),
+                Some(BTreeMap::from([("main", 1), ("aux", 2)])),
                 "main",
             ),
-            Some(BTreeMap::from([("main".into(), 1), ("aux".into(), 2)])),
+            Some(BTreeMap::from([("main", 1), ("aux", 2)])),
         );
     }
 }

@@ -1766,3 +1766,64 @@ fn the_expand_key_is_scoped_per_section() {
 
 #[path = "navigator_build_flat_rows/locator_borrow_audit.rs"]
 mod locator_borrow_audit;
+
+#[test]
+fn single_database_legacy_rows_remain_distinct_from_duplicate_scoped_catalog_search() {
+    use datazen_ui::views::navigator::build_flat_rows::deps::locator::MatchReason;
+
+    let mut params = db_error_params();
+    params.grouped[0].connections[0].database = Some("orders".into());
+    let schema = params.schemas.get_mut("sess-1").unwrap();
+    schema.current_database = Some("orders".into());
+    schema.databases = vec!["orders".into(), "orders".into()];
+    schema.schema_names = vec!["orders".into()];
+    schema.tables = vec![
+        tbl_in("orders", "same", TableType::Table),
+        tbl_in("orders", "first-only", TableType::SystemTable),
+        tbl_in("orders", "same", TableType::Table),
+    ];
+    schema.views = vec![tbl_in("orders", "same", TableType::View)];
+    params.db_tables_map.insert("sess-1::orders".into(), vec![
+        tbl_in("orders", "second-only", TableType::Table),
+    ]);
+    params.db_schema_names.insert("sess-1::orders".into(), vec!["orders".into(), "orders".into()]);
+    params.expanded_cats = HashSet::from(["c1::orders::tables".into(), "c1::orders::views".into()]);
+
+    let leaves = |rows: &[NavigatorRow]| rows.iter().filter_map(|row| match row {
+        NavigatorRow::Table { item, cat_id, db_session_id, db_name, .. } => {
+            assert_eq!(db_session_id, "sess-1");
+            assert_eq!(db_name, "orders");
+            Some((item.clone(), *cat_id))
+        }
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(leaves(&rows_of(&params)), vec![
+        (tbl_in("orders", "same", TableType::Table), "tables"),
+        (tbl_in("orders", "first-only", TableType::SystemTable), "tables"),
+        (tbl_in("orders", "same", TableType::Table), "tables"),
+        (tbl_in("orders", "same", TableType::View), "views"),
+    ]);
+
+    params.query = "second-only".into();
+    let rows = rows_of(&params);
+    assert!(leaves(&rows).is_empty());
+    let NavigatorRow::Connection { match_payload: Some(payload), .. } = first_of(&rows, "connection") else { panic!() };
+    assert_eq!(payload.reason, MatchReason::Table);
+    assert_eq!(payload.context, "orders.second-only");
+    assert_eq!(payload.rank, 50);
+
+    params.query.clear();
+    params.grouped[0].connections[0].database = None;
+    let rows = rows_of(&params);
+    assert_eq!(rows.iter().filter(|row| row.kind() == "db").count(), 2);
+    assert_eq!(leaves(&rows), vec![
+        (tbl_in("orders", "second-only", TableType::Table), "tables"),
+        (tbl_in("orders", "second-only", TableType::Table), "tables"),
+    ]);
+    params.query = "first-only".into();
+    let rows = rows_of(&params);
+    assert!(leaves(&rows).is_empty());
+    let NavigatorRow::Connection { match_payload: Some(payload), .. } = first_of(&rows, "connection") else { panic!() };
+    assert_eq!(payload.reason, MatchReason::Table);
+    assert_eq!(payload.context, "orders.first-only");
+}

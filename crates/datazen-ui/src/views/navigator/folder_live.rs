@@ -132,16 +132,15 @@ pub(crate) fn row_key(name: &str) -> String {
     key
 }
 
-pub(crate) fn group_rows(
+pub(crate) fn group_rows<'a>(
     state: &AppState,
-    rows: Vec<ConnectionProfile>,
-    filter: &str,
+    rows: &'a [ConnectionProfile],
 ) -> (
-    Vec<(String, Vec<ConnectionProfile>)>,
-    Vec<ConnectionProfile>,
+    Vec<(String, Vec<&'a ConnectionProfile>)>,
+    Vec<&'a ConnectionProfile>,
 ) {
     let Some(view) = &state.connection.native_folders.view else {
-        return (Vec::new(), rows);
+        return (Vec::new(), rows.iter().collect());
     };
     use std::collections::HashMap;
     let members: HashMap<_, _> = view
@@ -149,7 +148,7 @@ pub(crate) fn group_rows(
         .iter()
         .map(|(id, g)| (id.as_str(), g.as_str()))
         .collect();
-    let mut groups = Vec::<(String, Vec<ConnectionProfile>)>::new();
+    let mut groups = Vec::<(String, Vec<&ConnectionProfile>)>::new();
     let mut indices = HashMap::new();
     for name in &view.names {
         if !name.is_empty() && !indices.contains_key(name.as_str()) {
@@ -165,9 +164,6 @@ pub(crate) fn group_rows(
             ungrouped.push(row);
         }
     }
-    groups.retain(|(name, rows)| {
-        filter.is_empty() || !rows.is_empty() || name.to_lowercase().contains(filter)
-    });
     (groups, ungrouped)
 }
 
@@ -403,8 +399,8 @@ fn delete_focus_key(state: &AppState, group: &str, confirmed: bool) -> String {
             if !confirmed && view.names.iter().any(|name| name == group) {
                 return row_key(group);
             }
-            let profiles = state.connection.desktop_connections.clone().unwrap_or_default();
-            let (groups, ungrouped) = group_rows(state, profiles, "");
+            let profiles = state.connection.desktop_connections.as_deref().unwrap_or(&[]);
+            let (groups, ungrouped) = group_rows(state, profiles);
             if !ungrouped.is_empty() {
                 return UNGROUPED_ROW.to_owned();
             }

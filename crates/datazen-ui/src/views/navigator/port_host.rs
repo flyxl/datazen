@@ -58,7 +58,7 @@ fn profile_snapshot(
 }
 
 fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSection> {
-    let (folders, ungrouped) = folder_live::group_rows(state, visible.to_vec(), "");
+    let (folders, ungrouped) = folder_live::group_rows(state, visible);
     let by_id: HashMap<_, _> = visible.iter().map(|p| (p.id.as_str(), p)).collect();
     let inventory = super::order_live::entries(state);
     let entries: HashMap<_, _> = inventory

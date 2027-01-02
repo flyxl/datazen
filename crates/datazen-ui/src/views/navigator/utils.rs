@@ -36,22 +36,34 @@ pub fn group_by_schema(
     items: &[TableInfo],
     extra_schema_names: &[String],
 ) -> Option<BTreeMap<String, Vec<TableInfo>>> {
+    group_by_schema_refs(items.iter(), extra_schema_names).map(|groups| {
+        groups
+            .into_iter()
+            .map(|(name, items)| (name.to_owned(), items.into_iter().cloned().collect()))
+            .collect()
+    })
+}
+
+pub(crate) fn group_by_schema_refs<'a>(
+    items: impl Iterator<Item = &'a TableInfo> + Clone,
+    extra_schema_names: &'a [String],
+) -> Option<BTreeMap<&'a str, Vec<&'a TableInfo>>> {
     let has_any_schema = items
-        .iter()
+        .clone()
         .any(|item| item.schema.as_deref().is_some_and(|s| !s.is_empty()));
     if !has_any_schema && extra_schema_names.is_empty() {
         return None;
     }
-    let mut map: BTreeMap<String, Vec<TableInfo>> = BTreeMap::new();
+    let mut map = BTreeMap::<&str, Vec<&TableInfo>>::new();
     for schema in extra_schema_names {
-        map.entry(schema.clone()).or_default();
+        map.entry(schema.as_str()).or_default();
     }
     for item in items {
         if item.name.is_empty() {
             continue;
         }
-        let key = item.schema.clone().unwrap_or_default();
-        map.entry(key).or_default().push(item.clone());
+        let key = item.schema.as_deref().unwrap_or_default();
+        map.entry(key).or_default().push(item);
     }
     Some(map)
 }
