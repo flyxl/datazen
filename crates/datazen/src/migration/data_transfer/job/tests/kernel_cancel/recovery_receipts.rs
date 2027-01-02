@@ -1,6 +1,6 @@
 use super::*;
-use crate::jobs::job::{JobDetails, JobResult};
-use crate::jobs::{JobRuntimeRepository, RecoveryVerdict};
+use crate::jobs::job::JobDetails;
+use crate::jobs::{JobResult, JobRuntimeRepository, RecoveryVerdict};
 use crate::migration::data_transfer::job::derive_evidence;
 
 #[derive(Clone, Copy)]
