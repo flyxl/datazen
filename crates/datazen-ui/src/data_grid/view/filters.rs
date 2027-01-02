@@ -387,6 +387,7 @@ pub(super) fn filter_bar(
             .map(|f| f.iter().map(condition_chip).collect::<Vec<_>>())
             .unwrap_or_default();
         let any_scope = filter_sql::any_column_expansion(state, "");
+        let mode = filter_sql::effective_mode(state);
         let editor = FilterEditor::<crate::AppState>::new(
             &columns,
             &applied,
@@ -396,7 +397,7 @@ pub(super) fn filter_bar(
             open,
         )
         .loading(vm.loading)
-        .mode(state.grid.filter_mode)
+        .mode(mode)
         .any_column(
             any_scope.searchable_columns.len(),
             any_scope.skipped_columns.len(),
@@ -404,7 +405,7 @@ pub(super) fn filter_bar(
         .host_state(&state.grid.filter_editor_host)
         .host_mut(|s| &mut s.grid.filter_editor_host)
         .raw_preview_only()
-        .raw_where_supported(!state.selected_bound_view())
+        .raw_where_supported(filter_sql::raw_mode_supported(state))
         .on_apply_raw_where(move |s, value| {
             filter_sql::preview_raw(s, owner, value, filter_sql::PreviewOpener::RawButton)
         })
@@ -428,7 +429,7 @@ pub(super) fn filter_bar(
             }
         });
 
-        let body = if open && state.grid.filter_mode == FilterPanelMode::Structured {
+        let body = if open && mode == FilterPanelMode::Structured {
             let rows = Conditions { state, owner, dark };
             let hide = button::small(t("filter.collapse"), ButtonVariant::Ghost)
                 .on_press(move |s: &mut crate::AppState| filter_sql::set_panel(s, owner, false))

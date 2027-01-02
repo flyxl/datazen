@@ -481,12 +481,25 @@ pub(super) fn any_column_expansion(s: &AppState, text: &str) -> datazen_ui_api::
     )
 }
 
+pub(super) fn raw_mode_supported(s: &AppState) -> bool {
+    s.selected_bound_table().is_none()
+}
+
+pub(super) fn effective_mode(s: &AppState) -> crate::components::filter_editor::FilterPanelMode {
+    use crate::components::filter_editor::FilterPanelMode;
+    match s.grid.filter_mode {
+        FilterPanelMode::RawSql if !raw_mode_supported(s) => FilterPanelMode::Structured,
+        mode => mode,
+    }
+}
+
 pub(super) fn set_mode(
     s: &mut AppState,
     owner: (u32, u32),
     mode: crate::components::filter_editor::FilterPanelMode,
 ) {
-    if !editable(s, owner) {
+    use crate::components::filter_editor::FilterPanelMode;
+    if !editable(s, owner) || (mode == FilterPanelMode::RawSql && !raw_mode_supported(s)) {
         return;
     }
     s.grid.filter_picker = None;
@@ -593,6 +606,11 @@ pub(crate) fn blocks_grid_keys(state: &AppState) -> bool {
 }
 
 pub(crate) fn retire_stale(state: &mut AppState, now: f64) -> bool {
+    let mode = effective_mode(state);
+    let retired_mode = mode != state.grid.filter_mode;
+    if retired_mode {
+        state.grid.filter_mode = mode;
+    }
     if state.grid.filter_sql_menu.is_some() && !blocks_grid_keys(state) {
         state.grid.filter_sql_menu = None;
         return true;
@@ -605,7 +623,7 @@ pub(crate) fn retire_stale(state: &mut AppState, now: f64) -> bool {
         state.grid.filter_sql_copied_until = None;
         return true;
     }
-    false
+    retired_mode
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
@@ -647,7 +665,10 @@ pub(super) fn preview_raw(
     opener: PreviewOpener,
 ) {
     use crate::components::filter_editor::FilterPanelMode;
-    if panel_owner(s) != Some(owner) || s.grid.filter_mode != FilterPanelMode::RawSql {
+    if panel_owner(s) != Some(owner)
+        || s.grid.filter_mode != FilterPanelMode::RawSql
+        || !raw_mode_supported(s)
+    {
         return;
     }
     let Some((lease, _)) = owned(s) else {
