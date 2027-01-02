@@ -288,10 +288,12 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
         // keeps the row to itself.
         header = header.child(col().grow(1.0));
     }
-    let copy_sql = sql.to_owned();
     let copy = move |state: &mut AppState, tx: &mut Tx| {
-        if state.running_close_epoch == epoch && state.running_close_request.is_some() {
-            tx.copy(copy_sql.clone());
+        if state.running_close_epoch != epoch {
+            return;
+        }
+        if let Some(request) = &state.running_close_request {
+            tx.copy(request.sql.clone());
             state.running_close_sql_copied_until = Some(tx.clock() + COPY_FEEDBACK.as_secs_f64());
             tx.wake_after(COPY_FEEDBACK);
         }

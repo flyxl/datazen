@@ -220,35 +220,32 @@ impl AppState {
         let sql = prepared.sql;
         let history_sql = prepared.history_sql;
         let history_values = prepared.history_values;
-        let display_sql = history_sql.clone().unwrap_or_else(|| sql.clone());
+        let display_sql = history_sql.as_deref().unwrap_or(&sql).to_owned();
         let generation = self.next_query_generation();
         self.query_database_picker_tab = None;
         let started = if let Some(owner) = ask_owner {
             self.desktop.begin_owned_native_query_with_history(
                 tab_id,
                 generation,
-                sql.clone(),
+                sql,
                 owner.target,
                 Some(owner.attachment),
                 true,
-                history_sql.clone(),
+                history_sql,
             )
         } else if let Some(target) = self.query_database_target() {
             self.desktop.begin_owned_native_query_with_history(
                 tab_id,
                 generation,
-                sql.clone(),
+                sql,
                 target,
                 None,
                 true,
-                history_sql.clone(),
+                history_sql,
             )
         } else {
-            self.desktop.begin_native_query_script_with_history(
-                generation,
-                sql.clone(),
-                history_sql.clone(),
-            )
+            self.desktop
+                .begin_native_query_script_with_history(generation, sql, history_sql)
         };
         if started {
             crate::sql_editor::bind_params::record_history(self, &history_values);
@@ -256,10 +253,11 @@ impl AppState {
             self.results.notice = None;
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
-            self.native_query = Some(
-                crate::native_query_close::NativeQuery::new(generation, tab_id, sql)
-                    .with_display_sql(display_sql),
-            );
+            self.native_query = Some(crate::native_query_close::NativeQuery::new(
+                generation,
+                tab_id,
+                display_sql,
+            ));
         } else {
             self.query_action_notice("The SELECT script could not start.");
         }
@@ -461,7 +459,7 @@ impl AppState {
         let sql = prepared.sql;
         let history_sql = prepared.history_sql;
         let history_values = prepared.history_values;
-        let display_sql = history_sql.clone().unwrap_or_else(|| sql.clone());
+        let display_sql = history_sql.as_deref().unwrap_or(&sql).to_owned();
         if self.reject_quoted_literal(&sql) {
             return;
         }
@@ -489,31 +487,33 @@ impl AppState {
         // delivery lands (dropped when its generation went stale, as in Q5).
         self.query_database_picker_tab = None;
         let notice_owner = ask_owner.clone();
+        let demo = !canonical_only && target.is_none() && !native && self.demo_fallback_allowed();
+        // Only an explicitly local demo may retry after an adapter declines.
+        // Production execution SQL is otherwise moved into the real worker.
+        let demo_sql = demo.then(|| sql.clone());
         let started = if let Some(owner) = ask_owner {
             self.desktop.begin_owned_native_query_with_history(
                 editor_tab,
                 generation,
-                sql.clone(),
+                sql,
                 owner.target,
                 Some(owner.attachment),
                 false,
-                history_sql.clone(),
+                history_sql,
             )
         } else if let Some(target) = owner_target.as_ref() {
             self.desktop.begin_owned_native_query_with_history(
                 editor_tab,
                 generation,
-                sql.clone(),
+                sql,
                 target.clone(),
                 None,
                 false,
-                history_sql.clone(),
+                history_sql,
             )
         } else {
-            self.desktop.begin_job(AdapterJob::RunQuery {
-                generation,
-                sql: sql.clone(),
-            })
+            self.desktop
+                .begin_job(AdapterJob::RunQuery { generation, sql })
         };
         if started {
             crate::sql_editor::bind_params::record_history(self, &history_values);
@@ -525,16 +525,16 @@ impl AppState {
                     self.arm_query_read_only_flight(editor_tab, generation, owner, scope);
                 }
                 if let Some(tab) = self.tabs.selected() {
-                    self.native_query = Some(
-                        crate::native_query_close::NativeQuery::new(generation, tab.id, sql)
-                            .with_display_sql(display_sql),
-                    );
+                    self.native_query = Some(crate::native_query_close::NativeQuery::new(
+                        generation,
+                        tab.id,
+                        display_sql,
+                    ));
                 }
             }
             return;
         }
-        let demo = !canonical_only && target.is_none() && !native && self.demo_fallback_allowed();
-        if demo {
+        if let Some(sql) = demo_sql {
             if let Ok(page) = self.workspace.execute(&sql) {
                 self.deliver_query_result(generation, page);
                 return;

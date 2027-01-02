@@ -31,7 +31,7 @@ impl CloseIntent {
 pub(crate) struct NativeQuery {
     pub generation: u32,
     tab: u32,
-    sql: String,
+    // Keep only the editor-side statement; expanded bind values belong to the worker.
     display_sql: String,
     stop_requested: bool,
     close_after_stop: bool,
@@ -43,21 +43,15 @@ impl NativeQuery {
         &self.display_sql
     }
 
-    pub(crate) fn with_display_sql(mut self, display_sql: String) -> Self {
-        self.display_sql = display_sql;
-        self
-    }
-
     pub(crate) fn editor_tab(&self) -> u32 {
         self.tab
     }
 
-    pub fn new(generation: u32, tab: u32, sql: String) -> Self {
+    pub fn new(generation: u32, tab: u32, display_sql: String) -> Self {
         Self {
             generation,
             tab,
-            display_sql: sql.clone(),
-            sql,
+            display_sql,
             stop_requested: false,
             close_after_stop: false,
             close_intent: None,
@@ -196,7 +190,7 @@ impl AppState {
                 panel_id: query.tab.to_string(),
                 title,
                 pane_id: query.generation.to_string(),
-                sql: query.sql.clone(),
+                sql: query.display_sql.clone(),
                 running_panes: 1,
                 return_focus,
             };

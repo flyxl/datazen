@@ -731,6 +731,96 @@ class TcpSqlJourneys:
         self.assertEqual(markers(restored), (True, True))
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), persisted)
 
+    def run_parameterized_running_close_preview_and_clipboard(self, config, *, script=False):
+        """The actual running-close preview/copy preserves the unexpanded bind source."""
+        database = DisposableSql("postgresql", config)
+        database.write_profile(self)
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": "light"},
+        }), encoding="utf-8")
+        tag = "rune_close_param_" + uuid.uuid4().hex
+        dummy = "synthetic-bind-" + uuid.uuid4().hex
+        source = f"SELECT :password AS bound_value, pg_sleep(60) /* {tag} */"
+        if script:
+            source += ";\nSELECT 42 AS script_control;"
+        predicate = (
+            "pid <> pg_backend_pid() AND datname = current_database() "
+            f"AND query LIKE '%/* {tag} */%' AND state = 'active'"
+        )
+        self.addCleanup(database.query, f"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE {predicate};")
+        control_before = database.query("SELECT marker FROM rune_e2e_fixture;")
+        profile_before = self.store.read_bytes()
+        active = []
+        def observe_bound():
+            actual = database.query(f"SELECT query FROM pg_stat_activity WHERE {predicate};")
+            self.assertTrue(actual, "the independent server must see this own running query")
+            self.assertIn(dummy, actual, "the DB must have received the actual synthetic bind value")
+            self.assertNotIn(":password", actual)
+            active.append(True)
+
+        def observe_stopped():
+            self.assertEqual(
+                database.query(f"SELECT count(*) FROM pg_stat_activity WHERE {predicate};"), "0",
+                "explicit SQL Stop should cancel the exact running server query",
+            )
+
+        tree = self.replay([
+            tap(.5, "conn-open-e2e-tcp-sql"),
+            tap(3.8, "home-quick-new-query"),
+            tap(5.0, "sql-editor-scroll"),
+            {"t": 5.4, "type": "paste", "text": source},
+            tap(6.3, "sql-bind-param-named:password"),
+            {"t": 6.7, "type": "paste", "text": dummy},
+            tap(7.5, "sql-run-script" if script else "sql-run"),
+            {"t": 10.2, "type": "mark", "name": "active"},
+            tap(10.7, "tab-close-1"),
+            tap(12.4, "confirm-dialog-copy-sql"),
+            {"t": 13.1, "type": "mark", "name": "copied"},
+            key(13.8, "Escape"),
+            {"t": 14.8, "type": "mark", "name": "declined"},
+            tap(15.3, "sql-cancel"),
+            {"t": 18.7, "type": "mark", "name": "stopped"},
+            tap(19.2, "sql-editor-scroll"),
+            key(19.6, "a", cmd=True),
+            key(19.9, "Backspace"),
+            key(20.4, "v", cmd=True),
+        ], until=21.5, size="1440x900", theme="light", timeout=150,
+           checkpoints=(12.0, 13.0, 14.5, 18.4),
+           marker_callbacks={
+               "active": observe_bound, "copied": observe_bound,
+               "declined": observe_bound, "stopped": observe_stopped,
+           })
+        preview, copied, declined, stopped = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(4)]
+        self.assertEqual(len(active), 3)
+        self.expect_rendered(preview, key="running-close-dialog")
+        self.expect_rendered(preview, key="query-loading")
+        self.expect_rendered(copied, key="confirm-dialog-copy-sql")
+        self.expect_rendered(copied, text="✓", within="confirm-dialog-copy-sql")
+        self.assertFalse(visible(declined, key="running-close-dialog"))
+        self.expect_rendered(declined, key="query-loading")
+        self.expect_rendered(declined, key="tab-1")
+        self.assertFalse(visible(stopped, key="query-loading"))
+        preview_text = next(n["text"] for n in preview["elements"]
+                            if n.get("key") == "running-close-dialog-code-text" and not n.get("exiting"))
+        editor_path = next(n["path"] for n in tree["elements"]
+                           if n.get("key") == "sql-editor-scroll" and not n.get("exiting"))
+        editor_texts = [
+            n.get("text", "") for n in tree["elements"]
+            if n.get("key") == "input" and n.get("role") == "textbox"
+            and n["path"].startswith(editor_path + "/") and not n.get("exiting")
+        ]
+        self.assertEqual(len(editor_texts), 1, "editor's actual clipboard paste textbox")
+        clipboard_text = editor_texts[0]
+        self.assertEqual(clipboard_text, preview_text)
+        self.assertEqual(database.query("SELECT marker FROM rune_e2e_fixture;"), control_before)
+        self.assertEqual(self.store.read_bytes(), profile_before)
+        path = self.root / "query-history.json"
+        if path.exists():
+            self.assertNotIn(dummy, path.read_text(), "history does not retain synthetic bind")
+        self.assertTrue(preview_text == source and clipboard_text == source,
+                        "running-close Preview and Copy must show the original parameterized statement, not resolved bound inputs")
+
     def run_legacy_close_running_query(self, config, *, confirm, theme="light"):
         """Real server observation for unified-tab-bar.ts UTB-007 and UTB-008."""
         database = DisposableSql("postgresql", config)
@@ -869,6 +959,17 @@ def with_tcp_journeys(suite, configs):
 
             setattr(suite, "test_postgresql_confirm_tab_close_stops_exact_running_query", confirm_close)
             setattr(suite, "test_postgresql_decline_tab_close_keeps_exact_running_query", decline_close)
+
+            def parameterized_close(self, config=config):
+                return self.run_parameterized_running_close_preview_and_clipboard(config)
+
+            setattr(suite, "test_postgresql_running_close_uses_parameterized_sql_preview", parameterized_close)
+
+            def parameterized_script_close(self, config=config):
+                return self.run_parameterized_running_close_preview_and_clipboard(config, script=True)
+
+            setattr(suite, "test_postgresql_running_script_close_uses_parameterized_sql_preview",
+                    parameterized_script_close)
 
             def confirm_close_dark(self, config=config):
                 return self.run_legacy_close_running_query(config, confirm=True, theme="dark")
