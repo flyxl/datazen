@@ -1059,7 +1059,10 @@ pub async fn read_native_table_page_with_plan(
         && provenance == NativeRowProvenance::DriverTyped
         && request.manual_handle.is_none()
         && request.raw_where.is_none()
-        && assembled.plan.mode == PagingMode::Offset
+        && (assembled.plan.mode == PagingMode::Offset
+            || (request.page == 0
+                && request.after_key.is_none()
+                && assembled.plan.predicate.is_none()))
         && loaded_export::complete_key_order(&schema, &assembled.plan.order))
     .then_some(assembled.plan.order);
     Ok(NativeTableRead {

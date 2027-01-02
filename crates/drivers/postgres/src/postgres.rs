@@ -340,6 +340,10 @@ impl DatabaseDriver for PostgresDriver {
         Self::query_with_params_at_impl(self, handle, sql, params, target).await
     }
 
+    fn supports_verified_table_reads(&self) -> bool {
+        true
+    }
+
     async fn stream_verified_table_read(
         &self,
         handle: &ConnectionHandle,

@@ -996,6 +996,10 @@ impl DatabaseDriver for SqliteDriver {
             .await
     }
 
+    fn supports_verified_table_reads(&self) -> bool {
+        true
+    }
+
     async fn stream_verified_table_read(
         &self,
         handle: &ConnectionHandle,

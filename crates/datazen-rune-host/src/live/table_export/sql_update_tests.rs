@@ -119,6 +119,63 @@ async fn sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_nul
     ]);
     drop(staged); // never execute or publish this diagnostic script
     assert!(!path.exists());
+    let exact_target = SqlTarget::new(Some("main"), None);
+    let input = item("export_rows");
+    let proven = source
+        .verified_sql_update_source(&handle.id, &input, exact_target)
+        .await
+        .unwrap();
+    let sql = "SELECT \"payload\",\"tenant\",\"item\" FROM \"main\".\"export_rows\" ORDER BY \"tenant\",\"item\" LIMIT 2";
+    let exact = driver
+        .inline_table_query()
+        .unwrap()
+        .query_table_at(&handle, sql, exact_target)
+        .await
+        .unwrap()
+        .results
+        .remove(0)
+        .rows;
+    let wrong = driver
+        .inline_table_query()
+        .unwrap()
+        .query_table_at(
+            &handle,
+            "SELECT payload,tenant,item FROM export_rows ORDER BY tenant,item LIMIT 2",
+            exact_target,
+        )
+        .await
+        .unwrap()
+        .results
+        .remove(0)
+        .rows;
+    for (retained, valid) in [(&exact, true), (&wrong, false)] {
+        let result = export::format_verified_loaded_update(
+            &source,
+            &handle.id,
+            export::VerifiedLoadedUpdate {
+                target: exact_target,
+                schema: &proven.schema,
+                sql,
+                requested_columns: &input.columns,
+                selected_ordinals: &[1],
+                retained_rows: retained,
+                page_size: 2,
+            },
+            &CancelToken::new(),
+        )
+        .await;
+        if valid {
+            let text =
+                String::from_utf8(result.expect("actual exact loaded compound row")).unwrap();
+            assert_eq!(updates(&text).len(), 1);
+            assert!(text.contains("AND \"item\" = 8;"));
+        } else {
+            assert!(
+                result.is_err(),
+                "same-header TEMP rows are not verified main rows"
+            );
+        }
+    }
     for (table, predicates) in [
         (
             "boolean_keys",
@@ -442,6 +499,42 @@ async fn postgres_generated_update_uses_exact_schema_not_same_header_decoy() {
     assert!(!path.exists());
     assert_eq!(snapshot(&selected), selected_before);
     assert_eq!(snapshot(&decoy), decoy_before);
+    let exact_target = SqlTarget::new(Some("datazen_e2e"), Some(&selected));
+    let input = item("export_rows");
+    let proof = source
+        .verified_sql_update_source(&handle.id, &input, exact_target)
+        .await
+        .unwrap();
+    let selected_sql = format!("SELECT \"payload\",\"tenant\",\"item\" FROM \"{selected}\".\"export_rows\" ORDER BY \"tenant\",\"item\" LIMIT 2");
+    let selected_rows = driver
+        .inline_table_query()
+        .unwrap()
+        .query_table_at(&handle, &selected_sql, exact_target)
+        .await
+        .unwrap()
+        .results
+        .remove(0)
+        .rows;
+    let body = export::format_verified_loaded_update(
+        &source,
+        &handle.id,
+        export::VerifiedLoadedUpdate {
+            target: exact_target,
+            schema: &proof.schema,
+            sql: &selected_sql,
+            requested_columns: &input.columns,
+            selected_ordinals: &[1],
+            retained_rows: &selected_rows,
+            page_size: 2,
+        },
+        &CancelToken::new(),
+    )
+    .await
+    .expect("verified actual PG bounded compound row");
+    let body = String::from_utf8(body).unwrap();
+    assert_eq!(updates(&body).len(), 1);
+    assert!(body.contains("$datazen$selected-b$datazen$") && body.contains("AND \"item\" = 8;"));
+    assert_eq!(snapshot(&selected), selected_before);
     let included_before = sql(&format!(
         "SELECT id,payload FROM {selected}.included_key ORDER BY id;"
     ));

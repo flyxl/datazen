@@ -1,6 +1,10 @@
 use super::*;
 
 pub trait ExportPort {
+    fn supports_verified_sql_update_export(&self) -> bool {
+        false
+    }
+
     desktop_fallback! {
         Err(DESKTOP_NOT_IMPLEMENTED.into());
         fn begin_owned_binary_file_save(

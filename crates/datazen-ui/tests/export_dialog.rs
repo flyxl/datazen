@@ -22,6 +22,7 @@ fn column(name: &str, pk: bool) -> ExportColumn {
 fn base_vm() -> ExportVm {
     ExportVm {
         table_name: "users".to_owned(),
+        verified_sql_update_available: true,
         columns: vec![column("id", true)],
         rows: vec![vec!["1".to_owned()], vec!["2".to_owned()]],
         db_session_id: Some("c1".to_owned()),

@@ -49,7 +49,8 @@ pub fn verified_loaded_page_sql(
     let dialect = LegacySqlDialect::new(driver);
     let shape = ReadQueryShape::for_page(request, native_default_order, None);
     let plan = resolve_read_paging(driver, &dialect, schema, &shape)?;
-    if plan.mode != PagingMode::Offset
+    if (plan.mode != PagingMode::Offset
+        && !(request.page == 0 && request.after_key.is_none() && plan.predicate.is_none()))
         || &plan.order != original_order
         || !complete_key_order(schema, &plan.order)
     {

@@ -1,6 +1,15 @@
 use super::*;
 
 impl datazen_ui_api::ports::ExportPort for LiveAdapter {
+    fn supports_verified_sql_update_export(&self) -> bool {
+        self.session.lock().ok().is_some_and(|session| {
+            session
+                .driver
+                .as_ref()
+                .is_some_and(|driver| driver.supports_verified_table_reads())
+        })
+    }
+
     fn supports_native_grid_export(&self) -> bool {
         true
     }

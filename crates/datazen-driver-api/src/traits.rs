@@ -788,6 +788,10 @@ pub trait DatabaseDriver: Send + Sync {
         ))
     }
 
+    fn supports_verified_table_reads(&self) -> bool {
+        false
+    }
+
     async fn stream_verified_table_read(
         &self,
         _handle: &ConnectionHandle,

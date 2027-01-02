@@ -1,4 +1,3 @@
-
 use std::rc::Rc;
 use std::sync::{atomic::Ordering, mpsc::TryRecvError};
 
@@ -94,6 +93,7 @@ pub(crate) fn open(
             db_session_id: Some(owner.attachment_token.clone()),
             is_desktop: true,
             navigator: true,
+            verified_sql_update_available: state.desktop.supports_verified_sql_update_export(),
             capability: DataExportCapability::FullTable,
             scope: ExportScope::EntireTable,
             error: if started {
@@ -313,14 +313,6 @@ fn toggle(state: &mut AppState, column: String) {
             .any(|candidate| candidate.name == column)
     {
         form.toggle_column(&column);
-        if form.format == DataFormat::SqlUpdate
-            && !form
-                .columns
-                .iter()
-                .any(|column| column.is_primary_key && form.selected_cols.contains(&column.name))
-        {
-            form.format = DataFormat::Csv;
-        }
     }
 }
 

@@ -207,6 +207,7 @@ pub(crate) fn open(state: &mut AppState, scope: Scope, opener: &str, tx: &mut Tx
     export.epoch = export.epoch.wrapping_add(1);
     export.vm = BatchExportVm {
         open: true,
+        verified_sql_update_available: state.desktop.supports_verified_sql_update_export(),
         open_epoch: export.epoch,
         db_session_id: owner.attachment_token.clone(),
         database_type: Some(owner.engine.clone()),
@@ -544,6 +545,8 @@ fn submit(state: &mut AppState, request: ExportRequest, tx: &mut Tx) {
     if !export.vm.open
         || export.vm.status != BatchExportStatus::Form
         || request.selected_tables.is_empty()
+        || (request.data_format == DataFormat::SqlUpdate
+            && !export.vm.verified_sql_update_available)
     {
         return;
     }
