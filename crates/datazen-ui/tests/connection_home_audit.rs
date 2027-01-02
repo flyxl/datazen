@@ -8,7 +8,7 @@
 #[path = "common/connection_home.rs"]
 mod home;
 
-use datazen_ui::views::HOME_COPY_FEEDBACK_MS;
+use datazen_ui::views::{home_copy_tick, HOME_COPY_FEEDBACK_MS};
 use home::*;
 use rune::Tx;
 
@@ -95,19 +95,38 @@ fn connection_card_is_one_action_in_both_states() {
 fn copy_marker_holds_before_deadline_and_retargets() {
     assert_eq!(HOME_COPY_FEEDBACK_MS, 2000);
     let mut rt = runtime(true, (1440.0, 816.0), fixtures());
+    // This view-only fixture does not run the real app bootstrap/poll loop.
+    // The first app poll reconciles GridColumnPresentation's new plan cache
+    // (ValuePresentationHookState::built is None, even for zero columns).
+    // Settle that unrelated owner before requiring a no-redraw copy poll.
+    let mut settled = false;
+    for _ in 0..16 {
+        if !datazen_ui::app_poll(&mut rt.state, 0.0, &mut Tx::default()) {
+            settled = true;
+            break;
+        }
+    }
+    assert!(settled, "unrelated app owners settle before the copy test");
+    refresh(&mut rt);
+    assert!(rt.state.home_copied_id.is_none());
+    assert!(rt.state.home_copied_until.is_none());
+    assert!(rt.wake_deadline().is_none());
 
     click(&mut rt, "home-mcp-copy-button");
     let until = rt.state.home_copied_until.expect("deadline recorded");
     let wake = rt.wake_deadline().expect("real wake armed");
     assert!((wake - until).abs() <= 0.01, "wake pinned to the deadline");
 
-    // A poll before the deadline leaves the marker and its label intact.
+    // Neither the feedback owner nor the settled app may force a redraw or
+    // change the deadline while the copied label is still current.
+    assert!(!home_copy_tick(&mut rt.state, until - 0.5));
     assert!(!datazen_ui::app_poll(
         &mut rt.state,
         until - 0.5,
         &mut Tx::default()
     ));
     refresh(&mut rt);
+    assert_eq!(rt.state.home_copied_until, Some(until));
     assert_eq!(rt.state.home_copied_id.as_deref(), Some("__mcp__"));
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
@@ -132,13 +151,21 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         "a wake is pending no later than the latest deadline"
     );
 
-    // Polling at the earlier (superseded) deadline must NOT clear the marker.
+    // Polling at the earlier (superseded) deadline must NOT clear the marker
+    // or request a redraw of this settled fixture.
+    assert!(!home_copy_tick(&mut rt.state, until));
     assert!(!datazen_ui::app_poll(
         &mut rt.state,
         until,
         &mut Tx::default()
     ));
+    refresh(&mut rt);
+    assert_eq!(rt.state.home_copied_until, Some(until2));
     assert_eq!(rt.state.home_copied_id.as_deref(), Some("__mcp__"));
+    assert_eq!(
+        element(&rt, "home-mcp-copy-button").label.as_deref(),
+        Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copied"))
+    );
 
     assert!(datazen_ui::app_poll(
         &mut rt.state,
@@ -148,6 +175,11 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     refresh(&mut rt);
     assert!(rt.state.home_copied_until.is_none());
     assert!(rt.state.home_copied_id.is_none());
+    assert_eq!(
+        element(&rt, "home-mcp-copy-button").label.as_deref(),
+        Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copy"))
+    );
+    assert!(!home_copy_tick(&mut rt.state, until2 + 1.0));
 }
 
 /// A saved Redis connection has the same real open control as other saved
@@ -155,7 +187,18 @@ fn copy_marker_holds_before_deadline_and_retargets() {
 #[test]
 fn redis_card_and_landing_root_are_present_without_a_live_driver_home() {
     let rt = runtime(true, (960.0, 640.0), fixtures());
-    assert!(has(&rt, "connection-workspace-home"));
+    // The populated landing has always used the real scroll root; the
+    // `connection-workspace-home` marker is on the empty/old fake KV surface.
+    let root = element(&rt, "connection-list");
+    for key in [
+        "connections-home-hero",
+        "home-conn-card-conn-3",
+        "conn-open-conn-3",
+    ] {
+        assert!(element(&rt, key)
+            .path
+            .starts_with(&format!("{}/", root.path)));
+    }
     assert!(has(&rt, "connections-home-hero"));
     assert!(has(&rt, "home-conn-card-conn-3"));
     assert!(has(&rt, "conn-open-conn-3"));

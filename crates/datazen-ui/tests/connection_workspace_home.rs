@@ -337,7 +337,16 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
 fn saved_redis_card_does_not_mount_a_driver_workspace_before_connection() {
     let rt = runtime(true, (1440.0, 816.0), fixtures());
     assert!(has(&rt, "connections-home-hero"));
-    assert!(has(&rt, "connection-workspace-home"));
+    let root = element(&rt, "connection-list");
+    for key in [
+        "connections-home-hero",
+        "home-conn-card-conn-3",
+        "conn-open-conn-3",
+    ] {
+        assert!(element(&rt, key)
+            .path
+            .starts_with(&format!("{}/", root.path)));
+    }
     assert!(has(&rt, "conn-open-conn-3"));
     assert!(texts(&rt).iter().any(|value| value == "Redis-Cache"));
     assert!(!has(&rt, "native-kv-overview-page"));
