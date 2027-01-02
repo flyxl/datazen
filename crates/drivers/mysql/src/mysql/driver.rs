@@ -146,6 +146,19 @@ impl DatabaseDriver for MysqlDriver {
         )
     }
 
+    async fn observe_committed_export_identity(
+        &self,
+        handle: &ConnectionHandle,
+    ) -> Result<datazen_driver_api::verified_table_read::CommittedExportIdentity, DriverError> {
+        if self.is_mariadb {
+            return Err(DriverError::Unsupported(
+                "Persistent export identity is not established for MariaDB.".into(),
+            ));
+        }
+        let mut connection = crate::session_connection::for_session(self, handle).await?;
+        Self::committed_export_identity_on(&mut connection).await
+    }
+
     /// F7: qualify unqualified table references with the target database
     /// (`` `db`.`t` ``), shared by the mysql/mariadb/doris/starrocks/
     /// manticore/ob_oracle variants. Parse failures pass SQL through

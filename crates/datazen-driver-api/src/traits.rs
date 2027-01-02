@@ -788,6 +788,15 @@ pub trait DatabaseDriver: Send + Sync {
         ))
     }
 
+    async fn observe_committed_export_identity(
+        &self,
+        _handle: &ConnectionHandle,
+    ) -> Result<crate::verified_table_read::CommittedExportIdentity, DriverError> {
+        Err(DriverError::Unsupported(
+            "Persistent export identity is unavailable.".into(),
+        ))
+    }
+
     fn supports_verified_table_reads(&self) -> bool {
         false
     }

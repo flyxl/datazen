@@ -2,6 +2,32 @@ use crate::result_origin::{direct_table_projection_relation, same_quoted_direct_
 use crate::{DatabaseDriver, DriverError, SqlTarget, TableSchema};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct CommittedExportIdentity {
+    provider: String,
+    opaque_server_principal: Vec<String>,
+}
+
+impl CommittedExportIdentity {
+    pub fn from_observed(provider: String, opaque_server_principal: Vec<String>) -> Self {
+        Self {
+            provider,
+            opaque_server_principal,
+        }
+    }
+}
+
+impl std::fmt::Debug for CommittedExportIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CommittedExportIdentity(<redacted>)")
+    }
+}
+
+pub struct VerifiedSqlUpdateSource {
+    pub schema: TableSchema,
+    pub relation_sql: String,
+}
+
 #[derive(Clone, Copy)]
 pub struct VerifiedTableRead<'a> {
     pub target: SqlTarget<'a>,
@@ -22,6 +48,17 @@ impl VerifiedTableRead<'_> {
     }
 
     pub fn exact_relation(self, driver: &dyn DatabaseDriver) -> Result<String, DriverError> {
+        let relation =
+            driver.exact_table_read_relation(&self.expected_schema.table_name, self.target)?;
+        self.require_exact_projection(driver, &relation)?;
+        Ok(relation)
+    }
+
+    pub fn require_exact_projection(
+        self,
+        driver: &dyn DatabaseDriver,
+        relation: &str,
+    ) -> Result<(), DriverError> {
         let invalid = || {
             DriverError::InvalidConfig(
                 "Could not establish an exact direct table projection.".into(),
@@ -30,8 +67,6 @@ impl VerifiedTableRead<'_> {
         if self.projected_columns.is_empty() {
             return Err(invalid());
         }
-        let relation =
-            driver.exact_table_read_relation(&self.expected_schema.table_name, self.target)?;
         let columns = self
             .projected_columns
             .iter()
@@ -46,7 +81,7 @@ impl VerifiedTableRead<'_> {
         {
             return Err(invalid());
         }
-        Ok(relation)
+        Ok(())
     }
 
     pub fn require_schema(self, current: &TableSchema) -> Result<(), DriverError> {

@@ -43,12 +43,7 @@ pub use loaded_update::{format_verified_loaded_update, VerifiedLoadedUpdate};
 
 use error::ExportError as CommandError;
 
-/// Proven catalog and exact SELECT relation from an authorized export source.
-/// This is in-process authority, never a client supplied or serialized hint.
-pub struct VerifiedSqlUpdateSource {
-    pub schema: TableSchema,
-    pub relation_sql: String,
-}
+pub use datazen_driver_api::verified_table_read::VerifiedSqlUpdateSource;
 
 #[async_trait::async_trait]
 pub trait ExportSource: Send + Sync {

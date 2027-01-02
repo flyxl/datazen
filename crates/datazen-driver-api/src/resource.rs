@@ -615,6 +615,50 @@ pub trait ResourceProvider: Send + Sync {
         budget: &Arc<dyn BudgetPort>,
     ) -> Result<ResourceHandle, ResourceError>;
 
+    fn supports_committed_snapshot_export(&self) -> bool {
+        false
+    }
+
+    async fn acquire_committed_export_resource(
+        &self,
+        _request: &AcquireResourceRequest,
+        _budget: &Arc<dyn BudgetPort>,
+    ) -> Result<ResourceHandle, ResourceError> {
+        Err(ResourceError::unsupported(
+            self.provider_id(),
+            "acquire_committed_export_resource",
+            "Committed persistent export is unavailable",
+        ))
+    }
+
+    async fn committed_export_schema(
+        &self,
+        _handle: &ResourceHandle,
+        _identity: &crate::verified_table_read::CommittedExportIdentity,
+        _table: &str,
+        _target: crate::SqlTarget<'_>,
+    ) -> Result<crate::verified_table_read::VerifiedSqlUpdateSource, ResourceError> {
+        Err(ResourceError::unsupported(
+            self.provider_id(),
+            "committed_export_schema",
+            "Committed persistent export is unavailable",
+        ))
+    }
+
+    async fn stream_committed_export(
+        &self,
+        _handle: &ResourceHandle,
+        _identity: &crate::verified_table_read::CommittedExportIdentity,
+        _read: crate::verified_table_read::VerifiedTableRead<'_>,
+        _callback: crate::QueryStreamCallback,
+    ) -> Result<(), ResourceError> {
+        Err(ResourceError::unsupported(
+            self.provider_id(),
+            "stream_committed_export",
+            "Committed persistent export is unavailable",
+        ))
+    }
+
     /// Execute one Command on *this* resource. The provider must not reach
     /// back into a pool for a different connection.
     async fn execute_on_resource(

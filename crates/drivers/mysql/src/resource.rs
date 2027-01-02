@@ -40,12 +40,42 @@ use datazen_driver_api::session::{
     SessionState, TransactionObservation, TransactionOptions, TransactionState,
 };
 use datazen_driver_api::{
-    ConnectionConfig, ConnectionHandle, DatabaseDriver, DriverError, PROTOCOL_VERSION,
-    QueryExecutionId, SqlTarget, TransactionHandle, Value,
+    ConnectionConfig, ConnectionHandle, DatabaseDriver, DriverError, QueryExecutionId, SqlTarget,
+    TransactionHandle, Value, PROTOCOL_VERSION,
 };
 
 use crate::mysql::MysqlDriver;
 use crate::resource_capabilities::{mysql_connection_cost, mysql_namespace_shape};
+use datazen_driver_api::resource::ResourcePurpose;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportOnly {
+    Ordinary,
+    Ready,
+    Busy,
+    Failed,
+}
+
+struct CommittedClaim<'a> {
+    provider: &'a MysqlResourceProvider,
+    key: String,
+    connection: ConnectionHandle,
+    succeeded: bool,
+}
+
+impl Drop for CommittedClaim<'_> {
+    fn drop(&mut self) {
+        if let Some(resource) = lock(&self.provider.live).get_mut(&self.key) {
+            if resource.export_only == ExportOnly::Busy {
+                resource.export_only = if self.succeeded {
+                    ExportOnly::Ready
+                } else {
+                    ExportOnly::Failed
+                };
+            }
+        }
+    }
+}
 
 /// One acquired resource: the live driver connection plus the budget permit
 /// that was taken for it. The permit is released exactly once, by
@@ -55,6 +85,7 @@ struct LiveResource {
     /// Once disconnect starts, its cancellation or failure cannot prove closure.
     close_started: bool,
     fixed: bool,
+    export_only: ExportOnly,
     permit: BudgetPermit,
     budget: Arc<dyn BudgetPort>,
     /// The namespace this resource is currently pointed at, as last read back
@@ -76,6 +107,7 @@ struct OpenTransaction {
 
 pub(crate) struct MysqlResourceProvider {
     driver: Arc<dyn DatabaseDriver>,
+    committed_reader: Option<Arc<MysqlDriver>>,
     driver_id: String,
     runtime_epoch: u64,
     namespace_shape: NamespaceShape,
@@ -135,6 +167,7 @@ impl MysqlResourceProvider {
         capabilities.capabilities = declared;
         Self {
             driver,
+            committed_reader: None,
             driver_id: driver_id.to_string(),
             runtime_epoch: RUNTIME_EPOCH_SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
             namespace_shape: mysql_namespace_shape(),
@@ -144,6 +177,143 @@ impl MysqlResourceProvider {
             close_gate: tokio::sync::Mutex::new(()),
             revision: AtomicU64::new(0),
         }
+    }
+
+    pub(crate) fn with_committed_reader(mut self, reader: Arc<MysqlDriver>) -> Self {
+        self.committed_reader = Some(reader);
+        self
+    }
+
+    async fn acquire_with_export_mode(
+        &self,
+        request: &AcquireResourceRequest,
+        budget: &Arc<dyn BudgetPort>,
+        export_only: bool,
+    ) -> Result<ResourceHandle, ResourceError> {
+        self.validate_target(&request.target)?;
+        // The cost policy is the single source of truth for the charge. Charging
+        // a caller's requested scope instead would let the budget admit a scope
+        // the provider then exceeds, which is exactly what the descriptor
+        // promises not to happen.
+        let fixed = export_only
+            || fixed_purpose(request.scope.purpose)
+            || request.scope.pin_for_streaming
+            || request.scope.holds_open_transaction;
+        let cost =
+            resource_connection_cost(&request.connection_config, request.scope.purpose, fixed);
+        let ConnectionCostPolicy::PoolBounded {
+            max_physical_connections: required,
+        } = cost
+        else {
+            return Err(ResourceError::OperationNotSupported {
+                driver: self.driver_id.clone(),
+                operation: "acquire_resource".to_string(),
+                reason: "mysql must report a bounded pool so acquisition can be charged honestly"
+                    .to_string(),
+            });
+        };
+        if request.scope.max_physical_connections < required {
+            return Err(ResourceError::BudgetDenied {
+                requested: required,
+                reason: format!(
+                    "the scope allows {} physical connection(s); this resource needs {required} for \
+                     its data pool (the cancel-only control connection is driver-internal and not \
+                     charged)",
+                    request.scope.max_physical_connections
+                ),
+            });
+        }
+        if !request.baseline.initialization_requirements.is_empty() {
+            return Err(ResourceError::unsupported(
+                &self.driver_id,
+                "acquire_resource",
+                "baseline replay is unsupported",
+            ));
+        }
+        let permit = budget.acquire_physical_connections(required).await?;
+        let mut config = request.connection_config.clone();
+        if request.target.database.is_some() {
+            config.database = request.target.database.clone();
+        }
+        let opened = if fixed {
+            self.driver.connect_fixed_session(&config).await
+        } else {
+            self.driver.connect(&config).await
+        };
+        let connection = match opened {
+            Ok(connection) => connection,
+            Err(error) => {
+                // The permit was taken before the connect; a failed connect must
+                // give it back, exactly once.
+                let _ = budget.release_physical_connections(&permit).await;
+                return Err(ResourceError::Driver(error));
+            }
+        };
+        let handle = ResourceHandle::issue(
+            self.driver_id.clone(),
+            connection.id.clone(),
+            self.runtime_epoch,
+        );
+        let target = request
+            .target
+            .database
+            .as_deref()
+            .map(|database| NamespaceTarget::empty().with_database(database.to_string()))
+            .unwrap_or_else(NamespaceTarget::empty);
+        lock(&self.live).insert(
+            handle.resource_key().to_string(),
+            LiveResource {
+                connection,
+                close_started: false,
+                fixed,
+                export_only: if export_only {
+                    ExportOnly::Ready
+                } else {
+                    ExportOnly::Ordinary
+                },
+                permit,
+                budget: Arc::clone(budget),
+                target,
+            },
+        );
+        Ok(handle)
+    }
+
+    fn committed_claim(
+        &self,
+        handle: &ResourceHandle,
+        target: SqlTarget<'_>,
+    ) -> Result<CommittedClaim<'_>, ResourceError> {
+        handle.check(&self.driver_id, self.runtime_epoch)?;
+        let denied = || ResourceError::InvalidResourceState {
+            resource_key: handle.resource_key().to_string(),
+            state: "a dedicated committed export lease for this target is unavailable".into(),
+            operation: "committed_export".into(),
+        };
+        if self.committed_reader.is_none()
+            || target.schema.is_some()
+            || target.database().is_none()
+            || target.database() != target.database
+        {
+            return Err(denied());
+        }
+        let mut live = lock(&self.live);
+        let resource = live
+            .get_mut(handle.resource_key())
+            .filter(|resource| {
+                resource.export_only == ExportOnly::Ready
+                    && resource.fixed
+                    && !resource.close_started
+                    && resource.target.database.as_deref() == target.database()
+            })
+            .ok_or_else(denied)?;
+        resource.export_only = ExportOnly::Busy;
+        Ok(CommittedClaim {
+            provider: self,
+            key: handle.resource_key().to_string(),
+            connection: resource.connection.clone(),
+            succeeded: false,
+        })
     }
 
     fn next_revision(&self) -> u64 {
@@ -160,7 +330,9 @@ impl MysqlResourceProvider {
         handle.check(&self.driver_id, self.runtime_epoch)?;
         lock(&self.live)
             .get(handle.resource_key())
-            .filter(|resource| !resource.close_started)
+            .filter(|resource| {
+                !resource.close_started && resource.export_only == ExportOnly::Ordinary
+            })
             .map(|resource| resource.connection.clone())
             .ok_or_else(|| ResourceError::InvalidResourceState {
                 resource_key: handle.resource_key().to_string(),
@@ -425,87 +597,89 @@ impl ResourceProvider for MysqlResourceProvider {
         request: &AcquireResourceRequest,
         budget: &Arc<dyn BudgetPort>,
     ) -> Result<ResourceHandle, ResourceError> {
-        self.validate_target(&request.target)?;
-        // The cost policy is the single source of truth for the charge. Charging
-        // a caller's requested scope instead would let the budget admit a scope
-        // the provider then exceeds, which is exactly what the descriptor
-        // promises not to happen.
-        let fixed = fixed_purpose(request.scope.purpose)
-            || request.scope.pin_for_streaming
-            || request.scope.holds_open_transaction;
-        let cost =
-            resource_connection_cost(&request.connection_config, request.scope.purpose, fixed);
-        let ConnectionCostPolicy::PoolBounded {
-            max_physical_connections: required,
-        } = cost
-        else {
-            return Err(ResourceError::OperationNotSupported {
-                driver: self.driver_id.clone(),
-                operation: "acquire_resource".to_string(),
-                reason: "mysql must report a bounded pool so acquisition can be charged honestly"
-                    .to_string(),
-            });
-        };
-        if request.scope.max_physical_connections < required {
-            return Err(ResourceError::BudgetDenied {
-                requested: required,
-                reason: format!(
-                    "the scope allows {} physical connection(s); this resource needs {required} for \
-                     its data pool (the cancel-only control connection is driver-internal and not \
-                     charged)",
-                    request.scope.max_physical_connections
-                ),
-            });
-        }
-        if !request.baseline.initialization_requirements.is_empty() {
+        self.acquire_with_export_mode(request, budget, false).await
+    }
+
+    async fn acquire_committed_export_resource(
+        &self,
+        request: &AcquireResourceRequest,
+        budget: &Arc<dyn BudgetPort>,
+    ) -> Result<ResourceHandle, ResourceError> {
+        if !self.supports_committed_snapshot_export()
+            || request.scope.purpose != ResourcePurpose::ExportJob
+            || request.scope.max_physical_connections != 1
+            || !request.scope.pin_for_streaming
+            || request.scope.holds_open_transaction
+            || request
+                .target
+                .database
+                .as_deref()
+                .is_none_or(|db| db.trim().is_empty() || db.trim() != db)
+            || request.target.schema.is_some()
+        {
             return Err(ResourceError::unsupported(
                 &self.driver_id,
-                "acquire_resource",
-                "baseline replay is unsupported",
+                "acquire_committed_export_resource",
+                "An explicit dedicated one-connection committed export job is required",
             ));
         }
-        let permit = budget.acquire_physical_connections(required).await?;
-        let mut config = request.connection_config.clone();
-        if request.target.database.is_some() {
-            config.database = request.target.database.clone();
+        self.acquire_with_export_mode(request, budget, true).await
+    }
+
+    fn supports_committed_snapshot_export(&self) -> bool {
+        self.committed_reader.is_some()
+    }
+
+    async fn committed_export_schema(
+        &self,
+        handle: &ResourceHandle,
+        identity: &datazen_driver_api::verified_table_read::CommittedExportIdentity,
+        table: &str,
+        target: SqlTarget<'_>,
+    ) -> Result<datazen_driver_api::verified_table_read::VerifiedSqlUpdateSource, ResourceError>
+    {
+        let reader = self.committed_reader.as_ref().ok_or_else(|| {
+            ResourceError::unsupported(
+                &self.driver_id,
+                "committed_export_schema",
+                "Dedicated committed reader unavailable",
+            )
+        })?;
+        let mut claim = self.committed_claim(handle, target)?;
+        let result = reader
+            .committed_export_schema_owned(&claim.connection, identity, table, target)
+            .await;
+        claim.succeeded = result.is_ok();
+        result.map_err(ResourceError::Driver)
+    }
+
+    async fn stream_committed_export(
+        &self,
+        handle: &ResourceHandle,
+        identity: &datazen_driver_api::verified_table_read::CommittedExportIdentity,
+        read: datazen_driver_api::verified_table_read::VerifiedTableRead<'_>,
+        callback: datazen_driver_api::QueryStreamCallback,
+    ) -> Result<(), ResourceError> {
+        if read.require_complete_key_domain {
+            return Err(ResourceError::unsupported(
+                &self.driver_id,
+                "stream_committed_export",
+                "Loaded or selected live rows are not authorized by a committed snapshot.",
+            ));
         }
-        let opened = if fixed {
-            self.driver.connect_fixed_session(&config).await
-        } else {
-            self.driver.connect(&config).await
-        };
-        let connection = match opened {
-            Ok(connection) => connection,
-            Err(error) => {
-                // The permit was taken before the connect; a failed connect must
-                // give it back, exactly once.
-                let _ = budget.release_physical_connections(&permit).await;
-                return Err(ResourceError::Driver(error));
-            }
-        };
-        let handle = ResourceHandle::issue(
-            self.driver_id.clone(),
-            connection.id.clone(),
-            self.runtime_epoch,
-        );
-        let target = request
-            .target
-            .database
-            .as_deref()
-            .map(|database| NamespaceTarget::empty().with_database(database.to_string()))
-            .unwrap_or_else(NamespaceTarget::empty);
-        lock(&self.live).insert(
-            handle.resource_key().to_string(),
-            LiveResource {
-                connection,
-                close_started: false,
-                fixed,
-                permit,
-                budget: Arc::clone(budget),
-                target,
-            },
-        );
-        Ok(handle)
+        let reader = self.committed_reader.as_ref().ok_or_else(|| {
+            ResourceError::unsupported(
+                &self.driver_id,
+                "stream_committed_export",
+                "Dedicated committed reader unavailable",
+            )
+        })?;
+        let mut claim = self.committed_claim(handle, read.target)?;
+        let result = reader
+            .stream_committed_export_owned(&claim.connection, identity, read, callback)
+            .await;
+        claim.succeeded = result.is_ok();
+        result.map_err(ResourceError::Driver)
     }
 
     async fn execute_on_resource(
@@ -996,6 +1170,9 @@ impl ResourceProvider for MysqlResourceProvider {
             // Persist before awaiting: other resource operations are refused
             // while closing, including after a failed or dropped attempt. A
             // later close retries the original retained driver pools.
+            if resource.export_only == ExportOnly::Busy {
+                return Ok(CloseDisposition::CloseUnconfirmed);
+            }
             resource.close_started = true;
             (
                 resource.connection.clone(),
@@ -1073,6 +1250,8 @@ impl ResourceProvider for MysqlResourceProvider {
 #[cfg(test)]
 #[path = "resource_capability_tests.rs"]
 mod capability_tests;
+#[cfg(test)]
+mod committed_export_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

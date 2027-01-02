@@ -241,6 +241,19 @@ impl super::MysqlDriver {
         index: usize,
         on_event: &QueryStreamCallback,
     ) -> Result<(), DriverError> {
+        Self::stream_statement_with_export_codec(conn, stmt, limit, index, on_event, None, None)
+            .await
+    }
+
+    pub(super) async fn stream_statement_with_export_codec(
+        conn: &mut sqlx::MySqlConnection,
+        stmt: &str,
+        limit: Option<u32>,
+        index: usize,
+        on_event: &QueryStreamCallback,
+        codecs: Option<&[super::committed_export::ExactCell]>,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<(), DriverError> {
         use futures_util::TryStreamExt;
         let (effective_sql, applied_limit) = apply_mysql_select_limit(stmt, limit);
         let stmt_start = Instant::now();
@@ -256,8 +269,24 @@ impl super::MysqlDriver {
                 if !batcher.started() {
                     batcher.start(Self::columns_of_row(&row));
                 }
-                let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row), false);
-                if !batcher.push(decoded.pop().unwrap_or_default()) {
+                if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+                    return Err(DriverError::QueryCancelled);
+                }
+                let decoded = if let Some(codecs) = codecs {
+                    let values = super::committed_export::decode_row(&row, codecs);
+                    if values.iter().any(Option::is_none) {
+                        return Err(DriverError::InvalidConfig(
+                            "A committed export value could not be decoded exactly.".into(),
+                        ));
+                    }
+                    values
+                } else {
+                    Self::decode_rows(std::slice::from_ref(&row), false)
+                        .1
+                        .pop()
+                        .unwrap_or_default()
+                };
+                if !batcher.push(decoded) {
                     break;
                 }
             }

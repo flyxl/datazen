@@ -56,6 +56,7 @@ struct MysqlFamilyFactory {
     id: &'static str,
     protocol: FamilyProtocol,
     driver: OnceLock<Arc<dyn DatabaseDriver>>,
+    physical: OnceLock<Arc<MysqlDriver>>,
     provider: OnceLock<Arc<dyn ResourceProvider>>,
 }
 
@@ -65,8 +66,19 @@ impl MysqlFamilyFactory {
             id,
             protocol,
             driver: OnceLock::new(),
+            physical: OnceLock::new(),
             provider: OnceLock::new(),
         }
+    }
+    fn physical_driver(&self) -> Arc<MysqlDriver> {
+        self.physical
+            .get_or_init(|| {
+                Arc::new(MysqlDriver::new(matches!(
+                    self.protocol,
+                    FamilyProtocol::Mariadb
+                )))
+            })
+            .clone()
     }
 }
 
@@ -74,10 +86,9 @@ impl DatabaseDriverFactory for MysqlFamilyFactory {
     fn create(&self) -> Arc<dyn DatabaseDriver> {
         self.driver
             .get_or_init(|| match self.protocol {
-                FamilyProtocol::Mysql => Arc::new(MysqlDriver::new(false)),
-                FamilyProtocol::Mariadb => Arc::new(MysqlDriver::new(true)),
+                FamilyProtocol::Mysql | FamilyProtocol::Mariadb => self.physical_driver(),
                 FamilyProtocol::ReusedMysql => Arc::new(ReuseDriver::new_with_precise_cancel(
-                    Arc::new(MysqlDriver::new(false)),
+                    self.physical_driver(),
                     self.id,
                     self.supports_query_execution_cancel(),
                 )),
@@ -134,11 +145,17 @@ impl DatabaseDriverFactory for MysqlFamilyFactory {
         Some(
             self.provider
                 .get_or_init(|| {
-                    Arc::new(MysqlResourceProvider::new(
+                    let provider = MysqlResourceProvider::new(
                         self.create(),
                         self.driver_id(),
                         self.resource_capabilities(),
-                    ))
+                    );
+                    let provider = if matches!(self.protocol, FamilyProtocol::Mysql) {
+                        provider.with_committed_reader(self.physical_driver())
+                    } else {
+                        provider
+                    };
+                    Arc::new(provider)
                 })
                 .clone(),
         )

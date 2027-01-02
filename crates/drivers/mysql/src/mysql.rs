@@ -22,6 +22,7 @@ mod type_decode;
 
 mod cluster_scope;
 mod columns;
+mod committed_export;
 mod ddl_parser;
 mod driver;
 mod driver_command;
@@ -43,7 +44,8 @@ fn supports_consistent_snapshot_engine(engine: Option<&str>) -> bool {
     engine.is_some_and(|value| value.eq_ignore_ascii_case("InnoDB"))
 }
 
-const MYSQL_TABLE_OPTIONS_QUERY: &str = "SELECT t.ENGINE, collation_map.CHARACTER_SET_NAME AS TABLE_CHARSET, \
+const MYSQL_TABLE_OPTIONS_QUERY: &str =
+    "SELECT t.ENGINE, collation_map.CHARACTER_SET_NAME AS TABLE_CHARSET, \
             t.TABLE_COLLATION AS TABLE_COLLATION, NULLIF(t.TABLE_COMMENT, '') AS TABLE_COMMENT \
      FROM information_schema.TABLES t \
      LEFT JOIN information_schema.COLLATION_CHARACTER_SET_APPLICABILITY collation_map \
@@ -56,9 +58,9 @@ use catalog::{
     dump_mysql_routines, dump_mysql_triggers, extract_named_create_column,
     extract_show_create_table,
 };
-use connection::{DEFAULT_HOST, DEFAULT_PORT, build_mysql_options};
+use connection::{build_mysql_options, DEFAULT_HOST, DEFAULT_PORT};
 use datazen_driver_api::*;
-use execution::{MysqlQueryExecution, build_kill_query_sql};
+use execution::{build_kill_query_sql, MysqlQueryExecution};
 use sql::{apply_mysql_select_limit, split_mysql_statements};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use sqlx::pool::PoolConnection;
@@ -68,8 +70,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
 
 pub(crate) use cluster_scope::{
-    ClusterScopeDecision, canonical_database_identity, mariadb_wsrep_scope,
-    mysql_group_replication_plugin_active, mysql_group_replication_scope,
+    canonical_database_identity, mariadb_wsrep_scope, mysql_group_replication_plugin_active,
+    mysql_group_replication_scope, ClusterScopeDecision,
 };
 pub(crate) use type_decode::{decode_mysql_text, decode_mysql_text_idx, decode_mysql_text_opt};
 
