@@ -127,7 +127,6 @@ mod import_data;
 mod job_state;
 mod keyset_types;
 mod mcp_types;
-mod metadata;
 mod named_views;
 pub mod native_csv_import;
 pub mod native_data_sync;
@@ -340,14 +339,7 @@ pub use job_state::{JobState, ProgressSnapshot};
 pub use keyset_types::{
     CursorValue, KeysetUnavailableReason, OrderColumn, PagePagingInfo, PagingMode,
 };
-pub use metadata::{
-    check_temporary_result, is_provenance_current, metadata_batch_bucket, metadata_cache_key,
-    metadata_config_bucket, metadata_session_key, read_temporary_result, BatchFlush,
-    CurrentCallContext, CurrentProvenanceContext, ExecutionTarget, InvalidationDecision,
-    InvalidationReason, MetadataBatcher, MetadataBatcherOptions, MetadataClock,
-    MetadataIdentityInput, MetadataSessionIdentity, MetadataTarget, NamespaceTarget, ObjectTarget,
-    ResultProvenance, SessionHandle, TemporaryResult,
-};
+pub use types::{ExecutionTarget, NamespaceTarget, ObjectTarget, ResultProvenance, SessionHandle};
 pub use named_views::{
     build_named_view_export, is_host_filter_operator, named_view_scope_key, named_views_available,
     normalize_view_name, normalized_name_key, parse_named_view_export, read_view_filters,

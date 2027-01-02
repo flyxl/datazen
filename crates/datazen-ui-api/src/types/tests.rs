@@ -223,6 +223,15 @@ fn the_aggregate_surface_reexports_every_react_export() {
     pin::<crate::types::SessionContext>();
     pin::<crate::types::SessionHandle>();
     pin::<crate::types::Counter>();
+
+    fn same_type<T: 'static, U: 'static>() {
+        assert_eq!(std::any::TypeId::of::<T>(), std::any::TypeId::of::<U>());
+    }
+    same_type::<crate::ExecutionTarget, crate::types::ExecutionTarget>();
+    same_type::<crate::NamespaceTarget, crate::types::NamespaceTarget>();
+    same_type::<crate::ObjectTarget, crate::types::ObjectTarget>();
+    same_type::<crate::ResultProvenance, crate::types::ResultProvenance>();
+    same_type::<crate::SessionHandle, crate::types::SessionHandle>();
 }
 
 #[test]

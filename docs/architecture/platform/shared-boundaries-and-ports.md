@@ -223,6 +223,8 @@ Wapp 安装清单由 `datazen::workspace_apps::WappManifest` 的严格解析与�
 
 Rune 图表 `ChartCanvas::new` / `ChartView::new` 必须接收真实的持久 renderer factory（通常由上层既有 `NativeChartRenderers` 按 owner 保留；仍支持自定义 factory）；不再提供旧单类型 factory 或未迁移占位 renderer。`ChartView` 没有显式 axis owner 时只显示真实图表，不生成伪配置控件。既有 Query、Workflow、Dashboard 和 Monitor 仍使用同一套真实 renderer 与原有交互 owner。
 
+Rune UI API 原迁移期未接线的 MetadataBatcher、JSON.stringify 形式 metadata cache key 及 TemporaryResult 校验 helper 已退役；实际 Native/Rune 使用既有 typed attachment、session/generation、relation identity 与交付 owner 校验，真实 Core/Server 组织／会话授权及配置版本拒绝保持不变。原公开 `ExecutionTarget`、`NamespaceTarget`、`ObjectTarget`、`ResultProvenance`、`SessionHandle` 类型从原路径继续重导出，不改变 wire、serde 或 Driver/Wapp SDK。React Web 实际 metadata identity/batcher/临时结果机制与调用端不属于本次内部 Rust 源码接口退役范围。
+
 **桌面 Job 持久化。** `crates/datazen-local-jobs` 属于 host 层，为 Tauri 和 Rune 提供同一套 SQLite 作业仓储。Tauri 继续使用已有 AppDb，Rune 使用专用本地作业库。作业受理、幂等回执和提交边界使用共享契约，作业库中不保存行值或会话句柄。
 
 **`crates/datazen-cli` 归入 host 层（2026-11-06，T18）。** CLI 是第二个组装根：

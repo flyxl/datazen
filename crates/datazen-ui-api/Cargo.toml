@@ -8,10 +8,6 @@ description = "UI contracts and in-memory workspace for the DataZen Rune interfa
 [dependencies]
 datazen-domain-contracts = { workspace = true }
 datazen-sql = { workspace = true, features = ["schema"] }
-# The metadata identity keys are `JSON.stringify`-canonical strings;
-# `serde_json::Value`'s compact `Display` is the byte-exact serializer for
-# them (see src/metadata/identity.rs). Same workspace pin the rest of the
-# graph already uses.
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
 
