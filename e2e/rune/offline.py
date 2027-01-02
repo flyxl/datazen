@@ -2787,6 +2787,83 @@ class OfflineJourneys:
         with closing(sqlite3.connect(self.db)) as connection:
             self.assertEqual(connection.execute("SELECT id FROM edit_audit").fetchall(), [(1,)])
 
+    def test_live_pending_dirty_count_reverts_and_groups_exact_remaining_row(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text('{"safeMode":false,"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.executescript("""
+                ALTER TABLE customers ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
+                UPDATE customers SET score = id * 10;
+                CREATE TABLE edit_audit (id INTEGER);
+                CREATE TRIGGER audit_customer_edit AFTER UPDATE ON customers
+                BEGIN INSERT INTO edit_audit VALUES (NEW.id); END;
+            """)
+
+        def rows():
+            with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as connection:
+                return connection.execute(
+                    "SELECT id, customer_name, score FROM customers ORDER BY id").fetchall()
+
+        def edit(t, cell, value):
+            return [tap(t, cell), key(t + .35, "Enter"), tap(t + .6, "grid-editor"),
+                    key(t + .95, "a", cmd=True), type_text(t + 1.3, value),
+                    key(t + 2.15, "Enter")]
+
+        before = [(1, "fixture-ada", 10), (2, "fixture-lin", 20)]
+        self.assertEqual(rows(), before)
+        staged_steps = [
+            *OPEN, *edit(4.8, "cell-0-1", "Ada, staged"),
+            *edit(7.4, "cell-0-2", "17"), *edit(10.0, "cell-1-1", "temporary"),
+        ]
+        staged = self.replay(staged_steps, until=12.8,
+                             snap=self.artifacts / "live-dirty-three.png" if self.artifacts else None)
+        self.expect_rendered(staged, key="pending-cells-count", text="3 cells changed")
+        self.expect_rendered(staged, key="pending-changes-updates", text="2 updates")
+        self.expect_rendered(staged, text="temporary", within="cell-1-1")
+        self.assertEqual(rows(), before)
+
+        reverted_steps = [*staged_steps, *edit(13.1, "cell-1-1", "fixture-lin")]
+        reverted = self.replay(reverted_steps, until=15.8,
+                               snap=self.artifacts / "live-dirty-two.png" if self.artifacts else None)
+        self.expect_rendered(reverted, key="pending-cells-count", text="2 cells changed")
+        self.expect_rendered(reverted, key="pending-changes-updates", text="1 updates")
+        self.expect_rendered(reverted, text="fixture-lin", within="cell-1-1")
+        self.assertEqual(rows(), before)
+
+        # The current live pending bar owns Preview and explicit Commit.
+        # The historical footer-confirmation test above remains unchanged.
+        review_steps = [*reverted_steps, tap(16.2, "pending-preview")]
+        reviewed = self.replay(review_steps, until=18.2,
+                               snap=self.artifacts / "live-dirty-one-row-plan.png" if self.artifacts else None)
+        self.expect_rendered(reviewed, key="pending-plan-dialog")
+        self.expect_rendered(reviewed, key="pending-plan-statement-sql-0")
+        self.assertFalse(visible(reviewed, key="pending-plan-statement-sql-1"))
+        sql = next(n["text"] for n in reviewed["elements"]
+                   if n.get("key") == "pending-plan-statement-sql-0")
+        self.assertIn("UPDATE", sql.upper())
+        self.assertIn("?", sql)
+        self.assertNotIn("Ada, staged", sql)
+        self.assertLess(sql.index("customer_name"), sql.index("score"))
+        params = next(n["text"] for n in reviewed["elements"]
+                      if n.get("key") == "pending-plan-statement-params-0")
+        self.assertIn("Ada, staged", params)
+        self.assertIn("17", params)
+        self.assertNotIn("temporary", params)
+        self.assertEqual(rows(), before)
+        ready_steps = [*review_steps, tap(18.4, "pending-plan-close")]
+        ready = self.replay(ready_steps, until=19.4)
+        self.assertFalse(visible(ready, key="pending-plan-dialog"))
+        self.expect_rendered(ready, key="pending-cells-count", text="2 cells changed")
+        self.assertEqual(rows(), before)
+        committed = self.replay([*ready_steps, tap(19.7, "pending-commit")], until=22.2)
+        self.assertFalse(visible(committed, key="table-commit-confirm"))
+        self.assertFalse(visible(committed, key="pending-changes-bar"))
+        self.expect_rendered(committed, text="Ada, staged", within="cell-0-1")
+        self.expect_rendered(committed, text="17", within="cell-0-2")
+        self.assertEqual(rows(), [(1, "Ada, staged", 17), before[1]])
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as connection:
+            self.assertEqual(connection.execute("SELECT id FROM edit_audit").fetchall(), [(1,)])
+
     def test_sqlite_grid_rejects_atomic_batch_then_commits_corrected_values(self):
         fixture(self.store, self.db)
         with sqlite3.connect(self.db) as connection:
