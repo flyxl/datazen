@@ -619,7 +619,7 @@ impl datazen_ui_api::ports::QueryPort for WebAdapter {
             &generation.into(),
             &tab.into(),
             &scope.as_str().into(),
-            &target.database.into(),
+            &target.database.as_str().into(),
             &sql.into(),
         );
         let dispatch = self.dispatch.clone();
