@@ -282,6 +282,37 @@ pub(crate) fn build_snapshot_offset_page(
     Ok((sql, scope.count_params.clone()))
 }
 
+/// Verify the saved ordinal against the exact raw key tuple in the currently
+/// active source snapshot. This is a read-only, one-row probe for restored
+/// progress only, using the same scope, projection and driver pagination.
+pub(crate) async fn verify_snapshot_cursor(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    select_from: &str,
+    scope: &SourceScope,
+    keys: &[String],
+    cursor_indexes: &[usize],
+    projection: &[String],
+    quote: char,
+    rows_seen: u64,
+    cursor: &[Value],
+) -> Result<(), TransferError> {
+    let offset = rows_seen.checked_sub(1).ok_or_else(|| {
+        TransferError::validation("resume cursor has no confirmed source ordinal")
+    })?;
+    let (sql, params) = build_snapshot_offset_page(driver, select_from, scope, keys, offset, 1, quote)?;
+    let page = driver.query_with_params(handle, &sql, &params).await.map_err(|error| {
+        TransferError::validation(format!("resume cursor ordinal could not be verified: {error}"))
+    })?;
+    validate_page(&page, projection, 1)?;
+    if last_cursor(&page.rows, cursor_indexes)?.as_slice() != cursor {
+        return Err(TransferError::validation(
+            "resume cursor differs from the raw primary key at the saved source ordinal",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn fingerprint_source_rows(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,

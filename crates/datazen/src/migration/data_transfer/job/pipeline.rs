@@ -91,10 +91,14 @@ pub async fn execute_bounded_table(
     context: &mut BoundedPipelineContext<'_>,
 ) -> Result<BoundedTableOutcome, TransferError> {
     use crate::migration::data_transfer::resume::fingerprint::{
-        effective_chunk_size, fingerprint_source_rows, remaining_page_limit, source_projection,
+        cursor_value_supported, effective_chunk_size, fingerprint_source_rows, remaining_page_limit,
+        source_projection, verify_snapshot_cursor,
     };
     use crate::migration::data_transfer::resume::{resumable_primary_key, supports_chunk_driver};
 
+    if context.checkpoint.is_invalidated() {
+        return Err(TransferError::validation("resume checkpoint was invalidated; return to preview"));
+    }
     let mapping = context
         .job
         .tables
@@ -106,11 +110,11 @@ pub async fn execute_bounded_table(
         match resumable_primary_key(context.source_schema, recordset, &driver_type) {
             Ok(keys) => (keys, false),
             Err(error) => {
-                if !context.source_driver.supports_offset()
-                    || context
-                        .checkpoint
-                        .has_table_progress(&context.table.source_table)
-                {
+                if context.checkpoint.has_table_progress(&context.table.source_table) {
+                    context.checkpoint.invalidate();
+                    return Err(error);
+                }
+                if !context.source_driver.supports_offset() {
                     return Err(error);
                 }
                 (
@@ -195,10 +199,10 @@ pub async fn execute_bounded_table(
         .and_then(|resolved| resolved.limit)
         .map(|limit| limit as u64);
 
-    let prior_outcome = if context
+    let prior_committed = context
         .checkpoint
-        .table_has_committed_chunks(&context.table.source_table)
-    {
+        .table_has_committed_chunks(&context.table.source_table);
+    let prior_outcome = if prior_committed {
         TableExecutionOutcome::PartiallyApplied
     } else {
         TableExecutionOutcome::NotStarted
@@ -306,79 +310,50 @@ pub async fn execute_bounded_table(
     ) {
         Ok(progress) => progress,
         Err(error) => {
-            let rollback = context.source_driver.rollback(snapshot).await;
-            return match rollback {
-                Ok(()) => Err(error),
-                Err(rollback_error) => {
-                    context.checkpoint.invalidate();
-                    Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                prior_outcome,
-                                Some(format!(
-                                    "{error}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {rollback_error}"
-                                )),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: 0,
-                            stop_later_tables_reason: Some(
-                                "not started because source snapshot cleanup was not confirmed and resume was fenced",
-                            ),
-                        },
-                        boundaries: Vec::new(),
-                        progress,
-                        max_buffer_bytes: budget.max_used(),
-                    })
-                }
-            };
+            return Ok(finish_resume_fence(
+                context, snapshot, prior_outcome, error.to_string(), progress, budget.max_used(),
+            ).await);
         }
     };
 
-    let malformed_cursor = !offset_paging
-        && match saved.cursor.as_deref() {
-            Some(cursor) => {
-                saved.rows_seen == 0 || cursor.len() != keys.len() || cursor.iter().any(|value| {
-                    !crate::migration::data_transfer::resume::fingerprint::cursor_value_supported(
-                        value,
-                    )
-                })
-            }
-            None => saved.rows_seen != 0,
-        };
-    if malformed_cursor {
-        context.checkpoint.invalidate();
-        let rollback = context.source_driver.rollback(snapshot).await;
-        let reason =
-            "resume cursor no longer matches the complete source primary key; return to preview";
-        let (rows_inserted, error) = match rollback {
-            Ok(()) => (Some(0), reason.to_string()),
-            Err(error) => (
-                None,
-                format!("{reason}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {error}"),
-            ),
-        };
-        return Ok(BoundedTableOutcome {
-            result: ChunkedTableResult {
-                result: TableExecutionResult::database(
-                    &context.table.source_table,
-                    &context.table.target_table,
-                    rows_inserted,
-                    prior_outcome,
-                    Some(error),
-                ),
-                cancelled: false,
-                confirmed_rows: 0,
-                stop_later_tables_reason: Some(
-                    "not started because resume cursor is invalid and the resume token was fenced",
-                ),
-            },
-            boundaries: Vec::new(),
-            progress,
-            max_buffer_bytes: budget.max_used(),
-        });
+    let malformed_cursor = match saved.cursor.as_deref() {
+        Some(cursor) => saved.rows_seen == 0 || cursor.len() != keys.len()
+            || cursor.iter().any(|value| !cursor_value_supported(value)),
+        None => saved.rows_seen != 0,
+    };
+    let validation = if malformed_cursor {
+        Err(TransferError::validation(
+            "resume cursor no longer matches the complete source primary key; return to preview",
+        ))
+    } else if context.checkpoint.is_invalidated()
+        || saved.source_table != context.table.source_table
+        || saved.target_table != context.table.target_table
+        || saved.key_columns != keys
+        || saved.chunk_size != chunk_size
+        || saved.source_fingerprint != source_fingerprint
+    {
+        Err(TransferError::validation(
+            "resume cursor checkpoint identity or source fingerprint changed; return to preview",
+        ))
+    } else if (saved.rows_seen > 0) != prior_committed
+        || row_limit.is_some_and(|limit| saved.rows_seen > limit)
+        || (saved.rows_seen > 0 && (offset_paging || context.job.write_mode != WriteMode::Insert))
+    {
+        Err(TransferError::validation(
+            "resume cursor has no matching confirmed source ordinal or resumable write mode; return to preview",
+        ))
+    } else if let Some(cursor) = saved.cursor.as_deref() {
+        verify_snapshot_cursor(
+            context.source_driver, context.source_handle, &select_from, context.source_scope,
+            &keys, &cursor_indexes, &projection, context.source_quote, saved.rows_seen, cursor,
+        ).await
+    } else {
+        Ok(())
+    };
+    if let Err(error) = validation {
+        return Ok(finish_resume_fence(
+            context, snapshot, prior_outcome, error.to_string(), progress, budget.max_used(),
+        ).await);
     }
 
     let mut rows_inserted = 0u64;
@@ -874,6 +849,43 @@ pub async fn execute_bounded_table(
         progress,
         max_buffer_bytes: budget.max_used(),
     })
+}
+
+async fn finish_resume_fence(
+    context: &mut BoundedPipelineContext<'_>,
+    snapshot: TransactionHandle,
+    prior_outcome: TableExecutionOutcome,
+    reason: String,
+    progress: JobProgress,
+    max_buffer_bytes: usize,
+) -> BoundedTableOutcome {
+    context.checkpoint.invalidate();
+    let (rows_inserted, error) = match context.source_driver.rollback(snapshot).await {
+        Ok(()) => (Some(0), reason),
+        Err(error) => (
+            None,
+            format!("{reason}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {error}"),
+        ),
+    };
+    BoundedTableOutcome {
+        result: ChunkedTableResult {
+            result: TableExecutionResult::database(
+                &context.table.source_table,
+                &context.table.target_table,
+                rows_inserted,
+                prior_outcome,
+                Some(error),
+            ),
+            cancelled: false,
+            confirmed_rows: 0,
+            stop_later_tables_reason: Some(
+                "not started because resume cursor could not be verified and the resume token was fenced",
+            ),
+        },
+        boundaries: Vec::new(),
+        progress,
+        max_buffer_bytes,
+    }
 }
 
 async fn finish_unknown_target(
