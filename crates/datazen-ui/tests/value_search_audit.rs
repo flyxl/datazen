@@ -16,7 +16,7 @@ enum Event {
     Resume,
     Cancel,
     Locate(LocateIntent),
-    Toggle(String),
+    Toggle(SearchTarget),
 }
 
 #[derive(Clone)]
@@ -56,7 +56,7 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         on_resume: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Resume))),
         on_cancel: Some(Rc::new(|st: &mut Probe| st.events.push(Event::Cancel))),
         on_locate: Some(Rc::new(|st: &mut Probe, i: LocateIntent| st.events.push(Event::Locate(i)))),
-        on_toggle_target: Some(Rc::new(|st: &mut Probe, k: String| st.events.push(Event::Toggle(k)))),
+        on_toggle_target: Some(Rc::new(|st: &mut Probe, target: SearchTarget| st.events.push(Event::Toggle(target)))),
         value_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.value)),
         picker_filter_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.picker_filter)),
         ..ValueSearchHostPort::default()

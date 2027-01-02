@@ -22,7 +22,7 @@ enum Event {
     Mode(ValueSearchMode),
     Scope(SearchScope),
     Type(TypeScope),
-    Toggle(String),
+    Toggle(SearchTarget),
 }
 
 #[derive(Clone)]
@@ -68,7 +68,12 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         on_mode: Some(Rc::new(|st: &mut Probe, mode| st.events.push(Event::Mode(mode)))),
         on_scope: Some(Rc::new(|st: &mut Probe, scope| st.events.push(Event::Scope(scope)))),
         on_type_scope: Some(Rc::new(|st: &mut Probe, scope| st.events.push(Event::Type(scope)))),
-        on_toggle_target: Some(Rc::new(|st: &mut Probe, key| st.events.push(Event::Toggle(key)))),
+        on_toggle_target: Some(Rc::new(|st: &mut Probe, target: SearchTarget| {
+            if !st.vm.selected_keys.remove(&target) {
+                st.vm.selected_keys.insert(target.clone());
+            }
+            st.events.push(Event::Toggle(target));
+        })),
         on_toggle_summary: None,
         value_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.value)),
         picker_filter_edit: Some(Rc::new(|st: &mut Probe| &mut st.vm.picker_filter)),
@@ -209,7 +214,167 @@ fn selected_scope_shows_schema_qualified_picker_and_counts() {
     assert!(has(&rt, "value-search-picker-count"));
 
     click(&mut rt, "value-search-table-option-sales.orders");
-    assert_eq!(rt.state.events, [Event::Toggle("sales.orders".to_owned())]);
+    assert_eq!(
+        rt.state.events,
+        [Event::Toggle(SearchTarget {
+            table: "orders".to_owned(),
+            schema: Some("sales".to_owned()),
+        })]
+    );
+}
+
+fn assert_checkbox_state(rt: &Runtime<Probe>, key: &str, checked: bool) {
+    use rune::rune_json::Value;
+    fn find<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
+        if node.get("key").and_then(Value::as_str) == Some(key) {
+            return Some(node);
+        }
+        node.get("children")?
+            .as_array()?
+            .iter()
+            .find_map(|child| find(child, key))
+    }
+
+    let tree = rt.accessibility_json();
+    let checkbox = find(&tree, key).expect("the mounted checkbox is accessible");
+    let states = checkbox["states"].as_array().expect("checkbox states");
+    let has_state = |state| states.iter().any(|item| item.as_str() == Some(state));
+    assert_eq!(has_state("checked"), checked, "{key}");
+    assert_eq!(has_state("unchecked"), !checked, "{key}");
+}
+
+#[test]
+fn qualified_value_search_selection_and_locate_use_raw_pair_identity() {
+    let left = SearchTarget {
+        table: "item".into(),
+        schema: Some("rune.qa".into()),
+    };
+    let right = SearchTarget {
+        table: "qa.item".into(),
+        schema: Some("rune".into()),
+    };
+    let keys = ["~s72756e652e7161-6974656d", "~s72756e65-71612e6974656d"];
+    assert_eq!(target_key(&left), "rune.qa.item");
+    assert_eq!(target_key(&right), "rune.qa.item");
+
+    let mut p = probe();
+    p.vm.tables = vec![
+        table("item", Some("rune.qa")),
+        table("qa.item", Some("rune")),
+    ];
+    p.vm.scope = SearchScope::Selected;
+    p.vm.value = TextEdit::new("  needle  ");
+    let mut rt = runtime(p, (1440.0, 816.0));
+    let options = keys.map(|key| format!("value-search-table-option-{key}"));
+    for option in &options {
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|e| !e.exiting && e.key.as_deref() == Some(option.as_str()))
+                .count(),
+            1,
+        );
+        assert!(element(&rt, option).visible[3] > 0.0);
+        assert_eq!(
+            element(&rt, option).accessible_name.as_deref(),
+            Some("rune.qa.item")
+        );
+        assert_checkbox_state(&rt, option, false);
+    }
+    assert!(!has(&rt, "value-search-table-option-rune.qa.item"));
+
+    for (index, target) in [&left, &right].into_iter().enumerate() {
+        rt.state.events.clear();
+        click(&mut rt, &options[index]);
+        assert_eq!(rt.state.events, [Event::Toggle((*target).clone())]);
+        assert_eq!(rt.state.vm.selected_keys.len(), 1);
+        assert!(rt.state.vm.selected_keys.contains(target));
+        assert_checkbox_state(&rt, &options[index], true);
+        assert_checkbox_state(&rt, &options[1 - index], false);
+
+        click(&mut rt, "value-search-start");
+        match rt.state.events.as_slice() {
+            [Event::Toggle(_), Event::Start(request)] => {
+                assert_eq!(request.targets, [(*target).clone()]);
+                assert_eq!(request.value, "needle");
+                assert_eq!(request.database, "app");
+                assert_eq!(request.db_session_id, "session-1");
+                assert_eq!(request.mode, ValueSearchMode::Contains);
+            }
+            other => panic!("expected one exact selected request, got {other:?}"),
+        }
+        click(&mut rt, &options[index]);
+        assert!(rt.state.vm.selected_keys.is_empty());
+        assert_checkbox_state(&rt, &options[index], false);
+    }
+
+    let mut p = probe();
+    p.vm.tables = vec![
+        table("item", Some("rune.qa")),
+        table("qa.item", Some("rune")),
+    ];
+    p.vm.last_run = Some(("needle".into(), ValueSearchMode::Exact));
+    p.vm.progress = Some(SearchProgress {
+        status: SearchStatus::Done,
+        completed: 2,
+        total: 2,
+        results: vec![
+            SearchResult {
+                table: left.table.clone(),
+                schema: left.schema.clone(),
+                matches: Some(2),
+                columns: vec!["left.value".into()],
+                reason: String::new(),
+            },
+            SearchResult {
+                table: right.table.clone(),
+                schema: right.schema.clone(),
+                matches: Some(5),
+                columns: vec!["right_value".into()],
+                reason: String::new(),
+            },
+        ],
+        elapsed_ms: Some(1000),
+        current: None,
+    });
+    let mut rt = runtime(p, (1440.0, 1100.0));
+    for variant in ["top-", ""] {
+        assert!(!has(
+            &rt,
+            &format!("value-search-{variant}locate-rune.qa.item")
+        ));
+        for (index, (target, column)) in [(&left, "left.value"), (&right, "right_value")]
+            .into_iter()
+            .enumerate()
+        {
+            for part in ["result", "name", "locate"] {
+                let key = format!("value-search-{variant}{part}-{}", keys[index]);
+                assert_eq!(
+                    rt.elements()
+                        .iter()
+                        .filter(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+                        .count(),
+                    1,
+                    "{key}"
+                );
+            }
+            let locate = format!("value-search-{variant}locate-{}", keys[index]);
+            assert!(element(&rt, &locate).visible[3] > 0.0, "{locate}");
+            rt.state.events.clear();
+            click(&mut rt, &locate);
+            assert_eq!(
+                rt.state.events,
+                [Event::Locate(LocateIntent {
+                    table: target.table.clone(),
+                    schema: target.schema.clone(),
+                    database: "app".into(),
+                    value: "needle".into(),
+                    mode: ValueSearchMode::Exact,
+                    columns: vec![column.into()],
+                })],
+            );
+        }
+    }
 }
 
 #[test]
