@@ -1,7 +1,8 @@
 use super::test_support::{budget_as_port, test_config, RecordingBudget};
 use super::*;
+use crate::resource_capabilities::mysql_capability_set;
 use datazen_driver_api::{
-    resource::{IdentityScope, ResourceScope},
+    resource::IdentityScope,
     verified_table_read::VerifiedTableRead,
     QueryStreamEvent,
 };
