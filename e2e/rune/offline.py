@@ -4318,3 +4318,91 @@ class OfflineJourneys:
         self.assertEqual(tuple(path.read_bytes() for path in protected), before)
         for suffix in ("-wal", "-shm", "-journal"):
             self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
+    def test_native_navigator_generates_exact_owned_sql_drafts_without_running(self):
+        import re
+        from query_editor_assertions import sql_document, sql_textbox_focused
+
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE nav_draft_target (
+                    id TEXT PRIMARY KEY,
+                    "label""part" TEXT NOT NULL DEFAULT 'seed',
+                    qty INTEGER DEFAULT 7
+                );
+                INSERT INTO nav_draft_target VALUES ('owner-id', 'actual row', 12);
+                CREATE TABLE nav_draft_decoy (wrong_key TEXT PRIMARY KEY, wrong_column TEXT);
+                INSERT INTO nav_draft_decoy VALUES ('decoy-id', 'never draft');
+            """)
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": "light"}}),
+            encoding="utf-8")
+        history = self.root / "query-history.json"
+        before = self.db.read_bytes()
+        profile_before = self.store.read_bytes()
+        history_before = history.read_bytes() if history.exists() else None
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            rows_before = tuple(db.iterdump())
+
+        prefix = [tap(.5, "conn-open-e2e-sqlite"),
+                  {"t": 4.0, "type": "secondary-click", "key": "tree-table-nav_draft_target"}]
+        opts = {"size": "1440x900", "theme": "light", "timeout": 90}
+        pattern = re.compile(r"/(navigator-table-structure-item\d+(?:-sub-item\d+)?)(?:/|$)")
+
+        def item(tree, label):
+            matches = set()
+            for node in tree["elements"]:
+                if node.get("text") != label or node.get("exiting") or node["opacity"] <= 0:
+                    continue
+                result = pattern.search(node.get("path", ""))
+                if result:
+                    matches.add(result.group(1))
+            self.assertEqual(len(matches), 1, f"actual menu item {label}: {matches}")
+            return matches.pop()
+
+        def unchanged():
+            self.assertEqual(self.db.read_bytes(), before)
+            self.assertEqual(self.store.read_bytes(), profile_before)
+            self.assertEqual(history.read_bytes() if history.exists() else None, history_before)
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+                self.assertEqual(tuple(db.iterdump()), rows_before)
+            for suffix in ("-wal", "-shm", "-journal"):
+                self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
+
+        popup = self.replay(prefix, until=5.5, **opts)
+        self.assertFalse(visible(popup, key="sql-editor-scroll"))
+        generate = item(popup, "Generate SQL")
+        new_query = item(popup, "New Query")
+        unchanged()
+        opened = [*prefix, {"t": 5.7, "type": "move", "key": generate}]
+        submenu = self.replay(opened, until=6.8, **opts)
+        self.assertFalse(visible(submenu, key="sql-editor-scroll"))
+        unchanged()
+
+        target = '"main"."nav_draft_target"'
+        expectations = {
+            "SELECT": f'SELECT "id", "label""part", "qty"\nFROM {target};',
+            "INSERT": (f'INSERT INTO {target} (\n  "id",\n  "label""part",\n  "qty"\n'
+                       ") VALUES (\n  '',\n  'seed',\n  7\n);"),
+            "UPDATE": (f'UPDATE {target}\nSET\n  "label""part" = \'\',\n  "qty" = \'\'\n'
+                       'WHERE "id" = ;'),
+            "DELETE": f'DELETE FROM {target}\nWHERE "id" = ;',
+            "New Query": f"SELECT * FROM {target};",
+        }
+        for label, expected in expectations.items():
+            with self.subTest(draft=label):
+                if label == "New Query":
+                    actions = [*prefix, tap(5.8, new_query)]
+                else:
+                    actions = [*opened, tap(7.0, item(submenu, label))]
+                tree = self.replay(actions, until=10.5, **opts)
+                self.assertEqual(sql_document(tree), expected)
+                self.assertTrue(sql_textbox_focused(tree), "draft editor owns focus")
+                self.expect_rendered(tree, key="query-idle-hint")
+                self.assertFalse(visible(tree, key="result-workspace"))
+                self.assertFalse(visible(tree, text="wrong_column"))
+                unchanged()
