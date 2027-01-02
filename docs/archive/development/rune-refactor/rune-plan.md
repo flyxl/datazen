@@ -2,7 +2,15 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第316轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+## 第317轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确当前eb0ec903（基于316发布41b925e，四独立候选/19后像逐一精确），Workflow borrowed path−46、typed Native preview−8、Server Language共享leaf−7，以及SchemaDiff真实identity/请求限界selector+6局部性能成本，净−55。UI214,804 / UIAPI25,428 / Host77,475＝317,707（−8），外围7,748（−47），**严格325,455（−55），距236,138仍需净减89,317**；历史472,278累计少146,823（31.09%）。搬移/测试/未经实测候选和无关删除不计，非Rust生产无变。
+
+详见[交接台账](../rune-simplify-handoff.md)。精确当前官方64唯一实际通过（Core46含真实SQLite目录1，Host2含真实SQLite编辑2，UI3，Server13），0失败/ignored；Native/WASM/Pro当前兼容check实绿、真实默认Native3（Workflow明确Run兼replacement、UPDATE/DELETE批准后独立数据库读回）；新真实生产Server CLI的本地Language HTTP fixture1/1，四marker只计一次旅程，management SQLite无PG query/browser。首次Host SIGBUS exit101及target/TMP采样bytes/inode原红保留，不推因果，同源精确资源释放后warm2/2。独立Workflow2/SchemaDiff2局部见证一共4另计：8,163/54旧新轨迹精确，typed100累计申请883,260,441→2,621B、200×200 identity1,565,148→92,610B，单请求+2分配/+400B披露，不声称全Workflow/SQL/DB/UI时延或RSS。最终聚合30e46cb15f75ea7d1adc5fe580690fe53227d625beff7980a5802620d160f21d。
+
+受影响页面实际Tauri0.3.0同场景视觉缺口仍开放，本轮无新实际图/Mac；旧S0不能替代累计Grid/Find/Filter、SQL/Export、MCP、迁移Wizard、Settings、Navigator/Connection、Dashboard/Workflow、History、Onboarding S1+等实际受影响页面，新增真实Workflow模板/typed Pending Preview/Language与SchemaDiff目录功能证据不能代替视觉。完整Pro React功能和现行≥90%覆盖、真实Web browser/default detached/system chooser/Driver和全平台正式包、低优先隔夜断连不宣称完成。无新CI/WGSL/Driver-wide/PG query，独立P1B与安全fingerprint不合入本轮。继续原有真实复用和有限实际准入，不按未验代码宣布全局减半。
+
+## 第316轮指定功能实绩与未完成闸（历史验收）
 
 精确05c484cd（315发布 b3ce519 → 七候选 e589e824 → feature兼容纠偏65776a84 → 两测试文件等价移动0行）。真实端点−22、context confidence−24、Web catalog借用−1、Query header−15、Dashboard binding−21、History request−39、SchemaDiff typed operation工厂−148＝−270；旧独立Transfer feature缺workflow门控修正+3。UI214,838 / UIAPI25,418 / Host77,459＝317,715（−76），外围7,795（−191），**严格325,510（−267），距236,138尚需净减89,372**；历史基线472,278累计少146,768（31.08%）。纯搬移/测试/未验候选、无关删除不计。
 
