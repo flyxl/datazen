@@ -22,6 +22,9 @@ use super::{
     Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, RowChangeTableContext,
 };
 
+#[path = "grid_export/verified_loaded.rs"]
+mod verified_loaded;
+
 pub(super) const UNAVAILABLE: &str = "The table data export worker is unavailable.";
 
 pub(super) struct Work {
@@ -105,13 +108,24 @@ impl Work {
                     "Select every primary-key column for SQL UPDATE export.",
                 ));
             }
-            if matches!(&request.scope, Scope::Loaded(_)) {
-                return Err(invalid("SQL UPDATE export requires a verified physical table read. Choose a streaming scope."));
-            }
         }
         match &request.scope {
             Scope::Loaded(rows) => {
-                let body = format_loaded(receipt, rows, &selected, request.format)?;
+                let body = if request.format == DataFormat::SqlUpdate {
+                    let source = Source::new(driver, handle, self.cancel.clone());
+                    verified_loaded::format(
+                        &source,
+                        receipt,
+                        &target,
+                        &request.columns,
+                        rows,
+                        &self.cancel,
+                    )
+                    .await?
+                } else {
+                    format_loaded(receipt, rows, &selected, request.format)?
+                };
+                let (_attachment, _) = receipt.current(live).map_err(invalid)?;
                 self.check_cancel()?;
                 crate::jobs::save_new_bytes(path, &body).map_err(ExportError::Io)
             }
@@ -239,6 +253,11 @@ fn format_loaded(
     columns: &[usize],
     format: DataFormat,
 ) -> Result<Vec<u8>, ExportError> {
+    if format == DataFormat::SqlUpdate {
+        return Err(invalid(
+            "SQL UPDATE requires a verified physical table read.",
+        ));
+    }
     if rows.is_empty() || rows.windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err(invalid("Select at least one loaded row."));
     }

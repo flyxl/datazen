@@ -54,7 +54,13 @@ pub fn build_count_sql(
     raw_where: Option<&str>,
 ) -> Result<String, FilterRejection> {
     let _ = columns;
-    count_sql(table_name, filters.as_deref(), dialect, filter_logic, raw_where)
+    count_sql(
+        table_name,
+        filters.as_deref(),
+        dialect,
+        filter_logic,
+        raw_where,
+    )
 }
 
 pub(in crate::table_browsing) fn count_sql(
@@ -187,7 +193,19 @@ pub(in crate::table_browsing) fn paged_select_sql(
     filter_logic: Option<&str>,
     raw_where: Option<&str>,
 ) -> Result<PagedSelectSql, FilterRejection> {
-    paged_select_sql_for_relation(&dialect.quote_ident(table_name), columns, filters, order, mode, predicate_sql, dialect, limit, offset, filter_logic, raw_where)
+    paged_select_sql_for_relation(
+        &dialect.quote_ident(table_name),
+        columns,
+        filters,
+        order,
+        mode,
+        predicate_sql,
+        dialect,
+        limit,
+        offset,
+        filter_logic,
+        raw_where,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
