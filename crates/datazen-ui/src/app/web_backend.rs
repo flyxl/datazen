@@ -63,10 +63,19 @@ impl WebAdapter {
         argument: JsValue,
         deliver: impl FnOnce(Result<JsValue, String>) -> Option<AdapterDelivery> + 'static,
     ) {
+        self.enqueue_raw(operation, argument, move |result| deliver(result.map_err(browser_error)));
+    }
+
+    fn enqueue_raw(
+        &self,
+        operation: &'static str,
+        argument: JsValue,
+        deliver: impl FnOnce(Result<JsValue, JsValue>) -> Option<AdapterDelivery> + 'static,
+    ) {
         let dispatch = self.dispatch.clone();
         let mailbox = self.mailbox.clone();
         spawn_local(async move {
-            let result = call(&dispatch, operation, &argument).await;
+            let result = call_raw(&dispatch, operation, &argument).await;
             if let Some(delivery) = deliver(result) {
                 mailbox.push(delivery);
             }
@@ -153,12 +162,12 @@ impl Mailbox {
 }
 
 async fn call(dispatch: &Function, operation: &str, argument: &JsValue) -> Result<JsValue, String> {
-    let promise = dispatch
-        .call2(&JsValue::UNDEFINED, &operation.into(), argument)
-        .map_err(browser_error)?;
-    JsFuture::from(Promise::resolve(&promise))
-        .await
-        .map_err(browser_error)
+    call_raw(dispatch, operation, argument).await.map_err(browser_error)
+}
+
+async fn call_raw(dispatch: &Function, operation: &str, argument: &JsValue) -> Result<JsValue, JsValue> {
+    let promise = dispatch.call2(&JsValue::UNDEFINED, &operation.into(), argument)?;
+    JsFuture::from(Promise::resolve(&promise)).await
 }
 
 fn reply_text(reply: JsValue) -> Result<String, String> {

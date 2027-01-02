@@ -572,14 +572,15 @@ export function createRuneDispatch(
         break;
       case 'listDashboardWidgetLatest':
       case 'getDashboardWidgetRun': {
-        const ids = argument as { dashboardId?: unknown; widgetId?: unknown; runId?: unknown } | null;
-        if (!reads || typeof ids?.dashboardId !== 'string' || typeof ids.widgetId !== 'string') {
-          next = Promise.reject(new Error('The exact dashboard and widget are required.'));
+        const ids = argument as { dashboardId?: unknown; widgetId?: unknown; workflowId?: unknown; boardUpdatedAt?: unknown; runId?: unknown } | null;
+        if (!reads || typeof ids?.dashboardId !== 'string' || typeof ids.widgetId !== 'string'
+          || typeof ids.workflowId !== 'string' || typeof ids.boardUpdatedAt !== 'string') {
+          next = Promise.reject(new Error('The exact dashboard, widget, workflow and revision are required.'));
         } else if (operation === 'listDashboardWidgetLatest') {
-          next = reads.dashboards.latestIndex(ids.dashboardId, ids.widgetId);
+          next = reads.dashboards.latestIndex(ids.dashboardId, ids.widgetId, ids.workflowId, ids.boardUpdatedAt);
         } else {
           next = typeof ids.runId === 'string'
-            ? reads.dashboards.report(ids.dashboardId, ids.widgetId, ids.runId)
+            ? reads.dashboards.report(ids.dashboardId, ids.widgetId, ids.workflowId, ids.boardUpdatedAt, ids.runId)
             : Promise.reject(new Error('The exact recorded dashboard run is required.'));
         }
         break;
@@ -604,7 +605,13 @@ export function createRuneDispatch(
           error.code === 'Unauthenticated'
             ? 'Sign in to DataZen Server and reload Rune Web.'
             : `The server rejected the request (${error.code}).`;
-        throw new Error(message);
+        const rejected = new Error(message);
+        if (error.code === 'ConfigRevisionMismatch' &&
+            (operation === 'listDashboardWidgetLatest' || operation === 'getDashboardWidgetRun')) {
+          // Keep the safe typed conflict for the Rune read-only refresh action.
+          throw Object.assign(rejected, { code: error.code });
+        }
+        throw rejected;
       }
       throw error;
     });

@@ -7,8 +7,8 @@ use std::rc::Rc;
 enum Call {
     Inventory(u64),
     Board(u64, String),
-    Index(u64, String, String),
-    Run(u64, String, String, String),
+    Index(u64, String, String, String, String),
+    Run(u64, String, String, String, String, String),
 }
 
 struct ReadOnly(Rc<RefCell<Vec<Call>>>);
@@ -31,10 +31,21 @@ impl datazen_ui_api::ports::DashboardPort for ReadOnly {
         self.0.borrow_mut().push(Call::Board(generation, id.into()));
         true
     }
-    fn begin_dashboard_run_index(&mut self, generation: u64, board: &str, widget: &str) -> bool {
-        self.0
-            .borrow_mut()
-            .push(Call::Index(generation, board.into(), widget.into()));
+    fn begin_dashboard_run_index(
+        &mut self,
+        generation: u64,
+        board: &str,
+        widget: &str,
+        workflow: &str,
+        revision: &str,
+    ) -> bool {
+        self.0.borrow_mut().push(Call::Index(
+            generation,
+            board.into(),
+            widget.into(),
+            workflow.into(),
+            revision.into(),
+        ));
         true
     }
     fn begin_dashboard_recorded_run(
@@ -42,12 +53,16 @@ impl datazen_ui_api::ports::DashboardPort for ReadOnly {
         generation: u64,
         board: &str,
         widget: &str,
+        workflow: &str,
+        revision: &str,
         id: &str,
     ) -> bool {
         self.0.borrow_mut().push(Call::Run(
             generation,
             board.into(),
             widget.into(),
+            workflow.into(),
+            revision.into(),
             id.into(),
         ));
         true
@@ -139,7 +154,13 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         .expect("visible recorded result action");
     assert_eq!(
         calls.borrow().last(),
-        Some(&Call::Index(2, "a".into(), "widget".into()))
+        Some(&Call::Index(
+            2,
+            "a".into(),
+            "widget".into(),
+            "flow-a".into(),
+            "2027-01-01T00:00:00Z".into()
+        ))
     );
     rt.state
         .deliver_host_job(AdapterDelivery::DashboardRunIndex {
@@ -148,7 +169,14 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         });
     assert_eq!(
         calls.borrow().last(),
-        Some(&Call::Run(3, "a".into(), "widget".into(), "run".into()))
+        Some(&Call::Run(
+            3,
+            "a".into(),
+            "widget".into(),
+            "flow-a".into(),
+            "2027-01-01T00:00:00Z".into(),
+            "run".into()
+        ))
     );
     rt.state
         .deliver_host_job(AdapterDelivery::DashboardRecordedRun {
@@ -212,7 +240,14 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         });
     assert_eq!(
         calls.borrow().last(),
-        Some(&Call::Run(6, "b".into(), "widget".into(), "run".into()))
+        Some(&Call::Run(
+            6,
+            "b".into(),
+            "widget".into(),
+            "flow-b".into(),
+            "2027-01-01T00:00:00Z".into(),
+            "run".into()
+        ))
     );
     rt.state
         .deliver_host_job(AdapterDelivery::DashboardRecordedRun {
@@ -254,7 +289,10 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
         generation: 2,
         result: Ok(vec![board("a", "flow-a"), board("a", "other")]),
     });
-    assert!(state.native_dashboard_selection.recorded.failed);
+    assert_eq!(
+        state.native_dashboard_selection.recorded.failed,
+        Some(DashboardReadFailure::Unavailable)
+    );
     state.load_recorded_dashboards();
     state.deliver_host_job(AdapterDelivery::DashboardInventory {
         generation: 3,
@@ -269,7 +307,13 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
     });
     assert_eq!(
         calls.borrow().last(),
-        Some(&Call::Index(4, "a".into(), "widget".into()))
+        Some(&Call::Index(
+            4,
+            "a".into(),
+            "widget".into(),
+            "flow-a".into(),
+            "2027-01-01T00:00:00Z".into()
+        ))
     );
     assert!(state
         .native_dashboard_selection
@@ -277,6 +321,33 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
         .report
         .as_ref()
         .is_some_and(|shown| shown.run.is_none()));
-    state.select(Section::Connections);
-    assert!(state.native_dashboard_selection.recorded.report.is_none());
+    let owner = CardOwner::of(&fixture, &fixture.widgets[0]);
+    state.show_recorded_dashboard_result(owner, 4);
+    state.deliver_host_job(AdapterDelivery::DashboardRunIndex {
+        generation: 5,
+        result: Err(DashboardReadFailure::Changed),
+    });
+    let mut rt = rune::Runtime::new(
+        state,
+        crate::view,
+        (960.0, 720.0),
+        rune::Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    assert!(rt.find("dashboard-recorded-changed").is_some());
+    assert!(rt.find("dashboard-exact-board-a").is_none());
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    rt.try_click("dashboard-recorded-refresh")
+        .expect("explicit refresh of changed scope");
+    assert_eq!(calls.borrow().last(), Some(&Call::Inventory(6)));
+    rt.state.select(Section::Connections);
+    assert!(rt
+        .state
+        .native_dashboard_selection
+        .recorded
+        .report
+        .is_none());
 }

@@ -1,6 +1,14 @@
 //! Jobs and deliveries crossing the asynchronous desktop port.
 use super::*;
 
+/// Dashboard read failure actions: a stale current card requires refresh,
+/// while any unavailable or unauthorized result cannot be presented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DashboardReadFailure {
+    Changed,
+    Unavailable,
+}
+
 /// Routes image export completion to its originating surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeChartExportOwner {
@@ -407,19 +415,19 @@ pub enum AdapterDelivery {
     ConnectionsListed(Result<Vec<ConnectionProfile>, String>),
     DashboardInventory {
         generation: u64,
-        result: Result<Vec<dashboard_types::Dashboard>, String>,
+        result: Result<Vec<dashboard_types::Dashboard>, DashboardReadFailure>,
     },
     DashboardSnapshot {
         generation: u64,
-        result: Result<dashboard_types::Dashboard, String>,
+        result: Result<dashboard_types::Dashboard, DashboardReadFailure>,
     },
     DashboardRunIndex {
         generation: u64,
-        result: Result<Vec<dashboard_types::RunIndexEntry>, String>,
+        result: Result<Vec<dashboard_types::RunIndexEntry>, DashboardReadFailure>,
     },
     DashboardRecordedRun {
         generation: u64,
-        result: Result<dashboard_types::WidgetRun, String>,
+        result: Result<dashboard_types::WidgetRun, DashboardReadFailure>,
     },
     WorkflowInventory {
         generation: u64,

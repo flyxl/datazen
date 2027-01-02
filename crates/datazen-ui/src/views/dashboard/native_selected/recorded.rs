@@ -3,12 +3,14 @@ use super::*;
 use datazen_ui_api::dashboard_types::{
     Dashboard, DashboardWidget, RunIndexEntry, ViewMode, WidgetRun, WidgetRunStatus,
 };
+use datazen_ui_api::DashboardReadFailure;
 
 #[derive(Clone, PartialEq, Eq)]
 struct CardOwner {
     board: String,
     widget: String,
     workflow: String,
+    revision: String,
 }
 
 impl CardOwner {
@@ -17,6 +19,7 @@ impl CardOwner {
             board: board.id.clone(),
             widget: widget.id.clone(),
             workflow: widget.workflow_id.clone(),
+            revision: board.updated_at.clone(),
         }
     }
 
@@ -26,6 +29,7 @@ impl CardOwner {
             .selected(selection.board.as_deref())
             .is_some_and(|board| {
                 board.id == self.board
+                    && board.updated_at == self.revision
                     && board.widgets.iter().any(|widget| {
                         widget.id == self.widget && widget.workflow_id == self.workflow
                     })
@@ -51,7 +55,7 @@ pub(super) struct ReadState {
     pending: Option<Request>,
     inventory: Option<Vec<Dashboard>>,
     report: Option<Shown>,
-    failed: bool,
+    failed: Option<DashboardReadFailure>,
 }
 
 impl ReadState {
@@ -65,25 +69,25 @@ impl ReadState {
         self.pending = None;
         self.inventory = None;
         self.report = None;
-        self.failed = false;
+        self.failed = None;
     }
 
-    fn fail(&mut self) {
+    fn fail(&mut self, failure: DashboardReadFailure) {
         // The fixed-login transport may have lost authorization. Never show
         // cached, unverified boards or results after a failed read.
         self.clear();
-        self.failed = true;
+        self.failed = Some(failure);
     }
 
     fn begin(&mut self, requested: Request) -> Option<u64> {
         let Some(generation) = self.generation.checked_add(1) else {
-            self.fail();
+            self.fail(DashboardReadFailure::Unavailable);
             return None;
         };
         self.generation = generation;
         self.pending = Some(requested);
         self.report = None;
-        self.failed = false;
+        self.failed = None;
         Some(generation)
     }
 
@@ -98,6 +102,7 @@ impl ReadState {
 fn valid_board(board: &Dashboard) -> bool {
     let mut ids = std::collections::BTreeSet::new();
     !board.id.is_empty()
+        && !board.updated_at.is_empty()
         && board.widgets.iter().all(|widget| {
             !widget.id.is_empty()
                 && !widget.workflow_id.is_empty()
@@ -134,14 +139,14 @@ impl AppState {
             return;
         };
         if !self.desktop.begin_dashboard_inventory(generation) {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 
     pub(crate) fn finish_dashboard_inventory(
         &mut self,
         generation: u64,
-        result: Result<Vec<Dashboard>, String>,
+        result: Result<Vec<Dashboard>, DashboardReadFailure>,
     ) {
         if !self.recorded_dashboard_active() {
             return;
@@ -157,7 +162,8 @@ impl AppState {
             Ok(boards) if valid_inventory(&boards) => {
                 read.inventory = Some(boards);
             }
-            _ => read.fail(),
+            Err(failure) => read.fail(failure),
+            _ => read.fail(DashboardReadFailure::Unavailable),
         }
     }
 
@@ -181,14 +187,14 @@ impl AppState {
             return;
         };
         if !self.desktop.begin_dashboard_snapshot(generation, id) {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 
     pub(crate) fn finish_dashboard_snapshot(
         &mut self,
         generation: u64,
-        result: Result<Dashboard, String>,
+        result: Result<Dashboard, DashboardReadFailure>,
     ) {
         if !self.recorded_dashboard_active() {
             return;
@@ -200,13 +206,16 @@ impl AppState {
         else {
             return;
         };
-        let Ok(board) = result else {
-            read.fail();
-            return;
+        let board = match result {
+            Ok(board) => board,
+            Err(failure) => {
+                read.fail(failure);
+                return;
+            }
         };
         if board.id != id || selection.board.as_deref() != Some(id.as_str()) || !valid_board(&board)
         {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let Some(current) = read
@@ -214,7 +223,7 @@ impl AppState {
             .as_mut()
             .and_then(|boards| boards.iter_mut().find(|entry| entry.id == id))
         else {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
             return;
         };
         // Replace the one authoritative board, never maintain a parallel copy.
@@ -236,18 +245,21 @@ impl AppState {
         let Some(generation) = read.begin(Request::Index(owner.clone())) else {
             return;
         };
-        if !self
-            .desktop
-            .begin_dashboard_run_index(generation, &owner.board, &owner.widget)
-        {
-            read.fail();
+        if !self.desktop.begin_dashboard_run_index(
+            generation,
+            &owner.board,
+            &owner.widget,
+            &owner.workflow,
+            &owner.revision,
+        ) {
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 
     pub(crate) fn finish_dashboard_run_index(
         &mut self,
         generation: u64,
-        result: Result<Vec<RunIndexEntry>, String>,
+        result: Result<Vec<RunIndexEntry>, DashboardReadFailure>,
     ) {
         if !self.recorded_dashboard_active() {
             return;
@@ -260,17 +272,20 @@ impl AppState {
             return;
         };
         if !owner.is_current(selection) {
-            selection.recorded.fail();
+            selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let read = &mut selection.recorded;
-        let Ok(mut index) = result else {
-            read.fail();
-            return;
+        let mut index = match result {
+            Ok(index) => index,
+            Err(failure) => {
+                read.fail(failure);
+                return;
+            }
         };
         // The latest-index request is bounded to one result.
         if index.len() > 1 {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let Some(entry) = index.pop() else {
@@ -278,25 +293,29 @@ impl AppState {
             return;
         };
         if entry.id.is_empty() {
-            read.fail();
+            read.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let run = entry.id.clone();
         let Some(generation) = read.begin(Request::Report(owner.clone(), entry)) else {
             return;
         };
-        if !self
-            .desktop
-            .begin_dashboard_recorded_run(generation, &owner.board, &owner.widget, &run)
-        {
-            read.fail();
+        if !self.desktop.begin_dashboard_recorded_run(
+            generation,
+            &owner.board,
+            &owner.widget,
+            &owner.workflow,
+            &owner.revision,
+            &run,
+        ) {
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 
     pub(crate) fn finish_dashboard_recorded_run(
         &mut self,
         generation: u64,
-        result: Result<WidgetRun, String>,
+        result: Result<WidgetRun, DashboardReadFailure>,
     ) {
         if !self.recorded_dashboard_active() {
             return;
@@ -309,7 +328,7 @@ impl AppState {
             return;
         };
         if !owner.is_current(selection) {
-            selection.recorded.fail();
+            selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let read = &mut selection.recorded;
@@ -329,7 +348,8 @@ impl AppState {
                     run: Some(run),
                 });
             }
-            _ => read.fail(),
+            Err(failure) => read.fail(failure),
+            _ => read.fail(DashboardReadFailure::Unavailable),
         }
     }
 }
@@ -367,17 +387,17 @@ pub(in crate::views) fn page(state: &AppState, k: &Kit, dark: bool) -> El {
             .px(12.0)
             .py(6.0),
         );
-    if read.failed {
-        return page.child(
-            notice(
-                k,
+    if let Some(failure) = read.failed {
+        let (key, label) = match failure {
+            DashboardReadFailure::Changed => {
+                ("dashboard-recorded-changed", "dashboard.recordedChanged")
+            }
+            DashboardReadFailure::Unavailable => (
                 "dashboard-recorded-unavailable",
                 "dashboard.recordedUnavailable",
-                true,
-            )
-            .px(12.0)
-            .py(6.0),
-        );
+            ),
+        };
+        return page.child(notice(k, key, label, true).px(12.0).py(6.0));
     }
     if read.inventory.is_none() || matches!(read.pending, Some(Request::Board(_))) {
         return page.child(
@@ -436,6 +456,7 @@ fn card(read: &ReadState, board: &Dashboard, widget: &DashboardWidget, k: &Kit, 
         current.board == board.id
             && current.widget == widget.id
             && current.workflow == widget.workflow_id
+            && current.revision == board.updated_at
     };
     let pending = matches!(&read.pending, Some(Request::Index(current) | Request::Report(current, _)) if owns(current));
     let shown = read.report.as_ref().filter(|shown| owns(&shown.owner));

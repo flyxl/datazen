@@ -119,8 +119,8 @@ export interface RuneReadPorts {
   dashboards: {
     inventory(): Promise<Uint8Array>;
     board(dashboardId: string): Promise<Uint8Array>;
-    latestIndex(dashboardId: string, widgetId: string): Promise<Uint8Array>;
-    report(dashboardId: string, widgetId: string, runId: string): Promise<Uint8Array>;
+    latestIndex(dashboardId: string, widgetId: string, workflowId: string, boardUpdatedAt: string): Promise<Uint8Array>;
+    report(dashboardId: string, widgetId: string, workflowId: string, boardUpdatedAt: string, runId: string): Promise<Uint8Array>;
   };
 }
 
@@ -309,6 +309,12 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       const requireDashboard = (...ids: string[]) => {
         if (ids.some(id => !id)) throw new ApiError('InvalidArgument', 'The exact dashboard and requested widget or run are required.');
       };
+      const readCurrent = (method: 'listWidgetRuns' | 'getWidgetRun', payload: unknown,
+        workflowId: string, boardUpdatedAt: string) => {
+        const path = routePath(HTTP_ROUTES[method]!, payload);
+        const proof = new URLSearchParams({ expectedWorkflowId: workflowId, expectedBoardUpdatedAt: boardUpdatedAt });
+        return read(`${path}${path.includes('?') ? '&' : '?'}${proof}`, method);
+      };
       return {
         workflows: {
           inventory: () => route('listWorkflows', {}),
@@ -327,13 +333,13 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
             requireDashboard(dashboardId);
             return route('getDashboard', { id: dashboardId });
           },
-          latestIndex: async (dashboardId, widgetId) => {
-            requireDashboard(dashboardId, widgetId);
-            return route('listWidgetRuns', { dashboardId, widgetId, limit: 1 });
+          latestIndex: async (dashboardId, widgetId, workflowId, boardUpdatedAt) => {
+            requireDashboard(dashboardId, widgetId, workflowId, boardUpdatedAt);
+            return readCurrent('listWidgetRuns', { dashboardId, widgetId, limit: 1 }, workflowId, boardUpdatedAt);
           },
-          report: async (dashboardId, widgetId, runId) => {
-            requireDashboard(dashboardId, widgetId, runId);
-            return route('getWidgetRun', { dashboardId, widgetId, runId });
+          report: async (dashboardId, widgetId, workflowId, boardUpdatedAt, runId) => {
+            requireDashboard(dashboardId, widgetId, workflowId, boardUpdatedAt, runId);
+            return readCurrent('getWidgetRun', { dashboardId, widgetId, runId }, workflowId, boardUpdatedAt);
           },
         },
       };

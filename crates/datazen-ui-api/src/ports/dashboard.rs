@@ -10,9 +10,11 @@ pub trait DashboardPort {
         fn begin_dashboard_snapshot(&mut self, _generation: u64, _dashboard_id: &str) -> bool;
         fn begin_dashboard_run_index(
             &mut self, _generation: u64, _dashboard_id: &str, _widget_id: &str,
+            _workflow_id: &str, _board_updated_at: &str,
         ) -> bool;
         fn begin_dashboard_recorded_run(
-            &mut self, _generation: u64, _dashboard_id: &str, _widget_id: &str, _run_id: &str,
+            &mut self, _generation: u64, _dashboard_id: &str, _widget_id: &str,
+            _workflow_id: &str, _board_updated_at: &str, _run_id: &str,
         ) -> bool;
         fn supports_native_dashboard_integer_table(
             &self,
