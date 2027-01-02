@@ -281,8 +281,6 @@ impl ReviewHost {
             .map_err(|_| ApprovalError)?;
         let id = proposal.proposal_id.clone();
         let publish = || {
-            let wire = serde_json::to_value(&proposal).map_err(|_| ApprovalError)?;
-            let displayed = serde_json::from_value(wire).map_err(|_| ApprovalError)?;
             let record = Pending {
                 turn: turn.into(),
                 model_id: model_id.into(),
@@ -302,7 +300,7 @@ impl ReviewHost {
             }
             self.audit(&id, &record, "proposed", None)?;
             self.approvals
-                .publish(ApprovalEvent::AiWriteProposed(displayed))?;
+                .publish(ApprovalEvent::AiWriteProposed(proposal))?;
             pending.insert(id.clone(), record);
             Ok(())
         };

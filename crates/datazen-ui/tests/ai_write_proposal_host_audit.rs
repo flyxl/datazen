@@ -3,8 +3,8 @@ use chrono::{DateTime, SecondsFormat};
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::components::ai::{
-    AiWriteApplyReceipt, AiWriteImpact, AiWriteProposal, AiWriteProposalHost,
-    AiWriteProposalHostState, AiWriteStatement,
+    AiWriteApplyReceipt, AiWriteProposal, AiWriteProposalHost,
+    AiWriteProposalHostState,
 };
 use datazen_ui::i18n::t;
 use datazen_ui::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
@@ -31,16 +31,16 @@ fn expires_at(ms: u64) -> String {
 }
 
 fn proposal_a() -> AiWriteProposal {
-    let mut impact = AiWriteImpact::new("2 statement(s): DELETE");
+    let mut impact = proposal_fixture::impact("2 statement(s): DELETE");
     impact.statement_count = 2;
     impact.tables = vec!["sessions".to_string()];
     impact.has_where = true;
     impact.writes_data = true;
-    let mut p = AiWriteProposal::new("audit-p1", "audit-conn", SQL_A, expires_at(NOW_A + 120_000));
+    let mut p = proposal_fixture::proposal("audit-p1", "audit-conn", SQL_A, expires_at(NOW_A + 120_000));
     p.database = "audit_db".to_string();
     p.sql_hash = HASH_A.to_string();
     p.impact = impact;
-    p.statements = vec![AiWriteStatement::new(0, "DELETE", "c".repeat(64))];
+    p.statements = vec![proposal_fixture::statement(0, "DELETE", "c".repeat(64))];
     p
 }
 
@@ -806,3 +806,6 @@ fn audit_full_app_view_mounts_the_host_and_the_audit_toast_together() {
         "audit-conn"
     );
 }
+
+#[path = "common/ai_write_proposal_fixture.rs"]
+mod proposal_fixture;

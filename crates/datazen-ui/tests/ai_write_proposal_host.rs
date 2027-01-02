@@ -3,8 +3,8 @@ use chrono::{DateTime, SecondsFormat};
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::components::ai::{
-    AiWriteApplyReceipt, AiWriteImpact, AiWriteProposal, AiWriteProposalHost,
-    AiWriteProposalHostState, AiWriteStatement,
+    AiWriteApplyReceipt, AiWriteProposal, AiWriteProposalHost,
+    AiWriteProposalHostState,
 };
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
@@ -36,16 +36,16 @@ fn expires_at(ms: u64) -> String {
 }
 
 fn proposal() -> AiWriteProposal {
-    let mut impact = AiWriteImpact::new("1 statement(s): UPDATE");
+    let mut impact = proposal_fixture::impact("1 statement(s): UPDATE");
     impact.statement_count = 1;
     impact.tables = vec!["users".to_string()];
     impact.has_where = true;
     impact.writes_data = true;
-    let mut p = AiWriteProposal::new("proposal-1", "conn-1", SQL, expires_at(NOW_MS + 300_000));
+    let mut p = proposal_fixture::proposal("proposal-1", "conn-1", SQL, expires_at(NOW_MS + 300_000));
     p.database = "app".to_string();
     p.sql_hash = HASH.to_string();
     p.impact = impact;
-    p.statements = vec![AiWriteStatement::new(0, "UPDATE", "b".repeat(64))];
+    p.statements = vec![proposal_fixture::statement(0, "UPDATE", "b".repeat(64))];
     p
 }
 
@@ -763,3 +763,6 @@ fn used_i18n_keys_exist() {
         assert_ne!(t(key), key, "{key} falls back to itself");
     }
 }
+
+#[path = "common/ai_write_proposal_fixture.rs"]
+mod proposal_fixture;

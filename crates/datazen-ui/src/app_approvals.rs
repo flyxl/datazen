@@ -1,11 +1,10 @@
-
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use datazen_ui_api::native_approvals::{
     ApprovalDecision, ApprovalError, ApprovalEvent, ApprovalOutcome, PendingApproval,
 };
-use datazen_ui_api::McpApprovalDecision;
+use datazen_ui_api::{AiWriteProposal, McpApprovalDecision};
 use rune::{col, El, Tx};
 
 use crate::components::{
@@ -13,6 +12,15 @@ use crate::components::{
     mcp_approval_host::{McpApprovalHost, McpApprovalHostState},
 };
 use crate::{i18n::t, state_def::AppState};
+
+fn reviewed_proposal(mut proposal: AiWriteProposal) -> AiWriteProposal {
+    for statement in &mut proposal.statements {
+        statement.index = statement.index.min(u32::MAX as usize);
+    }
+    proposal.impact.statement_count = proposal.impact.statement_count.min(u32::MAX as usize);
+    proposal.apply_allowed &= !proposal.production_protected;
+    proposal
+}
 
 #[derive(Default)]
 pub(crate) struct AppApprovals {
@@ -135,7 +143,7 @@ impl AppState {
                     self.app_approvals.mcp.set_audit_error(None);
                 }
                 ApprovalEvent::AiWriteProposed(proposal) => {
-                    self.ai_write_proposal.enqueue(proposal.into());
+                    self.ai_write_proposal.enqueue(reviewed_proposal(proposal));
                 }
                 ApprovalEvent::AiWriteRetired(id) => {
                     if self.ai_write_proposal.retire_proposal(&id) {
@@ -273,3 +281,7 @@ impl AppState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "app_approvals/reviewed_proposal_tests.rs"]
+mod reviewed_proposal_tests;
