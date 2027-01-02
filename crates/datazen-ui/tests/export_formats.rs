@@ -68,7 +68,7 @@ fn retained_exports_preserve_duplicate_aliases_and_empty_header_boundaries() {
     use datazen_ui::platform::export_format::format_rows_as_bytes;
     let columns = ["z", "a", "z"].map(|name| ProvidedColumn { name: name.into() });
     let encode = |rows: &[Vec<serde_json::Value>], format| {
-        let bytes = format_rows_as_bytes("orders", &columns, rows, format, None, None).unwrap();
+        let bytes = format_rows_as_bytes("orders", &columns, rows, format, None).unwrap();
         String::from_utf8(bytes).unwrap()
     };
     assert_eq!(encode(&[], DataFormat::Csv), "z,a,z");

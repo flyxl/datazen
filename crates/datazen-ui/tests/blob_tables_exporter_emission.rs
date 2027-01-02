@@ -21,7 +21,6 @@ fn provided_csv_emits_header_and_data_rows() {
         ],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/csv");
@@ -39,7 +38,6 @@ fn provided_csv_with_no_rows_is_just_the_header() {
         &[],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content.as_str(), "id,note");
@@ -53,7 +51,6 @@ fn provided_csv_renders_objects_as_json_and_floats_like_js_except_integral() {
         &[vec![json!({"a": 1})], vec![json!(1.5)], vec![json!(1e21)]],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content.as_str(), "v\n\"{\"\"a\"\":1}\"\n1.5\n1e+21");
@@ -71,7 +68,6 @@ fn provided_tsv_replaces_tabs_and_line_breaks_with_spaces() {
         ],
         ExportDataFormat::Tsv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/tab-separated-values");
@@ -89,7 +85,6 @@ fn provided_json_keeps_column_order_and_pretty_prints() {
         &[vec![json!(1), json!("x")], vec![json!(2), json!("y")]],
         ExportDataFormat::Json,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "application/json");
@@ -114,7 +109,6 @@ fn provided_json_covers_null_bool_and_empty_containers() {
         ],
         ExportDataFormat::Json,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(
@@ -131,7 +125,6 @@ fn provided_json_empty_rows_is_an_empty_array() {
         &[],
         ExportDataFormat::Json,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content.as_str(), "[]");
@@ -145,7 +138,6 @@ fn provided_json_nests_arrays_and_objects() {
         &[vec![json!({"a": [1, {"b": "x"}]})]],
         ExportDataFormat::Json,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(
@@ -165,7 +157,6 @@ fn format_rows_as_text_ignores_extra_cells_in_an_over_long_row() {
         &[vec![json!(1), json!("EXTRA")]],
         ExportDataFormat::Json,
         None,
-        None,
     )
     .expect("over-long rows format");
     assert_eq!(result.content, "[\n  {\n    \"v\": 1\n  }\n]");
@@ -182,7 +173,6 @@ fn provided_markdown_escapes_pipes_and_line_breaks() {
         ],
         ExportDataFormat::Markdown,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/markdown");
@@ -205,7 +195,6 @@ fn provided_sql_insert_quotes_identifiers_and_doubles_quotes() {
         ],
         ExportDataFormat::SqlInsert,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/sql");
@@ -223,7 +212,6 @@ fn provided_sql_insert_empty_rows_is_begin_then_commit() {
         &[],
         ExportDataFormat::SqlInsert,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content.as_str(), "BEGIN;\nCOMMIT;");
@@ -238,7 +226,6 @@ fn provided_sql_insert_batches_every_500_rows() {
         &rows,
         ExportDataFormat::SqlInsert,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     let content = emitted.content.as_str();
@@ -264,7 +251,6 @@ fn provided_sql_insert_mysql_quotes_with_backticks_and_backslashes() {
         ],
         ExportDataFormat::SqlInsert,
         Some("mysql"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(
@@ -281,7 +267,6 @@ fn provided_sql_insert_sqlserver_brackets_and_begins_a_transaction() {
         &[vec![json!(1)]],
         ExportDataFormat::SqlInsert,
         Some("sqlserver"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(
@@ -298,7 +283,6 @@ fn provided_sql_insert_no_quote_dialect_leaves_identifiers_bare() {
         &[vec![json!(1)]],
         ExportDataFormat::SqlInsert,
         Some("mongodb"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(
@@ -308,72 +292,40 @@ fn provided_sql_insert_no_quote_dialect_leaves_identifiers_bare() {
 }
 
 #[test]
-fn provided_sql_update_sets_non_key_columns_where_the_key_matches() {
-    let emitted = format_rows_as_text(
-        "t",
-        &cols(&["id", "name"]),
-        &[vec![json!(1), json!("x")], vec![json!(2), json!({"k": 1})]],
-        ExportDataFormat::SqlUpdate,
-        Some("postgres"),
-        Some("id"),
-    )
-    .expect("format retained rows");
-    assert_eq!(emitted.mime_type, "text/sql");
-    assert_eq!(
-        emitted.content.as_str(),
-        "BEGIN;\nUPDATE \"t\" SET \"name\" = 'x' WHERE \"id\" = 1;\nUPDATE \"t\" SET \"name\" = '{\"k\":1}' WHERE \"id\" = 2;\nCOMMIT;"
-    );
+fn provided_sql_update_refuses_rows_without_verified_source() {
+    let columns = cols(&["id", "name"]);
+    let rows = [vec![json!(1), json!("x")], vec![json!(2), json!({"k": 1})]];
+    for rows in [&rows[..], &[][..]] {
+        let err = format_rows_as_text(
+            "t",
+            &columns,
+            rows,
+            ExportDataFormat::SqlUpdate,
+            Some("postgres"),
+        )
+        .expect_err("retained rows cannot authorize SQL UPDATE");
+        assert_eq!(err, ExportFormatError::SqlUpdateRequiresVerifiedSource);
+        assert_eq!(
+            err.to_string(),
+            "SQL UPDATE requires a verified physical table read."
+        );
+    }
 }
 
 #[test]
-fn provided_sql_update_falls_back_to_the_first_column_as_key() {
-    let emitted = format_rows_as_text(
-        "t",
-        &cols(&["id", "name"]),
-        &[vec![json!(1), json!("x")]],
-        ExportDataFormat::SqlUpdate,
-        Some("postgres"),
-        None,
-    )
-    .expect("format retained rows");
-    assert_eq!(
-        emitted.content.as_str(),
-        "BEGIN;\nUPDATE \"t\" SET \"name\" = 'x' WHERE \"id\" = 1;\nCOMMIT;"
-    );
-}
-
-#[test]
-fn provided_sql_update_unknown_primary_key_falls_back_to_the_first_column() {
-    let emitted = format_rows_as_text(
-        "t",
-        &cols(&["id", "name"]),
-        &[vec![json!(1), json!("x")]],
-        ExportDataFormat::SqlUpdate,
-        Some("postgres"),
-        Some("missing"),
-    )
-    .expect("format retained rows");
-    assert_eq!(
-        emitted.content.as_str(),
-        "BEGIN;\nUPDATE \"t\" SET \"name\" = 'x' WHERE \"id\" = 1;\nCOMMIT;"
-    );
-}
-
-#[test]
-fn provided_sql_update_single_column_table_has_nothing_to_set() {
+fn provided_sql_update_single_column_also_requires_verified_source() {
     let err = format_rows_as_text(
         "t",
         &cols(&["id"]),
         &[vec![json!(1)]],
         ExportDataFormat::SqlUpdate,
         Some("postgres"),
-        None,
     )
-    .expect_err("single-column sql_update must fail");
-    assert_eq!(err, ExportFormatError::SqlUpdateNeedsSetColumn);
+    .expect_err("a single retained column cannot authorize SQL UPDATE");
+    assert_eq!(err, ExportFormatError::SqlUpdateRequiresVerifiedSource);
     assert_eq!(
         err.to_string(),
-        "sql_update export needs at least one non-key column to SET"
+        "SQL UPDATE requires a verified physical table read."
     );
 }
 
@@ -442,7 +394,6 @@ fn format_rows_as_text_csv_branch_joins_without_trailing_newline() {
         &[vec![json!(1)]],
         ExportDataFormat::Csv,
         None,
-        None,
     )
     .expect("csv formats as text");
     assert_eq!(result.content, "a\n1");
@@ -456,7 +407,7 @@ fn format_rows_as_text_refuses_binary_formats() {
         name: "a".to_owned(),
     }];
     for format in [ExportDataFormat::Xlsx, ExportDataFormat::Parquet] {
-        let err = format_rows_as_text("t", &columns, &[], format, None, None)
+        let err = format_rows_as_text("t", &columns, &[], format, None)
             .expect_err("binary formats cannot format as text");
         assert_eq!(err, ExportFormatError::CannotFormatAsText { format });
         assert_eq!(
@@ -468,7 +419,7 @@ fn format_rows_as_text_refuses_binary_formats() {
 
 #[test]
 fn format_rows_as_text_and_xlsx_refuse_empty_columns() {
-    let err = format_rows_as_text("t", &[], &[], ExportDataFormat::Json, None, None)
+    let err = format_rows_as_text("t", &[], &[], ExportDataFormat::Json, None)
         .expect_err("no columns must fail");
     assert_eq!(err, ExportFormatError::NoColumns);
     assert_eq!(err.to_string(), "export needs at least one column");

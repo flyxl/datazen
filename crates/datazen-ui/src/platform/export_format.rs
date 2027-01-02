@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 pub use datazen_ui_api::{csv_cell, XLSX_MIME_TYPE};
 use datazen_ui_api::{
     format_extension, render_export_text, BatchExportDataFormat as ExportDataFormat,
-    ExportFormatError as SharedExportError, TextExportLayout,
+    ExportFormatError as SharedExportError,
 };
 use rust_xlsxwriter::{Workbook, Worksheet, XlsxError};
 use serde_json::Value;
@@ -16,7 +16,7 @@ pub struct ProvidedColumn {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExportFormatError {
     NoColumns,
-    SqlUpdateNeedsSetColumn,
+    SqlUpdateRequiresVerifiedSource,
     CannotFormatAsText { format: ExportDataFormat },
     XlsxFailed(String),
 }
@@ -25,8 +25,8 @@ impl std::fmt::Display for ExportFormatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExportFormatError::NoColumns => f.write_str("export needs at least one column"),
-            ExportFormatError::SqlUpdateNeedsSetColumn => {
-                f.write_str("sql_update export needs at least one non-key column to SET")
+            ExportFormatError::SqlUpdateRequiresVerifiedSource => {
+                f.write_str(SharedExportError::SqlUpdateRequiresVerifiedSource.as_str())
             }
             ExportFormatError::CannotFormatAsText { format } => {
                 write!(f, "formatRowsAsText cannot format '{format}' as text")
@@ -61,7 +61,6 @@ pub fn format_rows_as_text(
     rows: &[Vec<Value>],
     format: ExportDataFormat,
     database_type: Option<&str>,
-    primary_key: Option<&str>,
 ) -> Result<TextExportResult, ExportFormatError> {
     let cols = columns
         .iter()
@@ -73,13 +72,15 @@ pub fn format_rows_as_text(
         rows,
         format,
         database_type,
-        primary_key,
-        TextExportLayout::RetainedProjection,
     )
     .map_err(|error| match error {
         SharedExportError::NoColumns => ExportFormatError::NoColumns,
-        SharedExportError::SqlUpdateNeedsNonKeyColumn => ExportFormatError::SqlUpdateNeedsSetColumn,
-        _ => ExportFormatError::CannotFormatAsText { format },
+        SharedExportError::SqlUpdateRequiresVerifiedSource => {
+            ExportFormatError::SqlUpdateRequiresVerifiedSource
+        }
+        SharedExportError::BinaryFormatNotText(format) => {
+            ExportFormatError::CannotFormatAsText { format }
+        }
     })
 }
 
@@ -89,20 +90,12 @@ pub fn format_rows_as_bytes(
     rows: &[Vec<Value>],
     format: ExportDataFormat,
     database_type: Option<&str>,
-    primary_key: Option<&str>,
 ) -> Result<Vec<u8>, ExportFormatError> {
     if format == ExportDataFormat::Xlsx {
         return format_rows_as_xlsx_bytes(columns, rows);
     }
-    format_rows_as_text(
-        table_name,
-        columns,
-        rows,
-        format,
-        database_type,
-        primary_key,
-    )
-    .map(|report| report.content.into_bytes())
+    format_rows_as_text(table_name, columns, rows, format, database_type)
+        .map(|report| report.content.into_bytes())
 }
 
 fn write_xlsx_cell(

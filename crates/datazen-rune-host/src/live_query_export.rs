@@ -245,7 +245,7 @@ fn format_result(
         | DataFormat::Markdown
         | DataFormat::SqlInsert
         | DataFormat::Xlsx => {
-            format_rows_as_bytes("query_result", &columns, &rows, format, database_type, None)
+            format_rows_as_bytes("query_result", &columns, &rows, format, database_type)
                 .map_err(|_| "Could not format the retained query result.".to_owned())
         }
         _ => Err("This format is unavailable for a retained query result.".into()),

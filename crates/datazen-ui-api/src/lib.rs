@@ -307,13 +307,11 @@ pub use export_data::{
     ExportDataScope, ExportScope,
 };
 pub use export_format::{
-    apply_csv_formula_guard, build_provided_export_filename, bytes_to_xlsx_cell, csv_cell,
-    csv_rows, default_escape_sql_literal, escape_sql_ident, escape_sql_literal, format_extension,
-    format_rows_as_text, format_rows_as_xlsx, format_sql_insert_script, format_sql_update_script,
-    mysql_escape_sql_literal, render_export_text, sql_quote_char, text_mime_type, to_xlsx_cell, tsv_rows,
-    update_key_column, xlsx_sheet_rows, BinaryExportResult, ExportColumn, ExportFormatError,
-    FormatRowsOptions, TextExportLayout, TextExportResult, XlsxCellValue, SQL_INSERT_BATCH_SIZE,
-    XLSX_MIME_TYPE,
+    apply_csv_formula_guard, build_provided_export_filename, csv_cell, csv_rows,
+    default_escape_sql_literal, escape_sql_ident, escape_sql_literal, format_extension,
+    format_sql_insert_script, mysql_escape_sql_literal, render_export_text, sql_quote_char,
+    text_mime_type, tsv_rows, BinaryExportResult, ExportFormatError, TextExportResult,
+    SQL_INSERT_BATCH_SIZE, XLSX_MIME_TYPE,
 };
 pub use filter_types::{
     FilterCondition, FilterConnector, FilterOperator, DIALECT_FILTER_OPERATORS,

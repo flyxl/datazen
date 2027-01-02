@@ -20,7 +20,6 @@ fn audit_provided_csv_header_rows_and_escaping() {
         ],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.mime_type, "text/csv");
@@ -38,7 +37,6 @@ fn audit_provided_csv_integral_float_renders_1_point_0() {
         &[vec![json!(1.0)]],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content, "v\n1.0");
@@ -52,7 +50,6 @@ fn audit_provided_csv_exponent_1e21_matches_js() {
         &[vec![json!(1e21)]],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content, "v\n1e+21");
@@ -66,7 +63,6 @@ fn audit_provided_csv_ragged_row_follows_the_positional_contract() {
         &[vec![json!(1)], vec![json!(1), json!(2), json!(3)]],
         ExportDataFormat::Csv,
         Some("postgres"),
-        None,
     )
     .expect("format retained rows");
     assert_eq!(emitted.content, "a,b\n1,\n1,2");
@@ -144,7 +140,6 @@ fn audit_tsv_tabs_and_line_breaks_become_spaces() {
         &[vec![json!("x\ty\nz\rw"), json!({"k": 1})]],
         ExportDataFormat::Tsv,
         None,
-        None,
     )
     .expect("tsv");
     assert_eq!(out.mime_type, "text/tab-separated-values");
@@ -158,7 +153,6 @@ fn audit_json_top_level_keys_follow_column_order() {
         &cols(&["b", "a"]),
         &[vec![json!(1), json!(2)]],
         ExportDataFormat::Json,
-        None,
         None,
     )
     .expect("json");
@@ -177,7 +171,6 @@ fn audit_json_nested_object_keys_are_sorted_pinned_divergence() {
         &[vec![json!({"z": 1, "a": 2})]],
         ExportDataFormat::Json,
         None,
-        None,
     )
     .expect("json");
     let a = out.content.find("\"a\"").expect("a key");
@@ -187,7 +180,7 @@ fn audit_json_nested_object_keys_are_sorted_pinned_divergence() {
 
 #[test]
 fn audit_json_empty_rows_is_an_empty_array() {
-    let out = format_rows_as_text("t", &cols(&["a"]), &[], ExportDataFormat::Json, None, None)
+    let out = format_rows_as_text("t", &cols(&["a"]), &[], ExportDataFormat::Json, None)
         .expect("json");
     assert_eq!(out.content, "[]");
 }
@@ -199,7 +192,6 @@ fn audit_markdown_escapes_pipes_and_line_breaks() {
         &cols(&["a|b", "c"]),
         &[vec![json!("x\ny"), json!(1)]],
         ExportDataFormat::Markdown,
-        None,
         None,
     )
     .expect("markdown");
@@ -216,7 +208,6 @@ fn audit_sql_insert_batches_every_500_rows() {
         &rows,
         ExportDataFormat::SqlInsert,
         Some("postgres"),
-        None,
     )
     .expect("insert");
     assert_eq!(out.mime_type, "text/sql");
@@ -235,7 +226,6 @@ fn audit_sql_insert_empty_rows_is_begin_then_commit() {
         &[],
         ExportDataFormat::SqlInsert,
         None,
-        None,
     )
     .expect("insert");
     assert_eq!(out.content, "BEGIN;\nCOMMIT;");
@@ -249,7 +239,6 @@ fn audit_sql_insert_mysql_backslash_escapes() {
         &[vec![json!("a\\b\"c'd")]],
         ExportDataFormat::SqlInsert,
         Some("mysql"),
-        None,
     )
     .expect("insert");
     assert_eq!(
@@ -266,7 +255,6 @@ fn audit_sql_insert_sqlserver_brackets_and_transaction() {
         &[vec![json!(1)]],
         ExportDataFormat::SqlInsert,
         Some("sqlserver"),
-        None,
     )
     .expect("insert");
     assert_eq!(
@@ -276,54 +264,28 @@ fn audit_sql_insert_sqlserver_brackets_and_transaction() {
 }
 
 #[test]
-fn audit_sql_update_primary_key_wins_over_first_column() {
-    let out = format_rows_as_text(
-        "t",
-        &cols(&["id", "email", "name"]),
-        &[vec![json!(1), json!("a@x"), json!("n")]],
-        ExportDataFormat::SqlUpdate,
-        Some("postgres"),
-        Some("email"),
-    )
-    .expect("update");
-    assert_eq!(
-        out.content,
-        "BEGIN;\nUPDATE \"t\" SET \"id\" = 1, \"name\" = 'n' WHERE \"email\" = 'a@x';\nCOMMIT;"
-    );
-}
+fn audit_sql_update_without_verified_source_refuses_text_and_bytes() {
+    use datazen_ui::platform::export_format::{format_rows_as_bytes, ExportFormatError};
 
-#[test]
-fn audit_sql_update_without_primary_key_uses_first_column() {
-    let out = format_rows_as_text(
-        "t",
-        &cols(&["id", "name"]),
-        &[vec![json!(1), json!("n")]],
-        ExportDataFormat::SqlUpdate,
-        Some("postgres"),
-        None,
-    )
-    .expect("update");
-    assert_eq!(
-        out.content,
-        "BEGIN;\nUPDATE \"t\" SET \"name\" = 'n' WHERE \"id\" = 1;\nCOMMIT;"
-    );
-}
-
-#[test]
-fn audit_sql_update_single_column_table_has_nothing_to_set() {
-    let err = format_rows_as_text(
-        "t",
-        &cols(&["id"]),
-        &[vec![json!(1)]],
-        ExportDataFormat::SqlUpdate,
-        None,
-        None,
-    )
-    .expect_err("single-column update must fail");
-    assert_eq!(
-        err.to_string(),
-        "sql_update export needs at least one non-key column to SET"
-    );
+    for (columns, rows) in [
+        (
+            cols(&["id", "email", "name"]),
+            vec![vec![json!(1), json!("a@x"), json!("n")]],
+        ),
+        (cols(&["id"]), vec![vec![json!(1)]]),
+    ] {
+        let text = format_rows_as_text("t", &columns, &rows, ExportDataFormat::SqlUpdate, None)
+            .expect_err("retained projection cannot authorize SQL UPDATE");
+        let bytes = format_rows_as_bytes("t", &columns, &rows, ExportDataFormat::SqlUpdate, None)
+            .expect_err("retained bytes cannot authorize SQL UPDATE");
+        for err in [text, bytes] {
+            assert_eq!(err, ExportFormatError::SqlUpdateRequiresVerifiedSource);
+            assert_eq!(
+                err.to_string(),
+                "SQL UPDATE requires a verified physical table read."
+            );
+        }
+    }
 }
 
 #[test]
@@ -334,7 +296,6 @@ fn audit_format_text_csv_joins_without_trailing_newline() {
         &[vec![json!(1), json!(2)]],
         ExportDataFormat::Csv,
         None,
-        None,
     )
     .expect("csv");
     assert_eq!(out.content, "a,b\n1,2");
@@ -343,7 +304,7 @@ fn audit_format_text_csv_joins_without_trailing_newline() {
 #[test]
 fn audit_format_text_refuses_binary_formats() {
     for format in [ExportDataFormat::Xlsx, ExportDataFormat::Parquet] {
-        let err = format_rows_as_text("t", &cols(&["a"]), &[], format, None, None)
+        let err = format_rows_as_text("t", &cols(&["a"]), &[], format, None)
             .expect_err("binary format as text must fail");
         assert_eq!(
             err.to_string(),
@@ -354,7 +315,7 @@ fn audit_format_text_refuses_binary_formats() {
 
 #[test]
 fn audit_format_text_and_xlsx_require_columns() {
-    let err = format_rows_as_text("t", &[], &[], ExportDataFormat::Csv, None, None)
+    let err = format_rows_as_text("t", &[], &[], ExportDataFormat::Csv, None)
         .expect_err("no columns must fail");
     assert_eq!(err.to_string(), "export needs at least one column");
     let err = format_rows_as_xlsx(&[], &[]).expect_err("no columns must fail");

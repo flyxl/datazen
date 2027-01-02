@@ -10,6 +10,8 @@
 
 ## [Unreleased]
 
+**Rune 内部导出源码契约清理。** 移除未接线的 UI API Options 导出、假 XLSX writer 与无权威主键的 SQL UPDATE formatter。保留实际的有序结果投影导出、原生 XLSX writer 及 Core/Driver 已验证物理表 SQL UPDATE 导出（完整主键与会话校验）；格式 wire 值、HTTP/MCP/Driver 协议不变。内部 Rust 调用改用借用的有序结果 renderer，SQL UPDATE 必须经现有物理表验证路径。
+
 ---
 
 ## [0.3.0] - 2026-11-14

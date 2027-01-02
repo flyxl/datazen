@@ -313,7 +313,6 @@ fn format_loaded(
         &values,
         format,
         Some(receipt.context.driver_type.as_str()),
-        receipt.primary_keys.first().map(String::as_str),
     )
     .map_err(|_| invalid("Could not format the loaded table data."))
 }
