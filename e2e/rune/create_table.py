@@ -254,9 +254,13 @@ class CreateTableJourneys:
                   {"t": 4.2, "type": "secondary-click", "key": f"tree-schema-{pg.database}-{schema}"}]
         menu = self.replay(prefix, until=5.2, size="960x640")
         action = next((node for node in menu["elements"] if node.get("text") == "New Table"
-                       and "navigator-batch-export-menu-menu/" in node["path"]), None)
+                       and not node.get("exiting")
+                       and "/navigator-sqlite-schema-menu/" in node["path"]), None)
         self.assertIsNotNone(action, "New Table missing from selected PostgreSQL schema")
-        key = re.search(r"/(navigator-batch-export-menu-item\d+)/", action["path"]).group(1)
+        item = re.search(r"/(navigator-sqlite-schema-item\d+)/", action["path"])
+        self.assertIsNotNone(item, "New Table must belong to the selected schema's context menu")
+        key = item.group(1)
+        self.expect_rendered(menu, key=key)
         steps = [*prefix, tap(5.4, key), tap(6.5, "struct-editor-table-name"),
                  type_text(6.8, table), tap(8.0, "struct-editor-preview")]
         preview = self.replay(steps, until=9.3, size="960x640")
