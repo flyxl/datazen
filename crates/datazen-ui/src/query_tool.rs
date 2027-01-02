@@ -1,4 +1,6 @@
-
+use crate::graph_canvas::{
+    render_decorated_graph, GraphDecorations, GraphPalette, GraphPort, GraphView,
+};
 use crate::{AppState, Section};
 pub use datazen_ui_api::native_query_tool_metadata::{
     Column, QualifiedRelation, ReadData, ReadError, ReadKind, RelationKind,
@@ -34,6 +36,8 @@ pub type BindQueryToolAction<'a> = dyn Fn(El, QueryToolAction) -> El + 'a;
 pub struct QueryToolFieldId(pub u64);
 
 pub type BindQueryToolField<'a> = dyn Fn(El, QueryToolFieldId) -> El + 'a;
+
+pub type BindQueryToolGraph<'a> = dyn Fn(&GraphView, GraphPalette, &GraphDecorations) -> El + 'a;
 
 pub struct QueryToolRead {
     pub nonce: u64,
@@ -89,6 +93,18 @@ pub trait NativeQueryTool {
         bind: &BindQueryToolAction<'_>,
         bind_field: &BindQueryToolField<'_>,
     ) -> El;
+
+    fn render_with_graph(
+        &self,
+        context: &QueryToolContext<'_>,
+        theme: Theme,
+        dark: bool,
+        bind: &BindQueryToolAction<'_>,
+        bind_field: &BindQueryToolField<'_>,
+        _bind_graph: &BindQueryToolGraph<'_>,
+    ) -> El {
+        self.render(context, theme, dark, bind, bind_field)
+    }
 
     fn field_mut(&mut self, _field: QueryToolFieldId) -> Option<&mut TextEdit> {
         None
@@ -244,12 +260,29 @@ impl AppState {
         let bind_field = |element: El, field: QueryToolFieldId| {
             element.on_edit(move |state: &mut AppState| state.query_tool_field_mut(token, field))
         };
-        Some(provider.render(
+        let bind_graph =
+            |view: &GraphView, palette: GraphPalette, decorations: &GraphDecorations| {
+                render_decorated_graph(
+                    view,
+                    palette,
+                    GraphPort {
+                        event: Rc::new(move |state: &mut AppState, event, tx| {
+                            if state.dispatch_query_tool(token, Rc::new(event)) {
+                                state.focus_query_tool_editor(tx);
+                            }
+                        }),
+                        decorate_node: None,
+                    },
+                    decorations,
+                )
+            };
+        Some(provider.render_with_graph(
             &self.query_tool_context(&mount.scope),
             theme,
             dark,
             &bind,
             &bind_field,
+            &bind_graph,
         ))
     }
 

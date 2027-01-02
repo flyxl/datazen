@@ -274,3 +274,6 @@ fn old_mounts_and_editor_aba_cannot_apply() {
 
 #[path = "query_tool_continuation_tests.rs"]
 mod continuation;
+
+#[path = "query_tool_graph_tests.rs"]
+mod graph;
