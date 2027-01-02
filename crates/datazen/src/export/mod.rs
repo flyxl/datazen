@@ -26,15 +26,26 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use datazen_driver_api::{ColumnInfo, DatabaseDriver, QueryStreamCallback, QueryStreamEvent};
+use datazen_driver_api::{
+    ColumnInfo, DatabaseDriver, LegacySqlDialect, QueryStreamCallback, QueryStreamEvent, SqlTarget,
+    TableSchema,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::jobs::CancelToken;
+use datazen_driver_api::verified_table_read::{same_verified_key_schema, VerifiedTableRead};
 
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use error::ExportError as CommandError;
+
+/// Proven catalog and exact SELECT relation from an authorized export source.
+/// This is in-process authority, never a client supplied or serialized hint.
+pub struct VerifiedSqlUpdateSource {
+    pub schema: TableSchema,
+    pub relation_sql: String,
+}
 
 #[async_trait::async_trait]
 pub trait ExportSource: Send + Sync {
@@ -42,6 +53,29 @@ pub trait ExportSource: Send + Sync {
         &self,
         session_id: &str,
     ) -> Result<(Arc<dyn DatabaseDriver>, bool, bool), CommandError>;
+    /// Return the complete physical table schema only for this source's
+    /// authorized target/query. A wire key hint is not proof. Implementors
+    /// without verified table provenance must refuse SQL UPDATE export.
+    async fn verified_sql_update_source(
+        &self,
+        _session_id: &str,
+        _table: &TableExportInput,
+        _target: SqlTarget<'_>,
+    ) -> Result<VerifiedSqlUpdateSource, CommandError> {
+        Err(CommandError::Validation(
+            "SQL UPDATE requires verified primary-key metadata.".into(),
+        ))
+    }
+    async fn stream_verified_table_read(
+        &self,
+        _session_id: &str,
+        _read: VerifiedTableRead<'_>,
+        _callback: QueryStreamCallback,
+    ) -> Result<(), CommandError> {
+        Err(CommandError::Validation(
+            "SQL UPDATE requires verified physical table streaming.".into(),
+        ))
+    }
     async fn stream_query(
         &self,
         session_id: &str,
@@ -78,10 +112,8 @@ pub struct TableExportInput {
     /// DDL text (CREATE TABLE …); used when the mode includes structure.
     #[serde(default)]
     pub ddl: Option<String>,
-    /// Key column for `sql_update` output (`UPDATE … SET … WHERE <pk> = …`).
-    /// The caller supplies the primary key when it knows one; when absent
-    /// or not among the exported columns, the first column is used (the
-    /// same fallback the frontend `sql_update` branch uses).
+    /// Legacy singular key hint for `sql_update`. It cannot override the
+    /// full key verified by the authorized export source.
     #[serde(default)]
     pub primary_key: Option<String>,
     /// Where this item's rows come from. Defaults to the named table, so
@@ -253,6 +285,7 @@ pub mod fetcher;
 pub mod file_job;
 pub mod format;
 mod path_validation;
+mod sql_update;
 // Parquet-only: absent from export-only / export-xlsx builds by design (T1
 // feature split); the off-feature error arm lives in `binary_formatter`.
 #[cfg(feature = "export-parquet")]
@@ -338,7 +371,10 @@ fn failed_stream_output_cannot_resume_or_finish() {
     ));
     // Even a working file descriptor cannot rescue a partial export.
     output.writer = BufWriter::new(temporary.reopen().unwrap());
-    assert!(matches!(output.append_str("tail"), Err(CommandError::Io(_))));
+    assert!(matches!(
+        output.append_str("tail"),
+        Err(CommandError::Io(_))
+    ));
     assert!(matches!(output.flush(), Err(CommandError::Io(_))));
     assert!(output.buffer.is_empty());
     assert_eq!(temporary.as_file().metadata().unwrap().len(), 0);
@@ -414,6 +450,24 @@ pub fn ddl_for_structure(table: &TableExportInput) -> Result<String, CommandErro
 }
 
 pub fn build_file_plans(request: &ExportTablesRequest) -> Result<Vec<FilePlan<'_>>, CommandError> {
+    if request.data_format == DataFormat::SqlUpdate
+        && request.mode != ExportMode::StructureOnly
+        && !export_uses_zip(request)
+    {
+        let mut table_names = HashSet::new();
+        // A portable script has no destination namespace/case contract.
+        // Case variants of the same bare name can collide on the target too.
+        if request
+            .tables
+            .iter()
+            .any(|table| !table_names.insert(table.table_name.to_ascii_lowercase()))
+        {
+            return Err(CommandError::Validation(
+                "SQL UPDATE portable scripts require distinct table names in a batch.".into(),
+            ));
+        }
+    }
+
     // Fail fast on malformed sources before any file is planned.
     for table in &request.tables {
         table.source.validate(&table.table_name)?;
@@ -582,12 +636,50 @@ pub fn lock_export_stream<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Stream an item's data to `dest`, formatted as `format`. Returns row count.
+/// `dest` is unpublished staging owned by the caller, not an atomic final
+/// destination. On error it may contain partial staging bytes: the Native
+/// job must drop it and publish only after successful validation.
 ///
 /// Rows come from the item's SQL source — the named table (as a SQL
 /// source) or one SQL statement — resolved by
 /// [`fetcher::resolve_sql_source`] and streamed by
 /// [`fetcher::stream_sql_source`] into the callback below. `sql_guard`
 /// runs inside the SQL stream.
+fn verified_stage(target: &Path) -> Result<tempfile::NamedTempFile, CommandError> {
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    tempfile::NamedTempFile::new_in(parent).map_err(CommandError::Io)
+}
+
+fn publish_verified(
+    staged: tempfile::NamedTempFile,
+    target: &Path,
+    cancel: &CancelToken,
+) -> Result<(), CommandError> {
+    staged.as_file().sync_all()?;
+    if cancel.is_cancelled() {
+        return Err(CommandError::Cancelled);
+    }
+    staged
+        .persist(target)
+        .map(|_| ())
+        .map_err(|error| CommandError::Io(error.error))
+}
+
+fn has_verified_update(plans: &[FilePlan<'_>]) -> bool {
+    plans.iter().any(|plan| {
+        matches!(
+            plan,
+            FilePlan::Data {
+                format: DataFormat::SqlUpdate,
+                ..
+            }
+        )
+    })
+}
+
 pub async fn write_data_file(
     app: &dyn ExportEvents,
     state: &dyn ExportSource,
@@ -607,14 +699,62 @@ pub async fn write_data_file(
     if cancel.is_cancelled() {
         return Err(CommandError::Cancelled);
     }
-    let (sql, database, schema) = fetcher::resolve_sql_source(request, table)?;
+    let (mut sql, database, schema) = fetcher::resolve_sql_source(request, table)?;
 
     // The driver fetched here only feeds StreamFormatter's SQL-literal
-    // dialect (SQL INSERT rendering); the SQL stream resolves its own
+    // dialect (SQL script rendering); the SQL stream resolves its own
     // source for guard flags + streaming.
     let (driver, _read_only, _safe_mode) = state.resolve_source(&request.db_session_id).await?;
-
-    let mut sink = FileSink::create(dest)?;
+    let update_source = if format == DataFormat::SqlUpdate {
+        Some(
+            state
+                .verified_sql_update_source(
+                    &request.db_session_id,
+                    table,
+                    SqlTarget::new(database.as_deref(), schema.as_deref()),
+                )
+                .await?,
+        )
+    } else {
+        None
+    };
+    let update_projection = update_source
+        .as_ref()
+        .map(|proven| {
+            sql_update::SqlUpdateProjection::from_schema(
+                &table.table_name,
+                &proven.schema,
+                &table.columns,
+                table.primary_key.as_deref(),
+                &LegacySqlDialect::new(driver.as_ref()),
+            )
+        })
+        .transpose()?
+        .map(Arc::new);
+    if let (Some(proven), Some(projection)) = (&update_source, &update_projection) {
+        // No bare table read here. Named-table SQL is assembled from the
+        // exact verified relation; a filtered query must already have the
+        // identical physical source and direct projection from the planner.
+        sql = projection.exact_read_sql(&table.table_name, &proven.relation_sql, &table.source)?;
+    }
+    if cancel.is_cancelled() {
+        return Err(CommandError::Cancelled);
+    }
+    let expected_columns = update_projection
+        .as_ref()
+        .map(|projection| projection.columns().to_vec())
+        .unwrap_or_else(|| table.columns.clone());
+    // The verified projection is not sufficient until the actual streamed
+    // statement confirms the exact result column order. Other formats do not
+    // allocate or require this additional witness.
+    let update_stream = update_projection
+        .as_ref()
+        .map(|_| Arc::new(sql_update::SqlUpdateStream::default()));
+    let staged = (format == DataFormat::SqlUpdate)
+        .then(|| verified_stage(dest))
+        .transpose()?;
+    let output = staged.as_ref().map(|file| file.path()).unwrap_or(dest);
+    let mut sink = FileSink::create(output)?;
     if let Some(prefix) = ddl_prefix {
         sink.append_str(prefix)?;
         sink.append_str("\n\n")?;
@@ -625,18 +765,18 @@ pub async fn write_data_file(
         request.database_type.clone(),
         driver,
     )
-    .with_primary_key(table.primary_key.clone());
+    .with_update_projection(update_projection.clone());
     // Drivers can report no columns for an empty result. JSON still needs
     // its opening bracket; unlike other headers it never depends on columns.
-    let header_written = format == DataFormat::Json;
+    let header_written = format == DataFormat::Json || update_stream.is_some();
     if header_written {
-        sink.append_str(&formatter.header(&[]))?;
+        sink.append_str(&formatter.header(&expected_columns))?;
     }
     sink.flush()?;
     let sink = Arc::new(Mutex::new(sink));
     let formatter = Arc::new(Mutex::new(formatter));
 
-    let columns = Arc::new(Mutex::new(table.columns.clone()));
+    let columns = Arc::new(Mutex::new(expected_columns));
     let header_done = Arc::new(Mutex::new(header_written));
     let rows_written = Arc::new(AtomicU64::new(0));
     let tail_stated = Arc::new(AtomicU64::new(0));
@@ -651,94 +791,134 @@ pub async fn write_data_file(
     let cb_tail = Arc::clone(&tail_stated);
     let cb_last_emit = Arc::clone(&last_emit_rows);
     let cb_format_error = Arc::clone(&format_error);
+    let cb_update_stream = update_stream.clone();
     // The stream callback is `Fn` and `'static`, so it polls the shared
     // atomic bit behind the token (`CancelToken::flag`), not the token.
     let cb_cancel_flag = cancel.flag();
     let cb_app = app.progress_callback();
     let cb_table = table.table_name.clone();
 
-    let callback: QueryStreamCallback = Arc::new(move |event: QueryStreamEvent| match event {
-        QueryStreamEvent::ExecutionStarted { .. } => {}
-        QueryStreamEvent::StatementStart { columns: cols, .. } => {
-            let derived: Vec<String> = cols.iter().map(|c| c.name.clone()).collect();
-            {
-                let mut cur = lock_export_stream(&cb_cols);
-                if cur.is_empty() {
-                    *cur = derived;
-                }
-            }
-            ensure_header(&cb_cols, &cb_fmt, &cb_sink, &cb_header, true);
-        }
-        QueryStreamEvent::Rows { rows, .. } => {
-            // A source that keeps delivering after the cancel must not get
-            // its rows written: stop here; the post-stream check below
-            // turns the run into `Cancelled`.
-            if cb_cancel_flag.load(Ordering::Relaxed) {
+    let callback: QueryStreamCallback = Arc::new(move |event: QueryStreamEvent| {
+        let _update_event = if let Some(witness) = &cb_update_stream {
+            let Some(guard) = witness.admit_event(&event, &cb_cols, &cb_format_error) else {
                 return;
-            }
-            ensure_header(&cb_cols, &cb_fmt, &cb_sink, &cb_header, false);
-            let cols = lock_export_stream(&cb_cols).clone();
-            match lock_export_stream(&cb_fmt).rows(&rows, &cols) {
-                Ok(text) if !text.is_empty() => {
-                    if let Err(e) = lock_export_stream(&cb_sink).append_str(&text) {
-                        let _ = e;
+            };
+            Some(guard)
+        } else {
+            None
+        };
+        match event {
+            QueryStreamEvent::ExecutionStarted { .. } => {}
+            QueryStreamEvent::StatementStart { columns: cols, .. } => {
+                let derived: Vec<String> = cols.iter().map(|c| c.name.clone()).collect();
+                {
+                    let mut cur = lock_export_stream(&cb_cols);
+                    if cur.is_empty() {
+                        *cur = derived;
                     }
                 }
-                Ok(_) => {}
-                Err(error) => {
-                    *lock_export_stream(&cb_format_error) = Some(error.to_string());
+                ensure_header(&cb_cols, &cb_fmt, &cb_sink, &cb_header, true);
+            }
+            QueryStreamEvent::Rows { rows, .. } => {
+                // A source that keeps delivering after the cancel must not get
+                // its rows written: stop here; the post-stream check below
+                // turns the run into `Cancelled`.
+                if cb_cancel_flag.load(Ordering::Relaxed) {
+                    return;
                 }
-            }
-            let total = cb_rows.fetch_add(rows.len() as u64, Ordering::Relaxed) + rows.len() as u64;
-            // Throttle IPC: emit once the visible count has grown meaningfully.
-            if total >= cb_last_emit.load(Ordering::Relaxed) + 5000 || total < 5000 {
-                cb_last_emit.store(total, Ordering::Relaxed);
-                cb_app(ExportProgressEvent {
-                    table: cb_table.clone(),
-                    rows_written: total,
-                });
-            }
-        }
-        QueryStreamEvent::Done { .. } => {
-            if cb_cancel_flag.load(Ordering::Relaxed) {
-                return;
-            }
-            // Final progress so the last row count is always delivered.
-            let total = cb_rows.load(Ordering::Relaxed);
-            cb_app(ExportProgressEvent {
-                table: cb_table.clone(),
-                rows_written: total,
-            });
-            if cb_tail.fetch_add(1, Ordering::Relaxed) == 0 {
+                ensure_header(&cb_cols, &cb_fmt, &cb_sink, &cb_header, false);
                 let cols = lock_export_stream(&cb_cols).clone();
-                match lock_export_stream(&cb_fmt).tail(&cols) {
+                match lock_export_stream(&cb_fmt).rows(&rows, &cols) {
                     Ok(text) if !text.is_empty() => {
-                        if let Err(e) = lock_export_stream(&cb_sink).append_str(&text) {
-                            let _ = e;
+                        if lock_export_stream(&cb_sink).append_str(&text).is_err()
+                            && cb_update_stream.is_some()
+                        {
+                            *lock_export_stream(&cb_format_error) =
+                                Some("Could not write SQL UPDATE output.".into());
+                            return;
                         }
                     }
                     Ok(_) => {}
                     Err(error) => {
                         *lock_export_stream(&cb_format_error) = Some(error.to_string());
+                        if cb_update_stream.is_some() {
+                            return;
+                        }
+                    }
+                }
+                let total =
+                    cb_rows.fetch_add(rows.len() as u64, Ordering::Relaxed) + rows.len() as u64;
+                // Throttle IPC: emit once the visible count has grown meaningfully.
+                if total >= cb_last_emit.load(Ordering::Relaxed) + 5000 || total < 5000 {
+                    cb_last_emit.store(total, Ordering::Relaxed);
+                    cb_app(ExportProgressEvent {
+                        table: cb_table.clone(),
+                        rows_written: total,
+                    });
+                }
+            }
+            QueryStreamEvent::Done { .. } => {
+                if cb_cancel_flag.load(Ordering::Relaxed) {
+                    return;
+                }
+                // Final progress so the last row count is always delivered.
+                let total = cb_rows.load(Ordering::Relaxed);
+                cb_app(ExportProgressEvent {
+                    table: cb_table.clone(),
+                    rows_written: total,
+                });
+                if cb_tail.fetch_add(1, Ordering::Relaxed) == 0 {
+                    let cols = lock_export_stream(&cb_cols).clone();
+                    match lock_export_stream(&cb_fmt).tail(&cols) {
+                        Ok(text) if !text.is_empty() => {
+                            if lock_export_stream(&cb_sink).append_str(&text).is_err()
+                                && cb_update_stream.is_some()
+                            {
+                                *lock_export_stream(&cb_format_error) =
+                                    Some("Could not finish SQL UPDATE output.".into());
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            *lock_export_stream(&cb_format_error) = Some(error.to_string());
+                        }
                     }
                 }
             }
+            QueryStreamEvent::StatementEnd { .. } => {}
         }
-        QueryStreamEvent::StatementEnd { .. } => {}
     });
 
     // Capture column type errors from formatting writes if the driver is not
     // streaming rows (they are written inside the callback above).
-    if let Err(error) = fetcher::stream_sql_source(
-        state,
-        &request.db_session_id,
-        &sql,
-        database.as_deref(),
-        schema.as_deref(),
-        &callback,
-    )
-    .await
-    {
+    let stream = match (&update_source, &update_projection) {
+        (Some(proven), Some(projection)) => {
+            fetcher::stream_verified_table_read(
+                state,
+                &request.db_session_id,
+                VerifiedTableRead {
+                    target: SqlTarget::new(database.as_deref(), schema.as_deref()),
+                    sql: &sql,
+                    projected_columns: projection.columns(),
+                    expected_schema: &proven.schema,
+                },
+                &callback,
+            )
+            .await
+        }
+        _ => {
+            fetcher::stream_sql_source(
+                state,
+                &request.db_session_id,
+                &sql,
+                database.as_deref(),
+                schema.as_deref(),
+                &callback,
+            )
+            .await
+        }
+    };
+    if let Err(error) = stream {
         // Cancel wins over the stream's own error: the run stopped because
         // the user asked it to, and the caller removes the partial file.
         if cancel.is_cancelled() {
@@ -757,6 +937,35 @@ pub async fn write_data_file(
         )));
     }
 
+    if update_stream
+        .as_ref()
+        .is_some_and(|witness| !witness.complete())
+    {
+        return Err(CommandError::Validation(
+            "SQL UPDATE statement was not completely verified.".into(),
+        ));
+    }
+
+    if let Some(before) = &update_source {
+        let after = state
+            .verified_sql_update_source(
+                &request.db_session_id,
+                table,
+                SqlTarget::new(database.as_deref(), schema.as_deref()),
+            )
+            .await?;
+        if before.relation_sql != after.relation_sql
+            || !same_verified_key_schema(&before.schema, &after.schema)
+        {
+            return Err(CommandError::Validation(
+                "SQL UPDATE table schema changed during export.".into(),
+            ));
+        }
+        if cancel.is_cancelled() {
+            return Err(CommandError::Cancelled);
+        }
+    }
+
     // Ensure tail is written even if no Done event fired.
     if tail_stated.load(Ordering::Relaxed) == 0 {
         let cols = lock_export(&columns)?.clone();
@@ -766,6 +975,11 @@ pub async fn write_data_file(
         }
     }
     lock_export(&sink)?.flush()?;
+    drop(callback);
+    drop(sink);
+    if let Some(staged) = staged {
+        publish_verified(staged, dest, cancel)?;
+    }
 
     Ok(rows_written.load(Ordering::Relaxed))
 }
@@ -1082,6 +1296,14 @@ pub async fn run_zip_export(
     if cancel.is_cancelled() {
         return Err(CommandError::Cancelled);
     }
+    let staged = has_verified_update(plans)
+        .then(|| verified_stage(target))
+        .transpose()?;
+    let destination = target;
+    let target = staged
+        .as_ref()
+        .map(|file| file.path())
+        .unwrap_or(destination);
     let temp_dir = temp_export_dir();
     std::fs::create_dir_all(&temp_dir).map_err(CommandError::Io)?;
 
@@ -1175,6 +1397,9 @@ pub async fn run_zip_export(
         }
         return Err(e);
     }
+    if let Some(staged) = staged {
+        publish_verified(staged, destination, cancel)?;
+    }
     Ok(rows_total)
 }
 
@@ -1224,6 +1449,19 @@ pub async fn run_single_export(
                 ddl_prefix,
                 ..
             } => {
+                if *format == DataFormat::SqlUpdate {
+                    return write_plan_data_file(
+                        app,
+                        state,
+                        request,
+                        table,
+                        *format,
+                        ddl_prefix.as_deref(),
+                        target,
+                        cancel,
+                    )
+                    .await;
+                }
                 match write_plan_data_file(
                     app,
                     state,
@@ -1276,6 +1514,14 @@ pub async fn run_single_export(
     // Multiple files -> combine into one target, streaming each table's temp
     // file through the sink in bounded chunks so the whole export is never
     // held in memory (only one table's temp file at a time, on disk).
+    let staged = has_verified_update(plans)
+        .then(|| verified_stage(target))
+        .transpose()?;
+    let destination = target;
+    let target = staged
+        .as_ref()
+        .map(|file| file.path())
+        .unwrap_or(destination);
     let mut sink = FileSink::create(target)?;
     let mut rows_total: u64 = 0;
     for plan in plans {
@@ -1331,6 +1577,10 @@ pub async fn run_single_export(
         return Err(CommandError::Cancelled);
     }
     sink.flush()?;
+    drop(sink);
+    if let Some(staged) = staged {
+        publish_verified(staged, destination, cancel)?;
+    }
     Ok(rows_total)
 }
 

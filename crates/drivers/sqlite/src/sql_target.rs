@@ -30,6 +30,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exact_table_read_requires_literal_qualified_relation() {
+        use datazen_driver_api::{DatabaseDriver, SqlTarget};
+        let driver = crate::SqliteDriver::new();
+        assert_eq!(
+            driver
+                .exact_table_read_relation("literal.dot\"name", SqlTarget::new(Some("main"), None))
+                .unwrap(),
+            "\"main\".\"literal.dot\"\"name\""
+        );
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(None, None))
+            .is_err());
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(Some("/tmp/file.sqlite"), None))
+            .is_err());
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(Some("main"), Some("schema")))
+            .is_err());
+        assert!(driver
+            .exact_table_read_relation("users", SqlTarget::new(Some(" main "), None))
+            .is_err());
+    }
+
+    #[test]
     fn default_target_is_noop() {
         for db in [
             None,

@@ -26,7 +26,7 @@
 
 use std::sync::Arc;
 
-use datazen_driver_api::{QueryStreamCallback, SqlTarget};
+use datazen_driver_api::{verified_table_read::VerifiedTableRead, QueryStreamCallback, SqlTarget};
 
 use super::{
     build_select_sql, ExportError, ExportSource, ExportTablesRequest, TableDataSource,
@@ -52,14 +52,7 @@ pub async fn stream_sql_source(
     schema: Option<&str>,
     callback: &QueryStreamCallback,
 ) -> Result<(), ExportError> {
-    if sql.trim().is_empty() {
-        return Err(ExportError::Validation(
-            "SQL data source must not be empty".into(),
-        ));
-    }
-    let (_driver, read_only, safe_mode) = source.resolve_source(session_id).await?;
-    crate::execution::domain::sql_guard::check_sql(sql, read_only, safe_mode)
-        .map_err(ExportError::Validation)?;
+    guard_export_sql(source, session_id, sql).await?;
     source
         .stream_query(
             session_id,
@@ -68,6 +61,34 @@ pub async fn stream_sql_source(
             Arc::clone(callback),
         )
         .await
+}
+
+pub(super) async fn stream_verified_table_read(
+    source: &dyn ExportSource,
+    session_id: &str,
+    read: VerifiedTableRead<'_>,
+    callback: &QueryStreamCallback,
+) -> Result<(), ExportError> {
+    guard_export_sql(source, session_id, read.sql).await?;
+    source
+        .stream_verified_table_read(session_id, read, Arc::clone(callback))
+        .await
+}
+
+async fn guard_export_sql(
+    source: &dyn ExportSource,
+    session_id: &str,
+    sql: &str,
+) -> Result<(), ExportError> {
+    if sql.trim().is_empty() {
+        return Err(ExportError::Validation(
+            "SQL data source must not be empty".into(),
+        ));
+    }
+    let (_driver, read_only, safe_mode) = source.resolve_source(session_id).await?;
+    crate::execution::domain::sql_guard::check_sql(sql, read_only, safe_mode)
+        .map_err(ExportError::Validation)?;
+    Ok(())
 }
 
 /// Resolve one export item to the SQL statement to stream, plus its

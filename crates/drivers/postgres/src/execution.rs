@@ -1,5 +1,7 @@
 //! Query execution registration, streaming, and backend PID cancellation.
 
+mod verified_table_read;
+
 use crate::postgres::PostgresDriver;
 use crate::sql::{apply_select_limit, is_pg_result_query};
 use datazen_driver_api::*;

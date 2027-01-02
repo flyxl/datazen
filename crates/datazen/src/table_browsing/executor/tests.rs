@@ -410,6 +410,19 @@ mod unbounded_select_sql {
             None,
         )
         .unwrap();
+        let exact = table_read_sql::build_unbounded_select_sql_for_relation(
+            "\"authorized\".\"users\"",
+            &columns,
+            Some(filters.clone()),
+            &order,
+            &DEFAULT,
+            None,
+            None,
+        )
+        .unwrap();
+        // Only the structured FROM target changes; the ordinary page/read
+        // behavior and the actual filter/order text retain their old contract.
+        assert_eq!(exact, unbounded.replacen("FROM \"users\"", "FROM \"authorized\".\"users\"", 1));
         let paged = table_read_sql::build_paged_select_sql(
             "users",
             &columns,

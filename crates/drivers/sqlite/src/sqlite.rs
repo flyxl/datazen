@@ -6,11 +6,11 @@ mod backup_ddl;
 mod backup_stream;
 mod csv_import;
 mod er_catalog;
+#[cfg(test)]
+mod held_relation_proof_tests;
 #[path = "parameter_limit.rs"]
 mod parameter_limit;
 mod read_executor;
-#[cfg(test)]
-mod held_relation_proof_tests;
 #[cfg(any(
     feature = "retained-main-projection",
     feature = "test-retained-read",
@@ -23,6 +23,7 @@ mod retained_projection;
 mod retained_projection_identity;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 mod retained_report;
+mod verified_table_read;
 #[cfg(all(target_os = "linux", feature = "retained-main-projection"))]
 pub use retained_projection::{
     preflight_retained_main_integer_column, preflight_retained_main_integer_projection,
@@ -53,7 +54,7 @@ use async_trait::async_trait;
 pub use csv_import::{CsvImportTarget, ImportExecution, ImportFailure, ImportOutcome};
 use datazen_driver_api::*;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Column, Row, Sqlite, SqlitePool, Statement, TypeInfo, ValueRef};
+use sqlx::{Column, Executor, Row, Sqlite, SqlitePool, Statement, TypeInfo, ValueRef};
 pub use statement_ranges::sqlite_statement_ranges;
 use std::collections::HashMap;
 use std::path::Path;
@@ -185,6 +186,53 @@ impl SqliteDriver {
             };
         }
         query
+    }
+
+    async fn stream_statement_on(
+        connection: &mut sqlx::SqliteConnection,
+        stmt: &str,
+        limit: Option<u32>,
+        index: usize,
+        on_event: &QueryStreamCallback,
+    ) -> Result<(), DriverError> {
+        use futures_util::TryStreamExt;
+        let (effective_sql, applied_limit) = apply_sqlite_select_limit(stmt, limit);
+        let stmt_start = Instant::now();
+        let mut stream = sqlx::query(&effective_sql).fetch(&mut *connection);
+        let mut batcher = QueryRowBatcher::new(
+            Arc::clone(&on_event),
+            index,
+            stmt.to_string(),
+            applied_limit,
+        );
+        while let Some(row) = stream
+            .try_next()
+            .await
+            .map_err(|e| DriverError::QueryFailed(format!("[{stmt}] {e}")))?
+        {
+            if !batcher.started() {
+                batcher.start(Self::columns_of_row(&row));
+            }
+            let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
+            if !batcher.push(decoded.pop().unwrap_or_default()) {
+                break;
+            }
+        }
+        drop(stream);
+        if !batcher.started()
+            && stmt
+                .trim_start()
+                .get(..6)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("SELECT"))
+        {
+            let described = (&mut *connection)
+                .describe(&effective_sql)
+                .await
+                .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
+            batcher.start(Self::column_info(described.columns()));
+        }
+        batcher.finish(stmt_start.elapsed().as_millis() as u64, None);
+        Ok(())
     }
 
     fn columns_of_row(row: &sqlx::sqlite::SqliteRow) -> Vec<ColumnInfo> {
@@ -434,7 +482,12 @@ impl browsing::InlineTableQuery for SqliteDriver {
             .await?;
         // Non-finite REALs on the old grid's JSON path were unavailable,
         // not verified SQL NULLs. Keep that visible/export behavior.
-        for cell in result.results.iter_mut().flat_map(|set| &mut set.rows).flatten() {
+        for cell in result
+            .results
+            .iter_mut()
+            .flat_map(|set| &mut set.rows)
+            .flatten()
+        {
             if matches!(cell, Some(Value::Float(number)) if !number.is_finite()) {
                 *cell = None;
             }
@@ -656,6 +709,36 @@ impl DatabaseDriver for SqliteDriver {
              and all DDL runs within transactions."
                 .into(),
         )
+    }
+
+    fn exact_table_read_relation(
+        &self,
+        table: &str,
+        target: datazen_driver_api::SqlTarget<'_>,
+    ) -> Result<String, DriverError> {
+        let database = target
+            .database()
+            .filter(|database| {
+                Some(*database) == target.database
+                    && Self::effective_database(database) == *database
+            })
+            .ok_or_else(|| {
+                DriverError::InvalidConfig(
+                    "Exact SQLite table read requires a literal selected catalog alias.".into(),
+                )
+            })?;
+        if target.schema.is_some() || table.is_empty() {
+            return Err(DriverError::InvalidConfig(
+                "Exact SQLite table read requires a catalog and table, not a schema.".into(),
+            ));
+        }
+        // Even main and temp must be explicit here. F7's general implicit
+        // defaults remain unchanged for user-authored SQL.
+        Ok(format!(
+            "{}.{}",
+            Self::quote_schema(database),
+            self.quote_ident(table)
+        ))
     }
 
     /// F7: qualify unqualified table references with the ATTACH alias
@@ -901,6 +984,15 @@ impl DatabaseDriver for SqliteDriver {
             .await
     }
 
+    async fn stream_verified_table_read(
+        &self,
+        handle: &ConnectionHandle,
+        read: datazen_driver_api::verified_table_read::VerifiedTableRead<'_>,
+        callback: QueryStreamCallback,
+    ) -> Result<(), DriverError> {
+        verified_table_read::stream(self, handle, read, callback).await
+    }
+
     async fn query_stream(
         &self,
         handle: &ConnectionHandle,
@@ -908,7 +1000,6 @@ impl DatabaseDriver for SqliteDriver {
         limit: Option<u32>,
         on_event: QueryStreamCallback,
     ) -> Result<(), DriverError> {
-        use futures_util::TryStreamExt;
         let pools = self.pools.read().await;
         let pool = Self::get_pool(&pools, handle)?;
         let total_start = Instant::now();
@@ -923,29 +1014,11 @@ impl DatabaseDriver for SqliteDriver {
         }
 
         for (index, stmt) in statements.iter().enumerate() {
-            let (effective_sql, applied_limit) = apply_sqlite_select_limit(stmt, limit);
-            let stmt_start = Instant::now();
-            let mut stream = sqlx::query(&effective_sql).fetch(pool);
-            let mut batcher = QueryRowBatcher::new(
-                Arc::clone(&on_event),
-                index,
-                (*stmt).to_string(),
-                applied_limit,
-            );
-            while let Some(row) = stream
-                .try_next()
+            let mut connection = pool
+                .acquire()
                 .await
-                .map_err(|e| DriverError::QueryFailed(format!("[{stmt}] {e}")))?
-            {
-                if !batcher.started() {
-                    batcher.start(Self::columns_of_row(&row));
-                }
-                let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
-                if !batcher.push(decoded.pop().unwrap_or_default()) {
-                    break;
-                }
-            }
-            batcher.finish(stmt_start.elapsed().as_millis() as u64, None);
+                .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
+            Self::stream_statement_on(&mut connection, stmt, limit, index, &on_event).await?;
         }
 
         on_event(QueryStreamEvent::Done {
@@ -1570,6 +1643,31 @@ mod tests {
                 .filter(|e| matches!(e, QueryStreamEvent::Rows { .. }))
                 .count();
             assert!(chunks >= 2);
+        }
+
+        let (cb, events) = collect_events();
+        driver
+            .query_stream(
+                &handle,
+                "SELECT id AS actual_header FROM main.t WHERE id = -1",
+                None,
+                cb,
+            )
+            .await
+            .unwrap();
+        {
+            let events = events.lock().unwrap();
+            assert_eq!(stream_row_count(&events), 0);
+            assert!(
+                matches!(events.first(), Some(QueryStreamEvent::StatementStart { columns, .. }) if columns.len() == 1 && columns[0].name == "actual_header")
+            );
+            assert!(events.iter().any(|event| matches!(
+                event,
+                QueryStreamEvent::StatementEnd {
+                    truncated: false,
+                    ..
+                }
+            )));
         }
 
         let (cb, events) = collect_events();

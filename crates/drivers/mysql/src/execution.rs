@@ -1,5 +1,8 @@
 //! Query execution registry, thread binding, and cancellation.
 
+#[path = "execution/verified_table_read.rs"]
+mod verified_table_read;
+
 use super::sql::{apply_mysql_select_limit, is_mysql_result_query};
 use datazen_driver_api::*;
 use sqlx::MySqlPool;

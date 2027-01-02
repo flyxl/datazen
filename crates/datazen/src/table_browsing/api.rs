@@ -45,7 +45,7 @@ use crate::table_editing::TableEditingError;
 use super::browsing;
 use super::executor::filter_sql::{validate_filters, FilterRejection};
 use super::executor::raw_where::validate_raw_where;
-use super::executor::table_read_sql::{build_unbounded_select_sql, count_sql, paged_select_sql};
+use super::executor::table_read_sql::{build_unbounded_select_sql, build_unbounded_select_sql_for_relation, count_sql, paged_select_sql};
 use super::executor::{
     keyset_refusal, paging_info, resolve_paging, FilterCondition, PagingPlan, SortCondition,
 };
@@ -1146,6 +1146,38 @@ pub async fn preview_table_read_with_projection(
     native_default_order: NativeTableDefaultOrder,
     projection: Option<&[String]>,
 ) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_projection_impl(driver, request, revision, context, runner, native_default_order, projection, false).await
+}
+
+/// The verified SQL UPDATE export path needs a physical relation reference,
+/// not a best-effort F7 target rewrite. Both policies share the same query
+/// planner and preserve the actual filters/sorts.
+pub async fn preview_table_read_for_export(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    projection: &[String],
+    require_exact_relation: bool,
+) -> Result<TableReadPreviewSql, TableReadError> {
+    preview_table_read_projection_impl(driver, request, revision, context, runner, native_default_order, Some(projection), require_exact_relation).await
+}
+
+async fn preview_table_read_projection_impl(
+    driver: &dyn DatabaseDriver,
+    request: TableReadPreviewRequest,
+    revision: Counter,
+    context: RequestContext,
+    runner: &dyn TargetCommandRunner,
+    native_default_order: NativeTableDefaultOrder,
+    projection: Option<&[String]>,
+    require_exact_relation: bool,
+) -> Result<TableReadPreviewSql, TableReadError> {
+    if require_exact_relation && !request.unbounded.unwrap_or(false) {
+        return Err(TableReadError::Validation("Exact export requires an unbounded selected table read.".into()));
+    }
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -1169,6 +1201,9 @@ pub async fn preview_table_read_with_projection(
     let schema = path
         .schema(&request.context.table, database, request.context.schema.as_deref())
         .await?;
+    if require_exact_relation && schema.table_name != request.context.table {
+        return Err(TableReadError::Validation("Exact SQL UPDATE table read no longer matches the selected table.".into()));
+    }
     // SQLite's table-info PRAGMA returns an empty schema, not an error,
     // when a previously loaded table was renamed or removed.
     if driver.driver_type() == "sqlite" && schema.columns.is_empty() {
@@ -1233,15 +1268,13 @@ pub async fn preview_table_read_with_projection(
             }
             None => schema.columns.as_slice(),
         };
-        unbounded_sql = build_unbounded_select_sql(
-            &schema.table_name,
-            columns,
-            request.filters,
-            &assembled.plan.order,
-            &dialect,
-            request.filter_logic.as_deref(),
-            raw_where,
-        )?;
+        unbounded_sql = if require_exact_relation {
+            let relation = driver.exact_table_read_relation(&schema.table_name, SqlTarget::new(Some(database), request.context.schema.as_deref()))
+                .map_err(|_| TableReadError::Validation("Could not establish an exact selected table for SQL UPDATE export.".into()))?;
+            build_unbounded_select_sql_for_relation(&relation, columns, request.filters, &assembled.plan.order, &dialect, request.filter_logic.as_deref(), raw_where)?
+        } else {
+            build_unbounded_select_sql(&schema.table_name, columns, request.filters, &assembled.plan.order, &dialect, request.filter_logic.as_deref(), raw_where)?
+        };
         unbounded_sql.as_str()
     } else {
         assembled.select.as_str()

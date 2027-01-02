@@ -35,7 +35,38 @@ mod analyze;
 #[cfg(test)]
 mod tests;
 
-pub use analyze::analyze_select_origin;
+pub use analyze::{
+    analyze_direct_table_select_origin, analyze_select_origin, same_quoted_direct_projection,
+};
+
+pub fn direct_table_projection_relation(sql: &str, columns: &[String]) -> Option<ResultTableRef> {
+    let ResultOrigin::Determined(detail) = analyze_direct_table_select_origin(sql, columns) else {
+        return None;
+    };
+    let table = detail.table?;
+    if detail.shape != ResultShape::SingleBaseTable
+        || detail.referenced_tables != 1
+        || detail.deduplicated
+        || detail.aggregated
+        || detail.has_derived_source
+        || detail.set_operation.is_some()
+        || table.aliased
+        || detail.columns.len() != columns.len()
+        || !detail
+            .columns
+            .iter()
+            .zip(columns)
+            .all(|(column, expected)| {
+                column.passthrough
+                    && column.column == *expected
+                    && column.source_column.as_deref() == Some(expected.as_str())
+                    && column.table.as_ref() == Some(&table)
+            })
+    {
+        return None;
+    }
+    Some(table)
+}
 
 /// The verdict on where a result came from.
 ///

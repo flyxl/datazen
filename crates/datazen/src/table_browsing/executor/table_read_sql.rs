@@ -191,7 +191,7 @@ pub(in crate::table_browsing) fn paged_select_sql(
     // A seek reads the rows after the boundary: there is nothing to skip.
     let pagination = dialect.pagination_syntax(limit, if by_seek { 0 } else { offset });
     let (mut sql, has_order_by) = select_body(
-        table_name,
+        &dialect.quote_ident(table_name),
         columns,
         filters,
         Some(order),
@@ -250,8 +250,31 @@ pub fn build_unbounded_select_sql(
     filter_logic: Option<&str>,
     raw_where: Option<&str>,
 ) -> Result<String, FilterRejection> {
+    build_unbounded_select_sql_for_relation(
+        &dialect.quote_ident(table_name),
+        columns,
+        filters,
+        order,
+        dialect,
+        filter_logic,
+        raw_where,
+    )
+}
+
+/// Same structured unbounded SELECT, with a relation already proven and
+/// quoted by the driver's exact read capability. Other callers keep their
+/// existing portable bare table rendering through the entry above.
+pub(crate) fn build_unbounded_select_sql_for_relation(
+    relation_sql: &str,
+    columns: &[ColumnSchema],
+    filters: Option<Vec<super::FilterCondition>>,
+    order: &OrderSpec,
+    dialect: &dyn SqlDialect,
+    filter_logic: Option<&str>,
+    raw_where: Option<&str>,
+) -> Result<String, FilterRejection> {
     let (sql, _has_order_by) = select_body(
-        table_name,
+        relation_sql,
         columns,
         filters.as_deref(),
         Some(order),
@@ -277,7 +300,7 @@ pub fn build_unbounded_select_sql(
 /// taking an `&OrderSpec` because its callers resolve one anyway.
 #[allow(clippy::too_many_arguments)]
 fn select_body(
-    table_name: &str,
+    relation_sql: &str,
     columns: &[ColumnSchema],
     filters: Option<&[super::FilterCondition]>,
     order: Option<&OrderSpec>,
@@ -306,7 +329,8 @@ fn select_body(
         );
     }
 
-    sql.push_str(&format!(" FROM {}", qi(table_name)));
+    sql.push_str(" FROM ");
+    sql.push_str(relation_sql);
 
     // The raw predicate (DBR-04) is placed first and in parentheses: it is
     // user text, and the parentheses keep its boolean shape whatever it
