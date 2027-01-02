@@ -76,10 +76,6 @@ pub(crate) fn initialize(state: &mut AppState) {
     apply_stored(state, stored_json);
 }
 
-pub(super) fn dialog_source(state: &AppState) -> Option<ColumnSource> {
-    target(state).map(source)
-}
-
 fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<String> {
     let column_name = state.grid.column_name(raw)?;
     let plan = state

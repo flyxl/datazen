@@ -622,8 +622,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             Some(row),
         )
     });
-    let presentation_source = super::native_column_presentation::dialog_source(state);
-    let presentation_presenter = super::native_column_presentation_snapshot::timestamp_presenter();
     let time_display_current = owner.is_some() && state.time_display_paint_is_current();
     let display_label = |raw: u32, text: &str| {
         let row = owner?.row;
@@ -654,17 +652,15 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
                 }
             },
         );
-    if let Some(source) = presentation_source.as_ref() {
-        panel = panel
-            .presentation_snapshot(&state.column_presentation.snapshot)
-            .presentation_source(source)
-            .presentation_registry(&state.value_presentation_registry)
-            .presentation_presenter(&presentation_presenter)
-            .on_open_column_presentation(move |state, column| {
-                if owns(state, lease, serial) {
-                    super::native_column_presentation::open_from_detail(state, lease, column);
-                }
-            });
+    if super::native_column_presentation::target(state).is_some() {
+        // The owned drawer already reads the actual grid's display label.
+        // Only wire the real owner action; the shared dialog prepares its
+        // own plan when mounted, not once per Detail render.
+        panel = panel.on_open_column_presentation(move |state, column| {
+            if owns(state, lease, serial) {
+                super::native_column_presentation::open_from_detail(state, lease, column);
+            }
+        });
     }
     if let (Some(owner), Some(fields)) = (owner, fields.as_ref()) {
         let row = owner.row;
