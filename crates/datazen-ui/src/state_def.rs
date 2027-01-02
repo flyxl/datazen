@@ -25,11 +25,16 @@ use rune::TextEdit;
 
 mod connection;
 mod query_results;
+mod query;
+mod shell;
 pub(crate) mod result_edits;
 mod results;
 
 pub(crate) use connection::{KvDraft, ProbeState};
 pub use query_results::QueryResultSession;
+pub use query::QueryStore;
+pub use shell::ShellStore;
+pub use crate::query_editor_tabs::QueryEditorDraft;
 
 use crate::components::chart::renderers::RendererCache;
 pub(crate) use results::{
@@ -40,15 +45,12 @@ pub use results::{FkBreadcrumb, QueryResultTab, StructureState, WidgetBarsState}
 
 crate::state_macros::state_with_defaults! {
     pub struct AppState(workspace: MemoryWorkspace = MemoryWorkspace::new()) {
+        pub query: QueryStore,
+        pub shell: ShellStore,
         pub active: Section = Section::Connections,
         pub(crate) hub: crate::views::hub::Hub,
         pub(crate) settings_return_section: Option<Section>,
-        pub sql: SqlEditor = SqlEditor::new(),
-        pub(crate) query_alias_columns: crate::sql_editor::alias_columns::Controller,
-        pub(crate) query_regex: crate::sql_editor::regex_find::Controller,
         pub(crate) workflow_format: crate::views::query_format::WorkflowFormatState,
-        pub(crate) native_query_format: crate::native_query_format::NativeQueryFormat,
-        pub(crate) query_editor_tabs: crate::query_editor_tabs::QueryEditorTabs,
         pub grid: DataGrid = DataGrid::new(),
         pub(crate) table_drafts: crate::workspace_state::table_drafts::TableDrafts,
         pub workspace: MemoryWorkspace = workspace,
@@ -65,11 +67,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_create_user: crate::native_create_user::NativeCreateUser,
         pub(crate) native_close_database: crate::native_close_database::NativeCloseDatabase,
         pub(crate) navigator_commands: crate::navigator_commands::Commands,
-        pub(crate) query_tool: crate::query_tool::QueryToolHost,
-        pub query_database_picker_tab: Option<u32>,
-        pub(crate) query_database_switch: crate::query_database_switch::DatabaseSwitch,
-        pub(crate) query_plan: Option<NativeExplainState>,
-        pub query_database_targets: std::collections::HashMap<u32, datazen_ui_api::NativeQueryDatabase>,
         pub table_page: u32,
         pub(crate) table_page_sizes:
             std::collections::BTreeMap<u32, (crate::workspace_state::TablePageSizeOwner, u32)>,
@@ -80,7 +77,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) table_page_size_offer: Option<(crate::workspace_state::TablePageSizeOwner, u32)>,
         pub(crate) manual_table_sorts: std::collections::BTreeMap<u32, ColumnSort>,
         pub(crate) table_detail: crate::data_grid::detail::TableDetail,
-        pub(crate) query_detail_open: bool,
         pub(crate) table_freeze: crate::data_grid::freeze::TableFreeze,
         pub(crate) table_binary_load: crate::data_grid::binary_load::State,
         pub(crate) table_date_picker: crate::data_grid::date_picker::State,
@@ -113,23 +109,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) navigator_connection_branch: Option<(String, String)>,
         pub(crate) native_folders: crate::views::navigator::folder_live::FolderUi,
         pub recent_connection_ids: Vec<String>,
-        pub results: QueryResultSession,
-        pub(crate) query_chart_renderers: RendererCache<u32>,
-        pub query_sidebar_panel: QuerySidebarPanel = QuerySidebarPanel::Favorites,
-        pub(crate) query_sidebar_open: bool,
-        pub(crate) query_library_docks: Option<crate::query_history_state::QueryLibraryDocks>,
-        pub(crate) query_sidebar_drag_epoch: u64,
-        pub(crate) query_history: crate::query_history_state::QueryHistoryState,
-        pub(crate) toolbar_history_clear: crate::query_history_clear_state::ToolbarHistoryClearState,
-        pub(crate) toolbar_favorites_read: crate::views::workspace::query_favorite_ui::ScopedRead,
-        pub(crate) query_favorite_menu: crate::views::workspace::query_favorite_ui::Slot,
-        pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
-        pub(crate) query_completion_refresh:
-            crate::views::query::toolbar::refresh_completion_button::RefreshCompletionState,
-        pub(crate) query_completion_refresh_serial: u64,
-        pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
-        pub(crate) result_message: crate::native_result_message::NativeResultMessage,
-        pub query_generation: u32,
         pub read_generation: u32,
         pub table_loading: Option<u32>,
         pub(crate) table_read_error: Option<String>,
@@ -138,9 +117,6 @@ crate::state_macros::state_with_defaults! {
         pub commit_loading: Option<u32>,
         pub(crate) table_commit_error: Option<String>,
         pub(crate) edit_preview: crate::native_edit_preview::NativeEditPreview,
-        pub query_loading: Option<u32>,
-        pub(crate) native_query: Option<crate::native_query_close::NativeQuery>,
-        pub(crate) native_query_transactions: crate::native_query_transactions::NativeQueryTransactions,
         pub(crate) native_table_transactions:
             crate::native_table_transactions::NativeTableTransactionState,
         pub connect_loading: Option<u32>,
@@ -148,9 +124,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) failed_connection_open: Option<(String, String)>,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         pub(crate) onboarding_sample_open: Option<(u32, String, bool)>,
-        pub(crate) sql_close_request: Option<datazen_ui_api::native_sql_close::Request>,
-        pub(crate) sql_close_request_id: u64,
-        pub(crate) sql_close_notice: Option<String>,
         pub desktop_catalog: Option<datazen_ui_api::Catalog>,
         pub(crate) deferred_db_catalogs: Option<
             std::collections::BTreeMap<String, crate::workspace_state::catalog_deferred::DeferredDatabase>,
@@ -158,9 +131,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_kv: Option<crate::views::native_kv::KvWorkbench>,
         pub(crate) parked_redis:
             std::collections::BTreeMap<String, crate::views::native_kv::KvWorkbench>,
-        pub(crate) detached_input: rune::TextEdit = rune::TextEdit::new(String::new()),
         pub desktop_connection: Option<String>,
-        pub collapsed: std::collections::BTreeSet<String>,
         pub table_view: TableView = TableView::Data,
         pub(crate) er_metadata: crate::views::er::metadata::State,
         pub er_schema: Option<(String, String)>,
@@ -200,11 +171,6 @@ crate::state_macros::state_with_defaults! {
             crate::views::settings::mcp_client_section_state::McpClientSectionState,
         pub(crate) native_mcp_settings:
             crate::views::settings::mcp_settings_section_state::McpSettingsSectionState,
-        pub(crate) dropped_sql_document: Option<crate::app::dropped_sql::Owner>,
-        pub(crate) dropped_sql_retry: Option<crate::app::dropped_sql::Retry>,
-        pub(crate) dropped_sql_retry_confirm: bool,
-        pub(crate) dropped_sql: Option<crate::app::dropped_sql::Pending>,
-        pub(crate) workspace_sql_file: Option<crate::app::native_workspace_sql_file::Run>,
         pub(crate) native_tunnels: crate::views::tunnels_live::NativeTunnels,
         pub(crate) language_pack_preview: crate::views::LanguagePackPreviewState,
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
@@ -219,7 +185,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) appearance_select: Option<usize>,
         pub(crate) appearance_error: Option<String>,
         pub theme_toggle_open: bool,
-        pub(crate) titlebar_menu: crate::components::menu_bar::MenuBarState,
         pub connection_search: TextEdit = TextEdit::new(String::new()),
         pub connections_show_all: bool,
         pub home_copied_id: Option<String>,
@@ -277,11 +242,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) connection_probe_id: u64,
         pub(crate) connection_probe: ProbeState<datazen_ui_api::ConnectionProbeError>,
         pub(crate) connection_ssh_preset: crate::views::connection_ssh_preset::Editor,
-        pub snippet_error: Option<String>,
-        pub(crate) native_snippet_add: crate::snippets_state::NativeSnippetAdd = crate::snippets_state::NativeSnippetAdd::default(),
-        pub(crate) native_snippet_delete: crate::snippets_state::NativeSnippetDelete = crate::snippets_state::NativeSnippetDelete::default(),
-        pub favorite_error: Option<String>,
-        pub(crate) native_query_favorite: crate::app::query_favorite::NativeQueryFavorite,
         pub navigator_value_search_session_generation: Option<u32>,
         pub(crate) native_object_search: crate::views::navigator::native_object_search::SearchState,
         pub(crate) native_value_search: crate::views::navigator::native_value_search::NativeValueSearch,
@@ -340,18 +300,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_transfer: crate::native_transfer_state::NativeTransferState,
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) native_app_handle: Option<rune::AppHandle<AppState>>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) native_sync_window: Option<crate::app::native_sync_window::OpenWindow>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) native_schema_window: Option<crate::app::native_sync_window::OpenWindow>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) native_transfer_window: Option<crate::app::native_sync_window::OpenWindow>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) native_sync_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) backup_window: Option<crate::app::native_backup_window::OpenWindow>,
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) restore_window: Option<crate::app::native_backup_window::OpenWindow>,
         pub(crate) native_tools_backup_open: bool,
         pub widget_title: TextEdit = TextEdit::new(String::new()),
         pub widget_query: TextEdit = TextEdit::new(String::new()),
@@ -402,15 +350,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) workflow_chart_export_id: u64,
         pub(crate) workflow_chart_image_export: Option<WorkflowChartExport>,
         pub workflow_panel_counter: u32,
-        pub splitter_preview: Option<(String, u32)>,
-        pub running_close_request: Option<RunningExecutionCloseRequest>,
-        pub running_close_epoch: u64,
-        pub running_close_outcome: Option<(RunningExecutionCloseRequest, bool)>,
-        pub(crate) running_close_sql_copied_until: Option<f64>,
         pub ai_chat_open: bool,
-        pub(crate) query_nl2sql: crate::query_nl2sql::State,
-        pub(crate) query_error_diagnosis: crate::workspace_state::query_error_diagnosis::State,
-        pub(crate) query_error_retry: crate::workspace_state::query_error_retry::State,
         pub ai_chat_panel: AiChatPanelState = AiChatPanelState::new(String::new()),
         pub(crate) native_ai_profiles: crate::views::native_ai_profiles::NativeAiSettings,
         pub(crate) ai_workflow_history: crate::views::compact_history::CompactHistory,
@@ -420,9 +360,7 @@ crate::state_macros::state_with_defaults! {
         pub ai_draft_last_issue: Option<(String, bool, bool)>,
         pub ai_chat_mounted: bool,
         pub ai_write_proposal: AiWriteProposalHostState = AiWriteProposalHostState::new(),
-        pub(crate) shell_feedback: crate::shell_feedback::ShellFeedback,
-        pub(crate) app_approvals: crate::app_approvals::AppApprovals,
-        pub system_dark: Cell<bool> = Cell::new(true),
+
     }
 }
 

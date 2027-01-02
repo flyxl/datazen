@@ -587,7 +587,7 @@ impl AppState {
                 if self.query_generation == generation {
                     if let Some((session, next_id)) = self
                         .query_result_delivery_slot(generation)
-                        .and_then(|slot| self.query_editor_tabs.result_slot(&mut self.results, slot))
+                        .and_then(|slot| self.query.result_slot(slot))
                     {
                         match page {
                             Ok(page) => {

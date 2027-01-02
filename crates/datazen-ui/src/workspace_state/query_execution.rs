@@ -291,7 +291,7 @@ impl AppState {
         if generation != self.query_generation {
             return;
         }
-        let Some((session, next_id)) = self.query_editor_tabs.result_slot(&mut self.results, slot)
+        let Some((session, next_id)) = self.query.result_slot(slot)
         else {
             return;
         };

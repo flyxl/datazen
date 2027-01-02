@@ -1,4 +1,3 @@
-
 use crate::ui::layout;
 use crate::ui::typography::KitText;
 use std::collections::BTreeMap;
@@ -25,7 +24,7 @@ pub(crate) struct MissingParameter {
 
 pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
     let policy = parameter_policy(state);
-    let params = parse_sql_params(state.sql.doc(), Some(&policy));
+    let params = parse_sql_params(state.query.active_editor.sql.doc(), Some(&policy));
     if params.is_empty() {
         return None;
     }
@@ -50,7 +49,8 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
         let label = get_param_label(&param);
         let sensitive = is_sensitive_param_name(&param.name.to_ascii_lowercase());
         let mut preview = state
-            .query_editor_tabs
+            .query
+            .active_editor
             .bind_param_edits
             .get(&stable_id)
             .cloned()
@@ -74,7 +74,8 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
         let input = field
             .on_edit(move |state: &mut AppState| {
                 let edit = state
-                    .query_editor_tabs
+                    .query
+                    .active_editor
                     .bind_param_edits
                     .entry(edit_id.clone())
                     .or_insert_with(|| edit_for_state.clone());
@@ -88,6 +89,7 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
                     return false;
                 }
                 let history_len = state
+                    .query
                     .query_editor_tabs
                     .bind_param_history
                     .get(&key_id)
@@ -97,60 +99,81 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
                 }
                 match &event.key {
                     Key::Down => {
-                        if state.query_editor_tabs.bind_param_history_open.as_deref()
+                        if state
+                            .query
+                            .query_editor_tabs
+                            .bind_param_history_open
+                            .as_deref()
                             == Some(key_id.as_str())
                         {
-                            state.query_editor_tabs.bind_param_history_index =
-                                (state.query_editor_tabs.bind_param_history_index + 1)
+                            state.query.query_editor_tabs.bind_param_history_index =
+                                (state.query.query_editor_tabs.bind_param_history_index + 1)
                                     % history_len;
                         } else {
-                            state.query_editor_tabs.bind_param_history_open = Some(key_id.clone());
-                            state.query_editor_tabs.bind_param_history_index = 0;
+                            state.query.query_editor_tabs.bind_param_history_open =
+                                Some(key_id.clone());
+                            state.query.query_editor_tabs.bind_param_history_index = 0;
                         }
                         true
                     }
                     Key::Up => {
-                        if state.query_editor_tabs.bind_param_history_open.as_deref()
+                        if state
+                            .query
+                            .query_editor_tabs
+                            .bind_param_history_open
+                            .as_deref()
                             == Some(key_id.as_str())
                         {
-                            state.query_editor_tabs.bind_param_history_index = state
+                            state.query.query_editor_tabs.bind_param_history_index = state
+                                .query
                                 .query_editor_tabs
                                 .bind_param_history_index
                                 .checked_sub(1)
                                 .unwrap_or(history_len - 1);
                         } else {
-                            state.query_editor_tabs.bind_param_history_open = Some(key_id.clone());
-                            state.query_editor_tabs.bind_param_history_index = history_len - 1;
+                            state.query.query_editor_tabs.bind_param_history_open =
+                                Some(key_id.clone());
+                            state.query.query_editor_tabs.bind_param_history_index =
+                                history_len - 1;
                         }
                         true
                     }
                     Key::Enter
-                        if state.query_editor_tabs.bind_param_history_open.as_deref()
+                        if state
+                            .query
+                            .query_editor_tabs
+                            .bind_param_history_open
+                            .as_deref()
                             == Some(key_id.as_str()) =>
                     {
                         let value = state
+                            .query
                             .query_editor_tabs
                             .bind_param_history
                             .get(&key_id)
                             .and_then(|entries| {
-                                entries.get(state.query_editor_tabs.bind_param_history_index)
+                                entries.get(state.query.query_editor_tabs.bind_param_history_index)
                             })
                             .cloned();
                         if let Some(value) = value {
                             if let Some(edit) =
-                                state.query_editor_tabs.bind_param_edits.get_mut(&key_id)
+                                state.query.active_editor.bind_param_edits.get_mut(&key_id)
                             {
                                 edit.replace_text(value);
                             }
                         }
-                        state.query_editor_tabs.bind_param_history_open = None;
+                        state.query.query_editor_tabs.bind_param_history_open = None;
                         true
                     }
                     Key::Escape
-                        if state.query_editor_tabs.bind_param_history_open.as_deref()
+                        if state
+                            .query
+                            .query_editor_tabs
+                            .bind_param_history_open
+                            .as_deref()
                             == Some(key_id.as_str()) =>
                     {
-                        state.query_editor_tabs.bind_param_history_open = None;
+                        state.query.query_editor_tabs.bind_param_history_open = None;
                         true
                     }
                     _ => false,
@@ -175,8 +198,16 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn history_panel(state: &AppState, dark: bool) -> Option<El> {
-    let stable_id = state.query_editor_tabs.bind_param_history_open.as_ref()?;
-    let entries = state.query_editor_tabs.bind_param_history.get(stable_id)?;
+    let stable_id = state
+        .query
+        .query_editor_tabs
+        .bind_param_history_open
+        .as_ref()?;
+    let entries = state
+        .query
+        .query_editor_tabs
+        .bind_param_history
+        .get(stable_id)?;
     if entries.is_empty() {
         return None;
     }
@@ -198,13 +229,13 @@ fn history_panel(state: &AppState, dark: bool) -> Option<El> {
             .role("option")
             .focusable(true)
             .on_press(move |state: &mut AppState| {
-                if let Some(edit) = state.query_editor_tabs.bind_param_edits.get_mut(&id) {
+                if let Some(edit) = state.query.active_editor.bind_param_edits.get_mut(&id) {
                     edit.replace_text(selected_value.clone());
                 }
-                state.query_editor_tabs.bind_param_history_open = None;
+                state.query.query_editor_tabs.bind_param_history_open = None;
             })
             .child(text(value.clone()));
-        if index == state.query_editor_tabs.bind_param_history_index {
+        if index == state.query.query_editor_tabs.bind_param_history_index {
             item = item.fill(kit.c.surface_raised);
         }
         menu = menu.child(item);
@@ -216,9 +247,13 @@ fn history_panel(state: &AppState, dark: bool) -> Option<El> {
     )
     .compact(true)
     .on_press(move |state| {
-        state.query_editor_tabs.bind_param_history.remove(&clear_id);
-        state.query_editor_tabs.bind_param_history_open = None;
-        state.query_editor_tabs.bind_param_history_index = 0;
+        state
+            .query
+            .query_editor_tabs
+            .bind_param_history
+            .remove(&clear_id);
+        state.query.query_editor_tabs.bind_param_history_open = None;
+        state.query.query_editor_tabs.bind_param_history_index = 0;
     })
     .build(dark);
     Some(menu.child(clear))
@@ -227,6 +262,7 @@ fn history_panel(state: &AppState, dark: bool) -> Option<El> {
 pub(crate) fn record_history(state: &mut AppState, values: &[(String, String)]) {
     for (stable_id, value) in values.iter().filter(|(_, value)| !value.is_empty()) {
         let entries = state
+            .query
             .query_editor_tabs
             .bind_param_history
             .entry(stable_id.clone())
@@ -272,13 +308,13 @@ pub(crate) fn prepare_for_execution(
     target_sql: &str,
 ) -> Result<PreparedQuerySql, MissingParameter> {
     let policy = parameter_policy(state);
-    let source = state.sql.doc();
+    let source = state.query.active_editor.sql.doc();
     let start = target_source_start(state, target_sql);
     prepare_sql(
         source,
         target_sql,
         start,
-        &state.query_editor_tabs.bind_param_edits,
+        &state.query.active_editor.bind_param_edits,
         &policy,
     )
 }
@@ -287,8 +323,10 @@ fn target_source_start(state: &AppState, target_sql: &str) -> Option<usize> {
     if target_sql.is_empty() {
         return None;
     }
-    let source = state.sql.doc();
+    let source = state.query.active_editor.sql.doc();
     let mut selected = state
+        .query
+        .active_editor
         .sql
         .selection
         .ranges()
@@ -303,7 +341,7 @@ fn target_source_start(state: &AppState, target_sql: &str) -> Option<usize> {
             }
         }
     }
-    let caret = state.sql.selection.main().head;
+    let caret = state.query.active_editor.sql.selection.main().head;
     source
         .match_indices(target_sql)
         .min_by_key(|(start, _)| start.abs_diff(caret))

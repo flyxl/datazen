@@ -27,32 +27,36 @@ struct Request {
 
 impl AppState {
     pub(crate) fn query_text(&self, id: u32) -> Option<&str> {
-        let tabs = &self.query_editor_tabs;
-        if tabs.active == Some(id) {
-            Some(self.sql.doc())
+        let tabs = &self.query.query_editor_tabs;
+        if self.query.active_editor.owner == Some(id) {
+            Some(self.query.active_editor.sql.doc())
         } else {
-            Some(tabs.parked.get(&id)?.editor.doc())
+            Some(tabs.parked.get(&id)?.sql.doc())
         }
     }
 
     pub(crate) fn remember_saved_query(&mut self, sql: &str) {
-        if let Some(id) = self.query_editor_tabs.active {
-            if self.sql.doc() == sql || self.sql.doc().trim() == sql {
-                self.query_editor_tabs
+        if let Some(id) = self.query.active_editor.owner {
+            if self.query.active_editor.sql.doc() == sql
+                || self.query.active_editor.sql.doc().trim() == sql
+            {
+                self.query
+                    .query_editor_tabs
                     .unsaved
                     .saved
-                    .insert(id, self.sql.doc().to_owned());
+                    .insert(id, self.query.active_editor.sql.doc().to_owned());
             }
         }
     }
 
     pub(crate) fn query_has_saved_baseline(&self, id: u32) -> bool {
-        self.query_editor_tabs.unsaved.saved.contains_key(&id)
+        self.query.query_editor_tabs.unsaved.saved.contains_key(&id)
     }
 
     pub(crate) fn unsaved_query(&self, id: u32) -> bool {
         self.query_text(id).is_some_and(|doc| {
-            self.query_editor_tabs
+            self.query
+                .query_editor_tabs
                 .unsaved
                 .saved
                 .get(&id)
@@ -61,7 +65,7 @@ impl AppState {
     }
 
     pub(crate) fn unsaved_close_active(&self) -> bool {
-        self.query_editor_tabs.unsaved.pending.is_some()
+        self.query.query_editor_tabs.unsaved.pending.is_some()
     }
 
     pub(crate) fn ask_before_discard(
@@ -81,7 +85,7 @@ impl AppState {
             return false;
         }
         self.dismiss_query_point_menus();
-        self.query_editor_tabs.unsaved.pending = Some(request);
+        self.query.query_editor_tabs.unsaved.pending = Some(request);
         true
     }
 
@@ -105,13 +109,14 @@ impl AppState {
         request.failed = false;
         request.file_path = None;
         request.saving = None;
-        self.query_editor_tabs.unsaved.epoch = self.query_editor_tabs.unsaved.epoch.wrapping_add(1);
+        self.query.query_editor_tabs.unsaved.epoch =
+            self.query.query_editor_tabs.unsaved.epoch.wrapping_add(1);
         true
     }
 
     fn continue_close(&mut self, mut request: Request, tx: &mut Tx) {
         if self.next_unsaved(&mut request) {
-            self.query_editor_tabs.unsaved.pending = Some(request);
+            self.query.query_editor_tabs.unsaved.pending = Some(request);
             return;
         }
         match request.target {
@@ -138,7 +143,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_query_file_save(&mut self, id: u64, success: bool, tx: &mut Tx) {
-        let close = &mut self.query_editor_tabs.unsaved;
+        let close = &mut self.query.query_editor_tabs.unsaved;
         let Some(pending) = close.pending.as_mut().filter(|r| r.saving == Some(id)) else {
             return;
         };
@@ -167,20 +172,20 @@ impl AppState {
     pub(crate) fn save_query_file(&mut self, tx: &mut Tx) {
         if self.unsaved_close_active()
             || !self.has_query_shortcut_context()
-            || self.sql.doc().trim().is_empty()
-            || self.sql.composition().is_some()
+            || self.query.active_editor.sql.doc().trim().is_empty()
+            || self.query.active_editor.sql.composition().is_some()
             || !self
                 .query_editor_viewport()
                 .is_some_and(|owner| owner.owns_current_query(self))
         {
             return;
         }
-        let Some(tab) = self.query_editor_tabs.active else {
+        let Some(tab) = self.query.active_editor.owner else {
             return;
         };
-        self.query_editor_tabs.unsaved.pending = Some(Request {
+        self.query.query_editor_tabs.unsaved.pending = Some(Request {
             tab,
-            sql: self.sql.doc().to_owned(),
+            sql: self.query.active_editor.sql.doc().to_owned(),
             ..Default::default()
         });
         self.save_before_close(tx);
@@ -190,7 +195,7 @@ impl AppState {
         let Some(id) = self.next_sql_export_id() else {
             return;
         };
-        let Some(request) = self.query_editor_tabs.unsaved.pending.as_mut() else {
+        let Some(request) = self.query.query_editor_tabs.unsaved.pending.as_mut() else {
             return;
         };
         request.failed = false;
@@ -203,6 +208,7 @@ impl AppState {
         .filter("SQL", &["sql"]);
         tx.save_file(options, move |state: &mut AppState, answer, tx| {
             let Some(request) = state
+                .query
                 .query_editor_tabs
                 .unsaved
                 .pending
@@ -213,7 +219,7 @@ impl AppState {
             };
             match answer {
                 Ok(None) if request.target.is_none() => {
-                    state.query_editor_tabs.unsaved.pending = None
+                    state.query.query_editor_tabs.unsaved.pending = None
                 }
                 Ok(None) => request.saving = None,
                 Err(_) => state.finish_query_file_save(id, false, tx),
@@ -274,7 +280,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     use rune_kit::ButtonVariant;
 
-    let close = &state.query_editor_tabs.unsaved;
+    let close = &state.query.query_editor_tabs.unsaved;
     let Some(request) = &close.pending else {
         return;
     };
@@ -291,11 +297,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let epoch = close.epoch;
-    let session = state.query_editor_tabs.tab_session.clone();
+    let session = state.query.query_editor_tabs.tab_session.clone();
     let answer = move |action: Action| {
         let session = session.clone();
         move |state: &mut AppState, tx: &mut Tx| {
-            let tabs = &mut state.query_editor_tabs;
+            let tabs = &mut state.query.query_editor_tabs;
             if !Rc::ptr_eq(&session, &tabs.tab_session) || tabs.unsaved.epoch != epoch {
                 return;
             }
@@ -382,17 +388,17 @@ mod tests {
     fn saving_only_a_selection_does_not_mark_the_document_saved() {
         let mut state = AppState::default();
         let id = state.open_query_tab("query").unwrap();
-        state.sql.insert("SELECT 1; SELECT 2;");
+        state.query.active_editor.sql.insert("SELECT 1; SELECT 2;");
         state.remember_saved_query("SELECT 1;");
         assert!(state.unsaved_query(id));
         state.remember_saved_query("SELECT 1; SELECT 2;");
         assert!(!state.unsaved_query(id));
-        state.sql.insert(" SELECT 3;");
+        state.query.active_editor.sql.insert(" SELECT 3;");
         assert!(state.unsaved_query(id));
         state.open_query_tab("other").unwrap();
         assert!(state.unsaved_query(id));
         assert!(state.select_tab(id));
-        assert!(state.sql.undo());
+        assert!(state.query.active_editor.sql.undo());
         assert!(!state.unsaved_query(id));
         assert!(state.close_tab(id));
     }
@@ -415,13 +421,19 @@ mod tests {
     fn closing_a_window_checks_parked_documents() {
         let mut state = AppState::default();
         let parked = state.open_query_tab("same").unwrap();
-        state.sql.insert("SELECT 1");
+        state.query.active_editor.sql.insert("SELECT 1");
         state.open_query_tab("same").unwrap();
         assert_eq!(
             state.native_close_request(&mut Tx::default()),
             rune::CloseResponse::Defer
         );
-        let request = state.query_editor_tabs.unsaved.pending.as_ref().unwrap();
+        let request = state
+            .query
+            .query_editor_tabs
+            .unsaved
+            .pending
+            .as_ref()
+            .unwrap();
         assert!(matches!(request.target, Some(CloseTarget::Window)));
         assert_eq!(request.tab, parked);
         assert_eq!(request.sql, "SELECT 1");
