@@ -589,23 +589,7 @@ pub struct ServerInfo {
     pub server_type: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TableType {
-    Table,
-    View,
-    MaterializedView,
-    SystemTable,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableInfo {
-    pub name: String,
-    pub schema: Option<String>,
-    pub table_type: TableType,
-    pub row_count: Option<i64>,
-}
+pub use datazen_sql::schema::{TableInfo, TableType};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

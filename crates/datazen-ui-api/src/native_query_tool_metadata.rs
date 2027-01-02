@@ -1,13 +1,7 @@
 
 use crate::NativeQueryDatabase;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum RelationKind {
-    Table,
-    View,
-    MaterializedView,
-    SystemTable,
-}
+pub use datazen_sql::schema::TableType as RelationKind;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct QualifiedRelation {

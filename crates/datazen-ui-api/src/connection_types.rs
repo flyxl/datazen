@@ -240,16 +240,7 @@ pub struct DriverCapabilities {
     pub has_schema_level: bool,
 }
 
-wire_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    pub enum TableType {
-        Table => "table",
-        View => "view",
-        MaterializedView => "materializedView",
-        SystemTable => "systemTable",
-    }
-}
+pub use datazen_sql::schema::{TableInfo, TableType};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -272,15 +263,6 @@ pub struct PrivilegeGrant {
     pub object_schema: Option<String>,
     pub object_name: String,
     pub privilege: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableInfo {
-    pub name: String,
-    pub schema: Option<String>,
-    pub table_type: TableType,
-    pub row_count: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]

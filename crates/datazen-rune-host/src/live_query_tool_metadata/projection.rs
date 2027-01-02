@@ -1,15 +1,6 @@
-use datazen_driver_api::{TableInfo, TableType};
+use datazen_driver_api::TableInfo;
 use datazen_ui_api::native_query_tool_metadata::{QualifiedRelation, ReadError, RelationKind};
 use std::collections::BTreeMap;
-
-fn relation_kind(kind: &TableType) -> RelationKind {
-    match kind {
-        TableType::Table => RelationKind::Table,
-        TableType::View => RelationKind::View,
-        TableType::MaterializedView => RelationKind::MaterializedView,
-        TableType::SystemTable => RelationKind::SystemTable,
-    }
-}
 
 fn insert_kind<K: Ord>(
     exact: &mut BTreeMap<K, RelationKind>,
@@ -31,7 +22,7 @@ pub(super) fn catalog_rows(
         insert_kind(
             &mut exact,
             (table.schema, table.name),
-            relation_kind(&table.table_type),
+            table.table_type,
         )?;
     }
     Ok(exact
@@ -55,7 +46,7 @@ pub(super) fn verify_column_identity(
         insert_kind(
             &mut exact,
             (table.schema.as_deref(), table.name.as_str()),
-            relation_kind(&table.table_type),
+            table.table_type,
         )?;
     }
     let key = (relation.schema.as_deref(), relation.name.as_str());

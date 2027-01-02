@@ -11,6 +11,35 @@ pub struct RelationRef {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TableType {
+    Table,
+    View,
+    MaterializedView,
+    SystemTable,
+}
+
+impl TableType {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Table => "table",
+            Self::View => "view",
+            Self::MaterializedView => "materializedView",
+            Self::SystemTable => "systemTable",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableInfo {
+    pub name: String,
+    pub schema: Option<String>,
+    pub table_type: TableType,
+    pub row_count: Option<i64>,
+}
+
 /// Structure operations the attached driver actually supports. The same
 /// contract feeds driver planning and clients' control availability.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -469,3 +469,39 @@ fn context_entries_recurse_and_keep_their_optional_size() {
     let back: ContextEntry = decode(wire);
     assert_eq!(back, entry);
 }
+
+#[test]
+fn query_tool_and_ui_catalog_share_the_same_kind_and_preserve_wire_identity() {
+    use crate::native_query_tool_metadata::RelationKind;
+    let kinds: [RelationKind; 4] = [
+        TableType::Table,
+        TableType::View,
+        TableType::MaterializedView,
+        TableType::SystemTable,
+    ];
+    let mut sorted = [kinds[3], kinds[1], kinds[2], kinds[0]];
+    sorted.sort();
+    assert_eq!(sorted, kinds);
+    for (kind, literal) in kinds.into_iter().zip(["table", "view", "materializedView", "systemTable"]) {
+        let canonical: datazen_sql::schema::TableType = kind;
+        for count in [None, Some(i64::MIN), Some(i64::MAX)] {
+            let row: datazen_sql::schema::TableInfo = TableInfo {
+                name: "literal.dot".into(),
+                schema: None,
+                table_type: canonical,
+                row_count: count,
+            };
+            let original: crate::types::TableInfo = row;
+            let wire = encode(&original);
+            assert_eq!(wire, serde_json::json!({
+                "name":"literal.dot", "schema":null, "tableType":literal, "rowCount":count,
+            }));
+            let back: TableInfo = decode(wire);
+            assert_eq!(back, original);
+        }
+    }
+    let minimal: TableInfo = decode(serde_json::json!({"name":"t","tableType":"table","unknown":7}));
+    assert_eq!(minimal.schema, None);
+    assert_eq!(minimal.row_count, None);
+    assert!(serde_json::from_value::<TableInfo>(serde_json::json!({"name":"t","tableType":"unknown"})).is_err());
+}
