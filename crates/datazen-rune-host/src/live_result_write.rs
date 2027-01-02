@@ -7,7 +7,9 @@ use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::table_editing::result_write::{
     self, ResultCellWrite, ResultWriteContext, ResultWriteError,
 };
-use datazen_ui_api::{NativeQueryEditPlan, NativeQueryEdits, NativeQueryEditsOutcome};
+use datazen_ui_api::{
+    NativeQueryEditPlan, NativeQueryEdits, NativeQueryEditsOutcome, PlannedStatement,
+};
 
 use super::{
     live_query_command::{self, WritableResult},
@@ -189,7 +191,10 @@ impl Leases {
                     fingerprint,
                     updates: statements
                         .into_iter()
-                        .map(|statement| (statement.sql_template, statement.parameter_summary))
+                        .map(|statement| PlannedStatement {
+                            sql_template: statement.sql_template,
+                            parameter_summary: statement.parameter_summary,
+                        })
                         .collect(),
                 });
             }

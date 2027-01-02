@@ -7,7 +7,9 @@ use datazen::schema::CachedColumns;
 use datazen::table_editing::change_set::{CommitPendingChangesRequest, RowChangeTableContext};
 use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, TableColumnSource};
 use datazen_driver_api::DatabaseDriver;
-use datazen_ui_api::{AdapterDelivery, CellEditBatch, CellEditReview};
+use datazen_ui_api::{
+    AdapterDelivery, CellEditBatch, CellEditReview, ChangeWarning, PlannedStatement,
+};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
 
@@ -214,17 +216,26 @@ async fn preview_edit_batch(
         updates: plan
             .updates
             .into_iter()
-            .map(|entry| (entry.sql_template, entry.parameter_summary))
+            .map(|entry| PlannedStatement {
+                sql_template: entry.sql_template,
+                parameter_summary: entry.parameter_summary,
+            })
             .collect(),
         deletes: plan
             .deletes
             .into_iter()
-            .map(|entry| (entry.sql_template, entry.parameter_summary))
+            .map(|entry| PlannedStatement {
+                sql_template: entry.sql_template,
+                parameter_summary: entry.parameter_summary,
+            })
             .collect(),
         warnings: plan
             .warnings
             .into_iter()
-            .map(|entry| (entry.code, entry.message))
+            .map(|entry| ChangeWarning {
+                code: entry.code,
+                message: entry.message,
+            })
             .collect(),
     })
 }

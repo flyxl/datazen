@@ -523,8 +523,8 @@ pub use query_result_contract::{
 };
 mod table_grid_contract;
 pub use table_grid_contract::{
-    BinaryCellEdit, BinaryCellOriginal, CellEditBatch, CellEditPreview, CellEditReview, ColumnFilter,
-    ColumnSort, NativeCellCopyKind, NativeTablePage, RowEdit, TablePage,
+    BinaryCellEdit, BinaryCellOriginal, CellEditBatch, CellEditPreview, CellEditReview, ChangeWarning,
+    ColumnFilter, ColumnSort, NativeCellCopyKind, NativeTablePage, PlannedStatement, RowEdit, TablePage,
     NATIVE_BINARY_CELL_EXTENSIONS, NATIVE_BINARY_CELL_FILE_BYTES, NATIVE_BINARY_PREVIEW_CELL_BYTES,
     NATIVE_BINARY_PREVIEW_PAGE_BYTES, NATIVE_BINARY_PREVIEW_PAGE_CELLS,
 };

@@ -1,5 +1,5 @@
 
-use crate::{native_batch_export, TablePage};
+use crate::{native_batch_export, PlannedStatement, TablePage};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativePublishedQueryResults {
@@ -38,7 +38,7 @@ pub struct NativeQueryEdits {
 pub struct NativeQueryEditPlan {
     pub table: String,
     pub fingerprint: String,
-    pub updates: Vec<(String, Vec<String>)>,
+    pub updates: Vec<PlannedStatement>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -4,17 +4,7 @@ use datazen_ui_api::{NativeQueryEdit, NativeQueryEdits, NativeQueryEditsOutcome}
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlannedStatement {
-    pub sql_template: String,
-    pub parameter_summary: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ChangeWarning {
-    pub code: String,
-    pub message: String,
-}
+pub use datazen_ui_api::{ChangeWarning, PlannedStatement};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowChangePlanVm {
@@ -98,14 +88,7 @@ pub(crate) fn finish_preview(
         plan: RowChangePlanVm {
             table: plan.table,
             fingerprint: plan.fingerprint,
-            updates: plan
-                .updates
-                .into_iter()
-                .map(|(sql_template, parameter_summary)| PlannedStatement {
-                    sql_template,
-                    parameter_summary,
-                })
-                .collect(),
+            updates: plan.updates,
             ..Default::default()
         },
     });

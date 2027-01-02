@@ -3,7 +3,7 @@ use crate::{
     state_def::AppState,
     types::{Section, TableView},
     ui::confirm_dialog::ConfirmDialog,
-    views::pending_plan_dialog::{ChangeWarning, PlannedStatement, RowChangePlanVm},
+    views::pending_plan_dialog::RowChangePlanVm,
 };
 use datazen_ui_api::{AdapterJob, CellEditBatch, CellEditPreview, CellEditReview};
 use rune::{El, Tx};
@@ -278,27 +278,9 @@ impl AppState {
         let dialog = RowChangePlanVm {
             fingerprint: preview.plan_fingerprint,
             table: request.batch.table.clone(),
-            updates: preview
-                .updates
-                .into_iter()
-                .map(|(sql_template, parameter_summary)| PlannedStatement {
-                    sql_template,
-                    parameter_summary,
-                })
-                .collect(),
-            deletes: preview
-                .deletes
-                .into_iter()
-                .map(|(sql_template, parameter_summary)| PlannedStatement {
-                    sql_template,
-                    parameter_summary,
-                })
-                .collect(),
-            warnings: preview
-                .warnings
-                .into_iter()
-                .map(|(code, message)| ChangeWarning { code, message })
-                .collect(),
+            updates: preview.updates,
+            deletes: preview.deletes,
+            warnings: preview.warnings,
             ..Default::default()
         };
         self.table.edit_preview.ready = Some(Ready {

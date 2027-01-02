@@ -162,7 +162,7 @@ pub(crate) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 mod preview_tests {
     use super::*;
     use crate::state_def::result_edits::{finish_preview, ResultEdits, RunningEdit};
-    use datazen_ui_api::{NativeQueryEditPlan, NativeQueryEditsOutcome};
+    use datazen_ui_api::{NativeQueryEditPlan, NativeQueryEditsOutcome, PlannedStatement};
     use serde_json::Value;
 
     #[test]
@@ -171,6 +171,11 @@ mod preview_tests {
         edits.pending.insert((3, 1), Value::from("after"));
         let sql = "UPDATE records SET label = $1 WHERE id = $2".to_owned();
         let summaries = vec!["SET label=\"after\"".to_owned(), "PK id=17".to_owned()];
+        let updates = vec![PlannedStatement {
+            sql_template: sql.clone(),
+            parameter_summary: summaries.clone(),
+        }];
+        let statement_allocation = updates.as_ptr();
         finish_preview(
             &mut edits,
             19,
@@ -179,7 +184,7 @@ mod preview_tests {
                 plan: Some(NativeQueryEditPlan {
                     table: "records".into(),
                     fingerprint: "host-fingerprint".into(),
-                    updates: vec![(sql.clone(), summaries.clone())],
+                    updates,
                 }),
                 ..Default::default()
             },
@@ -190,6 +195,7 @@ mod preview_tests {
         assert!(reviewed.ring);
         assert_eq!(reviewed.plan.table, "records");
         assert_eq!(reviewed.plan.fingerprint, "host-fingerprint");
+        assert_eq!(reviewed.plan.updates.as_ptr(), statement_allocation);
         assert_eq!(reviewed.plan.updates[0].sql_template, sql);
         assert_eq!(reviewed.plan.updates[0].parameter_summary, summaries);
         assert_eq!(edits.pending.get(&(3, 1)), Some(&Value::from("after")));

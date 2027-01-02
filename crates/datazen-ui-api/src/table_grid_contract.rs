@@ -86,13 +86,25 @@ pub struct CellEditReview {
     pub config_revision: u64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlannedStatement {
+    pub sql_template: String,
+    pub parameter_summary: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangeWarning {
+    pub code: String,
+    pub message: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellEditPreview {
     pub review: CellEditReview,
     pub plan_fingerprint: String,
-    pub updates: Vec<(String, Vec<String>)>,
-    pub deletes: Vec<(String, Vec<String>)>,
-    pub warnings: Vec<(String, String)>,
+    pub updates: Vec<PlannedStatement>,
+    pub deletes: Vec<PlannedStatement>,
+    pub warnings: Vec<ChangeWarning>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
