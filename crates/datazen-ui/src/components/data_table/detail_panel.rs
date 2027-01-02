@@ -833,6 +833,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .min_h(INPUT_H)
             .px(INPUT_PAD_X)
             .field_frame(k, state.query.focused)
+            .label(t("detail.searchColumns"))
             .placeholder(t("detail.searchColumns"), k.alpha(k.c.text_faint, 0.7));
         if let Some(host) = &self.host {
             let host = Rc::clone(host);

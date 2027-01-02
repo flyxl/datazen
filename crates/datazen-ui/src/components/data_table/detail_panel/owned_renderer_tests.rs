@@ -171,6 +171,31 @@ fn owned_aside_keeps_geometry_at_both_sizes_and_palettes() {
 }
 
 #[test]
+fn owned_search_has_a_localized_accessible_name_and_keeps_focus() {
+    for locale in [BuiltinLanguage::English, BuiltinLanguage::SimplifiedChinese] {
+        let mut fixture = scene(Some(vec![field(0, "name", "TEXT", OwnedValue::Text("x"))]));
+        fixture.locale = locale;
+        let mut rt = runtime(fixture, (960.0, 640.0));
+        let key = "detail-panel-search-input-7";
+        let expected = with_language(locale, || crate::i18n::t("detail.searchColumns").to_owned());
+        let name = |rt: &Runtime<Scene>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+                .expect("actual search textbox")
+        };
+        let node = name(&rt);
+        assert_eq!(node.role, "textbox");
+        assert!(node.focusable);
+        assert_eq!(node.accessible_name.as_deref(), Some(expected.as_str()));
+        click(&mut rt, key);
+        let node = name(&rt);
+        assert!(node.focused);
+        assert_eq!(node.accessible_name.as_deref(), Some(expected.as_str()));
+    }
+}
+
+#[test]
 fn owned_search_uses_actual_input_and_matches_trimmed_case_unicode_then_clears() {
     let mut rt = runtime(
         scene(Some(vec![
