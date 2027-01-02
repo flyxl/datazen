@@ -93,3 +93,49 @@ fn cm47_48_restart_never_resumes_from_bare_fingerprint() {
         crate::jobs::RecoveryVerdict::ResumeAfterVerify { .. }
     ));
 }
+
+#[test]
+fn recovery_rejects_substring_as_target_verification_evidence() {
+    let checkpoint = checkpoint_with(
+        &["unknown-commit", "not-target-verified"],
+        "resumeAfterVerify",
+        vec![boundary(2)],
+    );
+    let actual = verify_checkpoint(&checkpoint);
+    assert!(
+        matches!(
+            actual,
+            crate::jobs::RecoveryVerdict::RequireManualReview { .. }
+        ),
+        "a substring is not explicit protected target proof: {actual:?}"
+    );
+}
+
+#[test]
+fn manual_or_unrecognized_policy_cannot_fall_through_positive_snapshot_marker() {
+    for policy in ["requireManualReview", "unrecognized-policy"] {
+        let checkpoint = checkpoint_with(&["snapshot-proven"], policy, vec![boundary(2)]);
+        let actual = verify_checkpoint(&checkpoint);
+        assert!(
+            matches!(
+                actual,
+                crate::jobs::RecoveryVerdict::RequireManualReview { .. }
+                    | crate::jobs::RecoveryVerdict::Reject { .. }
+            ),
+            "policy {policy} cannot enable recovery from a prior boundary: {actual:?}"
+        );
+    }
+}
+
+#[test]
+fn snapshot_capability_without_any_ack_is_not_automatic_recovery_proof() {
+    let checkpoint = checkpoint_with(&["snapshot-proven"], "resumeAfterVerify", vec![]);
+    let actual = verify_checkpoint(&checkpoint);
+    assert!(
+        matches!(
+            actual,
+            crate::jobs::RecoveryVerdict::RequireManualReview { .. }
+        ),
+        "empty boundary evidence cannot prove recoverability: {actual:?}"
+    );
+}

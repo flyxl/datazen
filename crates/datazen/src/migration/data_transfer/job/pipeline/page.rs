@@ -37,6 +37,7 @@ pub struct PreparedPage {
     pub rows: Vec<Vec<Option<Value>>>,
     /// 过完 IR 映射的行：送进 `bound_insert_batch`。
     pub projected: Vec<Vec<Option<Value>>>,
+    pub requested_rows: u32,
     pub page_bytes: usize,
     pub converted_bytes: usize,
 }
@@ -103,6 +104,7 @@ pub async fn read_page_within_budget<'a>(
             return Ok(Some(PreparedPage {
                 rows: page.rows,
                 projected,
+                requested_rows: rows_requested,
                 page_bytes,
                 converted_bytes,
             }));

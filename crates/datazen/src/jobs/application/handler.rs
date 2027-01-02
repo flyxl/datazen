@@ -165,6 +165,20 @@ pub trait JobHandler: Send + Sync {
         self.run_stage(spec, cancel).await
     }
 
+    /// A stage may return its domain receipt with the actual outcome when it
+    /// cannot be derived from outcome counters alone. Existing handlers retain
+    /// the deferred durable_result projection after committed effects are recorded.
+    async fn run_stage_authorized_report(
+        &self,
+        spec: &StageSpec,
+        cancel: &CancelToken,
+        owner: crate::jobs::StageOwnerPermit,
+    ) -> Result<(StageOutcome, Option<JobDomainResult>), JobError> {
+        self.run_stage_authorized(spec, cancel, owner)
+            .await
+            .map(|outcome| (outcome, None))
+    }
+
     /// 依据 checkpoint 给出恢复裁决。不能核验的副作用 → RequireManualReview；
     /// 版本不兼容 → Reject；**未知提交不自动重跑**。
     fn verify_recovery(&self, checkpoint: &Checkpoint) -> RecoveryVerdict;

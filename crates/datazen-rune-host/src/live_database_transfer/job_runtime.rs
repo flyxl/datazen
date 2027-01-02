@@ -14,11 +14,12 @@ use datazen::{
             JobDefinition, JobDetails, JobRecoveryResult, JobRecoveryTarget, JobRecoveryVerdict,
             JobState, RecoveryFilter,
         },
-        EndpointRef, EndpointRole, JobHandler, JobHost, RecoveryVerdict,
+        EndpointRef, EndpointRole, JobHandler, JobHost,
     },
     migration::data_transfer::{
-        job::{derive_evidence, DataTransferHandler, TransferEndpoints, TransferFreezeBody},
+        job::{is_transfer_recovery_fenced, DataTransferHandler, TransferEndpoints, TransferFreezeBody},
         model::TransferMode,
+        resume::resumable_primary_key,
     },
     shared::{
         context::OwnerRef,
@@ -98,25 +99,30 @@ pub(super) async fn apply(
     let plan_bytes = serde_json::to_vec(&prepared.job)
         .map_err(|_| "Could not fingerprint the reviewed transfer plan.")?;
     let plan_digest = format!("sha256:{:x}", Sha256::digest(plan_bytes));
+    let source_type = sides.source_driver().driver_type();
     let stable_key_columns = prepared
         .job
         .tables
         .iter()
         .filter(|table| table.enabled)
         .map(|table| {
-            prepared
-                .inspected
-                .iter()
-                .find(|row| row.source_table == table.source_table)
-                .map(|row| row.source_primary_keys.clone())
-                .filter(|keys| !keys.is_empty())
-                .or_else(|| {
-                    prepared
-                        .schemas
-                        .get(&table.source_table)
-                        .map(datazen_driver_api::TableSchema::effective_primary_keys)
-                })
-                .unwrap_or_default()
+            let Some(schema) = prepared.schemas.get(&table.source_table) else {
+                return Vec::new();
+            };
+            let Ok(keys) = resumable_primary_key(
+                schema,
+                table.recordset.as_ref(),
+                &source_type,
+            ) else {
+                return Vec::new();
+            };
+            if prepared.inspected.iter().any(|row| {
+                row.source_table == table.source_table && row.source_primary_keys == keys
+            }) {
+                keys
+            } else {
+                Vec::new()
+            }
         })
         .collect::<Vec<_>>();
     let snapshot_proven = prepared
@@ -132,7 +138,8 @@ pub(super) async fn apply(
                     schema.table_options.supports_consistent_snapshot == Some(true)
                 })
         });
-    let all_keys_proven = stable_key_columns.iter().all(|keys| !keys.is_empty())
+    let all_keys_proven = !stable_key_columns.is_empty()
+        && stable_key_columns.iter().all(|keys| !keys.is_empty())
         && stable_key_columns.len()
             == prepared
                 .job
@@ -142,6 +149,7 @@ pub(super) async fn apply(
                 .count();
     let recovery_policy = if snapshot_proven
         && all_keys_proven
+        && prepared.job.mode == TransferMode::Data
         && prepared.job.write_mode == datazen::migration::data_transfer::model::WriteMode::Insert
         && prepared.job.source.db_session_id != target.db_session_id
     {
@@ -167,7 +175,7 @@ pub(super) async fn apply(
             source_handle: handles.source.clone(),
             target_driver: sides.target_driver_arc(),
             target_handle: handles.target.clone(),
-            source_type: sides.source_driver().driver_type(),
+            source_type,
             target_type: sides.target_driver().driver_type(),
         },
         (prepared.job.mode != TransferMode::Data).then_some(prepared.preview.ddl),
@@ -251,24 +259,7 @@ pub(super) async fn apply(
         }
     }
 
-    let current = jobs
-        .get(&ctx, id.clone())
-        .await
-        .map_err(|_| JOB_READ_ERROR)?;
-    if current.view.state.is_terminal() {
-        persist_recovery(
-            jobs,
-            &ctx,
-            &id,
-            &handler,
-            &current.view.state,
-            current
-                .view
-                .effect_outcome
-                .unwrap_or(EffectOutcome::Unknown),
-        )
-        .await?;
-    }
+    persist_recovery(jobs, &ctx, &id).await?;
     let details = jobs.details(&ctx, id).await.map_err(|_| JOB_READ_ERROR)?;
     Ok((details, false))
 }
@@ -398,92 +389,70 @@ async fn persist_recovery(
     jobs: &JobHost,
     ctx: &datazen::RequestContext,
     id: &JobId,
-    handler: &DataTransferHandler,
-    state: &JobState,
-    effect: EffectOutcome,
 ) -> Result<(), String> {
-    if *state == JobState::Succeeded
-        && effect == EffectOutcome::Completed
-        && handler.recovery_policy() != "resumeAfterVerify"
-    {
-        return Ok(());
-    }
-    let repository = jobs.repository();
-    let progress = jobs
-        .get(ctx, id.clone())
-        .await
-        .map_err(|_| JOB_READ_ERROR)?
-        .view
-        .progress;
-    let boundaries = repository
-        .committed_boundaries(ctx, id)
+    let details = jobs
+        .details(ctx, id.clone())
         .await
         .map_err(|_| JOB_READ_ERROR)?;
-    if boundaries.is_empty()
-        && progress.unknown.0 == 0
-        && matches!(
-            effect,
-            EffectOutcome::NotStarted | EffectOutcome::RolledBack
-        )
-    {
-        return repository
-            .persist_recovery(
-                ctx,
-                id,
-                JobRecoveryResult {
-                    verdict: JobRecoveryVerdict::NotExecuted,
-                    resume_through: None,
-                    reason_code: Some("noCommittedWrites".into()),
-                },
-            )
-            .await
-            .map_err(|_| JOB_RECOVERY_ERROR.to_owned());
+    if &details.job.job_id != id || details.job.kind != APPLY_KIND {
+        return Err(JOB_READ_ERROR.to_owned());
     }
-    let Some(mut checkpoint) = repository
-        .latest_checkpoint(ctx, id)
-        .await
-        .map_err(|_| JOB_READ_ERROR)?
-    else {
-        return repository
-            .persist_recovery(
-                ctx,
-                id,
-                JobRecoveryResult {
-                    verdict: JobRecoveryVerdict::RequireManualReview,
-                    resume_through: None,
-                    reason_code: Some("missingCheckpoint".into()),
-                },
+    if !details.job.state.is_terminal() {
+        return Ok(());
+    }
+
+    let job = &details.job;
+    let effect = job.effect_outcome.unwrap_or(EffectOutcome::Unknown);
+    let fenced = details.domain_results.iter().any(is_transfer_recovery_fenced);
+    let unsettled = fenced
+        || effect == EffectOutcome::Unknown
+        || job.progress.unknown.0 != 0
+        || job.pending_verification_reason.is_some()
+        || details.recovery.as_ref().is_some_and(|recovery| {
+            matches!(
+                recovery.verdict,
+                JobRecoveryVerdict::PendingVerification | JobRecoveryVerdict::RequireManualReview
             )
-            .await
-            .map_err(|_| JOB_RECOVERY_ERROR.to_owned());
+        });
+    let (verdict, reason) = if unsettled {
+        (
+            JobRecoveryVerdict::RequireManualReview,
+            if fenced {
+                "transferRecoveryFenced"
+            } else {
+                "recoveryRequiresManualReview"
+            },
+        )
+    } else if job.state == JobState::Succeeded && effect == EffectOutcome::Completed {
+        return Ok(());
+    } else if details.commit_boundaries.is_empty()
+        && job.progress.committed.0 == 0
+        && matches!(effect, EffectOutcome::NotStarted | EffectOutcome::RolledBack)
+    {
+        // Preserve an already persisted exact unstarted reason from the job owner.
+        if details.recovery.as_ref().is_some_and(|recovery| {
+            recovery.verdict == JobRecoveryVerdict::NotExecuted && recovery.resume_through.is_none()
+        }) {
+            return Ok(());
+        }
+        (JobRecoveryVerdict::NotExecuted, "noCommittedWrites")
+    } else if details.recovery_policy.as_deref() == Some("forbidAutoResume") {
+        (JobRecoveryVerdict::Reject, "recoveryRejected")
+    } else {
+        // A frozen source capability or an earlier ACK is not a fresh verification
+        // of this terminal job's target state. No automatic continuation is proved.
+        (JobRecoveryVerdict::RequireManualReview, "recoveryRequiresManualReview")
     };
-    let mut ordered = boundaries;
-    ordered.sort_by(|left, right| left.committed_at.as_str().cmp(right.committed_at.as_str()));
-    checkpoint.verification_evidence = derive_evidence(
-        handler.recovery_policy(),
-        handler.snapshot_proven(),
-        progress.unknown.0,
-        &ordered,
-    );
-    let recovery = match handler.verify_recovery(&checkpoint) {
-        RecoveryVerdict::ResumeAfterVerify { resume_through } => JobRecoveryResult {
-            verdict: JobRecoveryVerdict::ResumeAfterVerify,
-            resume_through: u64::try_from(resume_through).ok(),
-            reason_code: None,
-        },
-        RecoveryVerdict::Reject { .. } => JobRecoveryResult {
-            verdict: JobRecoveryVerdict::Reject,
-            resume_through: None,
-            reason_code: Some("recoveryRejected".into()),
-        },
-        RecoveryVerdict::RequireManualReview { .. } => JobRecoveryResult {
-            verdict: JobRecoveryVerdict::RequireManualReview,
-            resume_through: None,
-            reason_code: Some("recoveryRequiresManualReview".into()),
-        },
-    };
-    repository
-        .persist_recovery(ctx, id, recovery)
+    jobs.repository()
+        .persist_recovery(
+            ctx,
+            id,
+            JobRecoveryResult {
+                verdict,
+                resume_through: None,
+                reason_code: Some(reason.into()),
+            },
+        )
         .await
         .map_err(|_| JOB_RECOVERY_ERROR.to_owned())
 }
@@ -508,3 +477,7 @@ fn object_ids<'a>(
     objects.dedup();
     objects
 }
+
+#[cfg(test)]
+#[path = "job_runtime/recovery_receipt_tests.rs"]
+mod recovery_receipt_tests;

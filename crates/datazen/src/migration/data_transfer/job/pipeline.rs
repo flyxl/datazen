@@ -91,10 +91,14 @@ pub async fn execute_bounded_table(
     context: &mut BoundedPipelineContext<'_>,
 ) -> Result<BoundedTableOutcome, TransferError> {
     use crate::migration::data_transfer::resume::fingerprint::{
-        effective_chunk_size, fingerprint_source_rows, remaining_page_limit, source_projection,
+        cursor_value_supported, effective_chunk_size, fingerprint_source_rows, remaining_page_limit,
+        source_projection, verify_snapshot_cursor,
     };
     use crate::migration::data_transfer::resume::{resumable_primary_key, supports_chunk_driver};
 
+    if context.checkpoint.is_invalidated() {
+        return Err(TransferError::validation("resume checkpoint was invalidated; return to preview"));
+    }
     let mapping = context
         .job
         .tables
@@ -106,11 +110,11 @@ pub async fn execute_bounded_table(
         match resumable_primary_key(context.source_schema, recordset, &driver_type) {
             Ok(keys) => (keys, false),
             Err(error) => {
-                if !context.source_driver.supports_offset()
-                    || context
-                        .checkpoint
-                        .has_table_progress(&context.table.source_table)
-                {
+                if context.checkpoint.has_table_progress(&context.table.source_table) {
+                    context.checkpoint.invalidate();
+                    return Err(error);
+                }
+                if !context.source_driver.supports_offset() {
                     return Err(error);
                 }
                 (
@@ -195,6 +199,14 @@ pub async fn execute_bounded_table(
         .and_then(|resolved| resolved.limit)
         .map(|limit| limit as u64);
 
+    let prior_committed = context
+        .checkpoint
+        .table_has_committed_chunks(&context.table.source_table);
+    let prior_outcome = if prior_committed {
+        TableExecutionOutcome::PartiallyApplied
+    } else {
+        TableExecutionOutcome::NotStarted
+    };
     let mut budget = PipelineBudget::new();
     let mut progress = JobProgress::default();
     let truncate_sql = if context.job.write_mode == WriteMode::TruncateInsert {
@@ -268,7 +280,7 @@ pub async fn execute_bounded_table(
                                     &context.table.source_table,
                                     &context.table.target_table,
                                     None,
-                                    TableExecutionOutcome::NotStarted,
+                                    prior_outcome,
                                     Some(format!(
                                         "{error}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {rollback_error}"
                                     )),
@@ -298,39 +310,55 @@ pub async fn execute_bounded_table(
     ) {
         Ok(progress) => progress,
         Err(error) => {
-            let rollback = context.source_driver.rollback(snapshot).await;
-            return match rollback {
-                Ok(()) => Err(error),
-                Err(rollback_error) => {
-                    context.checkpoint.invalidate();
-                    Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                TableExecutionOutcome::NotStarted,
-                                Some(format!(
-                                    "{error}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {rollback_error}"
-                                )),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: 0,
-                            stop_later_tables_reason: Some(
-                                "not started because source snapshot cleanup was not confirmed and resume was fenced",
-                            ),
-                        },
-                        boundaries: Vec::new(),
-                        progress,
-                        max_buffer_bytes: budget.max_used(),
-                    })
-                }
-            };
+            return Ok(finish_resume_fence(
+                context, snapshot, prior_outcome, error.to_string(), progress, budget.max_used(),
+            ).await);
         }
     };
 
+    let malformed_cursor = match saved.cursor.as_deref() {
+        Some(cursor) => saved.rows_seen == 0 || cursor.len() != keys.len()
+            || cursor.iter().any(|value| !cursor_value_supported(value)),
+        None => saved.rows_seen != 0,
+    };
+    let validation = if malformed_cursor {
+        Err(TransferError::validation(
+            "resume cursor no longer matches the complete source primary key; return to preview",
+        ))
+    } else if context.checkpoint.is_invalidated()
+        || saved.source_table != context.table.source_table
+        || saved.target_table != context.table.target_table
+        || saved.key_columns != keys
+        || saved.chunk_size != chunk_size
+        || saved.source_fingerprint != source_fingerprint
+    {
+        Err(TransferError::validation(
+            "resume cursor checkpoint identity or source fingerprint changed; return to preview",
+        ))
+    } else if (saved.rows_seen > 0) != prior_committed
+        || row_limit.is_some_and(|limit| saved.rows_seen > limit)
+        || (saved.rows_seen > 0 && (offset_paging || context.job.write_mode != WriteMode::Insert))
+    {
+        Err(TransferError::validation(
+            "resume cursor has no matching confirmed source ordinal or resumable write mode; return to preview",
+        ))
+    } else if let Some(cursor) = saved.cursor.as_deref() {
+        verify_snapshot_cursor(
+            context.source_driver, context.source_handle, &select_from, context.source_scope,
+            &keys, &cursor_indexes, &projection, context.source_quote, saved.rows_seen, cursor,
+        ).await
+    } else {
+        Ok(())
+    };
+    if let Err(error) = validation {
+        return Ok(finish_resume_fence(
+            context, snapshot, prior_outcome, error.to_string(), progress, budget.max_used(),
+        ).await);
+    }
+
     let mut rows_inserted = 0u64;
     let mut terminal_error: Option<String> = None;
+    let mut stop_later_tables_reason = None;
     let mut was_cancelled = false;
     let mut target_transaction_attempted = false;
     let mut target_effect_committed = false;
@@ -344,6 +372,9 @@ pub async fn execute_bounded_table(
             terminal_error = Some(format!(
                 "resume execution lease could not be renewed; further writes are fenced: {error}"
             ));
+            stop_later_tables_reason = Some(
+                "not started because the resume execution lease could not be renewed and writes were fenced",
+            );
             break;
         }
         if context
@@ -411,8 +442,6 @@ pub async fn execute_bounded_table(
                         }
                         EmptyTruncateOutcome::Unknown(reason) => {
                             context.checkpoint.invalidate();
-                            progress.unknown =
-                                Counter::new(progress.unknown.get().saturating_add(1));
                             let source_close =
                                 rollback_source_snapshot(context.source_driver, snapshot).await;
                             return Ok(BoundedTableOutcome {
@@ -445,6 +474,7 @@ pub async fn execute_bounded_table(
             }
         };
         let page_len = prepared.rows.len();
+        let page_requested = prepared.requested_rows as usize;
         let converted_bytes = prepared.converted_bytes;
         progress.read = Counter::new(progress.read.get().saturating_add(page_len as u64));
         progress.converted = Counter::new(
@@ -550,59 +580,52 @@ pub async fn execute_bounded_table(
             write_started.store(true, Ordering::SeqCst);
         }
         let truncate_this_batch = truncate_sql.is_some() && !truncate_applied;
-        let write_result =
+        let (write_result, dispatched_rows) =
             if let Some(statement) = truncate_sql.as_ref().filter(|_| truncate_this_batch) {
                 match context
                     .target_driver
                     .execute(context.target_handle, statement)
                     .await
                 {
-                    Ok(_) => {
+                    Ok(_) => (
                         context
                             .target_driver
                             .execute_with_params(context.target_handle, &sql, &params)
-                            .await
-                    }
-                    Err(error) => Err(error),
+                            .await,
+                        projected.len() as u64,
+                    ),
+                    Err(error) => (Err(error), 0),
                 }
             } else {
-                context
-                    .target_driver
-                    .execute_with_params(context.target_handle, &sql, &params)
-                    .await
+                (
+                    context
+                        .target_driver
+                        .execute_with_params(context.target_handle, &sql, &params)
+                        .await,
+                    projected.len() as u64,
+                )
             };
         match write_result {
             Err(error) => {
                 terminal_error = Some(format!("target chunk write failed: {error}"));
                 if let Err(rollback_error) = context.target_driver.rollback(tx).await {
-                    context.checkpoint.invalidate();
                     budget.release(converted_bytes + param_bytes);
-                    let source_close =
-                        rollback_source_snapshot(context.source_driver, snapshot).await;
-                    return Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                TableExecutionOutcome::Unknown,
-                                Some(
-                                    format!(
-                                        "{}; target rollback outcome is UNKNOWN: {rollback_error}",
-                                        terminal_error
-                                            .as_deref()
-                                            .unwrap_or("target chunk write failed")
-                                    ) + &source_close,
-                                ),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: rows_inserted,
-                            stop_later_tables_reason: None,
-                        },
+                    return Ok(finish_unknown_target(
+                        context,
+                        snapshot,
+                        format!(
+                            "{}; target rollback outcome is UNKNOWN: {rollback_error}",
+                            terminal_error
+                                .as_deref()
+                                .unwrap_or("target chunk write failed")
+                        ),
+                        rows_inserted,
                         boundaries,
                         progress,
-                        max_buffer_bytes: budget.max_used(),
-                    });
+                        dispatched_rows,
+                        budget.max_used(),
+                    )
+                    .await);
                 }
                 budget.release(converted_bytes + param_bytes);
                 break;
@@ -619,27 +642,18 @@ pub async fn execute_bounded_table(
                         .cancel_query(context.source_handle)
                         .await;
                     if let Err(rollback_error) = context.target_driver.rollback(tx).await {
-                        context.checkpoint.invalidate();
                         budget.release(converted_bytes + param_bytes);
-                        let source_close =
-                            rollback_source_snapshot(context.source_driver, snapshot).await;
-                        return Ok(BoundedTableOutcome {
-                            result: ChunkedTableResult {
-                                result: TableExecutionResult::database(
-                                    &context.table.source_table,
-                                    &context.table.target_table,
-                                    None,
-                                    TableExecutionOutcome::Unknown,
-                                    Some(format!("target rollback outcome is UNKNOWN: {rollback_error}{source_close}")),
-                                ),
-                                cancelled: false,
-                                confirmed_rows: rows_inserted,
-                                stop_later_tables_reason: None,
-                            },
+                        return Ok(finish_unknown_target(
+                            context,
+                            snapshot,
+                            format!("target rollback outcome is UNKNOWN: {rollback_error}"),
+                            rows_inserted,
                             boundaries,
                             progress,
-                            max_buffer_bytes: budget.max_used(),
-                        });
+                            dispatched_rows,
+                            budget.max_used(),
+                        )
+                        .await);
                     }
                     budget.release(converted_bytes + param_bytes);
                     break;
@@ -655,42 +669,66 @@ pub async fn execute_bounded_table(
                         )
                         .await
                     {
-                        terminal_error = Some(format!(
-                            "cannot safely synchronize generated identity values: {error}"
-                        ));
-                        let _ = context.target_driver.rollback(tx).await;
+                        let reason =
+                            format!("cannot safely synchronize generated identity values: {error}");
+                        if let Err(rollback_error) = context.target_driver.rollback(tx).await {
+                            budget.release(converted_bytes + param_bytes);
+                            return Ok(finish_unknown_target(
+                                context,
+                                snapshot,
+                                format!("{reason}; target rollback outcome is UNKNOWN: {rollback_error}"),
+                                rows_inserted,
+                                boundaries,
+                                progress,
+                                dispatched_rows,
+                                budget.max_used(),
+                            ).await);
+                        }
+                        terminal_error = Some(reason);
                         budget.release(converted_bytes + param_bytes);
                         break;
                     }
                 }
-                if let Err(error) = context.target_driver.commit(tx).await {
-                    context.checkpoint.invalidate();
+                #[cfg(test)]
+                let commit_result = super::tests::commit_with_test_ack_loss(
+                    context.target_driver, tx, &context.table.target_table, batch_index,
+                ).await;
+                #[cfg(not(test))]
+                let commit_result = context.target_driver.commit(tx).await;
+                if let Err(error) = commit_result {
                     budget.release(converted_bytes + param_bytes);
-                    let source_close =
-                        rollback_source_snapshot(context.source_driver, snapshot).await;
-                    progress.unknown = Counter::new(progress.unknown.get().saturating_add(1));
-                    return Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                TableExecutionOutcome::Unknown,
-                                Some(format!(
-                                    "target chunk commit outcome is UNKNOWN: {error}{source_close}"
-                                )),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: rows_inserted,
-                            stop_later_tables_reason: None,
-                        },
+                    return Ok(finish_unknown_target(
+                        context,
+                        snapshot,
+                        format!("target chunk commit outcome is UNKNOWN: {error}"),
+                        rows_inserted,
                         boundaries,
                         progress,
-                        max_buffer_bytes: budget.max_used(),
-                    });
+                        dispatched_rows,
+                        budget.max_used(),
+                    )
+                    .await);
                 }
 
                 // 提交确认 → 版本化边界 + checkpoint advance。
+                rows_inserted = rows_inserted.saturating_add(affected);
+                if truncate_this_batch {
+                    truncate_applied = true;
+                    target_effect_committed = true;
+                }
+                progress.committed =
+                    Counter::new(progress.committed.get().saturating_add(affected));
+                boundaries.push(commit_boundary(
+                    context.clock,
+                    "data",
+                    &format!("{}#b{}", context.table.source_table, batch_index),
+                    &payload_digest(&params, truncate_this_batch),
+                    affected,
+                    "target-commit-ack",
+                    &format!("sha256:{source_fingerprint}"),
+                    None,
+                ));
+                batch_index += 1;
                 let next_rows_seen = saved.rows_seen.saturating_add(page_len as u64);
                 if let Err(error) = context.checkpoint.advance_table(
                     &context.table.source_table,
@@ -701,8 +739,8 @@ pub async fn execute_bounded_table(
                     budget.release(converted_bytes + param_bytes);
                     let source_close =
                         rollback_source_snapshot(context.source_driver, snapshot).await;
-                    let confirmed_rows = rows_inserted.saturating_add(affected);
-                    let scope_finished = page_len < limit as usize
+                    let confirmed_rows = rows_inserted;
+                    let scope_finished = page_len < page_requested
                         || row_limit.is_some_and(|total_limit| next_rows_seen >= total_limit);
                     let outcome = if scope_finished {
                         TableExecutionOutcome::Committed
@@ -731,24 +769,6 @@ pub async fn execute_bounded_table(
                         max_buffer_bytes: budget.max_used(),
                     });
                 }
-                rows_inserted = rows_inserted.saturating_add(affected);
-                if truncate_this_batch {
-                    truncate_applied = true;
-                    target_effect_committed = true;
-                }
-                progress.committed =
-                    Counter::new(progress.committed.get().saturating_add(affected));
-                boundaries.push(commit_boundary(
-                    context.clock,
-                    "data",
-                    &format!("{}#b{}", context.table.source_table, batch_index),
-                    &payload_digest(&params, truncate_this_batch),
-                    affected,
-                    "target-commit-ack",
-                    &format!("sha256:{source_fingerprint}"),
-                    None,
-                ));
-                batch_index += 1;
                 // 提交后释放该批账；在途未提交批期间字节持续占用（背压）。
                 budget.release(converted_bytes + param_bytes);
                 saved.cursor = Some(next_cursor);
@@ -829,12 +849,81 @@ pub async fn execute_bounded_table(
             ),
             cancelled: was_cancelled,
             confirmed_rows: rows_inserted,
-            stop_later_tables_reason: None,
+            stop_later_tables_reason,
         },
         boundaries,
         progress,
         max_buffer_bytes: budget.max_used(),
     })
+}
+
+async fn finish_resume_fence(
+    context: &mut BoundedPipelineContext<'_>,
+    snapshot: TransactionHandle,
+    prior_outcome: TableExecutionOutcome,
+    reason: String,
+    progress: JobProgress,
+    max_buffer_bytes: usize,
+) -> BoundedTableOutcome {
+    context.checkpoint.invalidate();
+    let (rows_inserted, error) = match context.source_driver.rollback(snapshot).await {
+        Ok(()) => (Some(0), reason),
+        Err(error) => (
+            None,
+            format!("{reason}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {error}"),
+        ),
+    };
+    BoundedTableOutcome {
+        result: ChunkedTableResult {
+            result: TableExecutionResult::database(
+                &context.table.source_table,
+                &context.table.target_table,
+                rows_inserted,
+                prior_outcome,
+                Some(error),
+            ),
+            cancelled: false,
+            confirmed_rows: 0,
+            stop_later_tables_reason: Some(
+                "not started because resume cursor could not be verified and the resume token was fenced",
+            ),
+        },
+        boundaries: Vec::new(),
+        progress,
+        max_buffer_bytes,
+    }
+}
+
+async fn finish_unknown_target(
+    context: &mut BoundedPipelineContext<'_>,
+    snapshot: TransactionHandle,
+    reason: String,
+    confirmed_rows: u64,
+    boundaries: Vec<CommitBoundary>,
+    mut progress: JobProgress,
+    dispatched_rows: u64,
+    max_buffer_bytes: usize,
+) -> BoundedTableOutcome {
+    progress.unknown = Counter::new(progress.unknown.get().saturating_add(dispatched_rows));
+    context.checkpoint.invalidate();
+    let source_close = rollback_source_snapshot(context.source_driver, snapshot).await;
+    BoundedTableOutcome {
+        result: ChunkedTableResult {
+            result: TableExecutionResult::database(
+                &context.table.source_table,
+                &context.table.target_table,
+                None,
+                TableExecutionOutcome::Unknown,
+                Some(reason + &source_close),
+            ),
+            cancelled: false,
+            confirmed_rows,
+            stop_later_tables_reason: None,
+        },
+        boundaries,
+        progress,
+        max_buffer_bytes,
+    }
 }
 
 async fn rollback_source_snapshot(

@@ -8,6 +8,7 @@ fn prepared_page_release_drops_the_source_rows_only() {
     let mut page = PreparedPage {
         rows: vec![vec![Some(Value::Null)]],
         projected: vec![vec![Some(Value::Null)]],
+        requested_rows: 1,
         page_bytes: 4096,
         converted_bytes: 0,
     };

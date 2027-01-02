@@ -1,7 +1,8 @@
 //! verify_recovery：按 §7 决策表把 checkpoint + 当前证据裁决为
 //! ResumeAfterVerify / Reject / RequireManualReview。
 
-use crate::jobs::job::{Checkpoint, CommitBoundary};
+use crate::jobs::job::{Checkpoint, CommitBoundary, JobDomainResult};
+use crate::shared::id::StageId;
 use crate::jobs::RecoveryVerdict;
 
 /// 恢复所需证据在 checkpoint.verification_evidence 中的标记协议。
@@ -14,9 +15,29 @@ pub const EVIDENCE_CHECKPOINT_ACK_MISSING: &str = "checkpoint-ack-missing";
 pub const EVIDENCE_CLEANUP_UNCONFIRMED: &str = "cleanup-unconfirmed";
 pub const EVIDENCE_RESUME_FORBIDDEN: &str = "resume-forbidden";
 
+const FENCE_RESULT: &str = "transferRecoveryFenced";
+const FENCE_OUTCOME: &str = "requireManualReview";
+
+pub(super) fn recovery_fence_result(stage_id: &StageId) -> JobDomainResult {
+    JobDomainResult {
+        stage_id: stage_id.clone(),
+        result_code: FENCE_RESULT.into(),
+        outcome_code: FENCE_OUTCOME.into(),
+        counters: Vec::new(),
+        items: Vec::new(),
+        artifact_ids: Vec::new(),
+    }
+}
+
+pub fn is_transfer_recovery_fenced(result: &JobDomainResult) -> bool {
+    result.stage_id.as_str() == "data"
+        && result.result_code == FENCE_RESULT
+        && result.outcome_code == FENCE_OUTCOME
+}
+
 pub fn verify_checkpoint(checkpoint: &Checkpoint) -> RecoveryVerdict {
     let evidence = &checkpoint.verification_evidence;
-    let has = |marker: &str| evidence.iter().any(|e| e.contains(marker));
+    let has = |marker: &str| evidence.iter().any(|e| e == marker);
 
     // 版本/能力变化：不自动升级。
     if has(EVIDENCE_SOURCE_CHANGED) {
@@ -35,6 +56,16 @@ pub fn verify_checkpoint(checkpoint: &Checkpoint) -> RecoveryVerdict {
             reason: "cleanup was not confirmed; isolated writer scope must be hand-verified".into(),
         };
     }
+    if checkpoint.recovery_policy == "requireManualReview" {
+        return RecoveryVerdict::RequireManualReview {
+            reason: "recovery policy requires manual verification".into(),
+        };
+    }
+    if checkpoint.recovery_policy != "resumeAfterVerify" {
+        return RecoveryVerdict::Reject {
+            reason: "unrecognized recovery policy".into(),
+        };
+    }
     // commit 应答丢失、目标已核验：补 checkpoint 后继续。
     if has(EVIDENCE_UNKNOWN_COMMIT) {
         if has(EVIDENCE_TARGET_VERIFIED) {
@@ -48,7 +79,11 @@ pub fn verify_checkpoint(checkpoint: &Checkpoint) -> RecoveryVerdict {
     }
     // checkpoint 缺失但已提交边界存在：不重发已提交批。
     if has(EVIDENCE_CHECKPOINT_ACK_MISSING) {
-        if checkpoint.committed.iter().any(|b| !b.evidence.is_empty()) {
+        if checkpoint
+            .committed
+            .iter()
+            .any(|b| b.evidence.iter().any(|entry| !entry.is_empty()))
+        {
             return RecoveryVerdict::ResumeAfterVerify {
                 resume_through: checkpoint.committed.len(),
             };
@@ -59,6 +94,7 @@ pub fn verify_checkpoint(checkpoint: &Checkpoint) -> RecoveryVerdict {
     }
     // 正常：快照证明 + 每批都有确认来源 ⇒ 可补边界继续。
     if has(EVIDENCE_SNAPSHOT_PROVEN)
+        && !checkpoint.committed.is_empty()
         && checkpoint
             .committed
             .iter()
@@ -73,31 +109,24 @@ pub fn verify_checkpoint(checkpoint: &Checkpoint) -> RecoveryVerdict {
     }
 }
 
-/// 从「冻结体政策 + 快照证明 + 未知提交批数 + 已确认边界」推导恢复证据标记（§7）。
-///
-/// 证据必须由真正掌握事实的一方写出来：runtime 只看到 `StageOutcome`，看不到准备期
-/// 的政策与快照证明，所以宿主导出这些标记，再交给 [`verify_checkpoint`] 裁决。
-/// 不写 `checkpoint-ack-missing`：那表示 checkpoint 在管道内部丢失，只能由管道自己报。
+/// Derive only facts available at terminal handoff. The frozen capability
+/// and prior acknowledged boundaries do not verify a current source snapshot
+/// or an uncertain target batch. Explicit verification must supply its own
+/// protected evidence rather than deriving it from these inputs.
 pub fn derive_evidence(
     recovery_policy: &str,
     snapshot_proven: bool,
-    unknown_commits: u64,
-    committed: &[CommitBoundary],
+    unknown_rows: u64,
+    _committed: &[CommitBoundary],
 ) -> Vec<String> {
-    let all_evidenced = committed.iter().all(|b| !b.evidence.is_empty());
     let mut markers = Vec::new();
-    if recovery_policy != "resumeAfterVerify" {
-        markers.push(EVIDENCE_RESUME_FORBIDDEN.to_string());
+    match recovery_policy {
+        "resumeAfterVerify" if snapshot_proven => {}
+        "requireManualReview" => {}
+        _ => markers.push(EVIDENCE_RESUME_FORBIDDEN.into()),
     }
-    if unknown_commits > 0 {
-        markers.push(EVIDENCE_UNKNOWN_COMMIT.to_string());
-        // 应答丢失时，只有目标侧逐批核验过才敢续写，否则一律人工复核。
-        if all_evidenced && !committed.is_empty() {
-            markers.push(EVIDENCE_TARGET_VERIFIED.to_string());
-        }
-    }
-    if snapshot_proven && !committed.is_empty() && all_evidenced {
-        markers.push(EVIDENCE_SNAPSHOT_PROVEN.to_string());
+    if unknown_rows > 0 {
+        markers.push(EVIDENCE_UNKNOWN_COMMIT.into());
     }
     markers
 }

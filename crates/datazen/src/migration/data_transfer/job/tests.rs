@@ -57,6 +57,56 @@ fn emit_stream(
 
 type Rows = Vec<Vec<Option<Value>>>;
 
+// Unit-test-only, exact disposable target and second batch. The physical
+// disposition is kept outside the executor; both confirmed test dispositions
+// give it the identical unconfirmed commit response.
+struct BoundedTestAckLoss {
+    target: String,
+    applied: bool,
+    confirmed: Arc<AtomicBool>,
+}
+
+static BOUNDED_TEST_ACK_LOSS: Mutex<Option<BoundedTestAckLoss>> = Mutex::new(None);
+
+fn arm_bounded_test_ack_loss(target: &str, applied: bool) -> Arc<AtomicBool> {
+    assert!(target.starts_with("dz_transfer_ack_target_"));
+    let confirmed = Arc::new(AtomicBool::new(false));
+    let mut armed = BOUNDED_TEST_ACK_LOSS.lock().unwrap();
+    assert!(armed.is_none());
+    *armed = Some(BoundedTestAckLoss { target: target.into(), applied, confirmed: confirmed.clone() });
+    confirmed
+}
+
+fn clear_bounded_test_ack_loss() -> bool {
+    BOUNDED_TEST_ACK_LOSS.lock().unwrap().take().is_some()
+}
+
+pub(super) async fn commit_with_test_ack_loss(
+    driver: &dyn DatabaseDriver,
+    tx: TransactionHandle,
+    target: &str,
+    batch_index: u64,
+) -> Result<(), DriverError> {
+    let fault = {
+        let mut armed = BOUNDED_TEST_ACK_LOSS.lock().unwrap();
+        if batch_index == 1 && armed.as_ref().is_some_and(|entry| entry.target == target) {
+            armed.take()
+        } else {
+            None
+        }
+    };
+    if let Some(fault) = fault {
+        if fault.applied {
+            driver.commit(tx).await?;
+        } else {
+            driver.rollback(tx).await?;
+        }
+        fault.confirmed.store(true, Ordering::SeqCst);
+        return Err(DriverError::TransactionError("controlled lost commit acknowledgement".into()));
+    }
+    driver.commit(tx).await
+}
+
 // ------------------------------------------------------------------ fake DB
 
 #[derive(Default)]
@@ -66,6 +116,30 @@ struct State {
     pending: Vec<Vec<Value>>,
     write_sqls: Vec<String>,
     execute_calls: usize,
+    commit_calls: usize,
+    rollback_calls: usize,
+    identity_calls: Vec<Vec<String>>,
+    identity_error: bool,
+    rollback_error: bool,
+    commit_error_on_call: Option<usize>,
+    commit_error_without_effect: bool,
+    preamble_error: bool,
+    insert_error: bool,
+    insert_error_on_call: Option<usize>,
+}
+
+fn committed_two_column_rows(batches: &[Vec<Value>]) -> Vec<Vec<Value>> {
+    batches
+        .iter()
+        .flat_map(|batch| {
+            assert_eq!(
+                batch.len(),
+                4,
+                "each actual two-row fixture batch records four bound values"
+            );
+            batch.chunks_exact(2).map(|row| row.to_vec())
+        })
+        .collect()
 }
 
 /// 慢目标闸门：execute_with_params / commit 第一次命中时等待释放。
@@ -197,8 +271,9 @@ impl DatabaseDriver for FakeDb {
         })
     }
     async fn execute(&self, _: &ConnectionHandle, sql: &str) -> Result<u64, DriverError> {
-        self.state.lock().unwrap().write_sqls.push(sql.into());
-        if sql == "INJECT DDL FAILURE" {
+        let mut state = self.state.lock().unwrap();
+        state.write_sqls.push(sql.into());
+        if state.preamble_error || sql == "INJECT DDL FAILURE" {
             return Err(DriverError::TransactionError(
                 "synthetic DDL response failure".into(),
             ));
@@ -252,8 +327,15 @@ impl DatabaseDriver for FakeDb {
         _: &ConnectionHandle,
         _: Option<&str>,
         _: &str,
-        _: &[String],
+        columns: &[String],
     ) -> Result<(), DriverError> {
+        let mut state = self.state.lock().unwrap();
+        state.identity_calls.push(columns.to_vec());
+        if state.identity_error {
+            return Err(DriverError::TransactionError(
+                "controlled identity advance failure".into(),
+            ));
+        }
         Ok(())
     }
     fn explicit_identity_insert_requires_session_toggle(&self) -> bool {
@@ -286,6 +368,9 @@ impl DatabaseDriver for FakeDb {
             state.execute_calls += 1;
             state.write_sqls.push(sql.to_string());
             state.pending.push(params.to_vec());
+            if state.insert_error || state.insert_error_on_call == Some(state.execute_calls) {
+                return Err(DriverError::TransactionError("controlled insert response failure".into()));
+            }
         }
         if let Some(slow) = &self.slow {
             if slow.first.swap(false, Ordering::SeqCst) {
@@ -301,9 +386,13 @@ impl DatabaseDriver for FakeDb {
     }
     async fn commit(&self, _: TransactionHandle) -> Result<(), DriverError> {
         let mut state = self.state.lock().unwrap();
-        if self.commit_error_after_effect {
+        state.commit_calls += 1;
+        if self.commit_error_after_effect || state.commit_error_on_call == Some(state.commit_calls)
+        {
             let pending = std::mem::take(&mut state.pending);
-            state.committed.extend(pending);
+            if !state.commit_error_without_effect {
+                state.committed.extend(pending);
+            }
             return Err(DriverError::TransactionError(
                 "injected lost commit acknowledgement".into(),
             ));
@@ -314,6 +403,12 @@ impl DatabaseDriver for FakeDb {
     }
     async fn rollback(&self, _: TransactionHandle) -> Result<(), DriverError> {
         let mut state = self.state.lock().unwrap();
+        state.rollback_calls += 1;
+        if state.rollback_error {
+            return Err(DriverError::TransactionError(
+                "controlled target rollback failure".into(),
+            ));
+        }
         state.pending.clear();
         Ok(())
     }
@@ -493,6 +588,7 @@ fn boundary(rows: u64) -> CommitBoundary {
 }
 
 // 分文件承载 CM-46 / CM-47-48 / CM-49 / CANCEL_WATCH 集成，单文件规模保持在 800 行以内。
+mod bounded_failure_prerequisites;
 mod cm46_pipeline;
 mod cm47_48_recovery;
 mod cm49_sql_file;
@@ -500,3 +596,8 @@ mod kernel_cancel;
 mod real_sqlite;
 mod snapshot_paging;
 mod stage_shape;
+
+mod resumed_cursor_prerequisites;
+mod unknown_dispositions;
+
+mod real_resume_snapshot_cursor;
