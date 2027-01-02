@@ -1,3 +1,52 @@
+# Rune 精简交接 · 第 311 轮（AppState全域字段归属及指定正式、真实门禁完成）
+
+本轮基于第310轮正式文档基线 `4789059145d6f7bb94bde04b3dafa29d2a8c44c3`（产品 `92e86772`），生产候选 `55dc24722faaa96223abd008e02a3ff16502cf98`，及测试纠偏最终候选 `7402b69ba5af89a77adf2f7c8d61ad5ab808de2c`（tree `a0e2317d4efba22c38466c45a65d1e808ccccd76`）。从55dc到最终候选仅五处test路径（2a7d一个Rust测试借用、955911b三个E2E、7402一个Host独立测试），生产/lock/Rune不变。**本轮指定的AppState全域字段归属和正式、真实门禁闭合，不等于完整产品、全部视觉/Web浏览器或所有平台验收。** 最终实际聚合已签封，保留第310轮远端文档祖先；远端发布以实际同步核验为准。Rune `10a7c6727` 与私有 Pro `c5c7be3f` 不变。
+
+## 领域边界与全量字段归属
+
+原根 `AppState` 332 字段，逐项保留/迁移/替换/消除：根只保留7项装配/导航/协调字段，加11个领域实例（18个根声明，不把这个数量当作性能、功能或减量证明）。325项原业务字段中，324项迁入或以同一语义替换为领域所有者，1项源证实无独立消费的 `ai_memory_enabled` 标量镜像消除；Workflow `workflow_operation_error` 替换有类型notice，不丢独立错误。根保留 `active`, `hub`, `settings_return_section`, `workspace`, `desktop`, `tabs`, 条件编译的 `native_app_handle`；其中 `MemoryWorkspace` 为既有demo/fixture注入端口，正式 `without_demo_data()` 同一装配路径保持真正 Desktop/Web adapter 权威，不引入生产镜像。
+
+| 领域 | 原字段数 | 归属与真实边界 |
+|---|---:|---|
+| 根协调 | 7 | 全局导航、唯一混合Tabs路由、端口/窗口装配；无表/查询/连接业务payload |
+| Shell | 18 | 窗口/全局UI与关停确认的owner/epoch/请求；跨域真实关闭由根协调，不另增poll |
+| Query | 45 | `QueryEditorDraft` 同型活动/停放所有者，把 editor文档/Undo/selection/结果/scroll/connection/bind参数整体 move；`ResultSlot::Editor(id)` 先认 originating editor 和query generation/one-shot，再解析当前或停放；真实活着的停放tab可收自己的结果，旧连接/旧Stop不能覆盖或关新tab |
+| Table | 42 | `ActiveTable` 同型活动/停放payload，owner包含 tab、连接/session和原始bound target；行/编辑/filter/bound read原子 move；既有commit worker和请求/accepted页语义分开，close只退自己的草稿/filters/sorts |
+| Connection/Navigator | 70 | 配置/库存、真实active身份、catalog/deferred/pending open及独立search/probe；`navigator_value_search_session_generation` 是唯一连接会话身份（也用于 SQL/查询关闭），不按名复制到Search；旧active保持到新确切bind，失败/陈旧不覆盖 |
+| Schema/ER | 26 | 当前结构/ER依附owner和实际15字段视图retirement，小型真实controller继续复用，保留retained ER tab语义 |
+| Settings | 20 | 真正mounted路由、持久化读取/写入/失败/退出，旧typed SettingsContentState保留；不复制 Host 配置 |
+| AI | 10 | 9项迁入，消除1标量镜像；真实observed NativeAiSettings→当前panel，一次全局审批poll、draft/ACK/current request/owner；只使用隔离的测试配置 |
+| Dashboard | 12 | 真实recorded/retained报告和现有legacy路径各自权限，退出retire保留generation，不重跑产生结果 |
+| Workflow | 39 | list/editor/run/history实际owner，保留原 `Rc`/`Arc` 报告身份；inventory error单String由pane拥有，`WorkflowOperationNotice::Inventory` 借用显示，`Operation(String)` 独立真实错误仍保留；无同步的重复字符串 |
+| Wapp | 27 | 已安装、安装review、真实page lifecycle与原权限；统一原action gate，不复制每窗口状态 |
+| Tools | 16 | 独立Import/Export/Backup/Transfer真实状态，原 NativeCsvState 单调ticket由一个owner提供，也是Table import共享，重置不重用编号；子窗口句柄Shell协调 |
+| 合计 | **332** | **7保根 + 324迁入/替换 + 1消除** |
+
+字段级详表见同批 [332字段归属台账](rune-refactor/appstate-311-field-ownership.md) 及完整332条带源路径/生命周期/依赖/测试证据台账；原字段定义/CFG/default/公开可见性按原义迁移，全部消费点包括外部 Host 测试重新接线。实际增量不引入跨域Deref兼容壳、逐字段复制同步、driver-name分支或新的业务Host/adapter。更细粒度只有独立真实生命周期/权威证据才进一步拆（不以抽象wrapper或字段数减量为目标）。
+
+## 严格生产Rust行核算（真实、不是估算）
+
+采用既有 `scripts/rune-loc` Rust syntax test/comment/blank 排除口径；现有同源计数器仅额外按文件输出，不另编译。从310文档精确源到955911b，UI **214,875→215,361 (+486)**，UIAPI25,455不变，Host77,568不变，三crate **317,898→318,384**。无外围生产Rust变更，已有归属外围7,779不变，严格 **325,677→326,163 (+486成本)**；基线472,278，净少146,115（30.938%），距236,138仍需90,025。非Rust生产物理1,230不变；新增E2E/Host测试不计生产，文件搬移不计实质净减。源树实际归一收据 `eecdefcab02eaba0d4ee5e3dd78adbf18433ec93213b5ba2b87e03a022bcdf1c`，raw `0b45de26…`。第311轮是所有权/可维护性专项，不宣称减量或真实性能提速。
+
+## 已实际证实的共同及指定独立正式门禁
+
+- 首次合流0dbb源编译实际20 E0609（连接/AI两个旧宏字段路径）；窄2行修正至55dc后精确 Native check35.29s、WASM21.36s、可选 Pro兼容32.55s均exit0；Pro依赖现有638公共ID/4私有本地包，无逆向依赖，不宣称新Pro运行/完整覆盖。默认CE实际link 1m47 exit0、无额外feature/无私有provider，封签 `9aa10c95bf57e4690880358701a5d8f236763f4fdc1c3dda423f619f34c68fe8`。真实新鲜隔离连接另有原收据；旧a88按无读者/精确artifact回收，旧收据不删。
+- Web TS typecheck exit0，实际19文件264/264；现有 Web adapter/TS HTTP/SSE ABI未改，WASM编译与真实浏览器不是一回事。**不宣称全面真实Web浏览器、React parity或所有平台视觉一致。**
+- Common实际：UIAPI878/878；UI首次唯一test-only E0502（deferred catalog immutable borrow跨mutable拒绝）原始红保留，2a7d只按原时序重新借用catalog后warm link实际绿，**1252通过/0失败/3声明benchmark ignored（1255实际注册）**；Host最终955911b **674通过/0失败/14声明ignored（688注册）**。上述共同 **2,804通过 / 0失败 / 17既有声明忽略，2,821真实注册**，UI与Host一次且保留精确受影响源；不加历史Core/Driver旧证据或再算已包含的单测。UI `d54f7fb4…`、Host `d76a8943…`。真实当前共同新增/强化 named proofs均OK：Query move/原编辑器claim，旧Stop同profile/新世代拒绝，停放同live editor正常吸收一次，断线不复用result id，bound stale同profile及新读generation仍拒绝，Table active/parked pointer move，Connection三owner，Workflow notice3，Tools CSV ticket reset非重用。
+- Query/Shell/root指定独立正式 **303/303（33 targets，18实际组，0失败/0ignored）**：原pair官方link101，生成UI demo linker SIGBUS且实际磁盘0，无manifest/实际测试；保留原红、清可复现精确生成物后拆成两个单target，editor21+results23实际均绿；其余共同目标包括 workspace_tabs23、running_execution_close_host9、shell_grid25、query_workspace13各一次。完整去重聚合 `ba486b28a950d0981b3179157eec77f8e1ba2767658d45432242db0c3e6b4492`，全reader释放；Native真实本域7个：Query两个标签UTF8 selection/Undo、错误不会露旧结果、真实SQLite长查询Stop状态、拒绝/不支持Stop保持编辑器、独立DB读回，及宽屏键盘/窄屏鼠标两种close恢复Table/Home（均真实实际focus/DB bytes/WAL无写）。首次 stock5/6另原body诊断0/1真实红，10.0树确证未保存确认还在；旧前后源码均有真实guard，stock缺明确放弃动作，非产品读失败。3313 E2E仅新增真实Discard并断言modal/原结果42/后表恢复/原focus/DB无写，两调用者同9aa实际2/2。PG原confirm红同样分开保留，5404添加实际Stop后保留unsaved modal、明确Discard；真实PG独立PID/Stop确认 light1/1及最终955911b dark keyboard1/1。Store 48d empty CSV旧错误空文件期待改成真实canonical header严格bytes+independent csv.reader/header-only、JSON[]与数据库count0保留，same9aa实际1/1。三个E2E-only合流exact955911b，产品55dc及共同2a7d语义未变。
+
+- 最终Store正式全量指定聚合 `dd1a81f8e0d40cfcec7f6439985e84a893c41032960d61d0e76ceb1d2cf40273`：56分组103个standalone targets加3共同ELF实际 **3,804 unique PASS / 0当前未解决失败 / 17声明未执行ignored = 3,821注册**。共同2804加独立1000（Large303、Dev165、Store183、Audit142、API109、Web98，唯一target/test去重）。第一次独立997通过/2实际红/1声明ignore均保留；独立真实PG显式1（同原注册，鲜隔离marker及独立数据读回，`8d9a6370…`）和Host AI offscreen夹具真实2失败名纠偏（7402仅新增真实viewport reveal/click hit proof；原所有业务断言与两宽度保持，`1f6a3407…`、`8319af46…`，原第三个已绿不再跑）分别解决同一注册，不重复加总。Dev primary05原wrapper只漏解析标准should-panic状态，原raw20个实际全绿（含该13个标准状态），独立恢复receipt640f1c86… 保留原wrapper失败，不重跑。第一初轮磁盘链接失败、宏编译失败、旧真实fixture失败均独立留证；非全workspace、非真实所有驱动。
+
+## 真实Native门禁（默认与验证专用分开）
+
+- 最终真实唯一方法聚合 **61/61，0当前指定失败/0 skip**，收据 `fb81dbfd32ff872290d54133618b15c30a87a5a68992b8e1ebc4d665e754665b`，默认封签56/56（`51d7a825…`）与验证专用封签5/5分别计，不重计。默认普通包含独立隔离连接1、Query/Shell7、Table/Schema12、Connection/Navigator14、Settings/AI11、Dashboard/Workflow5、Wapp/Tools6。Table双表暂存实际独立DB读回，A commit不污染B草稿，B rollback保留A；Query/Connection真实SQLite/PG/Redis owner路径、Settings/AI隔离互动、报告和工作流实际保留结果、工具真实导出均另有原收据；显式PG事务opt-in此前已算在正式165内，不再计入Native方法。原真实及夹具错误首证保留，不能当作首次全绿。
+- 验证专用精确 `7402b69b` Native link1m56 exit0，`rune/wgsl-compiler` 额外feature，lavapipe renderer，无私有provider，封签 `6fc46490901f04a0e4d1ef0c98d891205140207a872c85b0a7eabb7e1bb0bf32` 与默认9aa是不同artifact。真实Sync/Transfer/SchemaDiff各自窗口focus/close/reopen，Backup cancel/output failure/真实SQL输出均实际4/4（95.178s、95.144s、88.640s、44.566s，组收据 `f43bd337977f6a671a82d091b041192d00ec69269380de072ae6c022d2e45bc9`）；鲜隔离PG Restore success/failure/cancel实际1/1（67.527s，组收据 `2ee48f6d4272e5963a1e68c89037c23306c5080eddd3d4c953d4e1add7daeba6`）。准确验证专用binary全部reader release后按精确SHA/inode回收，默认9aa保留；不把额外WGSL宣称为default feature、多窗口GPU或完整平台验收。
+
+## 本轮边界及独立未完成事项
+
+- AppState领域源码332个原字段全部逐项归属，根7+11、指定全域实际正式及真实门禁闭合。未覆盖完整真实Web浏览器、Editor Pro ≥90%当前覆盖/完整React功能平价、全部驱动/平台、多窗口GPU及每五轮Tauri正式视觉对照仍不得称完成，310 S0局部20px差异尚未闭。此次无新增独立视觉/性能结论，不用结构或测试总数代替真实平台验收。更细粒度域只有明确独立生命周期/消除镜像和真实前后验收才扩展。
+- 独立 Transfer A/B/C 278/278（含原6红转绿）仍未合入；D/E旧Core12=1过/11红、源归一test-only14f56d未实测、鲜PG/真Oracle同活跃snapshot各1/1、独立旧Host3=1过/2红真实恢复裁决错误均保留证据，后续独立安全计划不混本轮；独立MySQL sink quota真实1未合。无新增转移或自动恢复承诺。
+
 # Rune 精简交接 · 第 310 轮（限定正式与真实验收完成）
 
 已发布公开产品 `92e86772ee7f93b48fa02e3b2806861a82e82c2d`（远端正常同步核验），由已发布4ce3314累积七项：导出mounted基线/共用格式接口减量、Chart按需可用性、ValueSearch typed raw pair及mounted断言、bound view过滤旧基线与实际guard。逐提交实际tree等同dry，最终 `4b560dc965ba9962d79aa74e910929504207cc75`；Rune `10a7c6727`、私有 `c5c7be3f` 不变。实际严格归一 UI214,875 / UIAPI25,455 / Host77,568＝317,898（+66/−211/−1），外围累计7,779不变，**严格325,677，净减146，距236,138尚需89,539**。导出真实减量−219，Chart性能+21、ValueSearch正确性+32、Filter正确性+20分别记成本，不把+73说成减量。非Rust生产物理累计1,230与私有不变，新增Python回归测试不计生产。
