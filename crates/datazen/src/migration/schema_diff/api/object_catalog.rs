@@ -5,8 +5,8 @@ use super::super::{
 };
 use super::{schema_catalog_database, SchemaDiffApiError};
 use datazen_driver_api::{
-    CatalogReader, ConnectionHandle, DatabaseDriver, DatabaseObject, LegacyCatalogReader,
-    ObjectKind,
+    schema_object_commands::list_schema_objects as read_schema_objects, CatalogReader,
+    ConnectionHandle, DatabaseDriver, DatabaseObject, LegacyCatalogReader, ObjectKind,
 };
 use std::collections::{BTreeSet, HashSet};
 
@@ -90,25 +90,9 @@ pub async fn list_schema_objects(
     handle: &ConnectionHandle,
     kind: ObjectKind,
 ) -> Result<Vec<DatabaseObject>, SchemaDiffApiError> {
-    let result = datazen_driver_api::execute_schema_object_command(
-        driver,
-        &driver.driver_type(),
-        handle,
-        "list_objects",
-        serde_json::json!({ "kind": kind.as_str() }),
-    )
+    read_schema_objects(driver, &driver.driver_type(), handle, kind, None, None)
     .await
-    .map_err(SchemaDiffApiError::Driver)?;
-    result
-        .data
-        .get("objects")
-        .cloned()
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|error| {
-            SchemaDiffApiError::Internal(format!("invalid {} metadata: {error}", kind.as_str()))
-        })
-        .map(|objects| objects.unwrap_or_default())
+    .map_err(SchemaDiffApiError::Driver)
 }
 
 pub async fn fetch_schema_object(

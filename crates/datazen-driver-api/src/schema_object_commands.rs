@@ -2,6 +2,8 @@
 
 use serde_json::{json, Value as JsonValue};
 
+mod catalog_reads;
+pub use catalog_reads::list_schema_objects;
 mod dependencies;
 use dependencies::parse_object_dependency_catalog;
 mod mysql_view_metadata;
@@ -272,29 +274,11 @@ pub async fn execute_schema_object_command<D: DatabaseDriver + ?Sized>(
             let database = input.get("database").and_then(JsonValue::as_str);
             let schema = match input.get("schema") {
                 None | Some(JsonValue::Null) => None,
-                Some(JsonValue::String(schema)) if !schema.trim().is_empty() => {
-                    Some(schema.as_str())
-                }
-                Some(_) => {
-                    return Err(DriverError::InvalidConfig(
-                        "schema must be a non-empty string or null".into(),
-                    ));
-                }
+                Some(JsonValue::String(schema)) => Some(schema.as_str()),
+                Some(_) => return Err(catalog_reads::invalid_list_schema()),
             };
-            // The dialect SQL belongs to the driver: a driver without a
-            // provider exposes no schema objects.
-            let sql = match driver.schema_object_sql() {
-                Some(provider) => provider.list_objects_sql_for_database(parsed, database),
-                None => None,
-            };
-            let Some(sql) = sql else {
-                return Ok(CommandResult::new(json!({ "objects": [] })));
-            };
-            let result = query_in_target_database(driver, db_type, handle, &sql, database).await?;
-            let mut objects = parse_object_list(&result, parsed.as_str())?;
-            if let Some(schema) = schema {
-                objects.retain(|object| object.schema.as_deref() == Some(schema));
-            }
+            let objects =
+                list_schema_objects(driver, db_type, handle, parsed, database, schema).await?;
             Ok(CommandResult::new(json!({ "objects": objects })))
         }
         "get_object_ddl" => {

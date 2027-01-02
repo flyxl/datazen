@@ -9,6 +9,8 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod catalog_typed;
+
 enum QueryReply {
     Error,
     MalformedCatalog,
@@ -20,6 +22,7 @@ enum QueryReply {
 
 struct TrackingDriver {
     db_type: String,
+    exposes_schema_objects: bool,
     queries: AtomicUsize,
     queried_sql: Mutex<Vec<String>>,
     query_databases: Mutex<Vec<Option<String>>>,
@@ -83,6 +86,7 @@ impl TrackingDriver {
     fn for_type(db_type: &str, replies: impl IntoIterator<Item = QueryReply>) -> Self {
         Self {
             db_type: db_type.into(),
+            exposes_schema_objects: true,
             queries: AtomicUsize::new(0),
             queried_sql: Mutex::new(Vec::new()),
             query_databases: Mutex::new(Vec::new()),
@@ -113,6 +117,9 @@ impl DatabaseDriver for TrackingDriver {
     fn schema_object_sql(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::schema_object_sql::SchemaObjectSql>> {
+        if !self.exposes_schema_objects {
+            return None;
+        }
         Some(std::sync::Arc::new(RoutingTestSql {
             db_type: self.db_type.clone(),
             resolved_scope: self.resolved_scope.clone(),
