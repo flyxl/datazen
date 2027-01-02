@@ -195,6 +195,14 @@ pub async fn execute_bounded_table(
         .and_then(|resolved| resolved.limit)
         .map(|limit| limit as u64);
 
+    let prior_outcome = if context
+        .checkpoint
+        .table_has_committed_chunks(&context.table.source_table)
+    {
+        TableExecutionOutcome::PartiallyApplied
+    } else {
+        TableExecutionOutcome::NotStarted
+    };
     let mut budget = PipelineBudget::new();
     let mut progress = JobProgress::default();
     let truncate_sql = if context.job.write_mode == WriteMode::TruncateInsert {
@@ -268,7 +276,7 @@ pub async fn execute_bounded_table(
                                     &context.table.source_table,
                                     &context.table.target_table,
                                     None,
-                                    TableExecutionOutcome::NotStarted,
+                                    prior_outcome,
                                     Some(format!(
                                         "{error}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {rollback_error}"
                                     )),
@@ -309,7 +317,7 @@ pub async fn execute_bounded_table(
                                 &context.table.source_table,
                                 &context.table.target_table,
                                 None,
-                                TableExecutionOutcome::NotStarted,
+                                prior_outcome,
                                 Some(format!(
                                     "{error}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {rollback_error}"
                                 )),
@@ -328,6 +336,50 @@ pub async fn execute_bounded_table(
             };
         }
     };
+
+    let malformed_cursor = !offset_paging
+        && match saved.cursor.as_deref() {
+            Some(cursor) => {
+                saved.rows_seen == 0 || cursor.len() != keys.len() || cursor.iter().any(|value| {
+                    !crate::migration::data_transfer::resume::fingerprint::cursor_value_supported(
+                        value,
+                    )
+                })
+            }
+            None => saved.rows_seen != 0,
+        };
+    if malformed_cursor {
+        context.checkpoint.invalidate();
+        let rollback = context.source_driver.rollback(snapshot).await;
+        let reason =
+            "resume cursor no longer matches the complete source primary key; return to preview";
+        let (rows_inserted, error) = match rollback {
+            Ok(()) => (Some(0), reason.to_string()),
+            Err(error) => (
+                None,
+                format!("{reason}; source snapshot rollback outcome is UNKNOWN and the resume token was fenced: {error}"),
+            ),
+        };
+        return Ok(BoundedTableOutcome {
+            result: ChunkedTableResult {
+                result: TableExecutionResult::database(
+                    &context.table.source_table,
+                    &context.table.target_table,
+                    rows_inserted,
+                    prior_outcome,
+                    Some(error),
+                ),
+                cancelled: false,
+                confirmed_rows: 0,
+                stop_later_tables_reason: Some(
+                    "not started because resume cursor is invalid and the resume token was fenced",
+                ),
+            },
+            boundaries: Vec::new(),
+            progress,
+            max_buffer_bytes: budget.max_used(),
+        });
+    }
 
     let mut rows_inserted = 0u64;
     let mut terminal_error: Option<String> = None;
@@ -576,34 +628,22 @@ pub async fn execute_bounded_table(
             Err(error) => {
                 terminal_error = Some(format!("target chunk write failed: {error}"));
                 if let Err(rollback_error) = context.target_driver.rollback(tx).await {
-                    context.checkpoint.invalidate();
                     budget.release(converted_bytes + param_bytes);
-                    let source_close =
-                        rollback_source_snapshot(context.source_driver, snapshot).await;
-                    return Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                TableExecutionOutcome::Unknown,
-                                Some(
-                                    format!(
-                                        "{}; target rollback outcome is UNKNOWN: {rollback_error}",
-                                        terminal_error
-                                            .as_deref()
-                                            .unwrap_or("target chunk write failed")
-                                    ) + &source_close,
-                                ),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: rows_inserted,
-                            stop_later_tables_reason: None,
-                        },
+                    return Ok(finish_unknown_target(
+                        context,
+                        snapshot,
+                        format!(
+                            "{}; target rollback outcome is UNKNOWN: {rollback_error}",
+                            terminal_error
+                                .as_deref()
+                                .unwrap_or("target chunk write failed")
+                        ),
+                        rows_inserted,
                         boundaries,
                         progress,
-                        max_buffer_bytes: budget.max_used(),
-                    });
+                        budget.max_used(),
+                    )
+                    .await);
                 }
                 budget.release(converted_bytes + param_bytes);
                 break;
@@ -620,27 +660,17 @@ pub async fn execute_bounded_table(
                         .cancel_query(context.source_handle)
                         .await;
                     if let Err(rollback_error) = context.target_driver.rollback(tx).await {
-                        context.checkpoint.invalidate();
                         budget.release(converted_bytes + param_bytes);
-                        let source_close =
-                            rollback_source_snapshot(context.source_driver, snapshot).await;
-                        return Ok(BoundedTableOutcome {
-                            result: ChunkedTableResult {
-                                result: TableExecutionResult::database(
-                                    &context.table.source_table,
-                                    &context.table.target_table,
-                                    None,
-                                    TableExecutionOutcome::Unknown,
-                                    Some(format!("target rollback outcome is UNKNOWN: {rollback_error}{source_close}")),
-                                ),
-                                cancelled: false,
-                                confirmed_rows: rows_inserted,
-                                stop_later_tables_reason: None,
-                            },
+                        return Ok(finish_unknown_target(
+                            context,
+                            snapshot,
+                            format!("target rollback outcome is UNKNOWN: {rollback_error}"),
+                            rows_inserted,
                             boundaries,
                             progress,
-                            max_buffer_bytes: budget.max_used(),
-                        });
+                            budget.max_used(),
+                        )
+                        .await);
                     }
                     budget.release(converted_bytes + param_bytes);
                     break;
@@ -656,39 +686,38 @@ pub async fn execute_bounded_table(
                         )
                         .await
                     {
-                        terminal_error = Some(format!(
-                            "cannot safely synchronize generated identity values: {error}"
-                        ));
-                        let _ = context.target_driver.rollback(tx).await;
+                        let reason =
+                            format!("cannot safely synchronize generated identity values: {error}");
+                        if let Err(rollback_error) = context.target_driver.rollback(tx).await {
+                            budget.release(converted_bytes + param_bytes);
+                            return Ok(finish_unknown_target(
+                                context,
+                                snapshot,
+                                format!("{reason}; target rollback outcome is UNKNOWN: {rollback_error}"),
+                                rows_inserted,
+                                boundaries,
+                                progress,
+                                budget.max_used(),
+                            ).await);
+                        }
+                        terminal_error = Some(reason);
                         budget.release(converted_bytes + param_bytes);
                         break;
                     }
                 }
                 if let Err(error) = context.target_driver.commit(tx).await {
-                    context.checkpoint.invalidate();
                     budget.release(converted_bytes + param_bytes);
-                    let source_close =
-                        rollback_source_snapshot(context.source_driver, snapshot).await;
                     progress.unknown = Counter::new(progress.unknown.get().saturating_add(1));
-                    return Ok(BoundedTableOutcome {
-                        result: ChunkedTableResult {
-                            result: TableExecutionResult::database(
-                                &context.table.source_table,
-                                &context.table.target_table,
-                                None,
-                                TableExecutionOutcome::Unknown,
-                                Some(format!(
-                                    "target chunk commit outcome is UNKNOWN: {error}{source_close}"
-                                )),
-                            ),
-                            cancelled: false,
-                            confirmed_rows: rows_inserted,
-                            stop_later_tables_reason: None,
-                        },
+                    return Ok(finish_unknown_target(
+                        context,
+                        snapshot,
+                        format!("target chunk commit outcome is UNKNOWN: {error}"),
+                        rows_inserted,
                         boundaries,
                         progress,
-                        max_buffer_bytes: budget.max_used(),
-                    });
+                        budget.max_used(),
+                    )
+                    .await);
                 }
 
                 // 提交确认 → 版本化边界 + checkpoint advance。
@@ -836,6 +865,36 @@ pub async fn execute_bounded_table(
         progress,
         max_buffer_bytes: budget.max_used(),
     })
+}
+
+async fn finish_unknown_target(
+    context: &mut BoundedPipelineContext<'_>,
+    snapshot: TransactionHandle,
+    reason: String,
+    confirmed_rows: u64,
+    boundaries: Vec<CommitBoundary>,
+    progress: JobProgress,
+    max_buffer_bytes: usize,
+) -> BoundedTableOutcome {
+    context.checkpoint.invalidate();
+    let source_close = rollback_source_snapshot(context.source_driver, snapshot).await;
+    BoundedTableOutcome {
+        result: ChunkedTableResult {
+            result: TableExecutionResult::database(
+                &context.table.source_table,
+                &context.table.target_table,
+                None,
+                TableExecutionOutcome::Unknown,
+                Some(reason + &source_close),
+            ),
+            cancelled: false,
+            confirmed_rows,
+            stop_later_tables_reason: None,
+        },
+        boundaries,
+        progress,
+        max_buffer_bytes,
+    }
 }
 
 async fn rollback_source_snapshot(
