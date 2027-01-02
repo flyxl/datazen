@@ -395,7 +395,7 @@ mod tests {
     use datazen_driver_api::namespace::NamespaceTarget;
     use datazen_driver_api::require_resource_provider;
     use datazen_driver_api::resource::{
-        DescribeResourceRequest, IdentityScope, ResourceError, ResourceHandle, ResourcePurpose,
+        DescribeResourceRequest, IdentityScope, ResourceError, ResourcePurpose,
     };
     use datazen_driver_api::resource_adapter::ADAPTER_EVIDENCE_REVISION;
     use datazen_driver_api::{BackupSupport, ConnectionConfig, DataSupport, DatabaseDriverFactory};
@@ -698,6 +698,13 @@ mod tests {
         assert!(!TursoDriver::new().supports_query_execution_cancel());
     }
 
+    mod memoized_owner {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../http-support/tests/support/sqlite_http_memoized_owner.rs"
+        ));
+    }
+
     /// The host must be able to find the same provider twice.
     ///
     /// `require_resource_provider` calls `DatabaseDriverFactory::resource_provider`
@@ -713,38 +720,9 @@ mod tests {
         let second = factory()
             .resource_provider()
             .expect("turso declares a real provider");
-        assert!(
-            Arc::ptr_eq(&first, &second),
-            "two lookups handed back different provider instances, so a handle minted \
-             by the first is rejected by the second"
-        );
-
-        let handle =
-            ResourceHandle::issue(first.provider_id(), "connection-1", super::runtime_epoch());
-        // The epoch being checked is the one *this* provider was built with, not one
-        // the test hands over: `close_resource` is the cheapest provider call that
-        // runs the ownership + epoch check, and it answers `Ok` for a resource it
-        // simply is not holding, so a pass is attributable to the check alone.
-        second.close_resource(&handle).await.expect(
-            "a handle the provider minted must still validate against the provider \
-                 the host looks up next time",
-        );
-
-        // And the check is not vacuous: a provider built outside the memo took
-        // another epoch and still refuses the handle. That is precisely the failure
-        // per-call construction produced.
-        let stray = super::stray_provider(factory().create());
-        assert!(
-            !Arc::ptr_eq(&first, &stray),
-            "the stray provider must not be the memoized one"
-        );
-        let rejection = stray
-            .close_resource(&handle)
-            .await
-            .expect_err("a provider built outside the memo must not accept the handle");
-        assert!(
-            matches!(rejection, ResourceError::StaleRuntimeEpoch { .. }),
-            "got {rejection:?}"
-        );
+        memoized_owner::exercise(first, second, config(), super::runtime_epoch(), || {
+            super::stray_provider(factory().create())
+        })
+        .await;
     }
 }
