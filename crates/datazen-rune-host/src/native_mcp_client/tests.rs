@@ -47,6 +47,22 @@ for line in sys.stdin:
     assert_eq!(servers[0].server_id, "isolated-fixture");
     assert_eq!(servers[0].tools_count, 1);
     assert_eq!(tools[0].qualified_name, "mcp/isolated-fixture/fixture_echo");
+    assert_eq!(
+        manager
+            .call_tool("isolated-fixture", "fixture_echo", serde_json::json!(["not", "an", "object"]))
+            .await
+            .err()
+            .as_deref(),
+        Some("Tool arguments must be a JSON object")
+    );
+    assert_eq!(
+        manager
+            .call_tool("wrong-isolated-fixture", "fixture_echo", serde_json::json!({}))
+            .await
+            .err()
+            .as_deref(),
+        Some("MCP server 'wrong-isolated-fixture' not connected")
+    );
     let result = manager
         .call_tool("isolated-fixture", "fixture_echo", serde_json::json!({}))
         .await
@@ -56,10 +72,27 @@ for line in sys.stdin:
         "fixture-output"
     );
 
-    manager.disconnect("isolated-fixture").await;
+    let root = tempfile::tempdir().unwrap();
+    let disconnected = perform_action(
+        &manager,
+        root.path(),
+        &NativeMcpClientAction::Disconnect("isolated-fixture".into()),
+    )
+    .await
+    .unwrap();
+    assert!(disconnected.servers.is_empty());
+    assert!(disconnected.tools.is_empty());
     let (servers, tools) = manager.snapshot().await;
     assert!(servers.is_empty());
     assert!(tools.is_empty());
+    assert_eq!(
+        manager
+            .call_tool("isolated-fixture", "fixture_echo", serde_json::json!({}))
+            .await
+            .err()
+            .as_deref(),
+        Some("MCP server 'isolated-fixture' not connected")
+    );
 }
 
 #[tokio::test]

@@ -33,25 +33,39 @@ fn native_prompt_list_preserves_explicit_driver_scope() {
 }
 
 #[test]
-fn mcp_approval_and_client_shapers_match_the_react_literal() {
-    use datazen_ui::commands::ai::mcp::*;
-    assert_eq!(
-        mcp_respond_approval_request("req-1", "allow").value,
-        json!({ "requestId": "req-1", "decision": "allow" })
-    );
-    assert_eq!(
-        mcp_client_disconnect_request("srv-1").value,
-        json!({ "serverId": "srv-1" })
-    );
-    assert_eq!(
-        mcp_client_call_tool_request(&McpCallToolParams {
-            server_id: "srv".into(),
-            tool_name: "query".into(),
-            arguments: json!({ "sql": "SELECT 1" }),
-        })
-        .value,
-        json!({ "serverId": "srv", "toolName": "query", "arguments": { "sql": "SELECT 1" } })
-    );
+fn typed_mcp_approval_and_client_actions_preserve_exact_identity() {
+    use datazen_ui_api::{
+        native_approvals::ApprovalDecision, AdapterJob, McpApprovalDecision, NativeMcpClientAction,
+    };
+    for (decision, expected) in [
+        (McpApprovalDecision::AllowOnce, "allow_once"),
+        (McpApprovalDecision::Deny, "deny"),
+        (McpApprovalDecision::Cancel, "cancel"),
+        (McpApprovalDecision::Timeout, "timeout"),
+    ] {
+        let request = ApprovalDecision::Mcp {
+            request_id: "req-1".into(),
+            decision,
+        };
+        let ApprovalDecision::Mcp { request_id, decision: actual } = request else {
+            panic!("MCP approval must retain its typed request");
+        };
+        assert_eq!(request_id, "req-1");
+        assert_eq!(actual, decision);
+        assert_eq!(serde_json::to_value(actual).unwrap(), json!(expected));
+    }
+    let job = AdapterJob::NativeMcpClient {
+        epoch: 42,
+        action: NativeMcpClientAction::Disconnect("srv-1".into()),
+    };
+    let AdapterJob::NativeMcpClient { epoch, action: disconnect } = job else {
+        panic!("disconnect must retain its typed client action");
+    };
+    assert_eq!(epoch, 42);
+    assert_eq!(disconnect, NativeMcpClientAction::Disconnect("srv-1".into()));
+    assert_ne!(disconnect, NativeMcpClientAction::Disconnect("srv-2".into()));
+    assert_ne!(disconnect, NativeMcpClientAction::Refresh);
+    assert_ne!(disconnect, NativeMcpClientAction::Connect("srv-1".into()));
 }
 
 #[test]

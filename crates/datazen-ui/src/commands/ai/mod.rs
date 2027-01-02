@@ -1,9 +1,7 @@
-pub mod mcp;
 pub mod wire;
 
-pub use mcp::*;
 pub use wire::{
-    AiRequest, PromptInfo, PromptOverrideEntry, PromptScenario, PromptSource, StreamChunkPayload,
+    PromptInfo, PromptOverrideEntry, PromptScenario, PromptSource, StreamChunkPayload,
     StreamErrorPayload, StreamUsage,
 };
 

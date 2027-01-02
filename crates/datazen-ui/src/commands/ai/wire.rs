@@ -1,30 +1,5 @@
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum E2eStubPolicy {
-    Capturable,
-    NativeOnly,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AiRequest {
-    pub command: &'static str,
-    pub value: Value,
-    pub stub: E2eStubPolicy,
-}
-
-impl AiRequest {
-    pub fn native(command: &'static str, value: Value) -> Self {
-        Self {
-            command,
-            value,
-            stub: E2eStubPolicy::NativeOnly,
-        }
-    }
-}
 
 
 pub use datazen_ui_api::native_prompts::{
