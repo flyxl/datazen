@@ -1,10 +1,28 @@
 use super::{read_executor::ReadExecutor, schema, SqliteDriver};
 use datazen_driver_api::{
     verified_table_read::VerifiedTableRead, ConnectionHandle, DatabaseDriver, DriverError,
-    QueryStreamCallback, QueryStreamEvent, TableSchema,
+    QueryStreamCallback, QueryStreamEvent, TableSchema, Value,
 };
-use sqlx::{Connection, Row, SqliteConnection};
+use sqlx::{Connection, Row, SqliteConnection, TypeInfo, ValueRef};
 use std::time::Instant;
+
+pub(super) fn decode_physical_row(row: &sqlx::sqlite::SqliteRow) -> Vec<Option<Value>> {
+    (0..row.len())
+        .map(|index| {
+            let raw = row.try_get_raw(index).ok()?;
+            if raw.is_null() {
+                return Some(Value::Null);
+            }
+            match raw.type_info().name() {
+                "INTEGER" => row.try_get::<i64, _>(index).ok().map(Value::Integer),
+                "REAL" => row.try_get::<f64, _>(index).ok().map(Value::Float),
+                "TEXT" => row.try_get::<String, _>(index).ok().map(Value::String),
+                "BLOB" => row.try_get::<Vec<u8>, _>(index).ok().map(Value::Bytes),
+                _ => None,
+            }
+        })
+        .collect()
+}
 
 fn unavailable() -> DriverError {
     DriverError::InvalidConfig("The verified physical SQLite table is unavailable.".into())

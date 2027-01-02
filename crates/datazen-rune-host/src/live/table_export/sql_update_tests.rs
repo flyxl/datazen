@@ -43,6 +43,11 @@ async fn sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_nul
         "CREATE TABLE main.export_rows(payload TEXT, tenant TEXT NOT NULL, item INTEGER NOT NULL, PRIMARY KEY(tenant,item))",
         "INSERT INTO main.export_rows VALUES ('main-a','shared',7),('main-b','shared',8)",
         "CREATE TABLE main.empty_rows(payload TEXT, tenant TEXT NOT NULL, item INTEGER NOT NULL, PRIMARY KEY(tenant,item))",
+        "CREATE TABLE main.boolean_keys(payload TEXT, k BOOLEAN PRIMARY KEY)",
+        "INSERT INTO main.boolean_keys VALUES ('one',1),('two',2),('large',9007199254740993)",
+        "CREATE TABLE main.storage_keys(payload TEXT, k BLOB PRIMARY KEY)",
+        "INSERT INTO main.storage_keys VALUES ('int',1),('text','1'),('blob',X'31')",
+
         "CREATE TEMP TABLE export_rows(payload TEXT, tenant TEXT NOT NULL, item INTEGER NOT NULL, PRIMARY KEY(tenant,item))",
         "INSERT INTO temp.export_rows VALUES ('temp-decoy-a','shared',7),('temp-decoy-b','shared',8)",
         "CREATE TABLE main.null_keys(payload TEXT, tenant TEXT, item INTEGER, PRIMARY KEY(tenant,item))",
@@ -109,6 +114,49 @@ async fn sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_nul
     ]);
     drop(staged); // never execute or publish this diagnostic script
     assert!(!path.exists());
+    for (table, predicates) in [
+        (
+            "boolean_keys",
+            vec!["\"k\" = 1;", "\"k\" = 2;", "\"k\" = 9007199254740993;"],
+        ),
+        (
+            "storage_keys",
+            vec![
+                "\"k\" = 1;",
+                "\"k\" = CAST(X'31' AS TEXT);",
+                "\"k\" = X'31';",
+            ],
+        ),
+    ] {
+        let mut input = item(table);
+        input.columns = vec!["payload".into(), "k".into()];
+        let path = root.path().join(format!("{table}.sql"));
+        let staged = source
+            .stage_table(
+                target.clone(),
+                input,
+                DataFormat::SqlUpdate,
+                &path,
+                None,
+                false,
+            )
+            .await
+            .expect("exact SQLite runtime storage classes");
+        let content = std::fs::read_to_string(staged.file.path()).unwrap();
+        assert_eq!(staged.rows, 3);
+        assert_eq!(updates(&content).len(), 3);
+        for predicate in predicates {
+            assert_eq!(
+                updates(&content)
+                    .iter()
+                    .filter(|line| line.ends_with(predicate))
+                    .count(),
+                1,
+                "distinct actual key"
+            );
+        }
+        assert!(!path.exists());
+    }
     assert!(driver.execute(&handle, "BEGIN").await.is_ok());
     let active_path = root.path().join("active-transaction.sql");
     assert!(source

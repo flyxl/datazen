@@ -218,9 +218,15 @@ impl SqliteDriver {
             if !batcher.started() {
                 batcher.start(Self::columns_of_row(&row));
             }
-            let (_, mut decoded) =
-                Self::decode_rows_with_null_provenance(std::slice::from_ref(&row), track_null);
-            if !batcher.push(decoded.pop().unwrap_or_default()) {
+            let decoded = if track_null {
+                verified_table_read::decode_physical_row(&row)
+            } else {
+                Self::decode_rows(std::slice::from_ref(&row))
+                    .1
+                    .pop()
+                    .unwrap_or_default()
+            };
+            if !batcher.push(decoded) {
                 break;
             }
         }
