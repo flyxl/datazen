@@ -681,6 +681,8 @@ class TableQuickLookJourneys:
         settings = self._quick_look_fixture()
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE empty_stats(id INTEGER PRIMARY KEY, score INTEGER)")
+            db.commit()
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
         before = (self.db.read_bytes(), settings.read_bytes(), self.store.read_bytes())
         options = {"size": "960x640", "theme": "light"}
         cases = (
