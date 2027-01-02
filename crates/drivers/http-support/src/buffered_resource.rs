@@ -283,3 +283,6 @@ mod contract;
 mod observation;
 mod payload;
 mod registry;
+
+#[cfg(test)]
+mod tests;
