@@ -7,6 +7,8 @@ pub mod filters;
 #[cfg(feature = "schema")]
 pub mod recordset;
 #[cfg(feature = "schema")]
+pub mod report_rows;
+#[cfg(feature = "schema")]
 pub mod schema;
 #[cfg(feature = "schema")]
 pub mod sync;

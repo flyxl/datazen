@@ -315,16 +315,7 @@ pub(crate) async fn run_selected(
         _ => RunError::ReadFailed,
     })?;
     admission.physical_read_proof = Some(port);
-    Ok(rows
-        .into_iter()
-        .map(|row| ui::ReportRow {
-            label: row.label,
-            value: match row.value {
-                ReportNumber::Integer(n) => ui::ReportNumber::Integer(n),
-                ReportNumber::Real(n) => ui::ReportNumber::Real(n),
-            },
-        })
-        .collect())
+    Ok(rows)
 }
 
 #[cfg(test)]

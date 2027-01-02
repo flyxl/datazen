@@ -6,17 +6,7 @@ use crate::{ConnectionHandle, DriverError};
 pub const SOURCE_NEEDS_INITIALIZATION: &str = "The read-only report source is not initialized.";
 
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ReportNumber {
-    Integer(i64),
-    Real(f64),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReportRow {
-    pub label: String,
-    pub value: ReportNumber,
-}
+pub use datazen_sql::report_rows::{ReportNumber, ReportRow};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReportSelect {

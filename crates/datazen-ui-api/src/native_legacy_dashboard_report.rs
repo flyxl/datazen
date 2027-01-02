@@ -6,17 +6,7 @@ pub struct RunRequest {
     pub generation: u64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ReportNumber {
-    Integer(i64),
-    Real(f64),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReportRow {
-    pub label: String,
-    pub value: ReportNumber,
-}
+pub use datazen_sql::report_rows::{ReportNumber, ReportRow};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunError {
