@@ -2,12 +2,6 @@ use std::fmt;
 
 use serde_json::{Map, Value};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ParsedData {
-    pub columns: Vec<String>,
-    pub rows: Vec<Map<String, Value>>,
-}
-
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum ImportFormat {
@@ -110,26 +104,6 @@ impl Default for CsvParseOptions {
             empty_unquoted_as: ImportEmptyFieldPolicy::Null,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct JsonParseOptions {
-    pub mode: Option<()>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct XlsxParseOptions {
-    pub sheet_name: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct XlsxParseResult {
-    pub columns: Vec<String>,
-    pub rows: Vec<Map<String, Value>>,
-    pub row_origins: Vec<usize>,
-    pub diagnostics: Vec<ImportDiagnostic>,
-    pub sheet_names: Vec<String>,
-    pub chosen_sheet: Option<String>,
 }
 
 pub const IMPORT_ENCODINGS: &[&str] = &["utf-8", "gbk", "gb18030", "big5", "shift_jis", "latin1"];

@@ -217,6 +217,8 @@ Wapp 安装清单由 `datazen::workspace_apps::WappManifest` 的严格解析与�
 
 图表的持久配置、枚举和推荐仍使用 `datazen-ui-api` 的现有契约。未接入任何端口的 `ChartField`、`ChartDataPoint`、`ChartDataPointValue` JSON 草稿已退役；推断数据与绘图点分别由实际 Rune `support::chart_field_inference`、`components::chart::chart_canvas` 的本地类型持有，不改变既有 `ChartConfig`、结果 wire 或 Web SDK。
 
+原 `datazen_ui_api::import_data` 中迁移期未接线的 JSON/XLSX 模拟解析器、注入式文本解码、通用 `parse_import_data`/`ParsedData` 和 `generate_insert_sql`，以及仅供旧解码器使用的 `base64_to_bytes`/`bytes_to_base64` 等 Rust helper 已退役。真实导入由 `datazen-rune-host::live_csv_import` 负责读取、校验、review 和数据写入，CSV 继续共用 UI API 的有界解析器、格式/编码列表、错误与导入 DTO；二进制编码沿用实际调用方已有 Base64 实现。本次为内部 Rust 源码接口退役，不改变 Driver/Wapp SDK、HTTP、持久 JSON 或导入端口/回执。
+
 Rune 图表 `ChartCanvas::new` / `ChartView::new` 必须接收真实的持久 renderer factory（通常由上层既有 `NativeChartRenderers` 按 owner 保留；仍支持自定义 factory）；不再提供旧单类型 factory 或未迁移占位 renderer。`ChartView` 没有显式 axis owner 时只显示真实图表，不生成伪配置控件。既有 Query、Workflow、Dashboard 和 Monitor 仍使用同一套真实 renderer 与原有交互 owner。
 
 **桌面 Job 持久化。** `crates/datazen-local-jobs` 属于 host 层，为 Tauri 和 Rune 提供同一套 SQLite 作业仓储。Tauri 继续使用已有 AppDb，Rune 使用专用本地作业库。作业受理、幂等回执和提交边界使用共享契约，作业库中不保存行值或会话句柄。

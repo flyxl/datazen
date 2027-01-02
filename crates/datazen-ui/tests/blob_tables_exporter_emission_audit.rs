@@ -121,7 +121,7 @@ fn audit_provided_xlsx_base64_round_trips_through_base64_to_bytes() {
         &[vec![json!(7)]],
     )
     .expect("xlsx");
-    let bytes = datazen_ui_api::base64_to_bytes(&formatted.data_base64).expect("decode");
+    let bytes = STANDARD.decode(&formatted.data_base64).expect("decode");
     assert_eq!(&bytes[..4], b"PK\x03\x04");
     assert!(xlsx_entry(&bytes, "xl/worksheets/sheet1.xml").contains("<v>7</v>"));
 }

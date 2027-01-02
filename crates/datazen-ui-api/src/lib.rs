@@ -106,7 +106,6 @@ mod ai_session_types;
 mod ai_store_types;
 mod ai_types;
 mod backup_progress;
-mod base64;
 mod chart_types;
 mod connection_share_error;
 mod connection_types;
@@ -243,7 +242,6 @@ pub use backup_progress::{
     KEY_RESTORE_PREPARING, KEY_RESTORE_PROGRESS, KEY_RESTORE_SUCCESS, KEY_RESTORING, KEY_SUCCESS,
     MAX_PROGRESS_LOG_CHARS, MAX_PROGRESS_LOG_LINES,
 };
-pub use base64::{base64_to_bytes, bytes_to_base64, Base64DecodeError};
 pub use chart_types::{
     AggregationType, ChartConfig, ChartRecommendation, ChartSortBy, ChartType, InferredFieldType,
 };
@@ -336,13 +334,10 @@ pub use import_connection_file::{
     ImportedConnectionSpec,
 };
 pub use import_data::{
-    decode_import_base64, decode_import_text, dedupe_columns, detect_csv_delimiter,
-    detect_import_format, generate_insert_sql, is_supported_encoding, parse_csv_import,
-    parse_csv_import_bounded, parse_import_data, parse_json_import, parse_xlsx, parse_xlsx_import,
-    CsvParseOptions, ImportDiagnostic, ImportEmptyFieldPolicy, ImportFormat, ImportParseError,
-    ImportParseErrorKind, ImportParseResult, ImportTextDecoder, JsonParseOptions, ParsedData,
-    Utf8TextDecoder, XlsxBookReader, XlsxParseOptions, XlsxParseResult, XlsxWorkbook,
-    IMPORT_ENCODINGS,
+    dedupe_columns, detect_csv_delimiter, detect_import_format, is_supported_encoding,
+    parse_csv_import, parse_csv_import_bounded, CsvParseOptions, ImportDiagnostic,
+    ImportEmptyFieldPolicy, ImportFormat, ImportParseError, ImportParseErrorKind,
+    ImportParseResult, IMPORT_ENCODINGS,
 };
 pub use job_state::{JobState, ProgressSnapshot};
 pub use keyset_types::{
