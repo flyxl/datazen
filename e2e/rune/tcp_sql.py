@@ -879,9 +879,17 @@ class TcpSqlJourneys:
         else:
             response = [tap(14.4, "confirm-dialog-ok" if confirm else "confirm-dialog-cancel")]
         actions = [*opening(tag), *response]
+        # Stopping a running statement does not also consent to discarding
+        # its unsaved SQL. Observe both gates in the same physical session.
+        if confirm:
+            if theme == "dark":
+                actions.extend([{"t": 18.5, "focus_key": "unsaved-query-discard"}, key(18.9, "Enter")])
+            else:
+                actions.append(tap(18.5, "unsaved-query-discard"))
         observations = []
         with ThreadPoolExecutor(max_workers=1) as pool:
-            replay = pool.submit(self.replay, actions, until=17.5, size=size, theme=theme)
+            replay = pool.submit(self.replay, actions, until=20.5 if confirm else 17.5,
+                                 size=size, theme=theme, checkpoints=(17.5,) if confirm else ())
             deadline = monotonic() + 65
             while not replay.done() and monotonic() < deadline:
                 seen = database.query(f"SELECT pid FROM pg_stat_activity WHERE {predicate};")
@@ -894,6 +902,17 @@ class TcpSqlJourneys:
         self.assertEqual(len(pids), 1, "one opened query must keep one backend identity")
         self.assertFalse(visible(tree, key="confirm-dialog-ok"))
         if confirm:
+            checkpoint = (self.root / "tree.0.json").read_bytes()
+            stopped_unsaved = json.loads(checkpoint)
+            if self.artifacts:
+                (self.artifacts / f"{self._testMethodName}-stopped-unsaved.tree.json").write_bytes(checkpoint)
+            self.expect_rendered(stopped_unsaved, key="tab-1")
+            self.expect_rendered(stopped_unsaved, key="unsaved-query-dialog")
+            self.expect_rendered(stopped_unsaved, key="unsaved-query-discard")
+            self.assertFalse(visible(stopped_unsaved, key="confirm-dialog-ok"))
+            self.assertFalse(visible(stopped_unsaved, key="sql-cancel"))
+            self.assertFalse(visible(stopped_unsaved, key="query-loading"))
+            self.assertFalse(visible(tree, key="unsaved-query-dialog"))
             self.assertFalse(visible(tree, key="tab-1"))
             self.assertFalse(visible(tree, key="sql-cancel"))
             self.expect_rendered(tree, key="connection-workspace-home")
