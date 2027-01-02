@@ -2,7 +2,15 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第315轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+## 第316轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确05c484cd（315发布 b3ce519 → 七候选 e589e824 → feature兼容纠偏65776a84 → 两测试文件等价移动0行）。真实端点−22、context confidence−24、Web catalog借用−1、Query header−15、Dashboard binding−21、History request−39、SchemaDiff typed operation工厂−148＝−270；旧独立Transfer feature缺workflow门控修正+3。UI214,838 / UIAPI25,418 / Host77,459＝317,715（−76），外围7,795（−191），**严格325,510（−267），距236,138尚需净减89,372**；历史基线472,278累计少146,768（31.08%）。纯搬移/测试/未验候选、无关删除不计。
+
+详见[交接台账](../rune-simplify-handoff.md)。122唯一正式actual pass（Core69含真实SQLite snapshot→typed preview及独立DB逻辑/完整字节不变1，Sync API9、Host17、UI25、Server2 in-process controlled service非HTTP/PG），0失败/ignored；Default9真实（明确Run、SQL Script/CSV/typed JSON、Dashboard刷新及绑定、History搜索/选择export），原物理65776默认ELF与05c纯测试移动等价，不误称最终test child重新链接。从e589 Common与65776 Transfer-only/Sync-only/Native/WASM/Pro实际check均绿；首次旧Transfer E0433与Host真实链接SIGBUS保留，精确纠偏/同图资源释放warm后绿。独立局部header2测试/Web catalog3进程另列，仅分配/申请字节与等价输出，不代表端到端SQL/浏览器/UI/RSS。最终aggregate e7cda94ac931eba73c17d4e3b1d628e9dd45e2ede32d697e88b0c167c63b27dd。
+
+受影响页面视觉仍开放、无本轮新图或Mac。本轮History、Dashboard、Web catalog/query相关界面加入累计受影响同场景真实Tauri0.3.0基线矩阵；保留上一轮Grid/Find/Filter、SQL Script/Export、MCP、迁移Wizard、Settings、Navigator/Connection、Dashboard/Workflow、Onboarding S1+未完成闸，S0或功能树不可替代。完整Pro React功能与现行≥90%覆盖、真实Web/browser、各Driver/平台、默认detached与系统chooser旧边界、正式包及低优先隔夜断连仍开放；本轮无新WGSL/CI/全量驱动或真实PG/MySQL。继续以真实兼容语义复用原有owner，不将未验fingerprint/checkpoint风险优化计入本轮或宣称减半完成。
+
+## 第315轮指定功能实绩与未完成闸（历史验收）
 
 精确当前9f29a1c5（ab5d451 → 五候选8b98dee → 仅test import net0），真实去重−212（Sync枚举−48 / MCP−53 / Grid死highlight−111），局部性能正确性成本+33（ComparisonStorage metadata+19 / artifact decoder+14）。UI214,878 / UIAPI25,418 / Host77,495＝317,791（−212），外围7,986（+33），**严格325,777（−179），距236,138仍需净减89,639**；基线472,278累计净少146,501（约31.02%）。测试、搬移、未验独立候选不计，不将性能成本、SOURCE-only或局部测量当整体节省。
 
