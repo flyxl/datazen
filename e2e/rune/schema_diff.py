@@ -302,6 +302,7 @@ class SchemaDiffJourney:
             tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
             tap(6, "schema-diff-next"),
             tap(8, "schema-diff-object-kind-toggle-source-trigger"),
+            {"t": 8.3, "type": "wheel", "key": "migration-wizard-scroll", "dy": -240},
             tap(8.8, "schema-diff-object-kind-toggle-target-trigger"),
             tap(10.2, "schema-diff-object-row-source-view-0"),
             tap(10.8, "schema-diff-object-row-target-trigger-0"),
@@ -309,18 +310,39 @@ class SchemaDiffJourney:
             tap(12.7, "schema-diff-object-select-all-target"),
             tap(14, "schema-diff-object-select-none-source"),
             tap(14.6, "schema-diff-object-select-none-target"),
+            {"t": 14.9, "type": "wheel", "key": "migration-wizard-scroll", "dy": 240},
             tap(15.2, "schema-diff-objects-select-all"),
             tap(15.8, "schema-diff-objects-select-none"),
             tap(17.5, "native-schema-compare"),
         ]
         rendered = self.replay(
-            actions, until=19, checkpoints=(9.6, 11.6, 13.6, 16.8),
+            actions, until=19, checkpoints=(8.65, 9.6, 11.6, 13.6, 16.8),
             desktop=desktop_backdrop(self.root), window="schema-diff-singleton",
             size="1440x900", theme=THEME,
         )
-        catalog, individually_selected, all_selected, cleared = [
-            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(4)
+        revealed, catalog, individually_selected, all_selected, cleared = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(5)
         ]
+
+        def expect_inside_wizard_scroll(tree, key):
+            self.assertEqual(tree["viewport"], [900, 640])
+            self.expect_rendered(tree, key=key)
+            nodes = [node for node in tree["elements"] if node.get("key") == key]
+            scrollers = [node for node in tree["elements"]
+                         if node.get("key") == "migration-wizard-scroll" and node.get("clips")]
+            self.assertEqual(len(nodes), 1)
+            self.assertEqual(len(scrollers), 1)
+            x, y, w, h = nodes[0]["rect"]
+            sx, sy, sw, sh = scrollers[0]["rect"]
+            self.assertGreater(w, 0)
+            self.assertGreater(h, 0)
+            self.assertGreaterEqual(x, sx)
+            self.assertGreaterEqual(y, sy)
+            self.assertLessEqual(x + w, sx + sw)
+            self.assertLessEqual(y + h, sy + sh)
+
+        expect_inside_wizard_scroll(revealed, "schema-diff-object-kind-toggle-target-trigger")
+        expect_inside_wizard_scroll(catalog, "schema-diff-object-row-target-trigger-0")
 
         def expect_counts(tree, count):
             for side in ("source", "target"):
