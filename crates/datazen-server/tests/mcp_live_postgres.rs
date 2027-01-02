@@ -325,9 +325,12 @@ async fn live_postgres_session_journey_opens_queries_and_closes() {
         .as_str()
         .expect("a live open_session mints a ref")
         .to_owned();
+    assert!(!reference.is_empty());
+    assert_ne!(reference, fx.connection_id, "the ref is opaque, not an id");
     assert_eq!(
         opened["state"],
-        state_wire(datazen::execution::ExecutionState::Succeeded)
+        json!("ready"),
+        "open_session reports the live session state, not an execution state"
     );
 
     let used = call_tool_ok(
