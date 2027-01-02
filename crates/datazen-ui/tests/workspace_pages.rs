@@ -109,6 +109,30 @@ fn entry_maps_the_page_and_wapp_fields() {
 }
 
 #[test]
+fn page_projection_borrows_the_exact_installed_owner_and_fallback_title() {
+    let mut source = bill_audit();
+    source.pages[1].title.clear();
+    let entries = derive_workspace_pages(std::slice::from_ref(&source));
+    let page = &source.pages[0];
+    let first = &entries[0];
+    for (actual, expected) in [
+        (first.wapp_id, source.id.as_str()),
+        (first.page_id, page.id.as_str()),
+        (first.title, page.title.as_str()),
+        (first.version, source.version.as_str()),
+        (first.icon.unwrap(), page.icon.as_deref().unwrap()),
+        (first.author.unwrap(), source.author.as_deref().unwrap()),
+        (first.description.unwrap(), source.description.as_deref().unwrap()),
+    ] {
+        assert_eq!(actual, expected);
+        assert!(std::ptr::eq(actual.as_ptr(), expected.as_ptr()));
+    }
+    assert!(std::ptr::eq(entries[1].title.as_ptr(), source.name.as_ptr()));
+    assert_eq!(entries[1].icon, None);
+    assert_eq!(entries[1].key, workspace_tab_key(&source.id, &source.pages[1].id));
+}
+
+#[test]
 fn empty_page_title_falls_back_to_the_wapp_name() {
     let wapp = wapp(
         "acme.sparse",
@@ -145,7 +169,7 @@ fn build_workspace_tab_carries_the_tab_fields_and_drops_the_rest() {
     let entry = &derive_workspace_pages(std::slice::from_ref(&wapp))[0];
     assert_eq!(tab.key, entry.key);
     assert_eq!(tab.title, entry.title);
-    assert_eq!(tab.icon, entry.icon);
+    assert_eq!(tab.icon.as_deref(), entry.icon);
     assert_eq!(tab.version, entry.version);
 }
 

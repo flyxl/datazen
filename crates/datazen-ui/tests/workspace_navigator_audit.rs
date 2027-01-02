@@ -7,14 +7,16 @@ use rune::{col, Cx, El, Env, Runtime};
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::wapp_icon::WappIconImages;
-use datazen_ui::views::workspace_navigator::{WorkspaceNavigator, WorkspacePageEntry, DEFAULT_WIDTH_PT};
+use datazen_ui::views::workspace_navigator::{WorkspaceNavigator, DEFAULT_WIDTH_PT};
+use datazen_ui::views::workspace_pages::derive_workspace_pages;
+use datazen_ui_api::types::wapp::{WappSummary, WappPageSummary};
 
 const W: f32 = 960.0;
 const H: f32 = 640.0;
 
 
 struct Scene {
-    pages: Vec<WorkspacePageEntry>,
+    pages: Vec<WappSummary>,
     active_key: Option<String>,
     width: Option<f32>,
     extensions_wired: bool,
@@ -25,44 +27,47 @@ struct Scene {
     asks: Rc<RefCell<Vec<String>>>,
 }
 
-fn entry(key: &str, title: &str, icon: Option<&str>, description: Option<&str>) -> WorkspacePageEntry {
+fn entry(key: &str, title: &str, icon: Option<&str>, description: Option<&str>) -> WappSummary {
     let (wapp_id, page_id) = key.split_once(':').unwrap();
-    WorkspacePageEntry {
-        key: key.to_owned(),
-        wapp_id: wapp_id.to_owned(),
-        page_id: page_id.to_owned(),
-        title: title.to_owned(),
-        icon: icon.map(str::to_owned),
+    WappSummary {
+        id: wapp_id.to_owned(),
+        name: title.to_owned(),
         version: "1.0.0".to_owned(),
+        api_version: 2,
         author: Some("Acme".to_owned()),
         description: description.map(str::to_owned),
+        icon: None,
+        enabled: true,
+        permissions: Vec::new(),
+        pages: vec![WappPageSummary {
+            id: page_id.to_owned(),
+            title: title.to_owned(),
+            icon: icon.map(str::to_owned),
+        }],
+        themes: Vec::new(),
+        ai_tools: None,
     }
 }
 
-fn react_fixture_pages() -> Vec<WorkspacePageEntry> {
-    vec![
-        entry(
-            "acme.bill-audit:quota-check",
-            "Quota Check",
-            None,
-            Some("Compare bills against quotas"),
-        ),
-        entry(
-            "acme.afi:pricing",
-            "Pricing Viewer",
-            Some("assets/icon.svg"),
-            Some("Inspect installment pricing rules"),
-        ),
-        entry(
-            "acme.afi:rules",
-            "Rules",
-            None,
-            Some("Inspect installment pricing rules"),
-        ),
-    ]
+fn react_fixture_pages() -> Vec<WappSummary> {
+    let bill = entry(
+        "acme.bill-audit:quota-check",
+        "Quota Check",
+        None,
+        Some("Compare bills against quotas"),
+    );
+    let mut afi = entry(
+        "acme.afi:pricing",
+        "Pricing Viewer",
+        Some("assets/icon.svg"),
+        Some("Inspect installment pricing rules"),
+    );
+    afi.pages.extend(entry("acme.afi:rules", "Rules", None, Some("Inspect installment pricing rules")).pages);
+    vec![bill, afi]
 }
 
-fn scene(pages: Vec<WorkspacePageEntry>) -> Scene {
+
+fn scene(pages: Vec<WappSummary>) -> Scene {
     let asks = Rc::new(RefCell::new(Vec::new()));
     let recorder = Rc::clone(&asks);
     let icon_wire: WappIconImages = Rc::new(move |src: &str| {
@@ -83,7 +88,8 @@ fn scene(pages: Vec<WorkspacePageEntry>) -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let mut nav = WorkspaceNavigator::new(&s.pages, s.active_key.as_deref());
+    let pages = derive_workspace_pages(&s.pages);
+    let mut nav = WorkspaceNavigator::new(&pages, s.active_key.as_deref());
     if let Some(width) = s.width {
         nav = nav.width(width);
     }

@@ -31,7 +31,7 @@ pub type WorkspaceShellLens<S> =
 pub use super::workspace_pages::OpenPageEventPayload;
 
 pub struct WorkspaceView<'a, S: 'static> {
-    pages: &'a [WorkspacePageEntry],
+    pages: &'a [WorkspacePageEntry<'a>],
     tabs: &'a [WorkspaceTabVm],
     shell_states: &'a BTreeMap<String, WappPageShellState>,
     active_key: Option<&'a str>,
@@ -48,7 +48,7 @@ pub struct WorkspaceView<'a, S: 'static> {
 
 impl<'a, S: 'static> WorkspaceView<'a, S> {
     pub fn new(
-        pages: &'a [WorkspacePageEntry],
+        pages: &'a [WorkspacePageEntry<'a>],
         tabs: &'a [WorkspaceTabVm],
         shell_states: &'a BTreeMap<String, WappPageShellState>,
         active_key: Option<&'a str>,
@@ -176,10 +176,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     fn default_cards(&self, dark: bool) -> El {
         let mut cards = WorkspaceDefaultCards::new(self.pages);
         if let Some(slot) = &self.on_open_page {
-            let slot = Rc::clone(slot);
-            cards = cards.on_open(Rc::new(move |state: &mut S, page: &WorkspacePageEntry| {
-                slot(state, &page.wapp_id, &page.page_id);
-            }));
+            cards = cards.on_open(Rc::clone(slot));
         }
         if let Some(slot) = &self.on_open_extensions {
             cards = cards.on_open_extensions(Rc::clone(slot));

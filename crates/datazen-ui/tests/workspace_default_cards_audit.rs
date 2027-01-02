@@ -8,15 +8,16 @@ use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::wapp_icon::WappIconImages;
 use datazen_ui::views::workspace_default_cards::{WorkspaceDefaultCards, CARD_MIN_PT};
-use datazen_ui::views::workspace_navigator::WorkspacePageEntry;
+use datazen_ui::views::workspace_pages::{derive_workspace_pages, workspace_tab_key};
+use datazen_ui_api::types::wapp::{WappSummary, WappPageSummary};
 
 const W: f32 = 960.0;
 const H: f32 = 640.0;
 
 
 struct Scene {
-    pages: Vec<WorkspacePageEntry>,
-    opens: Vec<WorkspacePageEntry>,
+    pages: Vec<WappSummary>,
+    opens: Vec<(String, String)>,
     extensions_wired: bool,
     extensions_opens: usize,
     dark: bool,
@@ -31,21 +32,29 @@ fn entry(
     version: &str,
     author: Option<&str>,
     description: Option<&str>,
-) -> WorkspacePageEntry {
+) -> WappSummary {
     let (wapp_id, page_id) = key.split_once(':').unwrap();
-    WorkspacePageEntry {
-        key: key.to_owned(),
-        wapp_id: wapp_id.to_owned(),
-        page_id: page_id.to_owned(),
-        title: title.to_owned(),
-        icon: icon.map(str::to_owned),
+    WappSummary {
+        id: wapp_id.to_owned(),
+        name: title.to_owned(),
         version: version.to_owned(),
+        api_version: 2,
         author: author.map(str::to_owned),
         description: description.map(str::to_owned),
+        icon: None,
+        enabled: true,
+        permissions: Vec::new(),
+        pages: vec![WappPageSummary {
+            id: page_id.to_owned(),
+            title: title.to_owned(),
+            icon: icon.map(str::to_owned),
+        }],
+        themes: Vec::new(),
+        ai_tools: None,
     }
 }
 
-fn react_fixture_pages() -> Vec<WorkspacePageEntry> {
+fn react_fixture_pages() -> Vec<WappSummary> {
     vec![
         entry(
             "acme.bill-audit:quota-check",
@@ -66,7 +75,7 @@ fn react_fixture_pages() -> Vec<WorkspacePageEntry> {
     ]
 }
 
-fn scene(pages: Vec<WorkspacePageEntry>) -> Scene {
+fn scene(pages: Vec<WappSummary>) -> Scene {
     let asks = Rc::new(RefCell::new(Vec::new()));
     let recorder = Rc::clone(&asks);
     let icon_wire: WappIconImages = Rc::new(move |src: &str| {
@@ -85,13 +94,14 @@ fn scene(pages: Vec<WorkspacePageEntry>) -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let mut cards = WorkspaceDefaultCards::new(&s.pages);
+    let pages = derive_workspace_pages(&s.pages);
+    let mut cards = WorkspaceDefaultCards::new(&pages);
     if s.extensions_wired {
         cards = cards.on_open_extensions(Rc::new(|s: &mut Scene| s.extensions_opens += 1));
     }
     cards = cards
-        .on_open(Rc::new(|s: &mut Scene, page: &WorkspacePageEntry| {
-            s.opens.push(page.clone());
+        .on_open(Rc::new(|s: &mut Scene, wapp_id, page_id| {
+            s.opens.push((wapp_id.to_owned(), page_id.to_owned()));
         }))
         .images(Rc::clone(&s.icon_wire));
     col().key("probe").w_full().h_full().child(cards.build(s.dark))
@@ -239,14 +249,14 @@ fn a_card_press_opens_the_corresponding_page() {
     click(&mut rt, "workspace-default-card-acme.bill-audit:quota-check");
     click(&mut rt, "workspace-default-card-acme.afi:pricing");
     assert_eq!(
-        rt.state.opens.iter().map(|p| p.key.as_str()).collect::<Vec<_>>(),
+        rt.state.opens.iter().map(|(wapp, page)| workspace_tab_key(wapp, page)).collect::<Vec<_>>(),
         vec!["acme.bill-audit:quota-check", "acme.afi:pricing"],
-        "the presses carry the page entries"
+        "the presses carry the exact page identities"
     );
-    assert_eq!(rt.state.opens[0].wapp_id, "acme.bill-audit");
-    assert_eq!(rt.state.opens[0].page_id, "quota-check");
-    assert_eq!(rt.state.opens[1].wapp_id, "acme.afi");
-    assert_eq!(rt.state.opens[1].page_id, "pricing");
+    assert_eq!(rt.state.opens[0].0, "acme.bill-audit");
+    assert_eq!(rt.state.opens[0].1, "quota-check");
+    assert_eq!(rt.state.opens[1].0, "acme.afi");
+    assert_eq!(rt.state.opens[1].1, "pricing");
 }
 
 #[test]

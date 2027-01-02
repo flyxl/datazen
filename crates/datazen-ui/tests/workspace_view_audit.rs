@@ -7,7 +7,8 @@ use rune::{col, el, Cx, El, Env, Runtime};
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::wapp_page_shell::{WappPageShellState, WorkspaceTabVm};
-use datazen_ui::views::workspace_navigator::{OpenWappPageSlot, WorkspacePageEntry};
+use datazen_ui::views::workspace_navigator::OpenWappPageSlot;
+use datazen_ui::views::workspace_pages::derive_workspace_pages;
 use datazen_ui::views::workspace_view::{
     CloseByWappSlot, FetchWappsSlot, OpenPageEventPayload, WorkspaceView,
 };
@@ -19,7 +20,7 @@ const H: f32 = 640.0;
 
 
 struct Scene {
-    pages: Vec<WorkspacePageEntry>,
+    pages: Vec<WappSummary>,
     tabs: Vec<WorkspaceTabVm>,
     shells: BTreeMap<String, WappPageShellState>,
     active_key: Option<String>,
@@ -43,19 +44,13 @@ fn tab(key: &str, title: &str) -> WorkspaceTabVm {
     }
 }
 
-fn page(key: &str, title: &str) -> WorkspacePageEntry {
+fn page(key: &str, title: &str) -> WappSummary {
     let (wapp_id, page_id) = key.split_once(':').unwrap();
-    WorkspacePageEntry {
-        key: key.to_owned(),
-        wapp_id: wapp_id.to_owned(),
-        page_id: page_id.to_owned(),
-        title: title.to_owned(),
-        icon: None,
-        version: "1.0.0".to_owned(),
-        author: None,
-        description: None,
-    }
+    let mut owner = wapp(wapp_id, true, &[page_id]);
+    owner.pages[0].title = title.to_owned();
+    owner
 }
+
 
 fn wapp(id: &str, enabled: bool, pages: &[&str]) -> WappSummary {
     WappSummary {
@@ -97,12 +92,13 @@ fn scene() -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
+    let pages = derive_workspace_pages(&s.pages);
     col()
         .key("probe")
         .w_full()
         .h_full()
         .child(
-            WorkspaceView::new(&s.pages, &s.tabs, &s.shells, s.active_key.as_deref())
+            WorkspaceView::new(&pages, &s.tabs, &s.shells, s.active_key.as_deref())
                 .sidebar_width(s.sidebar_width)
                 .on_open_page(Rc::new(|s: &mut Scene, wapp: &str, page: &str| {
                     s.opens.push((wapp.to_owned(), page.to_owned()));
@@ -283,8 +279,9 @@ fn the_resize_handle_carries_the_react_identity_over_the_host_splitter() {
     assert!((handle.rect[3] - H).abs() < 0.5, "the full pane height");
 
     let host_handle_view = |s: &Scene, _cx: &mut Cx<Scene>| {
+        let pages = derive_workspace_pages(&s.pages);
         col().key("probe").w_full().h_full().child(
-            WorkspaceView::<Scene>::new(&s.pages, &s.tabs, &s.shells, s.active_key.as_deref())
+            WorkspaceView::<Scene>::new(&pages, &s.tabs, &s.shells, s.active_key.as_deref())
                 .sidebar_width(200.0)
                 .resize_handle(
                     el()

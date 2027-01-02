@@ -16,21 +16,28 @@ pub struct OpenPageEventPayload {
 
 pub use crate::workspace_tabs_store::workspace_tab_key;
 
-fn to_entry(wapp: &WappSummary, page: &WappPageSummaryVm) -> WorkspacePageEntry {
-    let tab = build_workspace_tab(wapp, page);
-    WorkspacePageEntry {
-        key: tab.key,
-        wapp_id: tab.wapp_id,
-        page_id: tab.page_id,
-        title: tab.title,
-        icon: tab.icon,
-        version: tab.version,
-        author: wapp.author.clone(),
-        description: wapp.description.clone(),
+fn page_title<'a>(wapp: &'a WappSummary, page: &'a WappPageSummaryVm) -> &'a str {
+    if page.title.is_empty() {
+        wapp.name.as_str()
+    } else {
+        page.title.as_str()
     }
 }
 
-pub fn derive_workspace_pages(wapps: &[WappSummary]) -> Vec<WorkspacePageEntry> {
+fn to_entry<'a>(wapp: &'a WappSummary, page: &'a WappPageSummaryVm) -> WorkspacePageEntry<'a> {
+    WorkspacePageEntry {
+        key: workspace_tab_key(&wapp.id, &page.id),
+        wapp_id: &wapp.id,
+        page_id: &page.id,
+        title: page_title(wapp, page),
+        icon: page.icon.as_deref(),
+        version: &wapp.version,
+        author: wapp.author.as_deref(),
+        description: wapp.description.as_deref(),
+    }
+}
+
+pub fn derive_workspace_pages(wapps: &[WappSummary]) -> Vec<WorkspacePageEntry<'_>> {
     wapps
         .iter()
         .filter(|wapp| wapp.enabled && !wapp.pages.is_empty())
@@ -42,11 +49,7 @@ pub fn build_workspace_tab(wapp: &WappSummary, page: &WappPageSummaryVm) -> Work
     WorkspaceTabVm::with_key(
         wapp.id.as_str(),
         page.id.as_str(),
-        if page.title.is_empty() {
-            wapp.name.as_str()
-        } else {
-            page.title.as_str()
-        },
+        page_title(wapp, page),
         page.icon.clone(),
         wapp.version.as_str(),
     )

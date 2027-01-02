@@ -9,15 +9,15 @@ use crate::views::wapp_icon::{WappIcon, WappIconImages};
 pub const DEFAULT_WIDTH_PT: f32 = 180.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkspacePageEntry {
+pub struct WorkspacePageEntry<'a> {
     pub key: String,
-    pub wapp_id: String,
-    pub page_id: String,
-    pub title: String,
-    pub icon: Option<String>,
-    pub version: String,
-    pub author: Option<String>,
-    pub description: Option<String>,
+    pub wapp_id: &'a str,
+    pub page_id: &'a str,
+    pub title: &'a str,
+    pub icon: Option<&'a str>,
+    pub version: &'a str,
+    pub author: Option<&'a str>,
+    pub description: Option<&'a str>,
 }
 
 pub type OpenExtensionsSlot<S> = Rc<dyn Fn(&mut S)>;
@@ -25,7 +25,7 @@ pub type OpenExtensionsSlot<S> = Rc<dyn Fn(&mut S)>;
 pub type OpenWappPageSlot<S> = Rc<dyn Fn(&mut S, &str, &str)>;
 
 pub struct WorkspaceNavigator<'a, S: 'static> {
-    pages: &'a [WorkspacePageEntry],
+    pages: &'a [WorkspacePageEntry<'a>],
     active_key: Option<&'a str>,
     width: Option<f32>,
     on_open_extensions: Option<OpenExtensionsSlot<S>>,
@@ -34,7 +34,7 @@ pub struct WorkspaceNavigator<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
-    pub fn new(pages: &'a [WorkspacePageEntry], active_key: Option<&'a str>) -> Self {
+    pub fn new(pages: &'a [WorkspacePageEntry<'a>], active_key: Option<&'a str>) -> Self {
         Self {
             pages,
             active_key,
@@ -117,7 +117,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             .children(self.pages.iter().map(|page| self.item(k, dark, page)))
     }
 
-    fn item(&self, k: &'static rune_kit::Kit, dark: bool, page: &WorkspacePageEntry) -> El {
+    fn item(&self, k: &'static rune_kit::Kit, dark: bool, page: &WorkspacePageEntry<'_>) -> El {
         let active = self.active_key == Some(page.key.as_str());
         let item_key = format!("workspace-nav-item-{}", page.key);
         let title_color = if active {
@@ -126,7 +126,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             k.c.text_muted
         };
 
-        let mut icon = WappIcon::new(Some(&page.wapp_id), page.icon.as_deref())
+        let mut icon = WappIcon::new(Some(page.wapp_id), page.icon)
             .key(format!("{item_key}-icon"))
             .size_pt(16.0);
         if let Some(images) = &self.images {
@@ -135,14 +135,14 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         let icon = icon.build(dark).mt(2.0);
 
         let mut lines = col().flex_width().child(
-            text(page.title.clone())
+            text(page.title.to_owned())
                 .key(format!("{item_key}-title"))
                 .font(TextStyle::new(12.0, 500.0))
                 .color(title_color)
                 .truncate(),
         );
         lines.push_some(
-            page.description.as_deref().filter(|d| !d.is_empty()),
+            page.description.filter(|d| !d.is_empty()),
             |description| {
                 k.muted_text(description.to_owned(), TextStyle::new(10.0, 400.0))
                     .key(format!("{item_key}-desc"))
@@ -157,11 +157,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             .px(8.0)
             .py(6.0)
             .mb(2.0)
-            .help(
-                page.description
-                    .clone()
-                    .unwrap_or_else(|| page.title.clone()),
-            )
+            .help(page.description.unwrap_or(page.title).to_owned())
             .role("button")
             .disabled(self.on_open_page.is_none())
             .focusable(self.on_open_page.is_some())
@@ -174,8 +170,8 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         }
         if let Some(slot) = &self.on_open_page {
             let slot = Rc::clone(slot);
-            let wapp_id = page.wapp_id.clone();
-            let page_id = page.page_id.clone();
+            let wapp_id = page.wapp_id.to_owned();
+            let page_id = page.page_id.to_owned();
             item = item.on_press(move |state: &mut S| slot(state, &wapp_id, &page_id));
         }
         item

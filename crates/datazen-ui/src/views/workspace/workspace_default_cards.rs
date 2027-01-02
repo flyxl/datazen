@@ -4,21 +4,21 @@ use std::rc::Rc;
 use crate::ui::prelude::*;
 
 use crate::views::wapp_icon::{WappIcon, WappIconImages};
-use crate::views::workspace_navigator::{OpenExtensionsSlot, WorkspacePageEntry};
+use crate::views::workspace_navigator::{OpenExtensionsSlot, OpenWappPageSlot, WorkspacePageEntry};
 
 pub const CARD_MIN_PT: f32 = 240.0;
 
-pub type OpenPageSlot<S> = Rc<dyn Fn(&mut S, &WorkspacePageEntry)>;
+pub type OpenPageSlot<S> = OpenWappPageSlot<S>;
 
 pub struct WorkspaceDefaultCards<'a, S: 'static> {
-    pages: &'a [WorkspacePageEntry],
+    pages: &'a [WorkspacePageEntry<'a>],
     on_open: Option<OpenPageSlot<S>>,
     on_open_extensions: Option<OpenExtensionsSlot<S>>,
     images: Option<WappIconImages>,
 }
 
 impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
-    pub fn new(pages: &'a [WorkspacePageEntry]) -> Self {
+    pub fn new(pages: &'a [WorkspacePageEntry<'a>]) -> Self {
         Self {
             pages,
             on_open: None,
@@ -73,10 +73,10 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             )
     }
 
-    fn card(&self, k: &'static rune_kit::Kit, dark: bool, page: &WorkspacePageEntry) -> El {
+    fn card(&self, k: &'static rune_kit::Kit, dark: bool, page: &WorkspacePageEntry<'_>) -> El {
         let card_key = format!("workspace-default-card-{}", page.key);
 
-        let mut icon = WappIcon::new(Some(&page.wapp_id), page.icon.as_deref())
+        let mut icon = WappIcon::new(Some(page.wapp_id), page.icon)
             .key(format!("{card_key}-icon"))
             .size_pt(20.0);
         if let Some(images) = &self.images {
@@ -92,13 +92,13 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .child(icon.build(dark));
 
         let mut lines = layout::flexible_column(format!("{card_key}-lines")).child(
-            text(page.title.clone())
+            text(page.title.to_owned())
                 .key(format!("{card_key}-title"))
                 .font(TextStyle::new(14.0, 600.0))
                 .color(k.c.text_base)
                 .truncate(),
         );
-        if let Some(description) = page.description.as_deref().filter(|d| !d.is_empty()) {
+        if let Some(description) = page.description.filter(|d| !d.is_empty()) {
             lines = lines.child(
                 text(description.to_owned())
                     .key(format!("{card_key}-desc"))
@@ -109,7 +109,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             );
         }
 
-        let byline = match page.author.as_deref() {
+        let byline = match page.author {
             Some(author) if !author.is_empty() => format!(" · {author}"),
             _ => String::new(),
         };
@@ -140,10 +140,11 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .focusable(self.on_open.is_some());
         if let Some(slot) = &self.on_open {
             let slot = Rc::clone(slot);
-            let page = Rc::new(page.clone());
+            let wapp_id = page.wapp_id.to_owned();
+            let page_id = page.page_id.to_owned();
             card = card
                 .hover(k.c.surface_raised)
-                .on_press(move |state: &mut S| slot(state, &page));
+                .on_press(move |state: &mut S| slot(state, &wapp_id, &page_id));
         }
         card
     }
