@@ -403,8 +403,8 @@ fn default_board_sql_add_saves_without_running_new_or_sibling_cards() {
         events.borrow().is_empty(),
         "opening a draft does not dispatch"
     );
-    rt.state.widget_title = TextEdit::new("New Legacy");
-    rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
+    rt.state.dashboard.widget_title = TextEdit::new("New Legacy");
+    rt.state.dashboard.widget_query = TextEdit::new(LEGACY_QUERY);
     rt.invalidate();
     click(&mut rt, "widget-save");
     assert_eq!(*events.borrow(), [Event::SaveLegacy]);
@@ -571,8 +571,8 @@ fn supported_default_add_and_save_dispatch_no_job() {
     click(&mut rt, "rail-dashboards");
     click(&mut rt, "dashboard-add-widget");
     assert!(events.borrow().is_empty());
-    rt.state.widget_title = TextEdit::new("New Legacy");
-    rt.state.widget_query = TextEdit::new(LEGACY_QUERY);
+    rt.state.dashboard.widget_title = TextEdit::new("New Legacy");
+    rt.state.dashboard.widget_query = TextEdit::new(LEGACY_QUERY);
     rt.invalidate();
     click(&mut rt, "widget-save");
     assert_eq!(*events.borrow(), [Event::SaveLegacy]);

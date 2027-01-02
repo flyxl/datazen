@@ -142,7 +142,7 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
     click(&mut rt, "workflow-yaml-save");
     assert!(rt.state.active_workflow_edit().is_some());
     assert_eq!(
-        rt.state.saved_edit_feedback,
+        rt.state.workflow.saved_edit_feedback,
         None,
         "disabled Save must not hit the writer"
     );
@@ -175,7 +175,7 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
         WorkflowEditorMode::Yaml,
     );
     assert_eq!(state.workflow_yaml().unwrap().doc(), BAD_YAML);
-    assert_eq!(state.saved_edit_feedback, Some(Err(Error::Invalid)));
+    assert_eq!(state.workflow.saved_edit_feedback, Some(Err(Error::Invalid)));
 
     *state.workflow_yaml_mut().unwrap() = SqlEditor::from_doc(YAML);
     state.set_workflow_editor_mode(WorkflowEditorMode::Visual);
@@ -183,12 +183,12 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
         state.active_workflow_edit().unwrap().document.mode,
         WorkflowEditorMode::Visual,
     );
-    assert_eq!(state.saved_edit_feedback, None);
+    assert_eq!(state.workflow.saved_edit_feedback, None);
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "workflow-yaml-save");
     assert!(rt.state.active_workflow_edit().is_some_and(|edit| edit.is_native_create()));
-    assert_eq!(rt.state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
+    assert_eq!(rt.state.workflow.saved_edit_feedback, Some(Err(Error::DuplicateId)));
     assert_eq!(rt.state.workflow_draft().id.text, "peer-a");
     let message = rt
         .elements()
@@ -205,7 +205,7 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
 fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {
     let mut state = AppState::default();
     state.active = crate::types::Section::Workflows;
-    state.workflow_side_tab = WorkflowSideTab::Workflows;
+    state.workflow.workflow_side_tab = WorkflowSideTab::Workflows;
     let request = || WorkflowContextMenuRequest {
         workflow_id: "Same row".into(),
         saved_id: Some("saved-id".into()),
@@ -214,10 +214,10 @@ fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {
     };
     let first = request();
     let first_lease = first.lease.clone();
-    state.workflow_context_menu = Some(first);
+    state.workflow.workflow_context_menu = Some(first);
     let second = request();
     let second_lease = second.lease.clone();
-    state.workflow_context_menu = Some(second);
+    state.workflow.workflow_context_menu = Some(second);
 
     state.dismiss_workflow_context_menu(&first_lease);
     state.choose_workflow_context_action(
@@ -227,8 +227,8 @@ fn stale_close_and_delete_cannot_consume_the_reopened_saved_row_popup() {
         &mut Tx::default(),
     );
     assert!(state.owns_workflow_context_menu(&second_lease));
-    assert!(state.workflow_confirm_request.is_none());
+    assert!(state.workflow.workflow_confirm_request.is_none());
 
     state.dismiss_workflow_context_menu(&second_lease);
-    assert!(state.workflow_context_menu.is_none());
+    assert!(state.workflow.workflow_context_menu.is_none());
 }

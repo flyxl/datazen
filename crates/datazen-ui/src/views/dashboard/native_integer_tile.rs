@@ -65,7 +65,7 @@ fn initial_view(w: &Widget) -> TileViewMode {
 impl AppState {
     fn integer_owner(&self, target: &Target) -> Option<Widget> {
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || !self.desktop.supports_native_dashboard_integer_table(target)
         {
             return None;
@@ -77,10 +77,10 @@ impl AppState {
         let Some(w) = self.integer_owner(target) else {
             return;
         };
-        if !self.native_dashboard_selection.admits_query_history() {
+        if !self.dashboard.native_dashboard_selection.admits_query_history() {
             return;
         }
-        let ui = &mut self.native_dashboard_selection.integer;
+        let ui = &mut self.dashboard.native_dashboard_selection.integer;
         if ui.pending.is_some() {
             return;
         }
@@ -107,7 +107,7 @@ impl AppState {
         if self.integer_owner(target).is_none() {
             return;
         }
-        let ui = &mut self.native_dashboard_selection.integer;
+        let ui = &mut self.dashboard.native_dashboard_selection.integer;
         if ui.owner.as_ref() != Some(target)
             || ui.pending.is_some()
             || !ui.drawer.open
@@ -149,12 +149,12 @@ impl AppState {
                 desktop.release_native_dashboard_integer_display(t, l)
             }
         };
-        let Some(owner) = self.native_dashboard_selection.integer.owner.clone() else {
+        let Some(owner) = self.dashboard.native_dashboard_selection.integer.owner.clone() else {
             discard(self.desktop.as_mut());
             return false;
         };
-        let state = &self.native_dashboard_selection.integer;
-        if answer.is_none() && self.active == Section::Dashboards && !self.dashboard_report_open {
+        let state = &self.dashboard.native_dashboard_selection.integer;
+        if answer.is_none() && self.active == Section::Dashboards && !self.dashboard.dashboard_report_open {
             if state.pending.is_some() {
                 tx.wake_after(std::time::Duration::from_millis(40));
                 return false;
@@ -165,12 +165,12 @@ impl AppState {
         }
         if self.integer_owner(&owner).is_none() {
             discard(self.desktop.as_mut());
-            self.native_dashboard_selection
+            self.dashboard.native_dashboard_selection
                 .integer
                 .reset(self.desktop.as_mut());
             return true;
         }
-        let ui = &mut self.native_dashboard_selection.integer;
+        let ui = &mut self.dashboard.native_dashboard_selection.integer;
         let Some((target, action, mut outcome)) = answer else {
             if ui.lease.as_ref().is_some_and(|l| {
                 !self
@@ -280,7 +280,7 @@ impl AppState {
 }
 pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Kit) -> El {
     let target = target(board, w);
-    let ui = &state.native_dashboard_selection.integer;
+    let ui = &state.dashboard.native_dashboard_selection.integer;
     let mut body = col().fit_width().gap(4.0);
     let current = ui.owner.as_ref() == Some(&target);
     if state
@@ -347,7 +347,7 @@ pub(super) fn overlay(
     dark: bool,
     layer: &mut Vec<El>,
 ) {
-    let ui = &state.native_dashboard_selection.integer;
+    let ui = &state.dashboard.native_dashboard_selection.integer;
     let Some(owner) = ui
         .owner
         .as_ref()
@@ -386,13 +386,13 @@ pub(super) fn overlay(
     };
     let mut drawer = RunHistoryDrawer::new(drawer_state, &w.title)
         .on_close(move |s: &mut AppState| {
-            let ui = &mut s.native_dashboard_selection.integer;
+            let ui = &mut s.dashboard.native_dashboard_selection.integer;
             if ui.owner.as_ref() == Some(&key) && ui.drawer.index_epoch == epoch {
                 ui.reset(s.desktop.as_mut())
             }
         })
         .on_select(move |s: &mut AppState, id| {
-            if s.native_dashboard_selection.integer.drawer.index_epoch == epoch {
+            if s.dashboard.native_dashboard_selection.integer.drawer.index_epoch == epoch {
                 s.integer_detail(&pick, id, true)
             }
         });
@@ -414,7 +414,7 @@ pub(super) fn overlay(
         if chart_available {
             let owner = owner.clone();
             drawer = drawer.on_view_mode_change(move |s: &mut AppState, mode| {
-                let ui = &mut s.native_dashboard_selection.integer;
+                let ui = &mut s.dashboard.native_dashboard_selection.integer;
                 if ui.owner.as_ref() == Some(&owner) && ui.drawer.index_epoch == epoch {
                     ui.drawer.set_view_mode(mode);
                 }

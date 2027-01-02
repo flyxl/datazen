@@ -54,7 +54,7 @@ pub(super) fn workflow_toolbar(state: &AppState, k: &Kit) -> El {
         ));
     }
     if state
-        .workflow_dir
+        .workflow.workflow_dir
         .as_deref()
         .is_some_and(|dir| !dir.is_empty())
     {
@@ -109,13 +109,13 @@ pub(super) fn workflow_sidebar(
         .border_layout()
         .child(side_tab_header(state, k));
 
-    let feedback = if !state.workflow_feedback.is_empty() {
+    let feedback = if !state.workflow.workflow_feedback.is_empty() {
         Some((
-            state.workflow_feedback.as_str(),
-            state.workflow_feedback.starts_with("Error"),
+            state.workflow.workflow_feedback.as_str(),
+            state.workflow.workflow_feedback.starts_with("Error"),
         ))
     } else {
-        state.saved_edit_feedback.map(|outcome| {
+        state.workflow.saved_edit_feedback.map(|outcome| {
             use datazen_ui_api::native_workflow_edit::Error::*;
             let key = match outcome {
                 Ok(()) => "workflows.saved",
@@ -146,9 +146,9 @@ pub(super) fn workflow_sidebar(
     }
 
     if let Some(error) = state
-        .workflow_operation_error
+        .workflow.workflow_operation_error
         .as_ref()
-        .or(state.workflow_step_order_error.as_ref())
+        .or(state.workflow.workflow_step_order_error.as_ref())
     {
         let banner = Banner::new("workflow-operation-error", error.clone())
             .variant(BannerVariant::Strip)
@@ -159,10 +159,10 @@ pub(super) fn workflow_sidebar(
                     .shrink(),
             )
             .on_dismiss(t("common.close"), |state: &mut AppState| {
-                if state.workflow_operation_error.is_some() {
+                if state.workflow.workflow_operation_error.is_some() {
                     state.dismiss_workflow_operation_error();
                 } else {
-                    state.workflow_step_order_error = None;
+                    state.workflow.workflow_step_order_error = None;
                 }
             })
             .build(k);
@@ -173,18 +173,18 @@ pub(super) fn workflow_sidebar(
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.inventoryReadOnly").to_owned())
             .key("workflow-inventory-readonly-hint").wrap().px(8.0));
     }
-    let history_active = state.workflow_side_tab == WorkflowSideTab::History;
+    let history_active = state.workflow.workflow_side_tab == WorkflowSideTab::History;
     if history_active && state.workflow_history_loading() {
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.loading").to_owned())
             .key("workflow-history-loading").role("status").padding(8.0));
     }
-    let list = if history_active && state.workflow_history_loading() && state.workflow_history_items.is_empty() {
+    let list = if history_active && state.workflow_history_loading() && state.workflow.workflow_history_items.is_empty() {
         el().key("workflow-history-pending-list")
-    } else if history_active && state.workflow_history_read.failed {
+    } else if history_active && state.workflow.workflow_history_read.failed {
         el().key("workflow-history-unavailable")
     } else if history_active {
         WorkflowHistoryList::<AppState>::new(
-            &state.workflow_history_items,
+            &state.workflow.workflow_history_items,
             HistoryListSlots {
                 view: |state, id, name| state.open_workflow_history_detail(&id, &name),
                 clear: |state| state.ask_workflow_history_clear(),
@@ -210,7 +210,7 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
             "workflow-side-tab-workflows",
             t("nav.workflow"),
             None,
-            state.workflow_side_tab == WorkflowSideTab::Workflows,
+            state.workflow.workflow_side_tab == WorkflowSideTab::Workflows,
             |state: &mut AppState| state.set_workflow_side_tab(WorkflowSideTab::Workflows),
             k,
         ))
@@ -218,7 +218,7 @@ fn side_tab_header(state: &AppState, k: &Kit) -> El {
             "workflow-side-tab-history",
             t("workflows.history.title"),
             Some(&ICON_HISTORY),
-            state.workflow_side_tab == WorkflowSideTab::History,
+            state.workflow.workflow_side_tab == WorkflowSideTab::History,
             |state: &mut AppState| state.set_workflow_side_tab(WorkflowSideTab::History),
             k,
         ).disabled(!state.desktop.supports_workflow_history_read()))
@@ -284,7 +284,7 @@ fn side_tab_button(
 }
 
 fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-    if state.workflow_list_loading {
+    if state.workflow.workflow_list_loading {
         return layout::full_row("workflow-list-loading")
             .shrink()
             .py(32.0)
@@ -303,14 +303,14 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
     }
     let active_run = state.active_workflow_run_panel();
     let mut list = layout::full_column("workflow-list").shrink().padding(6.0);
-    for (ordinal, workflow) in state.workflow_list.iter().enumerate() {
+    for (ordinal, workflow) in state.workflow.workflow_list.iter().enumerate() {
         let active = active_run
             .as_ref()
             .is_some_and(|run| run.workflow_id == workflow.id);
         list = list.child(workflow_row(state, workflow, ordinal, active, k, layer));
     }
-    if state.workflow_list.is_empty()
-        && !(state.desktop.workflow_read_only() && state.workflow_store_error.is_some())
+    if state.workflow.workflow_list.is_empty()
+        && !(state.desktop.workflow_read_only() && state.workflow.workflow_store_error.is_some())
     {
         list = list.child(
             layout::full_column("workflow-list-empty")
@@ -376,7 +376,7 @@ fn workflow_row(
             k.alpha(k.c.layer_02, 0.5)
         })
         .on_press({
-            let rows = Rc::downgrade(&state.workflow_list);
+            let rows = Rc::downgrade(&state.workflow.workflow_list);
             move |state: &mut AppState| state.select_rendered_workflow_row(&rows, ordinal)
         })
         .on_secondary_press(
@@ -469,7 +469,7 @@ fn workflow_row(
         ));
     }
     let request = state
-        .workflow_context_menu
+        .workflow.workflow_context_menu
         .as_ref()
         .filter(|request| request.workflow_id == workflow.id);
     let point = request.map(|request| PointerPress {

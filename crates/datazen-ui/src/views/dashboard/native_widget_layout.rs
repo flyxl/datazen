@@ -136,8 +136,8 @@ fn publish(state: &mut AppState, board_id: &str, expected: &[Placement], next: V
         expected: expected.to_vec(),
         placements: next,
     }) {
-        Ok(()) => state.widget_error = None,
-        Err(_) => state.widget_error = Some(t("dashboard.layoutSaveFailed").to_owned()),
+        Ok(()) => state.dashboard.widget_error = None,
+        Err(_) => state.dashboard.widget_error = Some(t("dashboard.layoutSaveFailed").to_owned()),
     }
 }
 

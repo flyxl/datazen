@@ -723,7 +723,7 @@ fn closing_the_run_panel_clears_the_panel_state() {
     assert!(rt.state.latest_workflow_report().is_some());
 
     let install_chartable_result = |rt: &mut Runtime<datazen_ui::AppState>| {
-        let Some(WorkflowPanel::Run(panel)) = rt.state.workflow_panels.last_mut() else {
+        let Some(WorkflowPanel::Run(panel)) = rt.state.workflow.workflow_panels.last_mut() else {
             panic!("the mounted row opened a run panel");
         };
         panel.result = Some(run(vec![data_step(
@@ -751,15 +751,15 @@ fn closing_the_run_panel_clears_the_panel_state() {
     assert!(rt.elements().iter().any(|element| {
         !element.exiting && element.key.as_deref() == Some("chart-toolbar-expand") && element.focused
     }));
-    let active = rt.state.workflow_active_panel.clone().expect("the run panel is open");
+    let active = rt.state.workflow.workflow_active_panel.clone().expect("the run panel is open");
     click(&mut rt, &format!("workflow-tab-{active}-close"));
-    assert!(rt.state.workflow_panels.is_empty());
+    assert!(rt.state.workflow.workflow_panels.is_empty());
     assert!(rt.find("chart-view").is_none());
     assert!(rt.find("workflow-step-detail").is_none());
     assert!(rt.state.latest_workflow_report().is_some(), "the historical store slot survives");
 
     click(&mut rt, "workflow-audit");
-    assert_ne!(rt.state.workflow_active_panel.as_deref(), Some(active.as_str()));
+    assert_ne!(rt.state.workflow.workflow_active_panel.as_deref(), Some(active.as_str()));
     assert!(rt.find("workflow-step-detail").is_none(), "reopening does not execute");
     install_chartable_result(&mut rt);
     assert!(rt.find("workflow-step-table-cell-0-0").is_some());

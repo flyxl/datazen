@@ -138,7 +138,7 @@ pub(super) fn tile(
         ))
     });
     let view_notice = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .retained_view_notice
         .as_ref()
         .filter(|(saved, _)| query_view.as_ref().is_some_and(|(owner, _)| owner == saved))
@@ -178,13 +178,13 @@ pub(super) fn tile(
     if let Some(body) = retained.filter(|_| {
         visible_capture
             && !has_active_projection
-            && !state.native_dashboard_selection.query_refresh.has_pending()
+            && !state.dashboard.native_dashboard_selection.query_refresh.has_pending()
     }) {
         let request = RetainedExpansion {
             board: board.to_owned(),
             widget: widget.clone(),
             body: body.clone(),
-            serial: state.native_dashboard_selection.expand_serial,
+            serial: state.dashboard.native_dashboard_selection.expand_serial,
             opener_ring: false,
             config: RetainedChartControls::default(),
             query_owner: query_view.map(|(owner, _)| owner),
@@ -295,7 +295,7 @@ pub(super) fn tile(
                     workflow: widget.workflow_id.clone(),
                     native_id,
                     generation,
-                    serial: state.native_dashboard_selection.expand_serial,
+                    serial: state.dashboard.native_dashboard_selection.expand_serial,
                     opener_ring: false,
                 };
                 actions = actions.child(

@@ -48,7 +48,7 @@ impl AppState {
 
     pub(in crate::views) fn dashboard_route(&self) -> DashboardRoute {
         use DashboardRoute::*;
-        if self.native_dashboard_selection.board.is_some() {
+        if self.dashboard.native_dashboard_selection.board.is_some() {
             return Exact(None);
         }
         let board = match self.desktop.native_dashboard_board() {
@@ -78,7 +78,7 @@ impl AppState {
     }
 
     pub(in crate::views::dashboard) fn preferred_dashboard_id(&self) -> Option<String> {
-        self.native_dashboard_selection.board.clone().or_else(|| {
+        self.dashboard.native_dashboard_selection.board.clone().or_else(|| {
             Some(
                 self.desktop
                     .list_native_dashboard_boards()
@@ -93,13 +93,13 @@ impl AppState {
     pub(in crate::views::dashboard) fn dashboard_selected(&self, id: &str) -> bool {
         self.desktop
             .list_native_dashboard_boards()
-            .is_ok_and(|boards| self.native_dashboard_selection.selected_id(&boards) == Some(id))
+            .is_ok_and(|boards| self.dashboard.native_dashboard_selection.selected_id(&boards) == Some(id))
     }
 
     pub(in crate::views::dashboard) fn owns_dashboard(&self, id: &str) -> bool {
         self.desktop
             .list_native_dashboard_boards()
-            .is_ok_and(|boards| self.native_dashboard_selection.owns_board(&boards, id))
+            .is_ok_and(|boards| self.dashboard.native_dashboard_selection.owns_board(&boards, id))
     }
 
     fn dashboard_snapshot(&self, id: &str) -> Option<NativeDashboardReadback> {
@@ -114,7 +114,7 @@ impl AppState {
         id: &str,
     ) -> Option<NativeDashboardReadback> {
         let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        if self.native_dashboard_selection.selected_id(&boards) != Some(id)
+        if self.dashboard.native_dashboard_selection.selected_id(&boards) != Some(id)
             || !boards.iter().any(|b| b.id == id)
         {
             return None;
@@ -143,14 +143,14 @@ impl AppState {
 impl AppState {
     pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
         self.retire_dashboard_sql_drawer();
-        if !self.native_dashboard_selection.rename.owns(id) {
+        if !self.dashboard.native_dashboard_selection.rename.owns(id) {
             self.retire_native_dashboard_rename();
         }
         self.retire_native_dashboard_delete();
         self.retire_exact_dashboard_chart();
-        self.native_dashboard_selection.new_board_notice = None;
-        self.native_legacy_report_runs.retire();
-        self.native_dashboard_selection.board = Some(id.to_owned());
+        self.dashboard.native_dashboard_selection.new_board_notice = None;
+        self.dashboard.native_legacy_report_runs.retire();
+        self.dashboard.native_dashboard_selection.board = Some(id.to_owned());
         self.select(Section::Dashboards);
     }
 
@@ -168,20 +168,20 @@ impl AppState {
     }
 
     pub(in crate::views::dashboard) fn native_dashboard_rename_available(&self) -> bool {
-        let selection = &self.native_dashboard_selection;
+        let selection = &self.dashboard.native_dashboard_selection;
         self.active == Section::Dashboards
-            && !self.dashboard_report_open
+            && !self.dashboard.dashboard_report_open
             && !selection.widget_edit.is_open()
             && !selection.deletion.has_prompt()
             && !selection.query_refresh.has_pending()
             && selection.expanded.is_none()
-            && !self.widget_bars.values().any(|bars| bars.loading)
+            && !self.dashboard.widget_bars.values().any(|bars| bars.loading)
             && !self.connection_dialog_open
             && self.connection_rename.is_none()
             && !self.import_dialog_open
             && !self.install_wapp_open
             && self.wapp_remove_request.is_none()
-            && self.workflow_confirm_request.is_none()
+            && self.workflow.workflow_confirm_request.is_none()
             && !self.global_query_history_active()
             && !super::super::native_attach::active(self)
     }

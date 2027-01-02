@@ -166,7 +166,7 @@ fn matches(a: &RunRequest, b: &RunRequest) -> bool {
 
 fn current_selected(state: &AppState, request: &RunRequest) -> bool {
     if state.active != Section::Dashboards
-        || state.dashboard_report_open
+        || state.dashboard.dashboard_report_open
         || !state.desktop.supports_native_legacy_dashboard_report()
     {
         return false;
@@ -185,31 +185,31 @@ fn current_selected(state: &AppState, request: &RunRequest) -> bool {
 
 fn start(state: &mut AppState, mut request: RunRequest) {
     if !current_selected(state, &request)
-        || !state.native_dashboard_selection.admits_query_history()
+        || !state.dashboard.native_dashboard_selection.admits_query_history()
     {
         return;
     }
-    let Some(generation) = state.native_legacy_report_runs.generation.checked_add(1) else {
+    let Some(generation) = state.dashboard.native_legacy_report_runs.generation.checked_add(1) else {
         return;
     };
     request.generation = generation;
     let key = key(&request);
     if state
-        .native_legacy_report_runs
+        .dashboard.native_legacy_report_runs
         .runs
         .get(&key)
         .is_some_and(|(_, result)| result.is_none())
     {
         return;
     }
-    state.native_legacy_report_runs.generation = generation;
+    state.dashboard.native_legacy_report_runs.generation = generation;
     let accepted = state
         .desktop
         .native_legacy_dashboard_report_available(&request)
         && state
             .desktop
             .begin_job(AdapterJob::RunNativeLegacyDashboardReport(request.clone()));
-    state.native_legacy_report_runs.runs.insert(
+    state.dashboard.native_legacy_report_runs.runs.insert(
         key,
         (
             request,
@@ -226,7 +226,7 @@ pub(crate) fn deliver(state: &mut AppState, request: RunRequest, result: ResultR
     if !current_selected(state, &request) {
         return;
     }
-    if let Some((pending, slot)) = state.native_legacy_report_runs.runs.get_mut(&key(&request)) {
+    if let Some((pending, slot)) = state.dashboard.native_legacy_report_runs.runs.get_mut(&key(&request)) {
         if slot.is_none() && matches(pending, &request) {
             *slot = Some(result);
         }
@@ -248,7 +248,7 @@ pub(crate) fn view(
     };
     let id = format!("dashboard-legacy-run-{native_id}");
     let entry = state
-        .native_legacy_report_runs
+        .dashboard.native_legacy_report_runs
         .runs
         .get(&key(&request))
         .filter(|(pending, _)| pending.workflow_id == request.workflow_id);

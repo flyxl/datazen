@@ -260,7 +260,7 @@ fn settings_for(edit: &mut super::WidgetEdit, serial: u64) -> Option<&mut Settin
 }
 
 fn current(state: &mut AppState, serial: u64) -> Option<&mut Settings> {
-    settings_for(&mut state.native_dashboard_selection.widget_edit, serial)
+    settings_for(&mut state.dashboard.native_dashboard_selection.widget_edit, serial)
 }
 
 fn schedule_error(
@@ -331,7 +331,7 @@ pub(super) fn overlay(
                 .is_some(),
         )
         .guarded_state(move |state: &mut AppState| {
-            settings_for(&mut state.native_dashboard_selection.widget_edit, serial)
+            settings_for(&mut state.dashboard.native_dashboard_selection.widget_edit, serial)
                 .map(|settings| &mut settings.form)
                 .ok_or(&mut state.detached_input)
         })

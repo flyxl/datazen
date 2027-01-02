@@ -50,24 +50,24 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
     state.reload_workflows();
     state.reload_workflows();
     assert_eq!(requests.borrow().as_slice(), &[1]);
-    assert!(state.workflow_list_loading);
+    assert!(state.workflow.workflow_list_loading);
     state.deliver_host_job(AdapterDelivery::WorkflowInventory {
         generation: 1,
         result: Ok(vec![row("superseded")]),
     });
     assert_eq!(requests.borrow().as_slice(), &[1, 2]);
-    assert!(state.workflow_list.is_empty());
+    assert!(state.workflow.workflow_list.is_empty());
     state.deliver_host_job(AdapterDelivery::WorkflowInventory {
         generation: 1,
         result: Ok(vec![row("retired")]),
     });
-    assert!(state.workflow_list_loading);
+    assert!(state.workflow.workflow_list_loading);
     state.deliver_host_job(AdapterDelivery::WorkflowInventory {
         generation: 2,
         result: Ok(vec![row("one"), row("two")]),
     });
-    assert_eq!(state.workflow_list.len(), 2);
-    let owner = Rc::downgrade(&state.workflow_list);
+    assert_eq!(state.workflow.workflow_list.len(), 2);
+    let owner = Rc::downgrade(&state.workflow.workflow_list);
     state.select_rendered_workflow_row(&owner, 1);
     let panel = state.active_workflow_run_panel().unwrap();
     assert_eq!(panel.saved_id.as_deref(), Some("two"));
@@ -78,10 +78,10 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
     state.open_workflow_ai_create_panel();
     state.edit_saved_workflow_from_list("two");
     state.ask_workflow_row_delete("two", Some("two"));
-    assert!(state.workflow_confirm_request.is_none());
-    assert_eq!(state.workflow_panels.len(), 1);
+    assert!(state.workflow.workflow_confirm_request.is_none());
+    assert_eq!(state.workflow.workflow_panels.len(), 1);
     state.set_workflow_side_tab(WorkflowSideTab::History);
-    assert_eq!(state.workflow_side_tab, WorkflowSideTab::Workflows);
+    assert_eq!(state.workflow.workflow_side_tab, WorkflowSideTab::Workflows);
     let mut runtime = rune::Runtime::new(
         state,
         crate::view,
@@ -108,11 +108,11 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
             generation: 3,
             result: Err("The signed-in identity changed.".into()),
         });
-    assert!(runtime.state.workflow_list.is_empty());
-    assert!(runtime.state.workflow_panels.is_empty());
+    assert!(runtime.state.workflow.workflow_list.is_empty());
+    assert!(runtime.state.workflow.workflow_panels.is_empty());
     assert!(owner.upgrade().is_none());
     runtime.state.select_rendered_workflow_row(&owner, 0);
-    assert!(runtime.state.workflow_panels.is_empty());
+    assert!(runtime.state.workflow.workflow_panels.is_empty());
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,28 +163,28 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     assert!(state.workflow_history_loading());
     let rows = vec![history("one", "flow-a"), history("two", "flow-b")];
     state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 0, result: Ok(rows.clone()) });
-    assert!(state.workflow_history_items.is_empty());
+    assert!(state.workflow.workflow_history_items.is_empty());
     state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 1, result: Ok(rows.clone()) });
-    assert_eq!(state.workflow_history_items, rows);
+    assert_eq!(state.workflow.workflow_history_items, rows);
     state.open_workflow_history_detail("missing", "Same");
     state.open_workflow_history_detail("two", "Same");
     state.open_workflow_history_detail("one", "Same");
     assert_eq!(calls.borrow().as_slice(), &[
         HistoryCall::List(1), HistoryCall::Report(2, "two".into(), "flow-b".into())
     ]);
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
     let report = Arc::new(datazen_ui_api::WorkflowExecutionResult {
         success: true, final_output: "Authoritative recorded report".into(),
         steps: Vec::new(), total_time_ms: 9, error: None,
     });
     state.set_workflow_side_tab(WorkflowSideTab::Workflows);
     state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 2, result: Ok(report.clone()) });
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
     state.set_workflow_side_tab(WorkflowSideTab::History);
     state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 3, result: Ok(rows) });
     state.open_workflow_history_detail("two", "Same");
     state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 2, result: Ok(report.clone()) });
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
     state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 4, result: Ok(report.clone()) });
     let Some(WorkflowPanel::History(opened)) = state.active_workflow_panel() else {
         panic!("read-only report did not mount");
@@ -192,7 +192,7 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     assert_eq!(opened.history_id, "two");
     assert!(Arc::ptr_eq(&opened.result, &report));
     state.ask_workflow_history_clear();
-    assert!(state.workflow_confirm_request.is_none());
+    assert!(state.workflow.workflow_confirm_request.is_none());
 
     let mut rt = rune::Runtime::new(state, crate::view, (960.0, 720.0),
         rune::Env { system_dark: false, scale: 1.0 });
@@ -207,9 +207,9 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     });
     rt.invalidate();
     rt.frame(0.0);
-    assert!(rt.state.workflow_history_items.is_empty());
-    assert!(rt.state.workflow_panels.is_empty());
-    assert!(rt.state.workflow_history_read.failed);
+    assert!(rt.state.workflow.workflow_history_items.is_empty());
+    assert!(rt.state.workflow.workflow_panels.is_empty());
+    assert!(rt.state.workflow.workflow_history_read.failed);
     assert!(rt.find("workflow-history-unavailable").is_some());
     assert!(rt.find("workflow-operation-error").is_some());
     assert!(rt.find("workflow-history-list-empty").is_none());

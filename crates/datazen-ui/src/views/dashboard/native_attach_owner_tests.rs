@@ -128,7 +128,7 @@ fn fixture() -> (AppState, Rc<RefCell<Calls>>, Arc<WorkflowExecutionResult>) {
 fn dashboard_confirmation_uses_this_panels_exact_original_and_does_not_run_it_again() {
     let (mut state, calls, _) = fixture();
     state.open_add_to_dashboard();
-    let dialog = &state.workflow_add_dashboard.dialog;
+    let dialog = &state.workflow.workflow_add_dashboard.dialog;
     assert!(dialog.can_confirm());
     let choice = dialog.confirm();
     state.confirm_dashboard_attach(choice);
@@ -151,7 +151,7 @@ fn a_replaced_workflow_panel_or_newer_run_cannot_reuse_an_old_dashboard_confirma
     for retired in ["closed-record", "new-report"] {
         let (mut state, calls, report) = fixture();
         state.open_add_to_dashboard();
-        let dialog = &state.workflow_add_dashboard.dialog;
+        let dialog = &state.workflow.workflow_add_dashboard.dialog;
         assert!(dialog.can_confirm());
         let choice = dialog.confirm();
         if retired == "closed-record" {
@@ -178,7 +178,7 @@ fn a_replaced_workflow_panel_or_newer_run_cannot_reuse_an_old_dashboard_confirma
 
         state.confirm_dashboard_attach(choice);
         assert_eq!(
-            state.workflow_add_dashboard.dialog.error,
+            state.workflow.workflow_add_dashboard.dialog.error,
             Some("dashboard.nativeAttachStaleRun")
         );
         assert!(calls.borrow().saves.is_empty());

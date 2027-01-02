@@ -21,7 +21,7 @@ impl HistorySurface {
         match self {
             Self::Standalone => {
                 state.active == Section::Workflows
-                    && state.workflow_side_tab == WorkflowSideTab::History
+                    && state.workflow.workflow_side_tab == WorkflowSideTab::History
             }
             Self::AiCompact { connection } => {
                 is_mounted(state)
@@ -38,8 +38,8 @@ impl HistorySurface {
         }
         match self {
             Self::Standalone
-                if state.workflow_operation_error.is_none()
-                    && state.workflow_history_items.is_empty() =>
+                if state.workflow.workflow_operation_error.is_none()
+                    && state.workflow.workflow_history_items.is_empty() =>
             {
                 Some("workflow-side-tab-history")
             }
@@ -55,7 +55,7 @@ impl HistorySurface {
 
     pub(crate) fn set_error(&self, state: &mut AppState, error: Option<String>) {
         match self {
-            Self::Standalone => state.workflow_operation_error = error,
+            Self::Standalone => state.workflow.workflow_operation_error = error,
             Self::AiCompact { .. } => state.ai_workflow_history.error = error,
         }
     }
@@ -125,7 +125,7 @@ fn owns_workflow_list(state: &AppState, connection: &str) -> bool {
 impl AppState {
     pub(crate) fn sync_compact_workflow_history(&mut self) -> bool {
         let retired = self
-            .workflow_confirm_request
+            .workflow.workflow_confirm_request
             .as_ref()
             .is_some_and(|request| match &request.kind {
                 WorkflowConfirmKind::ClearHistory(surface) => !surface.is_current(self),
@@ -135,7 +135,7 @@ impl AppState {
                 _ => false,
             });
         if retired {
-            self.workflow_confirm_request = None;
+            self.workflow.workflow_confirm_request = None;
         }
         let connection = is_mounted(self)
             .then(|| self.desktop_connection.clone())
@@ -187,7 +187,7 @@ impl AppState {
     }
 
     fn reload_compact_workflows(&mut self) {
-        self.workflow_list = match self.desktop.native_workflow_list() {
+        self.workflow.workflow_list = match self.desktop.native_workflow_list() {
             Ok(rows) => rows.into_iter().map(WorkflowListItem::from_native).collect(),
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => self
                 .desktop
@@ -202,7 +202,7 @@ impl AppState {
             }
         };
         if self.ai_workflow_history.run.as_ref().is_some_and(|run| {
-            !self.workflow_list.iter().any(|row| row.saved_id.as_deref() == Some(run.workflow_id.as_str()))
+            !self.workflow.workflow_list.iter().any(|row| row.saved_id.as_deref() == Some(run.workflow_id.as_str()))
         }) {
             self.retire_compact_workflow();
         }
@@ -223,7 +223,7 @@ impl AppState {
     }
 
     fn ask_compact_workflow_delete(&mut self, id: &str, name: &str) {
-        if self.workflow_confirm_request.is_some() {
+        if self.workflow.workflow_confirm_request.is_some() {
             return;
         }
         let Some(connection) = self.ai_workflow_history.connection.clone() else {

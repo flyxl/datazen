@@ -106,7 +106,7 @@ fn layout_grid(
         }
         grid = grid.child(grid_row);
     }
-    if !state.dashboard_report_open {
+    if !state.dashboard.dashboard_report_open {
         grid = grid.child(add_report_tile(k, width));
     }
     grid
@@ -162,7 +162,7 @@ pub(super) fn native_report_grid(
     let grid = if let Some(identities) = identities.filter(|widgets| !widgets.is_empty()) {
         layout_grid(state, board, identities, responsive_columns, width, theme, k)
     } else {
-        let count = older_widgets.len() + usize::from(!state.dashboard_report_open);
+        let count = older_widgets.len() + usize::from(!state.dashboard.dashboard_report_open);
         layout::flexible_stack("dashboard-report-grid", 12.0)
             .equal_columns(responsive_columns)
             .children((0..count).map(|index| match older_widgets.get(index) {

@@ -36,7 +36,7 @@ fn the_panel_variants_own_the_execution_result() {
     ));
     let mut state = datazen_ui::AppState::default();
     state.open_workflow_edit_panel(Some("etl"));
-    let edit = &state.workflow_panels[0];
+    let edit = &state.workflow.workflow_panels[0];
     let history = WorkflowPanel::History(WorkflowHistoryPanel {
         id: "hist-1".to_owned(),
         history_id: "h-9".to_owned(),
@@ -77,16 +77,16 @@ fn the_tab_label_reads_the_current_locale_draft_name_and_clocks() {
     let mut state = datazen_ui::AppState::default();
     state.open_workflow_edit_panel(Some("etl"));
     state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
-    assert_eq!(panel_tab_label(&state.workflow_panels[0]), "nightly");
+    assert_eq!(panel_tab_label(&state.workflow.workflow_panels[0]), "nightly");
     state.workflow_draft_mut().name = rune::TextEdit::new("");
     assert_eq!(
-        panel_tab_label(&state.workflow_panels[0]),
+        panel_tab_label(&state.workflow.workflow_panels[0]),
         t("workflows.edit")
     );
     state.open_workflow_edit_panel(None);
     state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
     assert_eq!(
-        panel_tab_label(&state.workflow_panels[1]),
+        panel_tab_label(&state.workflow.workflow_panels[1]),
         t("workflows.create")
     );
 

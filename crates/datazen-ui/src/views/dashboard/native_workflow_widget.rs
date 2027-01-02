@@ -127,8 +127,8 @@ impl View {
 impl AppState {
     fn begin_native_workflow_widget(&mut self, target: &Target, operation: Operation, tx: &mut Tx) {
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
-            || !self.native_dashboard_selection.admits_workflow_widget()
+            || self.dashboard.dashboard_report_open
+            || !self.dashboard.native_dashboard_selection.admits_workflow_widget()
         {
             return;
         }
@@ -138,7 +138,7 @@ impl AppState {
         let Some(scope) = self.desktop.native_dashboard_workflow_widget_scope(target) else {
             return;
         };
-        let feature = &mut self.native_dashboard_selection.workflow_widget;
+        let feature = &mut self.dashboard.native_dashboard_selection.workflow_widget;
         if feature.pending {
             return;
         }
@@ -212,8 +212,8 @@ impl AppState {
         tx: &mut Tx,
     ) {
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
-            || !self.native_dashboard_selection.admits_workflow_widget()
+            || self.dashboard.dashboard_report_open
+            || !self.dashboard.native_dashboard_selection.admits_workflow_widget()
         {
             return;
         }
@@ -222,7 +222,7 @@ impl AppState {
         {
             return;
         }
-        let projection = &mut self.native_dashboard_selection.workflow_widget;
+        let projection = &mut self.dashboard.native_dashboard_selection.workflow_widget;
         if projection.pending {
             return;
         }
@@ -250,7 +250,7 @@ impl AppState {
 
     fn close_native_workflow_widget_expansion(&mut self, tx: &mut Tx) {
         let Some(view) = self
-            .native_dashboard_selection
+            .dashboard.native_dashboard_selection
             .workflow_widget
             .state
             .as_mut()
@@ -275,7 +275,7 @@ impl AppState {
 
     fn escape_projection_expansion(&mut self, tx: &mut Tx) {
         if let Some(view) = self
-            .native_dashboard_selection
+            .dashboard.native_dashboard_selection
             .workflow_widget
             .state
             .as_mut()
@@ -304,13 +304,13 @@ impl AppState {
         focus: Option<&str>,
     ) {
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
-            || !self.native_dashboard_selection.admits_workflow_widget()
+            || self.dashboard.dashboard_report_open
+            || !self.dashboard.native_dashboard_selection.admits_workflow_widget()
             || !qualified(self.desktop.as_ref(), target, scope)
         {
             return;
         }
-        let feature = &mut self.native_dashboard_selection.workflow_widget;
+        let feature = &mut self.dashboard.native_dashboard_selection.workflow_widget;
         if feature.pending {
             return;
         }
@@ -412,7 +412,7 @@ impl AppState {
 
     fn close_native_workflow_widget_drawer(&mut self, tx: &mut Tx) {
         let Some(view) = self
-            .native_dashboard_selection
+            .dashboard.native_dashboard_selection
             .workflow_widget
             .state
             .as_mut()
@@ -431,7 +431,7 @@ impl AppState {
     }
 
     pub(crate) fn poll_native_workflow_widget(&mut self, tx: &mut rune::Tx) -> bool {
-        let feature = &mut self.native_dashboard_selection.workflow_widget;
+        let feature = &mut self.dashboard.native_dashboard_selection.workflow_widget;
         if !feature.pending {
             if self.active != Section::Dashboards {
                 return false;

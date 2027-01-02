@@ -42,7 +42,7 @@ impl RenameState {
 
 impl AppState {
     pub(crate) fn retire_native_dashboard_rename(&mut self) {
-        let rename = &mut self.native_dashboard_selection.rename;
+        let rename = &mut self.dashboard.native_dashboard_selection.rename;
         rename.draft = None;
         rename.feedback = None;
     }
@@ -55,7 +55,7 @@ impl AppState {
             return self.desktop.native_dashboard_board().ok().flatten();
         }
         let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        let expected = self.native_dashboard_selection.unique_board(&boards)?;
+        let expected = self.dashboard.native_dashboard_selection.unique_board(&boards)?;
         self.desktop
             .read_native_dashboard(&expected.id)
             .ok()
@@ -71,12 +71,12 @@ impl AppState {
     }
 
     fn begin_native_dashboard_rename(&mut self, expected: &NativeDashboardBoard, tx: &mut Tx) {
-        if self.native_dashboard_selection.rename.is_active()
+        if self.dashboard.native_dashboard_selection.rename.is_active()
             || !self.rename_has_authority(expected)
         {
             return;
         }
-        let rename = &mut self.native_dashboard_selection.rename;
+        let rename = &mut self.dashboard.native_dashboard_selection.rename;
         let Some(epoch) = rename.epoch.checked_add(1) else {
             return;
         };
@@ -91,7 +91,7 @@ impl AppState {
     }
 
     fn end_native_dashboard_rename(&mut self, epoch: u64, from_owned_input: bool, tx: &mut Tx) {
-        let rename = &mut self.native_dashboard_selection.rename;
+        let rename = &mut self.dashboard.native_dashboard_selection.rename;
         if rename.epoch != epoch {
             return;
         }
@@ -108,7 +108,7 @@ impl AppState {
     }
 
     fn save_native_dashboard_rename(&mut self, epoch: u64, from_owned_input: bool, tx: &mut Tx) {
-        let rename = &self.native_dashboard_selection.rename;
+        let rename = &self.dashboard.native_dashboard_selection.rename;
         if rename.epoch != epoch {
             return;
         }
@@ -123,7 +123,7 @@ impl AppState {
         let expected = draft.expected.clone();
         if !self.rename_has_authority(&expected) {
             self.end_native_dashboard_rename(epoch, from_owned_input, tx);
-            self.native_dashboard_selection.rename.feedback =
+            self.dashboard.native_dashboard_selection.rename.feedback =
                 Some((expected.id, "dashboard.nativeRenameUnverified"));
             return;
         }
@@ -144,7 +144,7 @@ impl AppState {
             _ => Some("dashboard.nativeRenameUnverified"),
         };
         self.end_native_dashboard_rename(epoch, from_owned_input, tx);
-        self.native_dashboard_selection.rename.feedback = feedback.map(|key| (expected.id, key));
+        self.dashboard.native_dashboard_selection.rename.feedback = feedback.map(|key| (expected.id, key));
     }
 }
 
@@ -154,7 +154,7 @@ pub(in crate::views) fn title(
     k: &Kit,
     dark: bool,
 ) -> El {
-    let rename = &state.native_dashboard_selection.rename;
+    let rename = &state.dashboard.native_dashboard_selection.rename;
     let label = t("dashboard.name");
     let mut title = row()
         .key("dashboard-exact-title")
@@ -172,7 +172,7 @@ pub(in crate::views) fn title(
             .width(192.0)
             .shrink()
             .on_edit(move |s: &mut AppState| {
-                let rename = &mut s.native_dashboard_selection.rename;
+                let rename = &mut s.dashboard.native_dashboard_selection.rename;
                 rename
                     .draft
                     .as_mut()
@@ -258,7 +258,7 @@ pub(in crate::views) fn notice(
     board: &NativeDashboardBoard,
     k: &Kit,
 ) -> Option<El> {
-    let (id, key) = state.native_dashboard_selection.rename.feedback.as_ref()?;
+    let (id, key) = state.dashboard.native_dashboard_selection.rename.feedback.as_ref()?;
     (id == &board.id)
         .then(|| super::native_overlay::edit_feedback(k, "dashboard-exact-rename-feedback", key))
 }

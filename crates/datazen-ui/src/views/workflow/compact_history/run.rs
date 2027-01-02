@@ -44,7 +44,7 @@ impl AppState {
             return;
         }
         let mut matches = self
-            .workflow_list
+            .workflow.workflow_list
             .iter()
             .filter(|row| row.saved_id.as_deref() == Some(id));
         let (Some(row), None) = (matches.next(), matches.next()) else {
@@ -65,7 +65,7 @@ impl AppState {
 
     pub(super) fn retire_compact_workflow(&mut self) {
         if let Some(run) = self.ai_workflow_history.run.take() {
-            self.workflow_runs.retire_compact(&run.owner);
+            self.workflow.workflow_runs.retire_compact(&run.owner);
         }
     }
 
@@ -196,7 +196,7 @@ pub(super) fn mount_runs(
     layer: &mut Vec<El>,
 ) -> El {
     let panel = &state.ai_workflow_history;
-    for workflow in state.workflow_list.iter() {
+    for workflow in state.workflow.workflow_list.iter() {
         let label = text(workflow.name.as_str())
             .font(k.ty.text_small)
             .color(k.c.text_base)

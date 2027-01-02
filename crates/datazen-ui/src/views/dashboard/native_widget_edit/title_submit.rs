@@ -2,7 +2,7 @@ use super::*;
 
 impl AppState {
     pub(super) fn save_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
-        let edit = &mut self.native_dashboard_selection.widget_edit;
+        let edit = &mut self.dashboard.native_dashboard_selection.widget_edit;
         if edit.serial != serial {
             return;
         }
@@ -113,7 +113,7 @@ impl AppState {
                 }
                 Err(Error::InvalidTitle) => {
                     draft.invalid = true;
-                    self.native_dashboard_selection.widget_edit.draft = Some(draft);
+                    self.dashboard.native_dashboard_selection.widget_edit.draft = Some(draft);
                     return;
                 }
                 Err(Error::Unavailable | Error::PersistFailed) => {
@@ -156,7 +156,7 @@ impl AppState {
         if let Some(p) = draft.presentation.as_mut() {
             p.open = None;
         }
-        self.native_dashboard_selection.widget_edit.draft = Some(draft);
+        self.dashboard.native_dashboard_selection.widget_edit.draft = Some(draft);
         tx.focus(SAVE, tx.by_keys() || tx.focus_visible());
     }
 }

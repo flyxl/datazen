@@ -213,12 +213,12 @@ fn refusing_the_actual_registry_does_not_replace_a_different_open_editor_draft()
         ..Fixture::default()
     });
     click(&mut rt, "workflow-create");
-    let owner = rt.state.workflow_active_panel.clone().unwrap();
+    let owner = rt.state.workflow.workflow_active_panel.clone().unwrap();
     rt.state.workflow_draft_mut().id = rune::TextEdit::new("unsaved-draft");
     fixture.borrow_mut().inventory = Inventory::Refused;
     click(&mut rt, &format!("workflow-{NAME}-edit"));
     assert_eq!(
-        rt.state.workflow_active_panel.as_deref(),
+        rt.state.workflow.workflow_active_panel.as_deref(),
         Some(owner.as_str())
     );
     assert_eq!(rt.state.workflow_draft().id.text, "unsaved-draft");

@@ -34,8 +34,8 @@ fn pending_key(widget: Option<&str>) -> String {
 impl AppState {
     fn open_pending_query(&mut self, target: PendingTarget, tx: &mut Tx) {
         if !self.report_board_is_current(&target.board)
-            || !self.native_dashboard_selection.admits_query_history()
-            || self.native_dashboard_selection.query_refresh.has_pending()
+            || !self.dashboard.native_dashboard_selection.admits_query_history()
+            || self.dashboard.native_dashboard_selection.query_refresh.has_pending()
         {
             return;
         }
@@ -60,12 +60,12 @@ impl AppState {
         {
             Ok(p) => p,
             Err(_) => {
-                self.native_dashboard_selection.widget_edit.feedback =
+                self.dashboard.native_dashboard_selection.widget_edit.feedback =
                     Some((target.board, "dashboard.pendingQueryStale"));
                 return;
             }
         };
-        let e = &mut self.native_dashboard_selection.widget_edit;
+        let e = &mut self.dashboard.native_dashboard_selection.widget_edit;
         let Some(serial) = e.serial.checked_add(1) else {
             self.desktop
                 .release_native_dashboard_pending_query(prepared.lease_id);
@@ -85,7 +85,7 @@ impl AppState {
     }
 
     fn finish_pending_query(&mut self, serial: u64, save: bool, tx: &mut Tx) {
-        let e = &self.native_dashboard_selection.widget_edit;
+        let e = &self.dashboard.native_dashboard_selection.widget_edit;
         if serial != e.serial {
             return;
         }
@@ -103,17 +103,17 @@ impl AppState {
                 &draft.sql.text,
             );
             if matches!(outcome, Err(Error::Refused) | Err(Error::InvalidTitle)) {
-                if let Some(d) = self.native_dashboard_selection.widget_edit.pending.as_mut() {
+                if let Some(d) = self.dashboard.native_dashboard_selection.widget_edit.pending.as_mut() {
                     d.invalid = true;
                 }
                 return;
             }
             if outcome.is_err() {
-                self.native_dashboard_selection.widget_edit.feedback =
+                self.dashboard.native_dashboard_selection.widget_edit.feedback =
                     Some((draft.target.board.clone(), "dashboard.pendingQueryStale"));
             }
         }
-        let Some(draft) = self.native_dashboard_selection.widget_edit.pending.take() else {
+        let Some(draft) = self.dashboard.native_dashboard_selection.widget_edit.pending.take() else {
             return;
         };
         self.desktop
@@ -162,7 +162,7 @@ pub(super) fn pending_overlay(
     if board != draft.target.board {
         return None;
     }
-    let serial = state.native_dashboard_selection.widget_edit.serial;
+    let serial = state.dashboard.native_dashboard_selection.widget_edit.serial;
     let cancel = move |s: &mut AppState, tx: &mut Tx| s.finish_pending_query(serial, false, tx);
     let save = move |s: &mut AppState, tx: &mut Tx| s.finish_pending_query(serial, true, tx);
     let title = TextField::standard(PENDING_TITLE, &draft.title)

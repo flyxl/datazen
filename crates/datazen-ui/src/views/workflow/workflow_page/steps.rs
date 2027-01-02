@@ -80,8 +80,8 @@ pub(super) fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &
         tabs.child(step_tab(
             step,
             index,
-            state.workflow_active_step == Some(index),
-            state.workflow_active_panel.as_deref(),
+            state.workflow.workflow_active_step == Some(index),
+            state.workflow.workflow_active_panel.as_deref(),
             k,
         ))
     };
@@ -133,7 +133,7 @@ fn step_tab(
                 || tx.focused() != Some(key.as_str())
                 || state.active != crate::Section::Workflows
                 || owner.is_none()
-                || state.workflow_active_panel != owner
+                || state.workflow.workflow_active_panel != owner
                 || !state
                     .active_workflow_panel()
                     .and_then(WorkflowPanel::execution_result)
@@ -142,7 +142,7 @@ fn step_tab(
             {
                 return false;
             }
-            if !tx.key_repeat() && state.workflow_active_step != Some(index) {
+            if !tx.key_repeat() && state.workflow.workflow_active_step != Some(index) {
                 state.set_workflow_active_step(index);
             }
             true

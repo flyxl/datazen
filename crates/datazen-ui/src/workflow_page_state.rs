@@ -36,49 +36,49 @@ fn workflow_connection_options(
 
 impl AppState {
     fn activate_workflow_panel(&mut self, next: Option<String>) {
-        if self.workflow_active_panel == next {
+        if self.workflow.workflow_active_panel == next {
             return;
         }
         self.retire_workflow_report_read();
         self.retire_workflow_csv_picker();
         self.retire_workflow_editor_mount();
-        self.workflow_chart_axis_open.clear();
+        self.workflow.workflow_chart_axis_open.clear();
         let had_detail = self
             .active_workflow_panel()
             .and_then(WorkflowPanel::execution_result)
-            .zip(self.workflow_active_step)
+            .zip(self.workflow.workflow_active_step)
             .is_some_and(|(result, index)| result.steps.get(index).is_some());
         let next_can_show_detail = next
             .as_deref()
-            .and_then(|id| self.workflow_panels.iter().find(|panel| panel.id() == id))
+            .and_then(|id| self.workflow.workflow_panels.iter().find(|panel| panel.id() == id))
             .and_then(WorkflowPanel::execution_result)
             .is_some_and(|result| !result.steps.is_empty());
         if had_detail && !next_can_show_detail {
-            self.workflow_chart_steps.clear();
-            self.workflow_chart_axes_collapsed = false;
-            *self.workflow_chart_renderers.get_mut() = None;
+            self.workflow.workflow_chart_steps.clear();
+            self.workflow.workflow_chart_axes_collapsed = false;
+            *self.workflow.workflow_chart_renderers.get_mut() = None;
         }
-        self.workflow_active_panel = next;
+        self.workflow.workflow_active_panel = next;
         self.retire_workflow_editor_mount();
         self.reset_workflow_form_caches();
     }
 
 
     pub fn fetch_workflow_list(&mut self) {
-        if self.workflow_list_loading {
+        if self.workflow.workflow_list_loading {
             return;
         }
-        let Some(generation) = self.workflow_list_generation.checked_add(1) else {
-            self.workflow_store_error = Some("Workflow inventory generation exhausted.".into());
+        let Some(generation) = self.workflow.workflow_list_generation.checked_add(1) else {
+            self.workflow.workflow_store_error = Some("Workflow inventory generation exhausted.".into());
             return;
         };
-        self.workflow_context_menu = None;
-        self.workflow_list_generation = generation;
-        self.workflow_list_loading = true;
-        if self.workflow_store_error.is_some() && self.workflow_store_error == self.workflow_operation_error {
-            self.workflow_operation_error = None;
+        self.workflow.workflow_context_menu = None;
+        self.workflow.workflow_list_generation = generation;
+        self.workflow.workflow_list_loading = true;
+        if self.workflow.workflow_store_error.is_some() && self.workflow.workflow_store_error == self.workflow.workflow_operation_error {
+            self.workflow.workflow_operation_error = None;
         }
-        self.workflow_store_error = None;
+        self.workflow.workflow_store_error = None;
         if self.desktop.begin_workflow_inventory(generation) {
             return;
         }
@@ -110,30 +110,30 @@ impl AppState {
         result: Result<Rows, String>,
         project: impl FnOnce(Rows) -> Rc<[WorkflowListItem]>,
     ) {
-        if !self.workflow_list_loading || self.workflow_list_generation != generation {
+        if !self.workflow.workflow_list_loading || self.workflow.workflow_list_generation != generation {
             return;
         }
-        self.workflow_list_loading = false;
-        let rerun = std::mem::take(&mut self.workflow_list_refresh_again);
+        self.workflow.workflow_list_loading = false;
+        let rerun = std::mem::take(&mut self.workflow.workflow_list_refresh_again);
         if rerun && result.is_ok() {
             self.fetch_workflow_list();
             return;
         }
         match result {
-            Ok(rows) => self.workflow_list = project(rows),
+            Ok(rows) => self.workflow.workflow_list = project(rows),
             Err(error) => {
-                self.workflow_list = Rc::default();
+                self.workflow.workflow_list = Rc::default();
                 if self.desktop.workflow_read_only() {
                     self.retire_workflow_history_read();
-                    self.workflow_history_read.failed = true;
-                    self.workflow_history_items.clear();
-                    self.workflow_panels.clear();
+                    self.workflow.workflow_history_read.failed = true;
+                    self.workflow.workflow_history_items.clear();
+                    self.workflow.workflow_panels.clear();
                     self.activate_workflow_panel(None);
-                    self.workflow_active_step = None;
-                    self.workflow_variable_select = None;
+                    self.workflow.workflow_active_step = None;
+                    self.workflow.workflow_variable_select = None;
                 }
-                self.workflow_store_error = Some(error.clone());
-                self.workflow_operation_error = Some(error);
+                self.workflow.workflow_store_error = Some(error.clone());
+                self.workflow.workflow_operation_error = Some(error);
             }
         }
         if rerun {
@@ -162,7 +162,7 @@ impl AppState {
     pub(crate) fn update_workflow_connections_from_inventory(&mut self, refresh_commands: bool) {
         if let Some(profiles) = self.desktop_connections.as_deref() {
             let options = workflow_connection_options(profiles.iter().cloned());
-            if refresh_commands || options != self.workflow_form_connections {
+            if refresh_commands || options != self.workflow.workflow_form_connections {
                 self.replace_workflow_connection_options(options);
             }
         }
@@ -170,7 +170,7 @@ impl AppState {
 
     fn replace_workflow_connection_options(&mut self, options: Vec<WorkflowConnectionOption>) {
         let mut by_driver = std::collections::BTreeMap::new();
-        self.workflow_form_commands = options
+        self.workflow.workflow_form_commands = options
             .iter()
             .map(|connection| {
                 let driver = connection.database_type.as_str();
@@ -183,21 +183,21 @@ impl AppState {
                 (connection.id.clone(), Rc::clone(catalog))
             })
             .collect();
-        self.workflow_form_connections = options;
+        self.workflow.workflow_form_connections = options;
     }
 
     pub(crate) fn workflow_command_definitions(
         &self,
         connection_id: &str,
     ) -> &[datazen_ui_api::DriverCommandDefinition] {
-        self.workflow_form_commands
+        self.workflow.workflow_form_commands
             .get(connection_id)
             .map_or(&[], |catalog| catalog.as_ref())
     }
 
     pub fn reload_workflows(&mut self) {
-        if self.workflow_list_loading {
-            self.workflow_list_refresh_again = true;
+        if self.workflow.workflow_list_loading {
+            self.workflow.workflow_list_refresh_again = true;
         } else {
             self.fetch_workflow_list();
         }
@@ -205,13 +205,13 @@ impl AppState {
 
 
     fn next_workflow_panel_id(&mut self, prefix: &str) -> String {
-        self.workflow_panel_counter += 1;
-        format!("{prefix}-{}", self.workflow_panel_counter)
+        self.workflow.workflow_panel_counter += 1;
+        format!("{prefix}-{}", self.workflow.workflow_panel_counter)
     }
 
     fn active_workflow_panel_slot(&self) -> Option<(usize, &WorkflowPanel)> {
-        let id = self.workflow_active_panel.as_deref()?;
-        self.workflow_panels
+        let id = self.workflow.workflow_active_panel.as_deref()?;
+        self.workflow.workflow_panels
             .iter()
             .enumerate()
             .find(|(_, panel)| panel.id() == id)
@@ -229,7 +229,7 @@ impl AppState {
     }
 
     fn open_workflow_run_panel(&mut self, workflow: &WorkflowListItem) {
-        if let Some(existing) = self.workflow_panels.iter().find(|panel| {
+        if let Some(existing) = self.workflow.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id
                 && run.saved_id == workflow.saved_id)
         }) {
@@ -238,7 +238,7 @@ impl AppState {
         }
         let id = self.next_workflow_panel_id("wf");
         if workflow.saved_id.as_ref().is_some_and(String::is_empty) {
-            self.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
+            self.workflow.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
             return;
         }
         let mut run = WorkflowRunPanel::new(
@@ -250,14 +250,14 @@ impl AppState {
             crate::schema_workflows_state::workflow_run_fields(&workflow.variables),
         );
         run.saved_id = workflow.saved_id.clone();
-        self.workflow_panels.push(WorkflowPanel::Run(run));
+        self.workflow.workflow_panels.push(WorkflowPanel::Run(run));
         let active = self
-            .workflow_panels
+            .workflow.workflow_panels
             .last()
             .map(|panel| panel.id().to_owned());
         self.activate_workflow_panel(active);
-        self.workflow_active_step = None;
-        self.workflow_runs.clear_latest();
+        self.workflow.workflow_active_step = None;
+        self.workflow.workflow_runs.clear_latest();
     }
 
     pub(crate) fn select_rendered_workflow_row(
@@ -267,8 +267,8 @@ impl AppState {
     ) {
         let Some(rows) = mounted.upgrade().filter(|rows| {
             self.active == crate::types::Section::Workflows
-                && self.workflow_side_tab == WorkflowSideTab::Workflows
-                && Rc::ptr_eq(rows, &self.workflow_list)
+                && self.workflow.workflow_side_tab == WorkflowSideTab::Workflows
+                && Rc::ptr_eq(rows, &self.workflow.workflow_list)
         }) else {
             return;
         };
@@ -279,11 +279,11 @@ impl AppState {
 
     pub fn select_workflow_list_item(&mut self, workflow: &WorkflowListItem) {
         if self.desktop.workflow_read_only()
-            && (self.workflow_list_loading || !self.workflow_list.iter().any(|row| std::ptr::eq(row, workflow)))
+            && (self.workflow.workflow_list_loading || !self.workflow.workflow_list.iter().any(|row| std::ptr::eq(row, workflow)))
         {
             return;
         }
-        self.workflow_variable_select = None;
+        self.workflow.workflow_variable_select = None;
         self.open_workflow_run_panel(workflow);
     }
 
@@ -292,7 +292,7 @@ impl AppState {
             return;
         }
         if let Some(existing) = self
-            .workflow_panels
+            .workflow.workflow_panels
             .iter()
             .find(|panel| matches!(panel, WorkflowPanel::AiCreate { .. }))
         {
@@ -300,7 +300,7 @@ impl AppState {
             return;
         }
         let id = self.next_workflow_panel_id("ai");
-        self.workflow_panels
+        self.workflow.workflow_panels
             .push(WorkflowPanel::AiCreate { id: id.clone() });
         self.activate_workflow_panel(Some(id));
     }
@@ -314,7 +314,7 @@ impl AppState {
         }
         self.retire_workflow_csv_picker();
         if let Some(existing) = self
-            .workflow_panels
+            .workflow.workflow_panels
             .iter()
             .find(|panel| matches!(panel, WorkflowPanel::History(history) if history.history_id == history_id))
         {
@@ -322,22 +322,22 @@ impl AppState {
                 .execution_result()
                 .and_then(|result| first_shown_index(result.steps.len(), self.workflow_step_order()));
             self.activate_workflow_panel(Some(existing.id().to_owned()));
-            self.workflow_active_step = reseed;
+            self.workflow.workflow_active_step = reseed;
             return;
         }
         let (created_at, result) = match self.desktop.get_native_workflow_history(history_id) {
             Ok(Some(run)) => (run.created_at, run.result),
             Ok(None) => {
-                self.workflow_feedback = format!("history entry not found: {history_id}");
+                self.workflow.workflow_feedback = format!("history entry not found: {history_id}");
                 return;
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
                 let Some(item) = self
-                    .workflow_history_items
+                    .workflow.workflow_history_items
                     .iter()
                     .find(|item| item.id == history_id)
                 else {
-                    self.workflow_feedback = format!("history entry not found: {history_id}");
+                    self.workflow.workflow_feedback = format!("history entry not found: {history_id}");
                     return;
                 };
                 (
@@ -352,7 +352,7 @@ impl AppState {
                 )
             }
             Err(error) => {
-                self.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_error = Some(error);
                 return;
             }
         };
@@ -364,7 +364,7 @@ impl AppState {
         result: Arc<datazen_ui_api::WorkflowExecutionResult>,
     ) {
         let first = first_shown_index(result.steps.len(), self.workflow_step_order());
-        if let Some(WorkflowPanel::History(panel)) = self.workflow_panels.iter_mut().find(|panel|
+        if let Some(WorkflowPanel::History(panel)) = self.workflow.workflow_panels.iter_mut().find(|panel|
             matches!(panel, WorkflowPanel::History(history) if history.history_id == history_id))
         {
             panel.created_at = created_at;
@@ -372,7 +372,7 @@ impl AppState {
             panel.result = result;
             let id = panel.id.clone();
             self.activate_workflow_panel(Some(id));
-            self.workflow_active_step = first;
+            self.workflow.workflow_active_step = first;
             return;
         }
         let id = self.next_workflow_panel_id("hist");
@@ -384,44 +384,44 @@ impl AppState {
             result,
         };
         let active = panel.id.clone();
-        self.workflow_panels.push(WorkflowPanel::History(panel));
+        self.workflow.workflow_panels.push(WorkflowPanel::History(panel));
         self.activate_workflow_panel(Some(active));
-        self.workflow_active_step = first;
+        self.workflow.workflow_active_step = first;
     }
 
     pub fn close_workflow_panel(&mut self, panel_id: &str) {
         let Some(index) = self
-            .workflow_panels
+            .workflow.workflow_panels
             .iter()
             .position(|panel| panel.id() == panel_id)
         else {
             return;
         };
-        let was_active = self.workflow_active_panel.as_deref() == Some(panel_id);
-        self.workflow_panels.remove(index);
-        self.workflow_runs.retire_panel(panel_id);
+        let was_active = self.workflow.workflow_active_panel.as_deref() == Some(panel_id);
+        self.workflow.workflow_panels.remove(index);
+        self.workflow.workflow_runs.retire_panel(panel_id);
         if was_active {
             let neighbour = self
-                .workflow_panels
-                .get(index.min(self.workflow_panels.len().saturating_sub(1)))
+                .workflow.workflow_panels
+                .get(index.min(self.workflow.workflow_panels.len().saturating_sub(1)))
                 .map(|panel| panel.id().to_owned())
                 .or_else(|| {
-                    self.workflow_panels
+                    self.workflow.workflow_panels
                         .last()
                         .map(|panel| panel.id().to_owned())
                 });
             self.activate_workflow_panel(neighbour);
-            self.workflow_variable_select = None;
-            self.workflow_chart_steps.retain(|_, view| view.reset_presentation());
+            self.workflow.workflow_variable_select = None;
+            self.workflow.workflow_chart_steps.retain(|_, view| view.reset_presentation());
         }
     }
 
     pub fn select_workflow_panel(&mut self, panel_id: &str) {
         self.retire_workflow_csv_picker();
         self.activate_workflow_panel(Some(panel_id.to_owned()));
-        self.workflow_variable_select = None;
-        self.workflow_active_step = self
-            .workflow_panels
+        self.workflow.workflow_variable_select = None;
+        self.workflow.workflow_active_step = self
+            .workflow.workflow_panels
             .iter()
             .find(|panel| panel.id() == panel_id)
             .and_then(|panel| panel.execution_result())
@@ -444,13 +444,13 @@ impl AppState {
             && !matches!(self.desktop.native_workflow_list(),
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED)
         {
-            self.workflow_operation_error =
+            self.workflow.workflow_operation_error =
                 Some("The selected workflow has no verified saved ID.".into());
             return;
         }
         match crate::schema_workflows_state::workflow_run_variables(&run.variables) {
             Ok(variables) => self.start_workflow_run(slot, variables),
-            Err(error) => self.workflow_operation_error = Some(error),
+            Err(error) => self.workflow.workflow_operation_error = Some(error),
         }
     }
 
@@ -463,13 +463,13 @@ impl AppState {
     }
 
     pub fn set_workflow_variable(&mut self, name: &str, value: String) {
-        if let Some(panel_id) = self.workflow_active_panel.clone() {
+        if let Some(panel_id) = self.workflow.workflow_active_panel.clone() {
             *self.edit_workflow_variable(&panel_id, name) = TextEdit::new(value);
         }
     }
 
     pub(crate) fn edit_workflow_variable(&mut self, panel_id: &str, name: &str) -> &mut TextEdit {
-        self.workflow_panels
+        self.workflow.workflow_panels
             .iter_mut()
             .find_map(|panel| match panel {
                 WorkflowPanel::Run(run) if run.id == panel_id => run
@@ -489,7 +489,7 @@ impl AppState {
 
     pub(crate) fn ask_workflow_row_delete(&mut self, row_key: &str, expected_id: Option<&str>) {
         if self.active != crate::types::Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || self.workflow.workflow_side_tab != WorkflowSideTab::Workflows
         {
             return;
         }
@@ -506,7 +506,7 @@ impl AppState {
     }
 
     fn report_unavailable_workflow_for_delete(&mut self) {
-        self.workflow_operation_error =
+        self.workflow.workflow_operation_error =
             Some(crate::i18n::with_language(self.builtin_language(), || {
                 t("workflows.operationFailed")
                     .replace("{error}", t("workflow.deleteTargetUnavailable"))
@@ -517,12 +517,12 @@ impl AppState {
         if self.desktop.workflow_read_only() {
             return;
         }
-        self.workflow_confirm_request = Some(WorkflowConfirmRequest {
+        self.workflow.workflow_confirm_request = Some(WorkflowConfirmRequest {
             kind,
             title: t("workflows.delete").to_owned(),
             message: t("workflows.deleteConfirm").to_owned(),
         });
-        self.workflow_confirm_epoch = self.workflow_confirm_epoch.wrapping_add(1);
+        self.workflow.workflow_confirm_epoch = self.workflow.workflow_confirm_epoch.wrapping_add(1);
     }
 
     pub fn ask_workflow_history_clear(&mut self) {
@@ -530,19 +530,19 @@ impl AppState {
     }
 
     pub(crate) fn ask_workflow_history_clear_from(&mut self, surface: HistorySurface) {
-        if self.desktop.workflow_read_only() || !surface.is_current(self) || self.workflow_confirm_request.is_some() {
+        if self.desktop.workflow_read_only() || !surface.is_current(self) || self.workflow.workflow_confirm_request.is_some() {
             return;
         }
-        self.workflow_confirm_request = Some(WorkflowConfirmRequest {
+        self.workflow.workflow_confirm_request = Some(WorkflowConfirmRequest {
             kind: WorkflowConfirmKind::ClearHistory(surface),
             title: t("workflows.history.clear").to_owned(),
             message: t("workflows.history.clearConfirm").to_owned(),
         });
-        self.workflow_confirm_epoch = self.workflow_confirm_epoch.wrapping_add(1);
+        self.workflow.workflow_confirm_epoch = self.workflow.workflow_confirm_epoch.wrapping_add(1);
     }
 
     pub fn answer_workflow_confirm(&mut self, ok: bool) {
-        let Some(request) = self.workflow_confirm_request.take() else {
+        let Some(request) = self.workflow.workflow_confirm_request.take() else {
             return;
         };
         if !ok || self.desktop.workflow_read_only() {
@@ -551,7 +551,7 @@ impl AppState {
         match request.kind {
             WorkflowConfirmKind::DeleteWorkflow(workflow_id) => {
                 if let Err(error) = self.delete_workflow(&workflow_id) {
-                    self.workflow_operation_error =
+                    self.workflow.workflow_operation_error =
                         Some(t("workflows.operationFailed").replace("{error}", &error));
                 }
             }
@@ -568,11 +568,11 @@ impl AppState {
                 }
                 match self.desktop.delete_visible_workflow_by_id(&saved_id) {
                     Ok(()) => {
-                        self.workflow_operation_error = None;
+                        self.workflow.workflow_operation_error = None;
                         self.workflow_deleted(&row_key);
                     }
                     Err(error) => {
-                        self.workflow_operation_error =
+                        self.workflow.workflow_operation_error =
                             Some(t("workflows.operationFailed").replace("{error}", &error))
                     }
                 }
@@ -612,26 +612,26 @@ impl AppState {
 
     pub fn delete_workflow(&mut self, workflow_id: &str) -> Result<(), String> {
         self.desktop.delete_visible_workflow(workflow_id)?;
-        self.workflow_operation_error = None;
+        self.workflow.workflow_operation_error = None;
         self.workflow_deleted(workflow_id);
         Ok(())
     }
 
     pub fn workflow_deleted(&mut self, workflow_id: &str) {
-        let runs = &mut self.workflow_runs;
-        self.workflow_panels.retain(|panel| {
+        let runs = &mut self.workflow.workflow_runs;
+        self.workflow.workflow_panels.retain(|panel| {
             let keep = !matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow_id);
             if !keep {
                 runs.retire_panel(panel.id());
             }
             keep
         });
-        if self.workflow_active_panel
+        if self.workflow.workflow_active_panel
             .as_deref()
-            .is_some_and(|id| self.workflow_panels.iter().all(|panel| panel.id() != id))
+            .is_some_and(|id| self.workflow.workflow_panels.iter().all(|panel| panel.id() != id))
         {
             self.activate_workflow_panel(
-                self.workflow_panels
+                self.workflow.workflow_panels
                     .last()
                     .map(|panel| panel.id().to_owned()),
             );
@@ -648,20 +648,20 @@ impl AppState {
         }
         match self.desktop.list_native_workflow_history() {
             Ok(rows) => {
-                self.workflow_operation_error = None;
+                self.workflow.workflow_operation_error = None;
                 self.workflow_history_loaded(rows.into_iter().map(HistoryListItem::from).collect());
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {}
-            Err(error) => self.workflow_operation_error = Some(error),
+            Err(error) => self.workflow.workflow_operation_error = Some(error),
         }
     }
 
     pub fn workflow_history_loaded(&mut self, items: Vec<HistoryListItem>) {
-        self.workflow_history_items = items;
+        self.workflow.workflow_history_items = items;
     }
 
     pub fn workflow_history_cleared(&mut self) {
-        self.workflow_history_items.clear();
+        self.workflow.workflow_history_items.clear();
     }
 
 
@@ -669,14 +669,14 @@ impl AppState {
         if !self.desktop.supports_workflow_history_read() && tab == WorkflowSideTab::History {
             return;
         }
-        if self.workflow_side_tab != tab {
+        if self.workflow.workflow_side_tab != tab {
             self.retire_workflow_history_read();
         }
-        self.workflow_context_menu = None;
-        self.workflow_side_tab = tab;
+        self.workflow.workflow_context_menu = None;
+        self.workflow.workflow_side_tab = tab;
         if tab == WorkflowSideTab::History {
             self.load_workflow_history();
-        } else if self.desktop.workflow_read_only() && self.workflow_history_read.failed {
+        } else if self.desktop.workflow_read_only() && self.workflow.workflow_history_read.failed {
             self.fetch_workflow_list();
         }
     }
@@ -685,7 +685,7 @@ impl AppState {
         match self.desktop.read_workflow_step_result_order() {
             Ok(order) => order,
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                self.workflow_session_step_order
+                self.workflow.workflow_session_step_order
             }
             Err(_) => WorkflowStepOrder::Desc,
         }
@@ -702,7 +702,7 @@ impl AppState {
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
                 match self.desktop.read_workflow_step_result_order() {
                     Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                        self.workflow_session_step_order = order;
+                        self.workflow.workflow_session_step_order = order;
                         Ok(())
                     }
                     _ => Err(error),
@@ -717,20 +717,20 @@ impl AppState {
             WorkflowStepOrder::Desc => WorkflowStepOrder::Asc,
             WorkflowStepOrder::Asc => WorkflowStepOrder::Desc,
         };
-        self.workflow_step_order_error = self.save_workflow_step_order(order).err();
+        self.workflow.workflow_step_order_error = self.save_workflow_step_order(order).err();
     }
 
     pub fn set_workflow_active_step(&mut self, index: usize) {
         self.retire_workflow_csv_picker();
-        self.workflow_active_step = Some(index);
+        self.workflow.workflow_active_step = Some(index);
     }
 
     pub fn dismiss_workflow_operation_error(&mut self) {
-        self.workflow_operation_error = None;
+        self.workflow.workflow_operation_error = None;
     }
 
     pub fn open_workflow_dir(&mut self) {
-        self.workflow_feedback =
+        self.workflow.workflow_feedback =
             "opening the workflows directory needs the desktop host; the open-dir use case is \
              not wired into this Rune build yet"
                 .to_owned();
@@ -742,18 +742,18 @@ impl AppState {
             Some(datazen_ui_api::DocsSectionId::Workflows.as_str()),
         );
         if let Err(error) = tx.open_url(&url) {
-            self.workflow_feedback = format!("Error: {error}");
+            self.workflow.workflow_feedback = format!("Error: {error}");
         }
     }
 
     fn saved_workflow_menu_target(&self, row_key: &str) -> Result<Option<String>, ()> {
-        let mut visible = self.workflow_list.iter().filter(|row| row.id == row_key);
+        let mut visible = self.workflow.workflow_list.iter().filter(|row| row.id == row_key);
         let row = visible.next().ok_or(())?;
         if visible.next().is_some() {
             return Err(());
         }
         if self.desktop.workflow_read_only() {
-            if self.workflow_list_loading { return Err(()); }
+            if self.workflow.workflow_list_loading { return Err(()); }
             return row.saved_id.as_ref().filter(|id| id.as_str() == row_key)
                 .cloned().map(Some).ok_or(());
         }
@@ -781,16 +781,16 @@ impl AppState {
     }
 
     pub fn open_workflow_context_menu(&mut self, workflow_id: &str, point: PointerPress) {
-        self.workflow_context_menu = None;
+        self.workflow.workflow_context_menu = None;
         if self.active != crate::types::Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || self.workflow.workflow_side_tab != WorkflowSideTab::Workflows
         {
             return;
         }
         let Ok(saved_id) = self.saved_workflow_menu_target(workflow_id) else {
             return;
         };
-        self.workflow_context_menu = Some(WorkflowContextMenuRequest {
+        self.workflow.workflow_context_menu = Some(WorkflowContextMenuRequest {
             workflow_id: workflow_id.to_owned(),
             saved_id,
             point: (point.x, point.y),
@@ -799,14 +799,14 @@ impl AppState {
     }
 
     fn owns_workflow_context_menu(&self, lease: &std::rc::Rc<()>) -> bool {
-        self.workflow_context_menu
+        self.workflow.workflow_context_menu
             .as_ref()
             .is_some_and(|request| std::rc::Rc::ptr_eq(&request.lease, lease))
     }
 
     pub(crate) fn dismiss_workflow_context_menu(&mut self, lease: &std::rc::Rc<()>) {
         if self.owns_workflow_context_menu(lease) {
-            self.workflow_context_menu = None;
+            self.workflow.workflow_context_menu = None;
         }
     }
 
@@ -820,17 +820,17 @@ impl AppState {
         if !self.owns_workflow_context_menu(lease) {
             return;
         }
-        let Some(request) = self.workflow_context_menu.take() else {
+        let Some(request) = self.workflow.workflow_context_menu.take() else {
             return;
         };
         if self.active != crate::types::Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || self.workflow.workflow_side_tab != WorkflowSideTab::Workflows
             || request.workflow_id != row_key
             || self.saved_workflow_menu_target(row_key) != Ok(request.saved_id.clone())
         {
             return;
         }
-        let rows = Rc::clone(&self.workflow_list);
+        let rows = Rc::clone(&self.workflow.workflow_list);
         let Some(row) = rows.iter().find(|row| row.id == row_key) else {
             return;
         };

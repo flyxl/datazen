@@ -8,10 +8,10 @@ fn lease() -> LeaseId {
 fn closing_and_reopening_cannot_redirect_an_old_input_or_clear_validation() {
     let mut state = AppState::default();
     let field = pending_input(8, |draft| &mut draft.sql);
-    state.native_dashboard_selection.widget_edit.serial = 8;
+    state.dashboard.native_dashboard_selection.widget_edit.serial = 8;
     field(&mut state).text = "detached".into();
     assert_eq!(state.detached_input.text, "detached");
-    let edit = &mut state.native_dashboard_selection.widget_edit;
+    let edit = &mut state.dashboard.native_dashboard_selection.widget_edit;
     edit.serial = 9;
     edit.pending = Some(PendingDraft {
         target: PendingTarget {
@@ -26,7 +26,7 @@ fn closing_and_reopening_cannot_redirect_an_old_input_or_clear_validation() {
     });
     field(&mut state).text = "old event".into();
     let pending = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .widget_edit
         .pending
         .as_ref()
@@ -37,7 +37,7 @@ fn closing_and_reopening_cannot_redirect_an_old_input_or_clear_validation() {
     let current = pending_input(9, |draft| &mut draft.sql);
     current(&mut state).ime(&rune::Ime::Preedit("列".into(), None, Vec::new()));
     let pending = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .widget_edit
         .pending
         .as_mut()
@@ -61,7 +61,7 @@ fn changed_chart_generation_refuses_a_delayed_axis_edit() {
         },
         config_revision: None,
     });
-    let edit = &mut state.native_dashboard_selection.widget_edit;
+    let edit = &mut state.dashboard.native_dashboard_selection.widget_edit;
     edit.serial = 3;
     edit.draft = Some(Draft {
         target: Target {
@@ -96,7 +96,7 @@ fn changed_chart_generation_refuses_a_delayed_axis_edit() {
     assert_eq!(edit_drawer::axes_input(3, 5)(&mut state).text, "amount");
     edit_drawer::axes_input(3, 5)(&mut state).text = "price".into();
     let axes = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .widget_edit
         .draft
         .as_ref()

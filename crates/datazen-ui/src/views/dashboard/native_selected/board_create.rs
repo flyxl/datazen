@@ -24,24 +24,24 @@ impl AppState {
         &self,
         boards: &[NativeDashboardBoard],
     ) -> Option<NativeDashboardBoard> {
-        let selection = &self.native_dashboard_selection;
+        let selection = &self.dashboard.native_dashboard_selection;
         if self.active != Section::Dashboards
             || boards.is_empty()
             || !self.desktop.supports_native_dashboard_board_create()
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || selection.new_board_notice.is_some()
             || selection.widget_edit.is_open()
             || selection.rename.is_active()
             || selection.expanded.is_some()
             || selection.deletion.has_prompt()
             || selection.query_refresh.has_pending()
-            || self.widget_bars.values().any(|bars| bars.loading)
+            || self.dashboard.widget_bars.values().any(|bars| bars.loading)
             || self.connection_dialog_open
             || self.connection_rename.is_some()
             || self.import_dialog_open
             || self.install_wapp_open
             || self.wapp_remove_request.is_some()
-            || self.workflow_confirm_request.is_some()
+            || self.workflow.workflow_confirm_request.is_some()
             || self.global_query_history_active()
             || super::super::native_attach::active(self)
         {
@@ -82,7 +82,7 @@ impl AppState {
         }) {
             Ok(board) => board,
             Err(_) => {
-                self.native_dashboard_selection.new_board_notice = Some(NewBoardNotice::Unverified);
+                self.dashboard.native_dashboard_selection.new_board_notice = Some(NewBoardNotice::Unverified);
                 return;
             }
         };
@@ -102,16 +102,16 @@ impl AppState {
                 .flatten()
                 .is_some_and(|report| report.board == created && report.widgets.is_empty());
         if !verified {
-            self.native_dashboard_selection.new_board_notice =
+            self.dashboard.native_dashboard_selection.new_board_notice =
                 Some(NewBoardNotice::CreatedNotOpened);
             return;
         }
         let key = format!("dashboard-exact-board-{}", created.id);
-        self.native_dashboard_selection.history.close();
-        self.native_dashboard_selection
+        self.dashboard.native_dashboard_selection.history.close();
+        self.dashboard.native_dashboard_selection
             .workflow_widget
             .close_presentations();
-        self.native_dashboard_selection.board = Some(created.id);
+        self.dashboard.native_dashboard_selection.board = Some(created.id);
         tx.scroll_into_view_in(super::super::native_selected::TAB_STRIP, key.clone());
         if tx.by_keys() && tx.focused() == Some(super::super::native_selected::NEW_BOARD) {
             tx.focus(key, true);

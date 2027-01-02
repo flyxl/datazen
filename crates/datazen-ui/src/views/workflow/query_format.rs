@@ -21,9 +21,9 @@ pub(super) fn owns_visual_query_step_keys(state: &AppState) -> bool {
     state.active == crate::Section::Workflows
         && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(edit))
             if edit.document.mode == WorkflowEditorMode::Visual)
-        && state.workflow_confirm_request.is_none()
-        && state.workflow_context_menu.is_none()
-        && !state.workflow_add_dashboard.dialog.open
+        && state.workflow.workflow_confirm_request.is_none()
+        && state.workflow.workflow_context_menu.is_none()
+        && !state.workflow.workflow_add_dashboard.dialog.open
         && !state.connection_dialog_open
         && !state.import_dialog_open
 }
@@ -108,11 +108,11 @@ impl AppState {
         let Some(owner) = WorkflowQueryStepOwner::capture(draft, row) else {
             return false;
         };
-        let Some(next) = self.workflow_format.generation.checked_add(1) else {
+        let Some(next) = self.workflow.workflow_format.generation.checked_add(1) else {
             return false;
         };
         self.cancel_workflow_format_ui();
-        self.workflow_format.generation = next;
+        self.workflow.workflow_format.generation = next;
         let generation = WorkflowFormatGeneration(next);
         if self
             .desktop
@@ -123,7 +123,7 @@ impl AppState {
             })
             .is_ok()
         {
-            self.workflow_format.pending = Some(Pending {
+            self.workflow.workflow_format.pending = Some(Pending {
                 generation,
                 owner,
                 row,
@@ -137,7 +137,7 @@ impl AppState {
 
     pub(super) fn workflow_format_field_changed(&mut self, row: usize) {
         if self
-            .workflow_format
+            .workflow.workflow_format
             .pending
             .as_ref()
             .is_some_and(|pending| pending.row == row)
@@ -147,7 +147,7 @@ impl AppState {
     }
 
     fn cancel_workflow_format_ui(&mut self) {
-        if let Some(pending) = self.workflow_format.pending.take() {
+        if let Some(pending) = self.workflow.workflow_format.pending.take() {
             self.desktop.cancel_workflow_format(pending.generation);
         }
     }
@@ -162,7 +162,7 @@ impl AppState {
     }
 
     pub(crate) fn poll_workflow_format(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let Some(pending) = self.workflow_format.pending.as_ref() else {
+        let Some(pending) = self.workflow.workflow_format.pending.as_ref() else {
             return false;
         };
         if now >= pending.deadline || !self.owns_pending_workflow_format(pending) {
@@ -178,7 +178,7 @@ impl AppState {
             tx.wake_after(POLL_DELAY);
             return false;
         };
-        let Some(pending) = self.workflow_format.pending.take() else {
+        let Some(pending) = self.workflow.workflow_format.pending.take() else {
             return false;
         };
         if !self.owns_pending_workflow_format(&pending) {

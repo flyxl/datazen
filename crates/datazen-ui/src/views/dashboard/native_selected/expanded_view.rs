@@ -12,7 +12,7 @@ pub(super) fn expanded_chart(
         move |state: &mut AppState, tx: &mut Tx| state.collapse_exact_dashboard_chart(serial, tx);
     let label = t("dashboard.collapse");
     let body = if state
-        .widget_bars
+        .dashboard.widget_bars
         .get(&chart.native_id)
         .and_then(|cache| cache.bars.as_ref())
         .is_some_and(Vec::is_empty)
@@ -128,7 +128,7 @@ fn expanded_query_chart(
         AxisConfigurator::<AppState>::new(&fields, &chart.config, None)
             .collapsed(open.config.axis_collapsed)
             .on_collapsed_tx(move |state, value, tx| {
-                let Some(Expansion::Retained(open)) = &state.native_dashboard_selection.expanded
+                let Some(Expansion::Retained(open)) = &state.dashboard.native_dashboard_selection.expanded
                 else {
                     return;
                 };

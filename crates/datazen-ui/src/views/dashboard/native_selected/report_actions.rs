@@ -14,16 +14,16 @@ impl AppState {
     }
 
     pub(super) fn open_selected_basic_report(&mut self, board: &str) {
-        if self.dashboard_report_open || !self.native_dashboard_rename_available() {
+        if self.dashboard.dashboard_report_open || !self.native_dashboard_rename_available() {
             return;
         }
-        self.widget_error = None;
+        self.dashboard.widget_error = None;
         match super::super::native_basic_sql_draft::Draft::prepare_selected(self, board) {
             Ok(draft) => {
-                self.dashboard_report_open = true;
-                self.basic_dashboard_sql_draft = Some(draft);
+                self.dashboard.dashboard_report_open = true;
+                self.dashboard.basic_dashboard_sql_draft = Some(draft);
             }
-            Err(_) => self.widget_error = Some(t("dashboard.reportNeedsConnection").into()),
+            Err(_) => self.dashboard.widget_error = Some(t("dashboard.reportNeedsConnection").into()),
         }
     }
 
@@ -33,14 +33,14 @@ impl AppState {
         {
             return;
         }
-        self.widget_error = None;
+        self.dashboard.widget_error = None;
         self.open_stock_sql_drawer(board);
-        self.stock_sql_prepare_failed = false;
+        self.dashboard.stock_sql_prepare_failed = false;
     }
 
     pub(crate) fn refresh_visible_dashboard_reports(&mut self, only_on_open: bool) {
         if self.active != Section::Dashboards
-            || self.native_dashboard_selection.widget_edit.is_open()
+            || self.dashboard.native_dashboard_selection.widget_edit.is_open()
         {
             return;
         }
@@ -69,7 +69,7 @@ impl AppState {
                     });
                 }
                 NativeDashboardWidgetSource::LegacyDefaultChart { native_id }
-                    if !only_on_open || !self.widget_bars.contains_key(&native_id) =>
+                    if !only_on_open || !self.dashboard.widget_bars.contains_key(&native_id) =>
                 {
                     self.refresh_saved_dashboard_sql(native_id);
                 }
@@ -80,7 +80,7 @@ impl AppState {
 
     pub(super) fn refresh_exact_legacy_chart(&mut self, board: &str, widget_id: &str, chart_id: u64) {
         if self.active != Section::Dashboards
-            || self.native_dashboard_selection.widget_edit.is_open()
+            || self.dashboard.native_dashboard_selection.widget_edit.is_open()
         {
             return;
         }

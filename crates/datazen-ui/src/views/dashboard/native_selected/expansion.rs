@@ -3,7 +3,7 @@ use super::*;
 impl AppState {
     pub(crate) fn retire_exact_dashboard_chart(&mut self) {
         self.retire_widget_title_edit();
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         selection.expanded = None;
         selection.history.close();
         selection.workflow_widget.close_presentations();
@@ -27,7 +27,7 @@ impl AppState {
     pub(crate) fn retire_invalid_exact_dashboard_chart(&mut self, tx: &mut Tx) -> bool {
         let retired_edit = self.retire_invalid_widget_title_edit();
         let retired_history = self.retire_invalid_query_history();
-        let Some(expansion) = &self.native_dashboard_selection.expanded else {
+        let Some(expansion) = &self.dashboard.native_dashboard_selection.expanded else {
             return retired_history || retired_edit;
         };
         use datazen_ui_api::NativeDashboardQueryViewState as View;
@@ -53,7 +53,7 @@ impl AppState {
             Expansion::Legacy(_) => None,
         };
         if let Some((restore, key, ring)) = terminal_focus {
-            let s = &mut self.native_dashboard_selection;
+            let s = &mut self.dashboard.native_dashboard_selection;
             s.expanded = None;
             s.expand_serial = s.expand_serial.saturating_add(1);
             if restore {
@@ -66,9 +66,9 @@ impl AppState {
     }
 
     pub(super) fn expand_exact_dashboard_chart(&mut self, mut request: ExpandedChart, tx: &mut Tx) {
-        if self.native_dashboard_selection.history.is_open()
-            || self.native_dashboard_selection.widget_edit.is_open()
-            || self.native_dashboard_selection.expand_serial != request.serial
+        if self.dashboard.native_dashboard_selection.history.is_open()
+            || self.dashboard.native_dashboard_selection.widget_edit.is_open()
+            || self.dashboard.native_dashboard_selection.expand_serial != request.serial
             || !self.exact_dashboard_chart_is_current(&request)
         {
             return;
@@ -78,8 +78,8 @@ impl AppState {
         };
         request.serial = serial;
         request.opener_ring = tx.by_keys() || tx.focus_visible();
-        self.native_dashboard_selection.expand_serial = serial;
-        self.native_dashboard_selection.expanded = Some(Expansion::Legacy(request));
+        self.dashboard.native_dashboard_selection.expand_serial = serial;
+        self.dashboard.native_dashboard_selection.expanded = Some(Expansion::Legacy(request));
     }
 
     pub(super) fn collapse_exact_dashboard_chart(&mut self, serial: u64, tx: &mut Tx) {
@@ -87,7 +87,7 @@ impl AppState {
             return;
         }
         let Some(Expansion::Legacy(chart)) =
-            self.native_dashboard_selection.expanded.as_ref().filter(
+            self.dashboard.native_dashboard_selection.expanded.as_ref().filter(
                 |expansion| matches!(expansion, Expansion::Legacy(chart) if chart.serial == serial),
             )
         else {
@@ -119,7 +119,7 @@ impl AppState {
     ) -> datazen_ui_api::NativeDashboardQueryViewState {
         use datazen_ui_api::NativeDashboardQueryViewState as View;
         if self.active != Section::Dashboards
-            || self.native_dashboard_selection.query_refresh.has_pending()
+            || self.dashboard.native_dashboard_selection.query_refresh.has_pending()
         {
             return View::Unknown;
         }
@@ -144,14 +144,14 @@ impl AppState {
     }
 
     pub(super) fn expand_retained_dashboard_widget(&mut self, mut retained: RetainedExpansion, tx: &mut Tx) {
-        let selection = &self.native_dashboard_selection;
+        let selection = &self.dashboard.native_dashboard_selection;
         if selection.expanded.is_some()
             || selection.history.is_open()
             || selection.widget_edit.is_open()
             || selection.expand_serial != retained.serial
             || selection.deletion.has_prompt()
             || selection.rename.is_active()
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || !self.retained_expansion_is_current(&retained)
         {
             return;
@@ -161,8 +161,8 @@ impl AppState {
         };
         retained.serial = next;
         retained.opener_ring = tx.by_keys() || tx.focus_visible();
-        self.native_dashboard_selection.expand_serial = next;
-        self.native_dashboard_selection.expanded = Some(Expansion::Retained(retained));
+        self.dashboard.native_dashboard_selection.expand_serial = next;
+        self.dashboard.native_dashboard_selection.expanded = Some(Expansion::Retained(retained));
         tx.focus(RETAINED_COLLAPSE, tx.by_keys());
     }
 
@@ -174,7 +174,7 @@ impl AppState {
         if self.active != Section::Dashboards {
             return None;
         }
-        let Some(Expansion::Retained(open)) = &mut self.native_dashboard_selection.expanded else {
+        let Some(Expansion::Retained(open)) = &mut self.dashboard.native_dashboard_selection.expanded else {
             return None;
         };
         let RetainedBody::QueryChart(chart) = &open.body else {
@@ -195,7 +195,7 @@ impl AppState {
         expected: &NativeDashboardQueryChartConfigRevision,
         next: crate::components::chart::chart_canvas::ChartConfig,
     ) {
-        let selection = &self.native_dashboard_selection;
+        let selection = &self.dashboard.native_dashboard_selection;
         let Some(Expansion::Retained(open)) = &selection.expanded else {
             return;
         };
@@ -207,7 +207,7 @@ impl AppState {
             || open.config.notice.is_some_and(ChartSaveNotice::locked)
             || selection.deletion.has_prompt()
             || selection.rename.is_active()
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || !self.retained_expansion_is_current(open)
         {
             return;
@@ -226,7 +226,7 @@ impl AppState {
         let result = self
             .desktop
             .update_native_dashboard_query_chart_config(request);
-        let Some(Expansion::Retained(open)) = &mut self.native_dashboard_selection.expanded else {
+        let Some(Expansion::Retained(open)) = &mut self.dashboard.native_dashboard_selection.expanded else {
             return;
         };
         let RetainedBody::QueryChart(chart) = &mut open.body else {
@@ -258,7 +258,7 @@ impl AppState {
     }
 
     pub(super) fn collapse_retained_dashboard_widget(&mut self, serial: u64, tx: &mut Tx) {
-        let Some(Expansion::Retained(retained)) = &self.native_dashboard_selection.expanded else {
+        let Some(Expansion::Retained(retained)) = &self.dashboard.native_dashboard_selection.expanded else {
             return;
         };
         if retained.serial != serial || self.active != Section::Dashboards {

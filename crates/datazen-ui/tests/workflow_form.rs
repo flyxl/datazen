@@ -55,7 +55,7 @@ fn type_into(rt: &mut Runtime<AppState>, key: &str, text: &str) {
 
 fn page_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
     WorkflowForm::new(
-        &state.workflow_form_connections,
+        &state.workflow.workflow_form_connections,
         state.workflow_form_slots(),
     )
     .build(state, true)
@@ -63,7 +63,7 @@ fn page_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
 
 fn compact_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
     WorkflowForm::new(
-        &state.workflow_form_connections,
+        &state.workflow.workflow_form_connections,
         state.workflow_form_slots(),
     )
     .variant(WorkflowFormVariant::Compact {
@@ -75,7 +75,7 @@ fn compact_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
 
 fn compact_editing_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
     WorkflowForm::new(
-        &state.workflow_form_connections,
+        &state.workflow.workflow_form_connections,
         state.workflow_form_slots(),
     )
     .variant(WorkflowFormVariant::Compact {
@@ -121,9 +121,9 @@ fn sqlite_connection() -> WorkflowConnectionOption {
 
 fn state_with_connections() -> AppState {
     let mut state = AppState::default();
-    state.workflow_form_connections = vec![pg_connection(), sqlite_connection()];
+    state.workflow.workflow_form_connections = vec![pg_connection(), sqlite_connection()];
     state
-        .workflow_form_databases
+        .workflow.workflow_form_databases
         .insert("c1".to_owned(), vec!["app".to_owned()]);
     state
 }
@@ -195,7 +195,7 @@ fn command_state() -> AppState {
     step.connection = Some("c1".to_owned());
     draft.steps = vec![step];
     *state.workflow_draft_mut() = draft;
-    state.workflow_form_commands.insert(
+    state.workflow.workflow_form_commands.insert(
         "c1".to_owned(),
         vec![ping_definition(), command_def("drop", "Drop", true, true)].into(),
     );
@@ -430,7 +430,7 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     rt.frame(0.0);
     click(&mut rt, "workflow-form-save");
     assert!(
-        rt.state.workflow_feedback.is_empty(),
+        rt.state.workflow.workflow_feedback.is_empty(),
         "a disabled Save press does nothing"
     );
 
@@ -442,11 +442,11 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     );
     click(&mut rt, "workflow-form-save");
     assert_eq!(
-        rt.state.workflow_feedback,
+        rt.state.workflow.workflow_feedback,
         datazen_ui::i18n::t("workflows.saved"),
         "the enabled Save called the bound editor owner"
     );
-    assert!(rt.state.workflow_panels.is_empty(), "Save closes that editor");
+    assert!(rt.state.workflow.workflow_panels.is_empty(), "Save closes that editor");
     use datazen_ui_api::WorkspaceApi;
     let saved = rt
         .state
@@ -462,7 +462,7 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     rt.frame(0.0);
     click(&mut rt, "workflow-form-cancel");
     assert!(
-        rt.state.workflow_panels.is_empty(),
+        rt.state.workflow.workflow_panels.is_empty(),
         "Cancel called the bound editor"
     );
 
@@ -615,7 +615,7 @@ fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
         let mut definition = ping_definition();
         definition.input_schema = schema;
         state
-            .workflow_form_commands
+            .workflow.workflow_form_commands
             .insert("c1".into(), vec![definition].into());
         chosen_command_runtime(state)
     };
@@ -623,7 +623,7 @@ fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
     let key = "workflow-form-step-0-input-raw";
     type_into(&mut rt, key, "[17]");
     assert!(rt.state.workflow_draft().steps[0].input.is_empty());
-    assert_eq!(rt.state.workflow_form_input_edits["step0.raw"].text, "[17]");
+    assert_eq!(rt.state.workflow.workflow_form_input_edits["step0.raw"].text, "[17]");
 
     let mut rt = raw_runtime(json!({ "properties": {} }));
     let input = json!({"nested": ["蓝", {"enabled": true}], "retries": 17});
@@ -635,7 +635,7 @@ fn command_input_raw_editor_retains_invalid_text_and_only_commits_objects() {
     rt.paste(" invalid tail");
     rt.frame(0.0);
     rt.frame(0.0);
-    assert!(rt.state.workflow_form_input_edits["step0.raw"]
+    assert!(rt.state.workflow.workflow_form_input_edits["step0.raw"]
         .text
         .contains("invalid tail"));
     assert_eq!(
@@ -746,7 +746,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
             "a broken edit leaves the input untouched"
         );
     }
-    match bad.state.workflow_form_input_edits.get("step0.targets") {
+    match bad.state.workflow.workflow_form_input_edits.get("step0.targets") {
         Some(edit) => assert_eq!(edit.text, "not json", "the raw text stays visible"),
         None => panic!("the text area kept its edit"),
     }
@@ -927,18 +927,18 @@ fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
 #[test]
 fn reset_workflow_form_caches_clears_ephemeral_state_but_keeps_the_draft() {
     let mut state = AppState::default();
-    state.workflow_form_open = Some(WorkflowFormSelect::Connection);
+    state.workflow.workflow_form_open = Some(WorkflowFormSelect::Connection);
     state
-        .workflow_form_input_edits
+        .workflow.workflow_form_input_edits
         .insert("step0.sql".to_owned(), TextEdit::new("x".to_owned()));
     state.workflow_draft_mut().name = TextEdit::new("kept".to_owned());
     state.reset_workflow_form_caches();
     assert_eq!(
-        state.workflow_form_open, None,
+        state.workflow.workflow_form_open, None,
         "the one open listbox closes (React unmounts)"
     );
     assert!(
-        state.workflow_form_input_edits.is_empty(),
+        state.workflow.workflow_form_input_edits.is_empty(),
         "the command-input text areas reset"
     );
     assert_eq!(

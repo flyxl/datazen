@@ -8,9 +8,9 @@ impl AppState {
         table: bool,
         tx: &mut Tx,
     ) {
-        let state = &self.native_dashboard_selection;
+        let state = &self.dashboard.native_dashboard_selection;
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || !state.admits_query_history()
             || state.query_refresh.has_pending()
         {
@@ -33,7 +33,7 @@ impl AppState {
                         ProjectionDisplay::Chart
                     },
                 });
-        self.native_dashboard_selection.retained_view_notice = result.err().map(|error| {
+        self.dashboard.native_dashboard_selection.retained_view_notice = result.err().map(|error| {
             (
                 owner.clone(),
                 match error {

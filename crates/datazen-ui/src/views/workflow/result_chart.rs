@@ -30,7 +30,7 @@ fn begin_export(
     image: impl FnOnce() -> Option<String>,
 ) {
     if state
-        .workflow_chart_image_export
+        .workflow.workflow_chart_image_export
         .as_ref()
         .is_some_and(|export| export.status.busy())
     {
@@ -40,13 +40,13 @@ fn begin_export(
         return;
     };
     let step_id = step.step_id.clone();
-    if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_str()) {
+    if let Some(view) = state.workflow.workflow_chart_steps.get_mut(step_id.as_str()) {
         view.export_open = false;
     }
     let svg = image();
-    state.workflow_chart_export_id = state.workflow_chart_export_id.wrapping_add(1);
-    let id = state.workflow_chart_export_id;
-    state.workflow_chart_image_export = Some(WorkflowChartExport {
+    state.workflow.workflow_chart_export_id = state.workflow.workflow_chart_export_id.wrapping_add(1);
+    let id = state.workflow.workflow_chart_export_id;
+    state.workflow.workflow_chart_image_export = Some(WorkflowChartExport {
         id,
         owner: owner.clone(),
         status: ChartExportStatus::prepared(&svg),
@@ -55,13 +55,13 @@ fn begin_export(
     tx.save_file(
         save_destination(format),
         move |state: &mut AppState, destination, _| {
-            let Some(export) = state.workflow_chart_image_export.take_if(|export| {
+            let Some(export) = state.workflow.workflow_chart_image_export.take_if(|export| {
                 export.id == id && matches!(export.status, ChartExportStatus::ChoosingFile)
             }) else {
                 return;
             };
             if export.owner.resolve(state).is_some() {
-                state.workflow_chart_image_export = settle(
+                state.workflow.workflow_chart_image_export = settle(
                     state.desktop.as_mut(),
                     NativeChartExportOwner::Workflow(id),
                     format,
@@ -81,7 +81,7 @@ pub(super) fn mount(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let Some((step_id, controls)) = state.workflow_chart_steps.get_key_value(step.step_id.as_str()) else {
+    let Some((step_id, controls)) = state.workflow.workflow_chart_steps.get_key_value(step.step_id.as_str()) else {
         return col().flex_height();
     };
     let plot = StepChartData::new(rows);
@@ -92,19 +92,19 @@ pub(super) fn mount(
     let on_flag = |action: fn(&mut WorkflowStepChart)| {
         let step_id = Rc::clone(step_id);
         move |state: &mut AppState| {
-            if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_ref()) {
+            if let Some(view) = state.workflow.workflow_chart_steps.get_mut(step_id.as_ref()) {
                 action(view);
             }
         }
     };
-    let chart_key = (state.workflow_active_panel.clone(), step.step_id.clone());
+    let chart_key = (state.workflow.workflow_active_panel.clone(), step.step_id.clone());
     let engines = NativeChartRenderers::retained(
-        &state.workflow_chart_renderers,
+        &state.workflow.workflow_chart_renderers,
         chart_key,
         Default::default,
     );
     let owner = WorkflowStepSource::capture(state, ResultView::Chart);
-    let export = state.workflow_chart_image_export.as_ref();
+    let export = state.workflow.workflow_chart_image_export.as_ref();
     let can_export = owner.is_some()
         && !config.y_axes.is_empty()
         && !export.is_some_and(|export| export.status.busy());
@@ -114,8 +114,8 @@ pub(super) fn mount(
     let image = snapshot(&engines, &plot.result, &config, split, expanded, dark);
     let axes = Rc::new(RefCell::new(Vec::new()));
     let axis_layers = Rc::clone(&axes);
-    let collapsed = state.workflow_chart_axes_collapsed;
-    let open_axes = state.workflow_chart_axis_open.clone();
+    let collapsed = state.workflow.workflow_chart_axes_collapsed;
+    let open_axes = state.workflow.workflow_chart_axis_open.clone();
 
     let mut view = ChartView::<AppState>::new(&plot.result, &plot.pipeline, &config, move |kind| engines.renderer(kind))
         .modal_expansion(true)
@@ -127,7 +127,7 @@ pub(super) fn mount(
         .on_change({
             let step_id = Rc::clone(step_id);
             move |state, config| {
-                if let Some(view) = state.workflow_chart_steps.get_mut(step_id.as_ref()) {
+                if let Some(view) = state.workflow.workflow_chart_steps.get_mut(step_id.as_ref()) {
                     view.config = Some(config);
                 }
             }
@@ -139,11 +139,11 @@ pub(super) fn mount(
                 recommendation.as_ref(),
             )
             .collapsed(collapsed)
-            .on_collapsed(|state, collapsed| state.workflow_chart_axes_collapsed = collapsed)
+            .on_collapsed(|state, collapsed| state.workflow.workflow_chart_axes_collapsed = collapsed)
             .on_select_open(open_axes.clone(), |state, key, open| {
-                state.workflow_chart_axis_open.clear();
+                state.workflow.workflow_chart_axis_open.clear();
                 if open {
-                    state.workflow_chart_axis_open.insert(key.to_owned(), true);
+                    state.workflow.workflow_chart_axis_open.insert(key.to_owned(), true);
                 }
             });
             if let Some(change) = slot.on_change.clone() {
@@ -158,7 +158,7 @@ pub(super) fn mount(
             let close = on_flag(|view| view.expanded = false);
             move |state| {
                 close(state);
-                state.workflow_chart_axis_open.clear();
+                state.workflow.workflow_chart_axis_open.clear();
             }
         })
         .on_export_toggle(on_flag(|view| view.export_open = !view.export_open))

@@ -315,7 +315,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     assert_eq!(rt.state.workflow_draft().steps[1].sql.text, doc);
     assert!(!rt.state.workflow_run_is_pending());
 
-    let first_panel = rt.state.workflow_active_panel.clone().unwrap();
+    let first_panel = rt.state.workflow.workflow_active_panel.clone().unwrap();
     click_inner(&mut rt, "workflow-form-step-1-sql-input");
     rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(0, 0));
     rt.frame(0.0);
@@ -358,7 +358,7 @@ fn late_variable_edit_after_reopening_the_same_workflow_cannot_mutate_its_new_pa
         required: true,
         default: None,
     });
-    state.workflow_list = [workflow.clone()].into();
+    state.workflow.workflow_list = [workflow.clone()].into();
     state.select_workflow_list_item(&workflow);
     let old = state.active_workflow_panel().unwrap().id().to_owned();
     state.set_workflow_variable("city", "old".into());

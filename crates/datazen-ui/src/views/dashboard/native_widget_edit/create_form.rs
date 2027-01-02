@@ -19,7 +19,7 @@ pub(super) fn create_overlay(
     if board != draft.board {
         return None;
     }
-    let serial = state.native_dashboard_selection.widget_edit.serial;
+    let serial = state.dashboard.native_dashboard_selection.widget_edit.serial;
     let cancel = move |s: &mut AppState, tx: &mut Tx| s.finish_manual_report(serial, false, tx);
     let save = move |s: &mut AppState, tx: &mut Tx| s.finish_manual_report(serial, true, tx);
     let can_save = draft.selected.is_some()
@@ -42,7 +42,7 @@ pub(super) fn create_overlay(
             let id = choice.id.clone();
             let key = format!("dashboard-report-source-{id}");
             let activate = move |s: &mut AppState, _: &mut Tx| {
-                let e = &mut s.native_dashboard_selection.widget_edit;
+                let e = &mut s.dashboard.native_dashboard_selection.widget_edit;
                 if e.serial == serial {
                     if let Some(d) = e.creation.as_mut() {
                         d.selected = Some(id.clone());

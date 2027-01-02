@@ -26,7 +26,7 @@ fn control(target: &Target, operation: Operation, label: &str, key: String, k: &
 
 pub(in crate::views::dashboard) fn has_current_output(state: &AppState, target: &Target) -> bool {
     let view = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .workflow_widget
         .state
         .as_ref();
@@ -89,13 +89,13 @@ fn presentation(
     dark: bool,
     k: &Kit,
 ) -> Option<ProjectionPresentation> {
-    if !state.native_dashboard_selection.admits_workflow_widget() {
+    if !state.dashboard.native_dashboard_selection.admits_workflow_widget() {
         return None;
     }
     let scope = state
         .desktop
         .native_dashboard_workflow_widget_scope(target)?;
-    let feature = &state.native_dashboard_selection.workflow_widget;
+    let feature = &state.dashboard.native_dashboard_selection.workflow_widget;
     let view = feature
         .state
         .as_ref()
@@ -214,12 +214,12 @@ pub(in crate::views::dashboard) fn overlay(
     k: &Kit,
     body_overlays: &mut Vec<El>,
 ) -> Option<El> {
-    let feature = &state.native_dashboard_selection.workflow_widget;
+    let feature = &state.dashboard.native_dashboard_selection.workflow_widget;
     let view = feature
         .state
         .as_ref()
         .filter(|view| view.qualified && (view.drawer_open || view.expansion.is_some()))?;
-    if !state.native_dashboard_selection.admits_workflow_widget() || state.dashboard_report_open {
+    if !state.dashboard.native_dashboard_selection.admits_workflow_widget() || state.dashboard.dashboard_report_open {
         return None;
     }
     if view.target.board != board || !qualified(state.desktop.as_ref(), &view.target, view.scope) {
@@ -340,13 +340,13 @@ fn history_views(target: &Target, scope: Ticket, execution: &str, chart: bool, k
     let execution = execution.to_owned();
     let buttons = native_overlay::view_buttons(k, chart, &prefix, move |state, tx, mode, key| {
         if state.active != Section::Dashboards
-            || state.dashboard_report_open
-            || !state.native_dashboard_selection.admits_workflow_widget()
+            || state.dashboard.dashboard_report_open
+            || !state.dashboard.native_dashboard_selection.admits_workflow_widget()
             || !qualified(state.desktop.as_ref(), &target, scope)
         {
             return;
         }
-        let feature = &mut state.native_dashboard_selection.workflow_widget;
+        let feature = &mut state.dashboard.native_dashboard_selection.workflow_widget;
         if feature.pending {
             return;
         }
@@ -407,13 +407,13 @@ fn expanded_table(
             },
             move |state: &mut AppState, popup| {
                 if state.active != Section::Dashboards
-                    || state.dashboard_report_open
+                    || state.dashboard.dashboard_report_open
                     || !qualified(state.desktop.as_ref(), &target, scope)
                 {
                     return;
                 }
                 if let Some(view) = state
-                    .native_dashboard_selection
+                    .dashboard.native_dashboard_selection
                     .workflow_widget
                     .state
                     .as_mut()

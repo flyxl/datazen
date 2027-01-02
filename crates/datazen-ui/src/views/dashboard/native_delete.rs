@@ -38,17 +38,17 @@ struct Prompt {
 
 impl AppState {
     pub(crate) fn retire_native_dashboard_delete(&mut self) {
-        let deletion = &mut self.native_dashboard_selection.deletion;
+        let deletion = &mut self.dashboard.native_dashboard_selection.deletion;
         deletion.prompt = None;
         deletion.notice = None;
     }
 
     fn open_native_dashboard_delete(&mut self, target: &Target, opener: &str, tx: &mut Tx) {
         if self.active != Section::Dashboards
-            || self.native_dashboard_selection.widget_edit.is_open()
-            || self.native_dashboard_selection.deletion.prompt.is_some()
+            || self.dashboard.native_dashboard_selection.widget_edit.is_open()
+            || self.dashboard.native_dashboard_selection.deletion.prompt.is_some()
             || self
-                .native_dashboard_selection
+                .dashboard.native_dashboard_selection
                 .rename
                 .owns(&target.board.id)
         {
@@ -56,10 +56,10 @@ impl AppState {
         }
         let current = self.preferred_dashboard_id();
         if current.as_deref() != Some(target.board.id.as_str()) {
-            self.native_dashboard_selection.deletion.notice = Some(Error::Changed);
+            self.dashboard.native_dashboard_selection.deletion.notice = Some(Error::Changed);
             return;
         }
-        let deletion = &mut self.native_dashboard_selection.deletion;
+        let deletion = &mut self.dashboard.native_dashboard_selection.deletion;
         match self.desktop.prepare_native_dashboard_delete(target) {
             Ok(review) => {
                 deletion.serial = deletion.serial.wrapping_add(1);
@@ -76,7 +76,7 @@ impl AppState {
     }
 
     fn cancel_native_dashboard_delete(&mut self, serial: u64, tx: &mut Tx) {
-        let deletion = &mut self.native_dashboard_selection.deletion;
+        let deletion = &mut self.dashboard.native_dashboard_selection.deletion;
         if deletion.serial == serial {
             if let Some(prompt) = deletion.prompt.take() {
                 tx.focus(
@@ -88,7 +88,7 @@ impl AppState {
     }
 
     fn confirm_native_dashboard_delete(&mut self, serial: u64, tx: &mut Tx) {
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         if self.active != Section::Dashboards || selection.deletion.serial != serial {
             return;
         }
@@ -121,7 +121,7 @@ impl AppState {
                 .as_ref()
                 .map(|board| format!("dashboard-exact-board-{}", board.id))
                 .unwrap_or_else(|| "dashboard-create-first".to_owned());
-            self.native_dashboard_selection.board = next.map(|board| board.id);
+            self.dashboard.native_dashboard_selection.board = next.map(|board| board.id);
             tx.focus(focus, ring);
         }
     }
@@ -178,7 +178,7 @@ pub(in crate::views) fn notice(state: &AppState, k: &Kit) -> Option<El> {
     Some(
         error_text(
             "dashboard-delete-notice",
-            state.native_dashboard_selection.deletion.notice?,
+            state.dashboard.native_dashboard_selection.deletion.notice?,
             k,
         )
         .px(16.0)
@@ -190,7 +190,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     if state.active != Section::Dashboards {
         return false;
     }
-    let deletion = &state.native_dashboard_selection.deletion;
+    let deletion = &state.dashboard.native_dashboard_selection.deletion;
     let Some(prompt) = &deletion.prompt else {
         return false;
     };

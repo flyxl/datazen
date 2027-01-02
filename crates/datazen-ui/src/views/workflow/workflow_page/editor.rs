@@ -53,7 +53,7 @@ pub(super) fn edit_pane(
                 .scroll(ScrollSpec::default())
                 .child(
                     WorkflowForm::new(
-                        &state.workflow_form_connections,
+                        &state.workflow.workflow_form_connections,
                         state.workflow_form_slots(),
                     )
                     .editing_id(edit.editing_id())
@@ -112,7 +112,7 @@ pub(super) fn edit_pane(
                         .steps
                         .iter()
                         .any(|step| step.sql.text.trim().is_empty()))
-                || step_needs_database(draft, &state.workflow_form_connections));
+                || step_needs_database(draft, &state.workflow.workflow_form_connections));
     pane.child(workflow_editor_action_bar::<AppState>(
         "workflow-yaml-save",
         save_disabled,

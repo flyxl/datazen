@@ -174,22 +174,22 @@ impl AppState {
 
     fn active_workflow_edit_mut(&mut self) -> Option<&mut WorkflowEditPanel> {
         active_edit_mut(
-            &mut self.workflow_panels,
-            self.workflow_active_panel.as_deref(),
+            &mut self.workflow.workflow_panels,
+            self.workflow.workflow_active_panel.as_deref(),
         )
     }
 
     pub fn workflow_draft(&self) -> &WorkflowDraft {
         self.active_workflow_edit()
-            .map_or(&self.compact_workflow_draft, |edit| &edit.document.draft)
+            .map_or(&self.workflow.compact_workflow_draft, |edit| &edit.document.draft)
     }
 
     pub fn workflow_draft_mut(&mut self) -> &mut WorkflowDraft {
         active_edit_mut(
-            &mut self.workflow_panels,
-            self.workflow_active_panel.as_deref(),
+            &mut self.workflow.workflow_panels,
+            self.workflow.workflow_active_panel.as_deref(),
         )
-        .map_or(&mut self.compact_workflow_draft, |edit| {
+        .map_or(&mut self.workflow.compact_workflow_draft, |edit| {
             &mut edit.document.draft
         })
     }
@@ -220,8 +220,8 @@ impl AppState {
     }
 
     fn set_saved_edit_feedback(&mut self, status: Option<Result<(), Error>>) {
-        self.workflow_feedback.clear();
-        self.saved_edit_feedback = status;
+        self.workflow.workflow_feedback.clear();
+        self.workflow.saved_edit_feedback = status;
     }
 
     pub fn edit_workflow_from_list(&mut self, workflow_id: &str) {
@@ -229,12 +229,12 @@ impl AppState {
         let workflows = match self.host_workflows() {
             Ok(workflows) => workflows,
             Err(error) => {
-                self.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_error = Some(error);
                 return;
             }
         };
         let Some(flow) = workflows.iter().find(|flow| flow.name == workflow_id) else {
-            self.workflow_feedback = format!("workflow not found: {workflow_id}");
+            self.workflow.workflow_feedback = format!("workflow not found: {workflow_id}");
             return;
         };
         let draft = workflow_definition_to_draft(flow);
@@ -244,9 +244,9 @@ impl AppState {
     pub(crate) fn edit_saved_workflow_from_list(&mut self, saved_id: &str) {
         if self.desktop.workflow_read_only() { return; }
         if self.active != Section::Workflows
-            || self.workflow_side_tab != WorkflowSideTab::Workflows
+            || self.workflow.workflow_side_tab != WorkflowSideTab::Workflows
             || self
-                .workflow_list
+                .workflow.workflow_list
                 .iter()
                 .filter(|row| row.saved_id.as_deref() == Some(saved_id))
                 .count()
@@ -254,7 +254,7 @@ impl AppState {
         {
             return;
         }
-        if let Some(existing) = self.workflow_panels.iter().find(|panel| {
+        if let Some(existing) = self.workflow.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Edit(edit) if
                 edit.saved().is_some_and(|origin| origin.id == saved_id))
         }) {
@@ -283,7 +283,7 @@ impl AppState {
 
     fn open_workflow_edit_panel_with(&mut self, editing_id: Option<&str>, draft: WorkflowDraft) {
         if self.desktop.workflow_read_only() { return; }
-        if let Some(existing) = self.workflow_panels.iter().find(
+        if let Some(existing) = self.workflow.workflow_panels.iter().find(
             |panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.editing_id() == editing_id),
         ) {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
@@ -324,7 +324,7 @@ impl AppState {
         document: WorkflowEditorDocument,
     ) {
         let id = self.next_workflow_panel_id("edit");
-        self.workflow_panels
+        self.workflow.workflow_panels
             .push(WorkflowPanel::Edit(WorkflowEditPanel {
                 id: id.clone(),
                 target,
@@ -392,7 +392,7 @@ impl AppState {
                     document.mode = mode;
                     self.reset_workflow_form_caches();
                 } else {
-                    self.workflow_operation_error = Some(t("workflows.editor.parseError").replace(
+                    self.workflow.workflow_operation_error = Some(t("workflows.editor.parseError").replace(
                         "{error}",
                         "the document is not the lite yaml writer's shape (T646's \
                          parseWorkflowYaml lands the full grammar)",
@@ -434,7 +434,7 @@ impl AppState {
         } else if let Some(parsed) = parse_lite_workflow_yaml(document.yaml.doc()) {
             parsed
         } else {
-            self.workflow_feedback = t("workflows.editor.parseError").replace(
+            self.workflow.workflow_feedback = t("workflows.editor.parseError").replace(
                 "{error}",
                 "the document is not the lite yaml writer's shape",
             );
@@ -443,13 +443,13 @@ impl AppState {
         match self.save_workflow_through_host(&name, &steps) {
             Ok(()) => {
                 self.close_edit_panel();
-                self.workflow_feedback = t("workflows.saved").to_owned();
+                self.workflow.workflow_feedback = t("workflows.saved").to_owned();
                 self.fetch_workflow_list();
             }
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
                 self.set_saved_edit_feedback(Some(Err(Error::Unavailable)));
             }
-            Err(error) => self.workflow_feedback = error,
+            Err(error) => self.workflow.workflow_feedback = error,
         }
     }
 

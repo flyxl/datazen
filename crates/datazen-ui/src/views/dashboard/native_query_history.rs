@@ -36,7 +36,7 @@ fn opener(widget: &str) -> String {
 
 impl AppState {
     pub(crate) fn retained_dashboard_history_active(&self) -> bool {
-        self.active == Section::Dashboards && self.native_dashboard_selection.history.is_open()
+        self.active == Section::Dashboards && self.dashboard.native_dashboard_selection.history.is_open()
     }
 
     fn current_query_history_scope(
@@ -45,7 +45,7 @@ impl AppState {
         widget: &NativeDashboardWidgetIdentity,
     ) -> Option<NativeDashboardQueryRunScope> {
         if self.active != Section::Dashboards
-            || self.dashboard_report_open
+            || self.dashboard.dashboard_report_open
             || !matches!(
                 widget.source,
                 NativeDashboardWidgetSource::RetainedQueryChart
@@ -67,13 +67,13 @@ impl AppState {
         widget: &NativeDashboardWidgetIdentity,
         tx: &mut Tx,
     ) {
-        if !self.native_dashboard_selection.admits_query_history() {
+        if !self.dashboard.native_dashboard_selection.admits_query_history() {
             return;
         }
         let Some(scope) = self.current_query_history_scope(board, widget) else {
             return;
         };
-        let history = &mut self.native_dashboard_selection.history;
+        let history = &mut self.dashboard.native_dashboard_selection.history;
         let Some(serial) = history.serial.checked_add(1) else {
             return;
         };
@@ -84,7 +84,7 @@ impl AppState {
             .ok()
             .and_then(|rows| rows.first())
             .map(|entry| entry.run_id.clone());
-        self.native_dashboard_selection.history.open = Some(Open {
+        self.dashboard.native_dashboard_selection.history.open = Some(Open {
             board: board.to_owned(),
             widget: widget.clone(),
             scope,
@@ -100,7 +100,7 @@ impl AppState {
     }
 
     fn select_query_history_run(&mut self, serial: u64, id: &str) {
-        let history = &self.native_dashboard_selection.history;
+        let history = &self.dashboard.native_dashboard_selection.history;
         let Some(open) = history.open.as_ref().filter(|_| history.serial == serial) else {
             return;
         };
@@ -120,19 +120,19 @@ impl AppState {
             .as_ref()
             != Some(&open.scope)
         {
-            self.native_dashboard_selection.history.close();
+            self.dashboard.native_dashboard_selection.history.close();
             return;
         }
         let result = self
             .desktop
             .read_native_dashboard_query_run_detail(&open.scope, id);
-        if let Some(open) = self.native_dashboard_selection.history.open.as_mut() {
+        if let Some(open) = self.dashboard.native_dashboard_selection.history.open.as_mut() {
             open.detail = Some((id.to_owned(), result));
         }
     }
 
     fn show_query_history_chart(&mut self, serial: u64, id: &str, chart: bool) {
-        let history = &self.native_dashboard_selection.history;
+        let history = &self.dashboard.native_dashboard_selection.history;
         let Some(open) = history.open.as_ref().filter(|o| {
             history.serial == serial && o.detail.as_ref().is_some_and(|(run, _)| run == id)
         }) else {
@@ -143,14 +143,14 @@ impl AppState {
             .as_ref()
             != Some(&open.scope)
         {
-            self.native_dashboard_selection.history.close();
+            self.dashboard.native_dashboard_selection.history.close();
             return;
         }
         let fresh = chart.then(|| {
             self.desktop
                 .read_native_dashboard_query_run_detail(&open.scope, id)
         });
-        if let Some(open) = self.native_dashboard_selection.history.open.as_mut() {
+        if let Some(open) = self.dashboard.native_dashboard_selection.history.open.as_mut() {
             if let Some(result) = fresh {
                 open.detail = Some((id.to_owned(), result));
             }
@@ -159,7 +159,7 @@ impl AppState {
     }
 
     fn close_query_history(&mut self, serial: u64, tx: &mut Tx) {
-        let history = &mut self.native_dashboard_selection.history;
+        let history = &mut self.dashboard.native_dashboard_selection.history;
         if serial != history.serial {
             return;
         }
@@ -177,7 +177,7 @@ impl AppState {
     }
 
     pub(super) fn retire_invalid_query_history(&mut self) -> bool {
-        let Some(open) = self.native_dashboard_selection.history.open.as_ref() else {
+        let Some(open) = self.dashboard.native_dashboard_selection.history.open.as_ref() else {
             return false;
         };
         if self
@@ -187,7 +187,7 @@ impl AppState {
         {
             return false;
         }
-        self.native_dashboard_selection.history.close();
+        self.dashboard.native_dashboard_selection.history.close();
         true
     }
 }
@@ -223,7 +223,7 @@ pub(crate) fn overlay(
     dark: bool,
     k: &Kit,
 ) -> Option<El> {
-    let history = &state.native_dashboard_selection.history;
+    let history = &state.dashboard.native_dashboard_selection.history;
     let open = history.open.as_ref()?;
     if board != open.board
         || widgets

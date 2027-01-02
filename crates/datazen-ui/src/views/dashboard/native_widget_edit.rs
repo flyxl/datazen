@@ -129,7 +129,7 @@ fn widget_input(
     project: impl Fn(&mut WidgetEdit) -> Option<&mut TextEdit> + 'static,
 ) -> impl Fn(&mut AppState) -> &mut TextEdit {
     move |state| {
-        let edit = &mut state.native_dashboard_selection.widget_edit;
+        let edit = &mut state.dashboard.native_dashboard_selection.widget_edit;
         (edit.serial == serial)
             .then_some(edit)
             .and_then(&project)
@@ -172,19 +172,19 @@ fn matches_target(widget: &NativeDashboardWidgetIdentity, target: &Target) -> bo
 impl AppState {
     pub(crate) fn dashboard_widget_editor_active(&self) -> bool {
         self.active == Section::Dashboards
-            && (self.native_dashboard_selection.widget_edit.draft.is_some()
-                || self.dashboard_sql_add.is_some())
+            && (self.dashboard.native_dashboard_selection.widget_edit.draft.is_some()
+                || self.dashboard.dashboard_sql_add.is_some())
     }
 
     fn report_board_is_current(&self, board: &str) -> bool {
-        if self.active != Section::Dashboards || self.dashboard_report_open {
+        if self.active != Section::Dashboards || self.dashboard.dashboard_report_open {
             return false;
         }
         self.owns_dashboard(board)
     }
 
     fn current_widget_title(&self, target: &Target) -> Option<String> {
-        if self.active != Section::Dashboards || self.dashboard_report_open {
+        if self.active != Section::Dashboards || self.dashboard.dashboard_report_open {
             return None;
         }
         self.owned_dashboard_widget(&target.board_id, |widget| matches_target(widget, target))
@@ -228,11 +228,11 @@ impl AppState {
     }
 
     pub(super) fn retire_widget_title_edit(&mut self) {
-        if let Some(draft) = self.native_dashboard_selection.widget_edit.pending.take() {
+        if let Some(draft) = self.dashboard.native_dashboard_selection.widget_edit.pending.take() {
             self.desktop
                 .release_native_dashboard_pending_query(draft.lease);
         }
-        if let Some(draft) = self.native_dashboard_selection.widget_edit.creation.take() {
+        if let Some(draft) = self.dashboard.native_dashboard_selection.widget_edit.creation.take() {
             if draft.captured {
                 self.desktop
                     .release_native_dashboard_captured_query_add(draft.lease);
@@ -240,7 +240,7 @@ impl AppState {
                 self.desktop.release_native_dashboard_report(draft.lease);
             }
         }
-        let edit = &mut self.native_dashboard_selection.widget_edit;
+        let edit = &mut self.dashboard.native_dashboard_selection.widget_edit;
         edit.feedback = None;
         if let Some(draft) = edit.draft.take() {
             self.desktop
@@ -249,14 +249,14 @@ impl AppState {
     }
 
     pub(super) fn retire_invalid_widget_title_edit(&mut self) -> bool {
-        let edit = &self.native_dashboard_selection.widget_edit;
+        let edit = &self.dashboard.native_dashboard_selection.widget_edit;
         let Some(draft) = edit.draft.as_ref() else {
             return false;
         };
         if self.current_widget_title(&draft.target).as_ref() == Some(&draft.original_title) {
             return false;
         }
-        let edit = &mut self.native_dashboard_selection.widget_edit;
+        let edit = &mut self.dashboard.native_dashboard_selection.widget_edit;
         let Some(draft) = edit.draft.take() else {
             return false;
         };

@@ -358,7 +358,7 @@ pub(super) fn axes_input(
 }
 
 fn current(s: &mut AppState, serial: u64, generation: u64) -> Option<&mut PresentationDraft> {
-    let edit = &mut s.native_dashboard_selection.widget_edit;
+    let edit = &mut s.dashboard.native_dashboard_selection.widget_edit;
     if edit.serial != serial {
         return None;
     }

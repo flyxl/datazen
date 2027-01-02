@@ -63,10 +63,10 @@ impl Draft {
 
 impl AppState {
     fn preview_stock_sql(&mut self, lease: &port::LeaseId) {
-        if self.active != Section::Dashboards || !self.dashboard_report_open {
+        if self.active != Section::Dashboards || !self.dashboard.dashboard_report_open {
             return;
         }
-        let Some(d) = self.dashboard_sql_add.as_mut().filter(|d| {
+        let Some(d) = self.dashboard.dashboard_sql_add.as_mut().filter(|d| {
             &d.owner.lease == lease && d.drawer.hidden_connection_id == d.owner.connection_id
         }) else {
             return;
@@ -92,8 +92,8 @@ impl AppState {
             Ok(owner) => owner,
             Err(port::Error::Unsupported) => return,
             Err(_) => {
-                self.stock_sql_prepare_failed = true;
-                self.widget_error = Some(
+                self.dashboard.stock_sql_prepare_failed = true;
+                self.dashboard.widget_error = Some(
                     with_language(self.builtin_language(), || {
                         t("dashboard.reportNeedsConnection")
                     })
@@ -125,8 +125,8 @@ impl AppState {
         }]);
         drawer.set_hidden_connection(&owner.connection_id);
         let database = owner.database_options.default.clone();
-        self.stock_sql_prepare_failed = false;
-        self.dashboard_sql_add = Some(Draft {
+        self.dashboard.stock_sql_prepare_failed = false;
+        self.dashboard.dashboard_sql_add = Some(Draft {
             owner,
             drawer,
             database,
@@ -134,7 +134,7 @@ impl AppState {
             preview: None,
             preview_failed: false,
         });
-        self.dashboard_report_open = true;
+        self.dashboard.dashboard_report_open = true;
     }
 
     fn submit_stock_sql(
@@ -143,10 +143,10 @@ impl AppState {
         database: Option<&str>,
         payload: WidgetSaveVm,
     ) {
-        if self.active != Section::Dashboards || !self.dashboard_report_open {
+        if self.active != Section::Dashboards || !self.dashboard.dashboard_report_open {
             return;
         }
-        let Some(draft) = self.dashboard_sql_add.as_ref() else {
+        let Some(draft) = self.dashboard.dashboard_sql_add.as_ref() else {
             return;
         };
         if !draft.can_save() || draft.drawer.save_payload().as_ref() != Some(&payload) {
@@ -178,14 +178,14 @@ impl AppState {
         if self.desktop.save_native_dashboard_sql_add(request).is_ok() {
             self.cancel_native_dashboard_report();
         } else {
-            self.widget_error =
+            self.dashboard.widget_error =
                 Some(with_language(self.builtin_language(), || t("common.error")).into());
         }
     }
 }
 
 pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(draft) = state.dashboard_sql_add.as_ref() else {
+    let Some(draft) = state.dashboard.dashboard_sql_add.as_ref() else {
         return;
     };
     let sql_owner = draft.owner.lease.clone();
@@ -201,7 +201,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .highlight_spans(move |sql| highlight_with_palette(sql, palette))
         .highlight_key((theme.id(), dark))
         .on_edit(move |s: &mut AppState| {
-            s.dashboard_sql_add
+            s.dashboard.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == edit_owner)
                 .map(|d| &mut d.drawer.hidden_sql_edit)
@@ -209,7 +209,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         })
         .on_change(move |s: &mut AppState, _| {
             if let Some(d) = s
-                .dashboard_sql_add
+                .dashboard.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == sql_owner)
             {
@@ -218,7 +218,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         })
         .build(k)
         .key("dashboard-stock-sql-code-editor");
-    let sql = if let Some(error) = &state.widget_error {
+    let sql = if let Some(error) = &state.dashboard.widget_error {
         rune::col()
             .w_full()
             .child(rune::text(error.clone()).role("alert"))
@@ -245,7 +245,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let database = database_field(draft, k, layer);
     let mut drawer = WidgetEditorDrawer::<AppState>::new(&draft.drawer, &[], 0)
         .guarded_state(move |s| {
-            s.dashboard_sql_add
+            s.dashboard.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == form_owner)
                 .map(|d| &mut d.drawer)
@@ -256,7 +256,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .database_field(database)
         .sql_editor(sql)
         .on_close_tx(move |s, tx| {
-            if s.dashboard_sql_add
+            if s.dashboard.dashboard_sql_add
                 .as_ref()
                 .is_some_and(|draft| draft.owner.lease == close_owner)
             {
@@ -289,7 +289,7 @@ fn database_field(draft: &Draft, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         layer,
         move |s| {
             if let Some(d) = s
-                .dashboard_sql_add
+                .dashboard.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == toggle)
             {
@@ -298,7 +298,7 @@ fn database_field(draft: &Draft, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         },
         move |s| {
             if let Some(d) = s
-                .dashboard_sql_add
+                .dashboard.dashboard_sql_add
                 .as_mut()
                 .filter(|d| d.owner.lease == close)
             {
@@ -306,7 +306,7 @@ fn database_field(draft: &Draft, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
             }
         },
         move |s, database| {
-            if let Some(d) = s.dashboard_sql_add.as_mut().filter(|d| {
+            if let Some(d) = s.dashboard.dashboard_sql_add.as_mut().filter(|d| {
                 d.owner.lease == owner
                     && d.owner
                         .database_options

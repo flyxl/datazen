@@ -125,7 +125,7 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         result: Ok(vec![board("retired", "old")]),
     });
     assert!(state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .inventory
         .is_none());
@@ -184,7 +184,7 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         });
     assert!(rt
         .state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .is_none());
@@ -197,7 +197,7 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
     rt.frame(0.0);
     let presented = rt
         .state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .as_ref()
@@ -218,7 +218,7 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         });
     assert!(rt
         .state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .is_none());
@@ -264,7 +264,7 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
     assert!(rt.find("dashboard-exact-data-grid").is_none());
     assert!(rt
         .state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .is_none());
@@ -283,7 +283,7 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
         result: Ok(vec![board("a", "flow-a")]),
     });
     assert!(state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .inventory
         .is_none());
@@ -293,7 +293,7 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
         result: Ok(vec![board("a", "flow-a"), board("a", "other")]),
     });
     assert_eq!(
-        state.native_dashboard_selection.recorded.failed,
+        state.dashboard.native_dashboard_selection.recorded.failed,
         Some(DashboardReadFailure::Unavailable)
     );
     state.load_recorded_dashboards();
@@ -319,7 +319,7 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
         ))
     );
     assert!(state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .as_ref()
@@ -349,7 +349,7 @@ fn inventory_retirement_duplicate_ids_and_empty_latest_never_fake_a_report() {
     rt.state.select(Section::Connections);
     assert!(rt
         .state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .recorded
         .report
         .is_none());

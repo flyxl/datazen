@@ -61,7 +61,7 @@ pub(crate) struct AttachState {
 
 impl AppState {
     pub fn open_add_to_dashboard(&mut self) {
-        if self.active != Section::Workflows || self.workflow_add_dashboard.dialog.open {
+        if self.active != Section::Workflows || self.workflow.workflow_add_dashboard.dialog.open {
             return;
         }
         let Some(run) = self
@@ -78,7 +78,7 @@ impl AppState {
             self.fail_dashboard_attach("dashboard.nativeAttachNoCapture");
             return;
         };
-        self.workflow_add_dashboard.run = Some(SuccessfulRun {
+        self.workflow.workflow_add_dashboard.run = Some(SuccessfulRun {
             panel_id: run.id.clone(),
             workflow_id: workflow_id.clone(),
             run_id: run_id.clone(),
@@ -87,10 +87,10 @@ impl AppState {
     }
 
     fn open_query_dashboard(&mut self, source: QueryAttachment) {
-        if self.workflow_add_dashboard.dialog.open || !source.is_current(self) {
+        if self.workflow.workflow_add_dashboard.dialog.open || !source.is_current(self) {
             return;
         }
-        self.workflow_add_dashboard.query = Some(source);
+        self.workflow.workflow_add_dashboard.query = Some(source);
         self.load_dashboard_attach_choices();
     }
 
@@ -98,7 +98,7 @@ impl AppState {
         self.begin_dashboard_attach();
         match self.desktop.list_native_dashboard_boards() {
             Ok(boards) => {
-                let dialog = &mut self.workflow_add_dashboard.dialog;
+                let dialog = &mut self.workflow.workflow_add_dashboard.dialog;
                 dialog.deliver_list(
                     boards
                         .into_iter()
@@ -116,24 +116,24 @@ impl AppState {
 
     fn begin_dashboard_attach(&mut self) {
         crate::i18n::with_language(self.builtin_language(), || {
-            self.workflow_add_dashboard.dialog.begin_open();
+            self.workflow.workflow_add_dashboard.dialog.begin_open();
         });
     }
 
     pub fn close_add_to_dashboard(&mut self) {
-        self.workflow_add_dashboard.dialog.close();
-        self.workflow_add_dashboard.run = None;
-        self.workflow_add_dashboard.query = None;
+        self.workflow.workflow_add_dashboard.dialog.close();
+        self.workflow.workflow_add_dashboard.run = None;
+        self.workflow.workflow_add_dashboard.query = None;
     }
 
     fn fail_dashboard_attach(&mut self, error: &'static str) {
-        self.workflow_add_dashboard.dialog.loading = false;
-        self.workflow_add_dashboard.dialog.error = Some(error);
-        self.workflow_add_dashboard.dialog.close_picker();
+        self.workflow.workflow_add_dashboard.dialog.loading = false;
+        self.workflow.workflow_add_dashboard.dialog.error = Some(error);
+        self.workflow.workflow_add_dashboard.dialog.close_picker();
     }
 
     fn confirm_dashboard_attach(&mut self, choice: AddToDashboardTarget) {
-        let dialog = &self.workflow_add_dashboard.dialog;
+        let dialog = &self.workflow.workflow_add_dashboard.dialog;
         if !active(self) || !dialog.can_confirm() || choice != dialog.confirm() {
             return;
         }
@@ -149,7 +149,7 @@ impl AppState {
             }
             AddToDashboardTarget::New { name } => NativeWorkflowDashboardTarget::New { name },
         };
-        if let Some(query) = self.workflow_add_dashboard.query.take() {
+        if let Some(query) = self.workflow.workflow_add_dashboard.query.take() {
             if !query.is_current(self) {
                 self.fail_dashboard_attach("dashboard.nativeAttachStaleQuery");
                 return;
@@ -175,7 +175,7 @@ impl AppState {
             }
             return;
         }
-        let captured = self.workflow_add_dashboard.run.take();
+        let captured = self.workflow.workflow_add_dashboard.run.take();
         let Some(captured) = captured.filter(|captured| {
             self.active_workflow_run_panel().is_some_and(|run| {
                 run.id == captured.panel_id
@@ -213,7 +213,7 @@ impl AppState {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.workflow_add_dashboard.dialog.open
+    state.workflow.workflow_add_dashboard.dialog.open
         && matches!(state.active, Section::Workflows | Section::Workspace)
 }
 
@@ -253,20 +253,20 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     } else {
         "workflow-add-dashboard-dialog"
     };
-    AddToDashboardDialog::<AppState>::new(key, &state.workflow_add_dashboard.dialog)
+    AddToDashboardDialog::<AppState>::new(key, &state.workflow.workflow_add_dashboard.dialog)
         .on_close(AppState::close_add_to_dashboard)
-        .on_select(|state, id| state.workflow_add_dashboard.dialog.select(&id))
+        .on_select(|state, id| state.workflow.workflow_add_dashboard.dialog.select(&id))
         .on_begin_new(|state, epoch| {
             active(state)
                 && state
-                    .workflow_add_dashboard
+                    .workflow.workflow_add_dashboard
                     .dialog
                     .begin_create_new_at(epoch)
         })
-        .on_back_existing(|state| state.workflow_add_dashboard.dialog.back_to_existing())
-        .on_toggle_picker(|state| state.workflow_add_dashboard.dialog.toggle_picker())
-        .on_close_picker(|state| state.workflow_add_dashboard.dialog.close_picker())
-        .on_edit_name(|state| &mut state.workflow_add_dashboard.dialog.new_name)
+        .on_back_existing(|state| state.workflow.workflow_add_dashboard.dialog.back_to_existing())
+        .on_toggle_picker(|state| state.workflow.workflow_add_dashboard.dialog.toggle_picker())
+        .on_close_picker(|state| state.workflow.workflow_add_dashboard.dialog.close_picker())
+        .on_edit_name(|state| &mut state.workflow.workflow_add_dashboard.dialog.new_name)
         .on_confirm(AppState::confirm_dashboard_attach)
         .build(dark, layer);
 }

@@ -45,7 +45,7 @@ pub(super) fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .fill(k.c.surface_weak);
     let mut tabs = row().h_full();
-    for panel in &state.workflow_panels {
+    for panel in &state.workflow.workflow_panels {
         tabs = tabs.child(panel_tab(state, panel, k, dark));
     }
     bar.child(
@@ -60,7 +60,7 @@ pub(super) fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
 
 fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El {
     let panel_id = panel.id().to_owned();
-    let is_active = state.workflow_active_panel.as_deref() == Some(panel.id());
+    let is_active = state.workflow.workflow_active_panel.as_deref() == Some(panel.id());
     let (glyph, glyph_ink) = match panel {
         WorkflowPanel::AiCreate { .. } => (&ICON_SPARKLES, Some(k.c.text_accent)),
         WorkflowPanel::Edit(_) => (&ICON_PENCIL, None),
@@ -122,14 +122,14 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
     let is_final_archive = |state: &AppState, id: &str| {
         cfg!(not(target_arch = "wasm32"))
             && state.active == crate::Section::Workflows
-            && state.workflow_side_tab == WorkflowSideTab::History
-            && state.workflow_active_panel.as_deref() == Some(id)
-            && matches!(state.workflow_panels.as_slice(),
+            && state.workflow.workflow_side_tab == WorkflowSideTab::History
+            && state.workflow.workflow_active_panel.as_deref() == Some(id)
+            && matches!(state.workflow.workflow_panels.as_slice(),
                 [WorkflowPanel::History(current)] if current.id == id)
-            && state.workflow_confirm_request.is_none()
-            && state.workflow_context_menu.is_none()
-            && !state.workflow_chart_steps.values().any(|view| view.export_open)
-            && !state.workflow_add_dashboard.dialog.open
+            && state.workflow.workflow_confirm_request.is_none()
+            && state.workflow.workflow_context_menu.is_none()
+            && !state.workflow.workflow_chart_steps.values().any(|view| view.export_open)
+            && !state.workflow.workflow_add_dashboard.dialog.open
             && !state.connection_dialog_open
             && !state.import_dialog_open
             && state.connection_rename.is_none()
@@ -154,9 +154,9 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         state.close_workflow_panel(&close_id);
         if restore
             && state.active == crate::Section::Workflows
-            && state.workflow_side_tab == WorkflowSideTab::History
-            && state.workflow_panels.is_empty()
-            && state.workflow_active_panel.is_none()
+            && state.workflow.workflow_side_tab == WorkflowSideTab::History
+            && state.workflow.workflow_panels.is_empty()
+            && state.workflow.workflow_active_panel.is_none()
         {
             tx.return_focus(format!("rail-{}", crate::Section::Workflows.key()), false);
         }
@@ -261,14 +261,14 @@ pub(crate) enum WorkflowVariableOwner {
 impl WorkflowVariableOwner {
     fn open<'a>(&self, state: &'a AppState) -> Option<&'a str> {
         match self {
-            Self::Page(_) => state.workflow_variable_select.as_deref(),
+            Self::Page(_) => state.workflow.workflow_variable_select.as_deref(),
             Self::Compact(owner) => state.compact_variable_select(owner),
         }
     }
 
     fn set_open(&self, state: &mut AppState, name: Option<String>) {
         match self {
-            Self::Page(_) => state.workflow_variable_select = name,
+            Self::Page(_) => state.workflow.workflow_variable_select = name,
             Self::Compact(owner) => state.set_compact_variable_select(owner, name),
         }
     }
@@ -321,7 +321,7 @@ pub(crate) fn variable_field(
             let choices = state.desktop_connections.iter().flatten().map(|p| (&p.id, &p.name));
             Select::with_choices(&key, t("common.selectConnection"), choices, selection)
         } else {
-            let choices = state.workflow_form_connections.iter().map(|p| (&p.id, &p.name));
+            let choices = state.workflow.workflow_form_connections.iter().map(|p| (&p.id, &p.name));
             Select::with_choices(&key, "", choices, selection)
         };
         let toggle_owner = owner.clone();

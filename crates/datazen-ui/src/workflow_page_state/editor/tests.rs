@@ -9,7 +9,7 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
     assert!(state.workflow_yaml().is_none());
     state.select(Section::Workflows);
     state.open_workflow_edit_panel(Some("alpha"));
-    let alpha = state.workflow_active_panel.clone().unwrap();
+    let alpha = state.workflow.workflow_active_panel.clone().unwrap();
     state.workflow_draft_mut().name = TextEdit::new("alpha draft");
     let stale_step = WorkflowQueryStepOwner::capture(state.workflow_draft(), 0).unwrap();
     state.set_workflow_editor_mode(WorkflowEditorMode::Yaml);
@@ -29,7 +29,7 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
             "other tab starts Visual"
         );
     }
-    let other = state.workflow_active_panel.clone().unwrap();
+    let other = state.workflow.workflow_active_panel.clone().unwrap();
     state.workflow_draft_mut().name = TextEdit::new("other draft");
     state.set_workflow_editor_mode(WorkflowEditorMode::Yaml);
     let other_yaml = state.focused_workflow_yaml_mut().unwrap();
@@ -40,8 +40,8 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
     assert_ne!(other_edited, other_before);
 
     state.open_workflow_edit_panel(Some("alpha"));
-    assert_eq!(state.workflow_active_panel.as_deref(), Some(alpha.as_str()));
-    assert_eq!(state.workflow_panels.len(), 9);
+    assert_eq!(state.workflow.workflow_active_panel.as_deref(), Some(alpha.as_str()));
+    assert_eq!(state.workflow.workflow_panels.len(), 9);
     assert_eq!(
         std::ptr::from_ref(&*state.active_workflow_edit().unwrap().document),
         alpha_address
@@ -62,11 +62,11 @@ fn boxed_workflow_documents_keep_their_owner_and_undo_without_touching_compact_f
         other_edited
     );
     state.close_workflow_panel(&alpha);
-    assert_eq!(state.workflow_active_panel.as_deref(), Some(other.as_str()));
+    assert_eq!(state.workflow.workflow_active_panel.as_deref(), Some(other.as_str()));
     assert_eq!(state.workflow_yaml().unwrap().doc(), other_edited);
     assert_eq!((slots.draft)(&state).name.text, "other draft");
     let panels: Vec<_> = state
-        .workflow_panels
+        .workflow.workflow_panels
         .iter()
         .map(|panel| panel.id().to_owned())
         .collect();

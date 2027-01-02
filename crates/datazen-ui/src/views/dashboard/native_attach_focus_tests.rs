@@ -31,7 +31,7 @@ fn assert_name_owns_focus(rt: &Runtime<AppState>) {
 fn the_create_branch_focuses_the_name_and_escape_does_not_confirm() {
     let mut state = AppState::default();
     state.active = Section::Workflows;
-    let dialog = &mut state.workflow_add_dashboard.dialog;
+    let dialog = &mut state.workflow.workflow_add_dashboard.dialog;
     dialog.begin_open();
     let epoch = dialog.open_epoch;
     assert!(dialog.deliver_list(
@@ -65,14 +65,14 @@ fn the_create_branch_focuses_the_name_and_escape_does_not_confirm() {
     for _ in 0..8 {
         rt.frame(1.0 / 60.0);
     }
-    assert!(rt.state.workflow_add_dashboard.dialog.creating_new);
-    assert_eq!(rt.state.workflow_add_dashboard.dialog.open_epoch, epoch);
+    assert!(rt.state.workflow.workflow_add_dashboard.dialog.creating_new);
+    assert_eq!(rt.state.workflow.workflow_add_dashboard.dialog.open_epoch, epoch);
     assert_name_owns_focus(&rt);
     rt.paste(" synthetic-name");
     rt.frame(0.0);
     assert!(rt
         .state
-        .workflow_add_dashboard
+        .workflow.workflow_add_dashboard
         .dialog
         .new_name
         .text
@@ -83,7 +83,7 @@ fn the_create_branch_focuses_the_name_and_escape_does_not_confirm() {
         mods: Mods::default(),
     });
     rt.frame(0.0);
-    let dialog = &mut rt.state.workflow_add_dashboard.dialog;
+    let dialog = &mut rt.state.workflow.workflow_add_dashboard.dialog;
     assert!(!dialog.open);
     assert!(dialog.error.is_none());
     assert!(!dialog.begin_create_new_at(epoch));
@@ -94,7 +94,7 @@ fn the_create_branch_focuses_the_name_and_escape_does_not_confirm() {
 fn an_empty_dashboard_inventory_focuses_the_bound_name_without_an_input_click() {
     let mut state = AppState::default();
     state.active = Section::Workflows;
-    let dialog = &mut state.workflow_add_dashboard.dialog;
+    let dialog = &mut state.workflow.workflow_add_dashboard.dialog;
     dialog.begin_open();
     assert!(dialog.deliver_list(Vec::new(), dialog.open_epoch));
     let mut rt = Runtime::new(
@@ -114,7 +114,7 @@ fn an_empty_dashboard_inventory_focuses_the_bound_name_without_an_input_click() 
     rt.frame(0.0);
     assert!(rt
         .state
-        .workflow_add_dashboard
+        .workflow.workflow_add_dashboard
         .dialog
         .new_name
         .text
@@ -124,6 +124,6 @@ fn an_empty_dashboard_inventory_focuses_the_bound_name_without_an_input_click() 
         mods: Mods::default(),
     });
     rt.frame(0.0);
-    assert!(!rt.state.workflow_add_dashboard.dialog.open);
-    assert!(rt.state.workflow_add_dashboard.dialog.error.is_none());
+    assert!(!rt.state.workflow.workflow_add_dashboard.dialog.open);
+    assert!(rt.state.workflow.workflow_add_dashboard.dialog.error.is_none());
 }

@@ -53,7 +53,7 @@ pub(crate) fn button(
 
 pub(crate) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
     let (id, key) = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .widget_edit
         .feedback
         .as_ref()?;
@@ -67,7 +67,7 @@ pub(crate) fn overlay(
     k: &Kit,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let edit = &state.native_dashboard_selection.widget_edit;
+    let edit = &state.dashboard.native_dashboard_selection.widget_edit;
     if let Some(draft) = edit.pending.as_ref() {
         return pending_overlay(state, board, draft, dark, k);
     }
@@ -103,7 +103,7 @@ pub(crate) fn overlay(
                 return false;
             }
             if state
-                .native_dashboard_selection
+                .dashboard.native_dashboard_selection
                 .widget_edit
                 .draft
                 .as_ref()

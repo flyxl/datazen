@@ -93,7 +93,7 @@ fn materialize(rows: StepRows<'_>) -> WorkflowCsvTable {
 }
 
 pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
-    let busy = state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some();
+    let busy = state.workflow.workflow_csv.picking.is_some() || state.workflow.workflow_csv.saving.is_some();
     WorkflowStepSource::capture(state, ResultView::Table)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
@@ -110,7 +110,7 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
 }
 
 pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
-    state.workflow_csv.feedback.as_ref().map(|status| {
+    state.workflow.workflow_csv.feedback.as_ref().map(|status| {
         k.muted_text(status.message().to_owned(), k.ty.text_xsmall)
             .role("status")
             .key("workflow-result-export-csv-status")
@@ -118,24 +118,24 @@ pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
 }
 
 fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
-    if state.workflow_csv.picking.is_some()
-        || state.workflow_csv.saving.is_some()
+    if state.workflow.workflow_csv.picking.is_some()
+        || state.workflow.workflow_csv.saving.is_some()
         || !state.desktop.supports_workflow_csv()
     {
         return;
     }
     let Some(step) = owner.resolve(state) else { return };
     if let Err(error) = validate_rows(step) {
-        state.workflow_csv.feedback = Some(error);
+        state.workflow.workflow_csv.feedback = Some(error);
         return;
     }
     let owner = owner.clone();
-    let Some(id) = state.workflow_csv.sequence.checked_add(1) else {
+    let Some(id) = state.workflow.workflow_csv.sequence.checked_add(1) else {
         return;
     };
-    state.workflow_csv.sequence = id;
-    state.workflow_csv.picking = Some(id);
-    state.workflow_csv.feedback = None;
+    state.workflow.workflow_csv.sequence = id;
+    state.workflow.workflow_csv.picking = Some(id);
+    state.workflow.workflow_csv.feedback = None;
     let options = FileDialogOptions {
         title: "Save loaded Workflow rows as a new CSV file".into(),
         file_name: Some("workflow_result.csv".into()),
@@ -143,10 +143,10 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
     }
     .filter("CSV", &["csv"]);
     tx.save_file(options, move |state: &mut AppState, answer, _| {
-        if state.workflow_csv.picking != Some(id) {
+        if state.workflow.workflow_csv.picking != Some(id) {
             return;
         }
-        state.workflow_csv.picking = None;
+        state.workflow.workflow_csv.picking = None;
         let Some(step) = owner.resolve(state) else { return };
 
         match answer {
@@ -159,14 +159,14 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
                     table: materialize(rows),
                     destination,
                 }) {
-                    state.workflow_csv.saving = Some((id, owner));
-                    state.workflow_csv.feedback = Some(Feedback::Saving);
+                    state.workflow.workflow_csv.saving = Some((id, owner));
+                    state.workflow.workflow_csv.feedback = Some(Feedback::Saving);
                 } else {
-                    state.workflow_csv.feedback = Some(Feedback::WorkerUnavailable);
+                    state.workflow.workflow_csv.feedback = Some(Feedback::WorkerUnavailable);
                 }
             }
             Ok(None) => {}
-            Err(_) => state.workflow_csv.feedback = Some(Feedback::PickerUnavailable),
+            Err(_) => state.workflow.workflow_csv.feedback = Some(Feedback::PickerUnavailable),
         }
     });
 }
@@ -174,7 +174,7 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
 impl AppState {
     pub(crate) fn retire_unmounted_workflow_csv(&mut self) -> bool {
         if self.active != Section::Workflows
-            && (self.workflow_csv.picking.is_some() || self.workflow_csv.feedback.is_some())
+            && (self.workflow.workflow_csv.picking.is_some() || self.workflow.workflow_csv.feedback.is_some())
         {
             self.retire_workflow_csv_picker();
             return true;
@@ -183,16 +183,16 @@ impl AppState {
     }
 
     pub(crate) fn retire_workflow_csv_picker(&mut self) {
-        self.workflow_csv.picking = None;
-        self.workflow_csv.feedback = None;
+        self.workflow.workflow_csv.picking = None;
+        self.workflow.workflow_csv.feedback = None;
     }
 
     pub(crate) fn finish_workflow_csv(&mut self, export_id: u64, result: Result<(), String>) {
-        let Some((_, owner)) = self.workflow_csv.saving.take_if(|(id, _)| *id == export_id) else {
+        let Some((_, owner)) = self.workflow.workflow_csv.saving.take_if(|(id, _)| *id == export_id) else {
             return;
         };
-        if self.workflow_csv.feedback.is_some() {
-            self.workflow_csv.feedback = owner.resolve(self).map(|_| match result {
+        if self.workflow.workflow_csv.feedback.is_some() {
+            self.workflow.workflow_csv.feedback = owner.resolve(self).map(|_| match result {
                 Ok(()) => Feedback::Saved,
                 Err(error) => Feedback::HostError(error),
             });

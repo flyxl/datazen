@@ -209,8 +209,8 @@ pub(super) fn step_detail_view(
 
 fn view_toggle(state: &AppState, step: &StepExecutionResult, chart_mode: bool, k: &Kit) -> El {
     let owner = (
-        state.workflow_active_panel.clone(),
-        state.workflow_active_step,
+        state.workflow.workflow_active_panel.clone(),
+        state.workflow.workflow_active_step,
     );
     let step_id = step.step_id.clone();
     row()
@@ -289,8 +289,8 @@ fn view_toggle_entry(
                 || tx.focused() != Some(key)
                 || state.active != crate::Section::Workflows
                 || owner.0.is_none()
-                || state.workflow_active_panel != owner.0
-                || state.workflow_active_step != owner.1
+                || state.workflow.workflow_active_panel != owner.0
+                || state.workflow.workflow_active_step != owner.1
                 || !state
                     .active_workflow_panel()
                     .and_then(WorkflowPanel::execution_result)

@@ -123,8 +123,8 @@ fn draft(rt: &mut Runtime<AppState>) {
 }
 
 fn assert_draft(rt: &Runtime<AppState>) {
-    assert_eq!(rt.state.widget_title.text, TITLE);
-    assert_eq!(rt.state.widget_query.text, QUERY);
+    assert_eq!(rt.state.dashboard.widget_title.text, TITLE);
+    assert_eq!(rt.state.dashboard.widget_query.text, QUERY);
 }
 
 #[test]
@@ -152,10 +152,10 @@ fn hosted_without_reports_never_shows_memory_rows_or_loses_existing_draft() {
         assert!(rt.find(key).is_none(), "{key} is not a hosted affordance");
     }
     assert!(rt.find(&format!("widget-{decoy}")).is_none());
-    assert!(rt.state.widget_bars.is_empty());
+    assert!(rt.state.dashboard.widget_bars.is_empty());
 
-    rt.state.widget_title = rune::TextEdit::new(TITLE);
-    rt.state.widget_query = rune::TextEdit::new(QUERY);
+    rt.state.dashboard.widget_title = rune::TextEdit::new(TITLE);
+    rt.state.dashboard.widget_query = rune::TextEdit::new(QUERY);
     let before = rt.state.workspace.dashboard_widgets();
     rt.state.save_widget_form();
     rt.invalidate();
@@ -163,7 +163,7 @@ fn hosted_without_reports_never_shows_memory_rows_or_loses_existing_draft() {
     rt.frame(0.0);
     assert_draft(&rt);
     assert_eq!(
-        rt.state.widget_error.as_deref(),
+        rt.state.dashboard.widget_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED),
     );
     assert_eq!(rt.state.workspace.dashboard_widgets(), before);
@@ -171,10 +171,10 @@ fn hosted_without_reports_never_shows_memory_rows_or_loses_existing_draft() {
     assert!(rt.find("widget-title-input").is_some());
     assert!(rt.find("widget-query-input").is_some());
     assert!(rt.find("widget-refresh").is_none());
-    assert!(rt.state.widget_bars.is_empty());
+    assert!(rt.state.dashboard.widget_bars.is_empty());
 
     rt.state.begin_widget_bars_read(decoy);
-    let read = &rt.state.widget_bars[&decoy];
+    let read = &rt.state.dashboard.widget_bars[&decoy];
     assert_eq!(read.error.as_deref(), Some(DESKTOP_NOT_IMPLEMENTED));
     assert!(read.bars.is_none() && !read.loading);
 }
@@ -199,7 +199,7 @@ fn earlier_readable_adapter_that_refuses_save_preserves_draft_without_starting_a
     let calls = calls.borrow();
     assert_eq!(calls.submitted, [(TITLE.to_owned(), QUERY.to_owned())]);
     assert!(calls.widgets.is_empty() && calls.jobs.is_empty() && calls.bars.is_empty());
-    assert!(rt.state.widget_bars.is_empty());
+    assert!(rt.state.dashboard.widget_bars.is_empty());
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn hosted_read_failures_never_display_an_unclassified_adapter_diagnosis() {
     assert!(rt.find("widget-form").is_none());
 
     rt.state.begin_widget_bars_read(STORED);
-    let read = &rt.state.widget_bars[&STORED];
+    let read = &rt.state.dashboard.widget_bars[&STORED];
     assert_eq!(
         read.error.as_deref(),
         Some("dashboard.legacyDashboardReadFailed")
@@ -242,7 +242,7 @@ fn earlier_adapter_success_keeps_its_real_port_read_and_save_callbacks() {
     draft(&mut rt);
     click(&mut rt, "widget-save");
 
-    assert!(rt.state.widget_title.text.is_empty() && rt.state.widget_query.text.is_empty());
+    assert!(rt.state.dashboard.widget_title.text.is_empty() && rt.state.dashboard.widget_query.text.is_empty());
     assert!(rt.find(&format!("widget-{STORED}")).is_some());
     assert!(rt.find("widget-form-error").is_none());
     assert!(rt.state.workspace.dashboard_widgets().is_empty());
@@ -251,7 +251,7 @@ fn earlier_adapter_success_keeps_its_real_port_read_and_save_callbacks() {
     assert_eq!(calls.widgets[0].id, STORED);
     assert_eq!(calls.jobs, [STORED]);
     assert_eq!(calls.bars, [STORED]);
-    let read = &rt.state.widget_bars[&STORED];
+    let read = &rt.state.dashboard.widget_bars[&STORED];
     assert_eq!(
         read.bars.as_deref().unwrap()[0],
         ("exact older backend".to_owned(), 19)
@@ -269,7 +269,7 @@ fn explicitly_started_demo_retains_its_local_save_and_sample_chart() {
     let stored = rt.state.workspace.dashboard_widgets();
     assert_eq!(stored.len(), before + 1);
     assert_eq!(stored[before].title, TITLE);
-    let read = &rt.state.widget_bars[&stored[before].id];
+    let read = &rt.state.dashboard.widget_bars[&stored[before].id];
     assert_eq!(read.bars.as_deref().unwrap()[0], ("mon".to_owned(), 0));
     assert!(read.error.is_none());
 }

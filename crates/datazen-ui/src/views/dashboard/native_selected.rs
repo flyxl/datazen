@@ -222,7 +222,7 @@ impl ExpandedChart {
 }
 
 fn ready_generation(state: &AppState, id: u64) -> Option<u32> {
-    let cache = state.widget_bars.get(&id)?;
+    let cache = state.dashboard.widget_bars.get(&id)?;
     if cache.loading || cache.error.is_some() || cache.bars.is_none() {
         return None;
     }

@@ -107,7 +107,7 @@ fn valid_inventory(boards: &[Dashboard]) -> bool {
 
 impl AppState {
     pub(crate) fn retire_recorded_dashboard(&mut self) {
-        self.native_dashboard_selection.recorded.clear();
+        self.dashboard.native_dashboard_selection.recorded.clear();
     }
 
     fn recorded_dashboard_active(&self) -> bool {
@@ -115,7 +115,7 @@ impl AppState {
     }
 
     fn dispatch_recorded_read(&mut self, request: Request) {
-        let read = &mut self.native_dashboard_selection.recorded;
+        let read = &mut self.dashboard.native_dashboard_selection.recorded;
         let Some(generation) = read.generation.checked_add(1) else {
             read.fail(DashboardReadFailure::Unavailable);
             return;
@@ -157,7 +157,7 @@ impl AppState {
         if !self.recorded_dashboard_active() {
             return None;
         }
-        let read = &mut self.native_dashboard_selection.recorded;
+        let read = &mut self.dashboard.native_dashboard_selection.recorded;
         if read.generation != generation || !read.pending.as_ref().is_some_and(expected) {
             return None;
         }
@@ -168,7 +168,7 @@ impl AppState {
         if !self.recorded_dashboard_active() {
             return;
         }
-        let read = &mut self.native_dashboard_selection.recorded;
+        let read = &mut self.dashboard.native_dashboard_selection.recorded;
         if matches!(read.pending, Some(Request::Inventory)) {
             return;
         }
@@ -187,7 +187,7 @@ impl AppState {
         {
             return;
         }
-        let read = &mut self.native_dashboard_selection.recorded;
+        let read = &mut self.dashboard.native_dashboard_selection.recorded;
         let Some(boards) = read.receive(result) else {
             return;
         };
@@ -202,7 +202,7 @@ impl AppState {
         if !self.recorded_dashboard_active() {
             return;
         }
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         let read = &mut selection.recorded;
         if read.pending.is_some() || read.selected(Some(id)).is_none() {
             return;
@@ -227,7 +227,7 @@ impl AppState {
         else {
             return;
         };
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         let read = &mut selection.recorded;
         let Some(board) = read.receive(result) else {
             return;
@@ -252,7 +252,7 @@ impl AppState {
         if !self.recorded_dashboard_active() {
             return;
         }
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         if !owner.is_current(selection) {
             return;
         }
@@ -273,7 +273,7 @@ impl AppState {
         else {
             return;
         };
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         if !owner.is_current(selection) {
             selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
@@ -307,7 +307,7 @@ impl AppState {
         else {
             return;
         };
-        let selection = &mut self.native_dashboard_selection;
+        let selection = &mut self.dashboard.native_dashboard_selection;
         if !owner.is_current(selection) {
             selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
@@ -336,7 +336,7 @@ impl AppState {
 }
 
 pub(in crate::views) fn page(state: &AppState, k: &Kit, dark: bool) -> El {
-    let selection = &state.native_dashboard_selection;
+    let selection = &state.dashboard.native_dashboard_selection;
     let read = &selection.recorded;
     let mut page = crate::ui::layout::pane("dashboards-page").fill(k.c.page);
     let refresh = Button::new(t("dashboard.reloadSaved"))

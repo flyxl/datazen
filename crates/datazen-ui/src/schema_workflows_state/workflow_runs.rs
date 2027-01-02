@@ -107,30 +107,30 @@ impl WorkflowRuns {
 
 impl AppState {
     pub fn latest_workflow_report(&self) -> Option<&WorkflowExecutionResult> {
-        self.workflow_runs
+        self.workflow.workflow_runs
             .latest
             .as_ref()
             .map(|(report, _)| report.as_ref())
     }
 
     pub fn latest_workflow_summaries(&self) -> &[WorkflowStepResult] {
-        self.workflow_runs
+        self.workflow.workflow_runs
             .latest
             .as_ref()
             .map_or(&[], |(_, steps)| steps.as_slice())
     }
 
     pub fn workflow_run_is_pending(&self) -> bool {
-        self.workflow_runs.pending.is_some()
+        self.workflow.workflow_runs.pending.is_some()
     }
 
     pub fn workflow_panel_is_running(&self, id: &str) -> bool {
-        matches!(self.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
+        matches!(self.workflow.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
             Some(RunOwner::Page(panel)) if panel == id)
     }
 
     pub(crate) fn compact_workflow_pending(&self, scope: &Rc<NativeWorkflowRunScope>) -> bool {
-        matches!(self.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
+        matches!(self.workflow.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
             Some(RunOwner::Compact(current)) if Rc::ptr_eq(current, scope))
     }
 
@@ -143,7 +143,7 @@ impl AppState {
         if self.workflow_run_is_pending() {
             return;
         }
-        let Some(generation) = self.workflow_runs.generation.checked_add(1) else {
+        let Some(generation) = self.workflow.workflow_runs.generation.checked_add(1) else {
             self.compact_workflow_error("No more workflows can run in this session.".into());
             return;
         };
@@ -153,8 +153,8 @@ impl AppState {
             scope: Some(scope.as_ref().clone()),
             variables,
         };
-        self.workflow_runs.generation = generation;
-        self.workflow_runs.pending = Some(InFlight {
+        self.workflow.workflow_runs.generation = generation;
+        self.workflow.workflow_runs.pending = Some(InFlight {
             owner: Some(RunOwner::Compact(scope)),
             saved_id: Some(workflow_id),
         });
@@ -170,13 +170,13 @@ impl AppState {
         slot: usize,
         variables: BTreeMap<String, Value>,
     ) {
-        let Some(generation) = self.workflow_runs.generation.checked_add(1) else {
-            self.workflow_operation_error =
+        let Some(generation) = self.workflow.workflow_runs.generation.checked_add(1) else {
+            self.workflow.workflow_operation_error =
                 Some("No more workflows can run in this session.".into());
             return;
         };
         let demo = self.demo_fallback_allowed();
-        let Some(WorkflowPanel::Run(run)) = self.workflow_panels.get_mut(slot) else {
+        let Some(WorkflowPanel::Run(run)) = self.workflow.workflow_panels.get_mut(slot) else {
             return;
         };
         let panel = run.id.clone();
@@ -197,12 +197,12 @@ impl AppState {
                 variables,
             }
         };
-        self.workflow_operation_error = None;
-        self.workflow_active_step = None;
-        self.workflow_runs.clear_latest();
-        self.workflow_runs.generation = generation;
+        self.workflow.workflow_operation_error = None;
+        self.workflow.workflow_active_step = None;
+        self.workflow.workflow_runs.clear_latest();
+        self.workflow.workflow_runs.generation = generation;
         let saved = saved_id.is_some();
-        self.workflow_runs.pending = Some(InFlight {
+        self.workflow.workflow_runs.pending = Some(InFlight {
             owner: Some(RunOwner::Page(panel)),
             saved_id,
         });
@@ -224,7 +224,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_workflow_run(&mut self, generation: u32, reply: WorkflowRunReply) {
-        let store = &mut self.workflow_runs;
+        let store = &mut self.workflow.workflow_runs;
         if generation != store.generation
             || !store.pending.as_ref().is_some_and(|run| {
                 run.saved_id.is_some() == matches!(reply, WorkflowRunReply::Saved(_))
@@ -255,7 +255,7 @@ impl AppState {
             _ => None,
         };
         let Some(WorkflowPanel::Run(run)) = self
-            .workflow_panels
+            .workflow.workflow_panels
             .iter_mut()
             .find(|panel| panel.id() == id)
         else {
@@ -269,12 +269,12 @@ impl AppState {
                 Some((answer.report, Vec::new(), answer.history_run_id))
             }
             WorkflowRunReply::Saved(Ok(_)) => {
-                self.workflow_operation_error =
+                self.workflow.workflow_operation_error =
                     Some("The workflow result did not match the saved ID.".into());
                 None
             }
             WorkflowRunReply::Saved(Err(error)) => {
-                self.workflow_operation_error = Some(error);
+                self.workflow.workflow_operation_error = Some(error);
                 None
             }
             WorkflowRunReply::Legacy(Ok(summaries)) => Some((
@@ -283,7 +283,7 @@ impl AppState {
                 None,
             )),
             WorkflowRunReply::Legacy(Err(_)) => {
-                self.workflow_operation_error = legacy_error;
+                self.workflow.workflow_operation_error = legacy_error;
                 None
             }
         };
@@ -292,13 +292,13 @@ impl AppState {
             let steps = report.steps.len();
             run.history_run_id = run_id.filter(|_| report.success);
             run.result = Some(Arc::clone(&report));
-            self.workflow_runs.latest = Some((report, summaries));
+            self.workflow.workflow_runs.latest = Some((report, summaries));
             steps
         });
-        if self.workflow_active_panel.as_deref() == Some(id.as_str()) {
+        if self.workflow.workflow_active_panel.as_deref() == Some(id.as_str()) {
             self.retire_workflow_csv_picker();
             if let Some(steps) = steps {
-                self.workflow_active_step = first_shown_index(steps, self.workflow_step_order());
+                self.workflow.workflow_active_step = first_shown_index(steps, self.workflow_step_order());
             }
         }
     }

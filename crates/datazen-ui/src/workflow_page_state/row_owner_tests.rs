@@ -5,26 +5,26 @@ use crate::types::Section;
 fn retained_workflow_row_cannot_open_after_inventory_or_surface_changes() {
     let mut state = AppState::default();
     state.select(Section::Workflows);
-    let previous = Rc::clone(&state.workflow_list);
+    let previous = Rc::clone(&state.workflow.workflow_list);
     let stale = Rc::downgrade(&previous);
     state.fetch_workflow_list();
     assert_eq!(
-        previous, state.workflow_list,
+        previous, state.workflow.workflow_list,
         "same display data is still a new read owner"
     );
     state.select_rendered_workflow_row(&stale, 0);
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
     drop(previous);
     assert!(stale.upgrade().is_none());
 
-    let mounted = Rc::downgrade(&state.workflow_list);
+    let mounted = Rc::downgrade(&state.workflow.workflow_list);
     state.set_workflow_side_tab(WorkflowSideTab::History);
     state.select_rendered_workflow_row(&mounted, 0);
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
     state.set_workflow_side_tab(WorkflowSideTab::Workflows);
     state.active = Section::Settings;
     state.select_rendered_workflow_row(&mounted, 0);
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
 
     state.active = Section::Workflows;
     let saved_row = |id: &str, limit: u32| {
@@ -42,10 +42,10 @@ fn retained_workflow_row_cannot_open_after_inventory_or_surface_changes() {
             scheduled: Some(false),
         })
     };
-    state.workflow_list = [saved_row("other-row", 99), saved_row("saved-row", 7)].into();
-    let mounted = Rc::downgrade(&state.workflow_list);
+    state.workflow.workflow_list = [saved_row("other-row", 99), saved_row("saved-row", 7)].into();
+    let mounted = Rc::downgrade(&state.workflow.workflow_list);
     state.select_rendered_workflow_row(&mounted, 2);
-    assert!(state.workflow_panels.is_empty());
+    assert!(state.workflow.workflow_panels.is_empty());
 
     let weak = mounted.weak_count();
     let mut rt = rune::Runtime::new(
@@ -77,8 +77,8 @@ fn retained_workflow_row_cannot_open_after_inventory_or_surface_changes() {
         .state
         .active_workflow_run_panel()
         .expect("live row opens its run panel");
-    assert_eq!(run.workflow_id, rt.state.workflow_list[1].id);
-    assert_eq!(run.workflow_name, rt.state.workflow_list[1].name);
+    assert_eq!(run.workflow_id, rt.state.workflow.workflow_list[1].id);
+    assert_eq!(run.workflow_name, rt.state.workflow.workflow_list[1].name);
     assert_eq!(run.saved_id.as_deref(), Some("saved-row"));
     assert_eq!(run.variables.len(), 1);
     assert_eq!(run.variables[0].0.name, "limit");

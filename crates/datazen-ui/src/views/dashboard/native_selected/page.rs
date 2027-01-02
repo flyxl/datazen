@@ -22,7 +22,7 @@ pub(in crate::views) fn page(
             ))
         }
     };
-    let selected_id = state.native_dashboard_selection.selected_id(&boards);
+    let selected_id = state.dashboard.native_dashboard_selection.selected_id(&boards);
     page = page
         .child(tabs::board_tabs(
             boards.iter().map(|board| (board.id.as_str(), board.name.as_str())),
@@ -34,7 +34,7 @@ pub(in crate::views) fn page(
         .children(super::super::native_delete::notice(state, k))
         .children(
             state
-                .native_dashboard_selection
+                .dashboard.native_dashboard_selection
                 .new_board_notice
                 .map(|feedback| {
                     notice(
@@ -126,7 +126,7 @@ pub(in crate::views) fn page(
                     move |s: &mut AppState, _tx: &mut Tx| s.open_selected_basic_report(&selected);
                 let button =
                     crate::ui::button::regular(t("dashboard.newWidget"), ButtonVariant::Ghost)
-                        .disabled(state.dashboard_report_open);
+                        .disabled(state.dashboard.dashboard_report_open);
                 col()
                     .w_full()
                     .min_h(180.0)
@@ -140,8 +140,8 @@ pub(in crate::views) fn page(
                     ))
             })
         });
-    if (basic_add || stock_add) && !state.dashboard_report_open {
-        if let Some(error) = &state.widget_error {
+    if (basic_add || stock_add) && !state.dashboard.dashboard_report_open {
+        if let Some(error) = &state.dashboard.widget_error {
             page = page.child(text(error.clone()).role("alert").wrap().px(12.0).py(6.0));
         }
     }
@@ -153,7 +153,7 @@ pub(in crate::views) fn page(
                 let (widget_tile, retained, terminal) =
                     tile(state, &readback.board, widget, theme, dark, k);
                 if matches!(
-                    &state.native_dashboard_selection.expanded,
+                    &state.dashboard.native_dashboard_selection.expanded,
                     Some(Expansion::Retained(open)) if open.matches_tile(&readback.board.id, widget)
                 ) {
                     retained_ready = retained;
@@ -168,7 +168,7 @@ pub(in crate::views) fn page(
     }
     let page = page.child(report);
     let expanded = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .expanded
         .as_ref()
         .and_then(|expansion| {

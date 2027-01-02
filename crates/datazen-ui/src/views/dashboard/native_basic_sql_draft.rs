@@ -97,7 +97,7 @@ fn current_board(state: &AppState, board: &str, selected: bool) -> bool {
 
 fn cancel(state: &mut AppState, mounted: &LeaseId, tx: &mut Tx) {
     let Some(draft) = state
-        .basic_dashboard_sql_draft
+        .dashboard.basic_dashboard_sql_draft
         .as_ref()
         .filter(|d| d.owned_by(mounted))
     else {
@@ -117,11 +117,11 @@ fn cancel(state: &mut AppState, mounted: &LeaseId, tx: &mut Tx) {
 }
 
 fn submit(state: &mut AppState, mounted: &LeaseId) {
-    if state.active != Section::Dashboards || !state.dashboard_report_open {
+    if state.active != Section::Dashboards || !state.dashboard.dashboard_report_open {
         return;
     }
     let Some(draft) = state
-        .basic_dashboard_sql_draft
+        .dashboard.basic_dashboard_sql_draft
         .as_ref()
         .filter(|d| d.owned_by(mounted))
     else {
@@ -136,7 +136,7 @@ fn submit(state: &mut AppState, mounted: &LeaseId) {
             .desktop
             .native_basic_dashboard_sql_draft_current(mounted)
     {
-        state.widget_error = Some(t("dashboard.reportNeedsConnection").into());
+        state.dashboard.widget_error = Some(t("dashboard.reportNeedsConnection").into());
         return;
     }
     match state.desktop.save_native_basic_dashboard_sql_draft(
@@ -145,7 +145,7 @@ fn submit(state: &mut AppState, mounted: &LeaseId) {
         &draft.sql.text,
     ) {
         Ok(_) => state.cancel_native_dashboard_report(),
-        Err(error) => state.widget_error = Some(error),
+        Err(error) => state.dashboard.widget_error = Some(error),
     }
 }
 
@@ -154,7 +154,7 @@ fn input(
     field: fn(&mut Draft) -> &mut TextEdit,
 ) -> impl Fn(&mut AppState) -> &mut TextEdit {
     move |s| {
-        s.basic_dashboard_sql_draft
+        s.dashboard.basic_dashboard_sql_draft
             .as_mut()
             .filter(|d| d.lease == lease)
             .map(field)
@@ -164,7 +164,7 @@ fn input(
 
 pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec<El>) {
     let Some(draft) = state
-        .basic_dashboard_sql_draft
+        .dashboard.basic_dashboard_sql_draft
         .as_ref()
         .filter(|d| d.board == board && d.selected == state.uses_exact_dashboard_route())
     else {
@@ -216,7 +216,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
                 layer,
                 move |s| {
                     if let Some(d) = s
-                        .basic_dashboard_sql_draft
+                        .dashboard.basic_dashboard_sql_draft
                         .as_mut()
                         .filter(|d| d.owned_by(&toggle))
                     {
@@ -225,7 +225,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
                 },
                 move |s| {
                     if let Some(d) = s
-                        .basic_dashboard_sql_draft
+                        .dashboard.basic_dashboard_sql_draft
                         .as_mut()
                         .filter(|d| d.owned_by(&close))
                     {
@@ -234,7 +234,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
                 },
                 move |s, database| {
                     if let Some(d) = s
-                        .basic_dashboard_sql_draft
+                        .dashboard.basic_dashboard_sql_draft
                         .as_mut()
                         .filter(|d| d.owned_by(&choose))
                     {
@@ -252,7 +252,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         }))
         .child(typography::secondary(k, t("dashboard.sql")))
         .child(sql);
-    body.push_some(state.widget_error.as_ref(), |error| {
+    body.push_some(state.dashboard.widget_error.as_ref(), |error| {
         text(error.clone())
             .key("dashboard-basic-draft-error")
             .role("alert")

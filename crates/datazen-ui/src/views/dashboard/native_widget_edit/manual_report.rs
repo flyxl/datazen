@@ -17,8 +17,8 @@ pub(super) struct CreateDraft {
 impl AppState {
     fn open_manual_report(&mut self, board: &str, captured: bool, tx: &mut Tx) {
         if !self.report_board_is_current(board)
-            || !self.native_dashboard_selection.admits_query_history()
-            || self.native_dashboard_selection.query_refresh.has_pending()
+            || !self.dashboard.native_dashboard_selection.admits_query_history()
+            || self.dashboard.native_dashboard_selection.query_refresh.has_pending()
         {
             return;
         }
@@ -35,11 +35,11 @@ impl AppState {
                 } else {
                     "dashboard.nativeReportUnavailable"
                 };
-                self.native_dashboard_selection.widget_edit.feedback = Some((board.into(), notice));
+                self.dashboard.native_dashboard_selection.widget_edit.feedback = Some((board.into(), notice));
                 return;
             }
         };
-        let widget_edit = &mut self.native_dashboard_selection.widget_edit;
+        let widget_edit = &mut self.dashboard.native_dashboard_selection.widget_edit;
         let Some(serial) = widget_edit.serial.checked_add(1) else {
             if captured {
                 self.desktop
@@ -65,7 +65,7 @@ impl AppState {
     }
 
     pub(super) fn finish_manual_report(&mut self, serial: u64, save: bool, tx: &mut Tx) {
-        let editor = &self.native_dashboard_selection.widget_edit;
+        let editor = &self.dashboard.native_dashboard_selection.widget_edit;
         if editor.serial != serial {
             return;
         }
@@ -80,7 +80,7 @@ impl AppState {
         {
             return;
         }
-        let editor = &mut self.native_dashboard_selection.widget_edit;
+        let editor = &mut self.dashboard.native_dashboard_selection.widget_edit;
         let Some(draft) = editor.creation.take() else {
             return;
         };
@@ -143,7 +143,7 @@ pub(in crate::views::dashboard) fn add_report(state: &AppState, board: &str, k: 
         let open = move |state: &mut AppState, _: &mut Tx| state.open_selected_sql_report(&board);
         let key = "dashboard-exact-add-sql";
         let button = button::regular(t("dashboard.newWidget"), ButtonVariant::Ghost)
-            .disabled(state.dashboard_report_open);
+            .disabled(state.dashboard.dashboard_report_open);
         button::activated(button, k, key, open)
     });
     Some(

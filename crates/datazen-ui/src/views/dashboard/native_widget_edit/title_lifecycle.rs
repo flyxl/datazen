@@ -3,8 +3,8 @@ use super::*;
 impl AppState {
     pub(super) fn open_widget_title_edit(&mut self, target: &Target, rendered: &str, tx: &mut Tx) {
         if !self.native_dashboard_rename_available()
-            || self.native_dashboard_selection.rename.is_active()
-            || !self.native_dashboard_selection.admits_query_history()
+            || self.dashboard.native_dashboard_selection.rename.is_active()
+            || !self.dashboard.native_dashboard_selection.admits_query_history()
         {
             return;
         }
@@ -12,7 +12,7 @@ impl AppState {
             return;
         }
         let Some(serial) = self
-            .native_dashboard_selection
+            .dashboard.native_dashboard_selection
             .widget_edit
             .serial
             .checked_add(1)
@@ -25,7 +25,7 @@ impl AppState {
         {
             Ok(prepared) => prepared,
             Err(error) => {
-                self.native_dashboard_selection.widget_edit.feedback =
+                self.dashboard.native_dashboard_selection.widget_edit.feedback =
                     Some((target.board_id.clone(), error_key(error)));
                 return;
             }
@@ -33,7 +33,7 @@ impl AppState {
         if rendered != prepared.title {
             self.desktop
                 .release_native_dashboard_widget_title(prepared.lease_id);
-            self.native_dashboard_selection.widget_edit.feedback =
+            self.dashboard.native_dashboard_selection.widget_edit.feedback =
                 Some((target.board_id.clone(), "dashboard.nativeWidgetTitleStale"));
             return;
         }
@@ -78,7 +78,7 @@ impl AppState {
                 )
             })
         });
-        self.native_dashboard_selection.widget_edit = WidgetEdit {
+        self.dashboard.native_dashboard_selection.widget_edit = WidgetEdit {
             serial,
             feedback: None,
             creation: None,
@@ -107,7 +107,7 @@ impl AppState {
     }
 
     pub(super) fn cancel_widget_title_edit(&mut self, serial: u64, tx: &mut Tx) {
-        let edit = &mut self.native_dashboard_selection.widget_edit;
+        let edit = &mut self.dashboard.native_dashboard_selection.widget_edit;
         if edit.serial != serial {
             return;
         }

@@ -78,7 +78,7 @@ pub fn dashboards_page(
             Ok(widgets) => widgets,
             Err(error) => {
                 page.push_if(
-                    [&state.widget_title, &state.widget_query]
+                    [&state.dashboard.widget_title, &state.dashboard.widget_query]
                         .iter()
                         .any(|draft| !draft.text.is_empty() || draft.preedit().is_some()),
                     || widget_form(state, k, dark, false, false),
@@ -91,8 +91,8 @@ pub fn dashboards_page(
             }
         }
     };
-    let basic = state.basic_dashboard_sql_draft.is_some();
-    let typed = state.dashboard_sql_add.is_some() || basic;
+    let basic = state.dashboard.basic_dashboard_sql_draft.is_some();
+    let typed = state.dashboard.dashboard_sql_add.is_some() || basic;
     if basic {
         if let Some(board) = &board {
             super::dashboard::native_basic_sql_draft::overlay(
@@ -105,7 +105,7 @@ pub fn dashboards_page(
     } else if typed {
         super::dashboard::native_stock_create::overlay(state, dark, body_overlays);
     }
-    if !native || state.dashboard_report_open && !typed && !state.stock_sql_prepare_failed {
+    if !native || state.dashboard.dashboard_report_open && !typed && !state.dashboard.stock_sql_prepare_failed {
         let active_session = !native || state.desktop.native_dashboard_report_session_open();
         page = page.child(widget_form(state, k, dark, native, active_session));
         if !active_session {
@@ -121,7 +121,7 @@ pub fn dashboards_page(
             );
         }
     }
-    if state.stock_sql_prepare_failed {
+    if state.dashboard.stock_sql_prepare_failed {
         let mut actions = row().w_full().center_y().gap(8.).px(16.).py(8.);
         if native && !state.desktop.native_dashboard_report_session_open() {
             actions = actions.child(
@@ -142,9 +142,9 @@ pub fn dashboards_page(
         );
     }
     if let Some(error) = state
-        .widget_error
+        .dashboard.widget_error
         .as_ref()
-        .filter(|_| !typed && (!native || state.dashboard_report_open))
+        .filter(|_| !typed && (!native || state.dashboard.dashboard_report_open))
     {
         page = page.child(
             k.error_text(dashboard_backend_error(error), k.ty.text_xsmall)
@@ -369,10 +369,10 @@ fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
 
 fn inline_report_active(s: &AppState) -> bool {
     s.active == Section::Dashboards
-        && s.dashboard_report_open
-        && s.basic_dashboard_sql_draft.is_none()
-        && s.dashboard_sql_add.is_none()
-        && !s.stock_sql_prepare_failed
+        && s.dashboard.dashboard_report_open
+        && s.dashboard.basic_dashboard_sql_draft.is_none()
+        && s.dashboard.dashboard_sql_add.is_none()
+        && !s.dashboard.stock_sql_prepare_failed
         && !s.uses_exact_dashboard_route()
 }
 
@@ -388,8 +388,8 @@ fn inline_field_escape(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut Tx) -> bo
         || ev.mods != rune::Mods::default()
         || !inline_report_active(s)
         || !tx.by_keys()
-        || s.widget_title.preedit().is_some()
-        || s.widget_query.preedit().is_some()
+        || s.dashboard.widget_title.preedit().is_some()
+        || s.dashboard.widget_query.preedit().is_some()
     {
         return false;
     }
@@ -406,22 +406,22 @@ fn widget_form(
     native: bool,
     active_session: bool,
 ) -> El {
-    let title = TextField::standard("widget-title-input", &state.widget_title)
+    let title = TextField::standard("widget-title-input", &state.dashboard.widget_title)
         .width(164.0)
         .shrink()
         .pad_x(8.0)
         .placeholder(t("dashboard.widgetTitlePlaceholder"))
         .label(t("dashboard.widgetTitle"))
-        .on_edit(|state: &mut AppState| &mut state.widget_title)
+        .on_edit(|state: &mut AppState| &mut state.dashboard.widget_title)
         .on_key(inline_field_escape)
         .build(dark);
-    let query = TextField::standard("widget-query-input", &state.widget_query)
+    let query = TextField::standard("widget-query-input", &state.dashboard.widget_query)
         .width(280.0)
         .shrink()
         .pad_x(8.0)
         .placeholder(t("dashboard.sql"))
         .label(t("dashboard.sql"))
-        .on_edit(|state: &mut AppState| &mut state.widget_query)
+        .on_edit(|state: &mut AppState| &mut state.dashboard.widget_query)
         .on_key(inline_field_escape)
         .build(dark);
     let label = t("common.save");
@@ -525,7 +525,7 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
                 .child(styled_text(label, k.ty.text_xsmall_medium, k.c.submit_fg).a11y_hidden())
                 .on_press(move |state: &mut AppState| state.create_first_dashboard(&board_name)),
         );
-    hero.push_some(state.dashboard_create_error.as_ref(), |error| {
+    hero.push_some(state.dashboard.dashboard_create_error.as_ref(), |error| {
         text(error.clone())
             .key("dashboard-create-error")
             .color(k.c.danger.fg)
@@ -671,7 +671,7 @@ pub(super) fn scheduled_report_chart(
 
 pub fn bar_chart(state: &AppState, id: u64, theme: tok::Theme) -> El {
     let chart = bar_chart_sized(state, id, theme, 120.0);
-    if state.widget_bars.get(&id).is_some_and(|result| {
+    if state.dashboard.widget_bars.get(&id).is_some_and(|result| {
         !result.loading
             && state
                 .desktop
@@ -703,7 +703,7 @@ pub(super) fn bar_chart_sized(
     theme: tok::Theme,
     chart_height: f32,
 ) -> El {
-    let notice = match report_bars(state.widget_bars.get(&id)) {
+    let notice = match report_bars(state.dashboard.widget_bars.get(&id)) {
         Ok((generation, bars)) => {
             return render_bars(bars, id, format_args!("manual-{generation}"), theme, chart_height)
         }

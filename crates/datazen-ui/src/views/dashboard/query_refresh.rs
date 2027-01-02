@@ -39,9 +39,9 @@ impl RefreshState {
 impl AppState {
     pub(super) fn refresh_query_chart(&mut self, mut request: NativeDashboardQueryRefresh) {
         if self.active != Section::Dashboards
-            || self.native_dashboard_selection.widget_edit.is_open()
+            || self.dashboard.native_dashboard_selection.widget_edit.is_open()
             || self
-                .native_dashboard_selection
+                .dashboard.native_dashboard_selection
                 .query_refresh
                 .widgets
                 .get(&request.widget_id)
@@ -60,7 +60,7 @@ impl AppState {
             return;
         }
 
-        let state = &mut self.native_dashboard_selection.query_refresh;
+        let state = &mut self.dashboard.native_dashboard_selection.query_refresh;
         let Some(epoch) = state.epoch.checked_add(1) else {
             return;
         };
@@ -83,7 +83,7 @@ impl AppState {
         request: NativeDashboardQueryRefresh,
         result: Result<(), Error>,
     ) {
-        let widgets = &mut self.native_dashboard_selection.query_refresh.widgets;
+        let widgets = &mut self.dashboard.native_dashboard_selection.query_refresh.widgets;
         if !matches!(widgets.get(&request.widget_id), Some(TileState::Pending(epoch)) if *epoch == request.epoch)
         {
             return;
@@ -96,7 +96,7 @@ impl AppState {
     }
 
     pub(crate) fn dashboard_query_refresh_pending(&self) -> bool {
-        self.native_dashboard_selection
+        self.dashboard.native_dashboard_selection
             .query_refresh
             .widgets
             .values()
@@ -120,7 +120,7 @@ pub(super) fn button(
         .focus_ring(2.0, 2.0, k.c.border_focus);
     if matches!(
         state
-            .native_dashboard_selection
+            .dashboard.native_dashboard_selection
             .query_refresh
             .widgets
             .get(&widget.id),
@@ -151,7 +151,7 @@ pub(super) fn button(
 
 pub(super) fn failure(state: &AppState, widget: &str, k: &Kit) -> Option<El> {
     let TileState::Failed(error) = state
-        .native_dashboard_selection
+        .dashboard.native_dashboard_selection
         .query_refresh
         .widgets
         .get(widget)?

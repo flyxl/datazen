@@ -70,7 +70,7 @@ fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
     let run = match active {
         Some(WorkflowPanel::Run(run))
             if state
-                .workflow_list
+                .workflow.workflow_list
                 .iter()
                 .any(|flow| flow.id == run.workflow_id) =>
         {
@@ -81,7 +81,7 @@ fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
     let current_result = active.and_then(WorkflowPanel::execution_result);
     let mut main = col().key("workflow-main").flex_height().min_w(0.0);
 
-    main.push_if(!state.workflow_panels.is_empty(), || {
+    main.push_if(!state.workflow.workflow_panels.is_empty(), || {
         panel_tab_bar(state, k, dark)
     });
     main.push_some(run, |run| variables_row(state, run, k, dark, layer));
@@ -111,7 +111,7 @@ fn panel_content(
     layer: &mut Vec<El>,
 ) -> El {
     let current_step = current_result
-        .zip(state.workflow_active_step)
+        .zip(state.workflow.workflow_active_step)
         .and_then(|(result, index)| result.steps.get(index));
 
     if matches!(active, Some(WorkflowPanel::AiCreate { .. })) {
@@ -122,7 +122,7 @@ fn panel_content(
         step_detail_view(state, step, k, dark, layer)
     } else if current_result.is_some() {
         select_step_sentence(k)
-    } else if state.workflow_store_error.is_some() {
+    } else if state.workflow.workflow_store_error.is_some() {
         store_error_pane(state, k)
     } else if active.is_some() {
         col().key("workflow-panel-empty").flex_height()
@@ -147,7 +147,7 @@ fn store_error_pane(state: &AppState, k: &Kit) -> El {
         .center()
         .px(16.0)
         .child(
-            typography::error_caption(k, state.workflow_store_error.clone().unwrap_or_default())
+            typography::error_caption(k, state.workflow.workflow_store_error.clone().unwrap_or_default())
                 .key("workflow-store-error-text")
                 .selectable(true)
                 .wrap_anywhere(),
