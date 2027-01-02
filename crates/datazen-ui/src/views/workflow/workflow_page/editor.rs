@@ -169,7 +169,7 @@ fn mode_tab(
             if event.key != rune::Key::Enter || event.mods != rune::Mods::default()
                 || !tx.by_keys() || tx.focused() != Some(key)
                 || state.active != crate::Section::Workflows
-                || !matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(edit)) if edit.id == owner)
+                || !matches!(state.workflow.active_workflow_panel(), Some(WorkflowPanel::Edit(edit)) if edit.id == owner)
             {
                 return false;
             }

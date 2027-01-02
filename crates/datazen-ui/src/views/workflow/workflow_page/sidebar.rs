@@ -174,11 +174,11 @@ pub(super) fn workflow_sidebar(
             .key("workflow-inventory-readonly-hint").wrap().px(8.0));
     }
     let history_active = state.workflow.workflow_side_tab == WorkflowSideTab::History;
-    if history_active && state.workflow_history_loading() {
+    if history_active && state.workflow.workflow_history_loading() {
         sidebar = sidebar.child(typography::faint_caption(k, t("workflows.loading").to_owned())
             .key("workflow-history-loading").role("status").padding(8.0));
     }
-    let list = if history_active && state.workflow_history_loading() && state.workflow.workflow_history_items.is_empty() {
+    let list = if history_active && state.workflow.workflow_history_loading() && state.workflow.workflow_history_items.is_empty() {
         el().key("workflow-history-pending-list")
     } else if history_active && state.workflow.workflow_history_read.failed {
         el().key("workflow-history-unavailable")
@@ -301,7 +301,7 @@ fn workflow_sidebar_list(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<
                     .key("workflow-list-loading-text"),
             );
     }
-    let active_run = state.active_workflow_run_panel();
+    let active_run = state.workflow.active_workflow_run_panel();
     let mut list = layout::full_column("workflow-list").shrink().padding(6.0);
     for (ordinal, workflow) in state.workflow.workflow_list.iter().enumerate() {
         let active = active_run

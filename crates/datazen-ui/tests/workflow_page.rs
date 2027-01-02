@@ -2793,7 +2793,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         "same owner IDs cannot export changed payload"
     );
 
-    let shared = Arc::clone(rt.state.active_workflow_run_panel().unwrap().result.as_ref().unwrap());
+    let shared = Arc::clone(rt.state.workflow.active_workflow_run_panel().unwrap().result.as_ref().unwrap());
     rt.state.workflow.workflow_panels.push(WorkflowPanel::History(
         datazen_ui::views::workflow_page::WorkflowHistoryPanel {
             id: "hist-same-arc".into(),
@@ -2806,7 +2806,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     rt.frame(0.0);
     pick(&mut rt);
     click(&mut rt, "workflow-tab-hist-same-arc");
-    let Some(WorkflowPanel::History(history)) = rt.state.active_workflow_panel() else {
+    let Some(WorkflowPanel::History(history)) = rt.state.workflow.active_workflow_panel() else {
         panic!("the history tab is active");
     };
     assert!(Arc::ptr_eq(&history.result, &shared));
@@ -2889,7 +2889,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
 
     let result = Arc::clone(
         rt.state
-            .active_workflow_run_panel()
+            .workflow.active_workflow_run_panel()
             .unwrap()
             .result
             .as_ref()

@@ -360,12 +360,12 @@ fn late_variable_edit_after_reopening_the_same_workflow_cannot_mutate_its_new_pa
     });
     state.workflow.workflow_list = [workflow.clone()].into();
     state.select_workflow_list_item(&workflow);
-    let old = state.active_workflow_panel().unwrap().id().to_owned();
+    let old = state.workflow.active_workflow_panel().unwrap().id().to_owned();
     state.set_workflow_variable("city", "old".into());
     assert_eq!(state.workflow_variable("city"), Some("old"));
     state.close_workflow_panel(&old);
     state.select_workflow_list_item(&workflow);
-    assert_ne!(state.active_workflow_panel().unwrap().id(), old);
+    assert_ne!(state.workflow.active_workflow_panel().unwrap().id(), old);
     state.set_workflow_variable("city", "current".into());
     *state.edit_workflow_variable(&old, "city") = rune::TextEdit::new("late");
     assert_eq!(state.workflow_variable("city"), Some("current"));

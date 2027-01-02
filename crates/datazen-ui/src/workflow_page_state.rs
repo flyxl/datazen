@@ -39,12 +39,12 @@ impl AppState {
         if self.workflow.workflow_active_panel == next {
             return;
         }
-        self.retire_workflow_report_read();
+        self.workflow.retire_workflow_report_read();
         self.retire_workflow_csv_picker();
         self.retire_workflow_editor_mount();
         self.workflow.workflow_chart_axis_open.clear();
         let had_detail = self
-            .active_workflow_panel()
+            .workflow.active_workflow_panel()
             .and_then(WorkflowPanel::execution_result)
             .zip(self.workflow.workflow_active_step)
             .is_some_and(|(result, index)| result.steps.get(index).is_some());
@@ -124,7 +124,7 @@ impl AppState {
             Err(error) => {
                 self.workflow.workflow_list = Rc::default();
                 if self.desktop.workflow_read_only() {
-                    self.retire_workflow_history_read();
+                    self.workflow.retire_workflow_history_read();
                     self.workflow.workflow_history_read.failed = true;
                     self.workflow.workflow_history_items.clear();
                     self.workflow.workflow_panels.clear();
@@ -204,30 +204,6 @@ impl AppState {
     }
 
 
-    fn next_workflow_panel_id(&mut self, prefix: &str) -> String {
-        self.workflow.workflow_panel_counter += 1;
-        format!("{prefix}-{}", self.workflow.workflow_panel_counter)
-    }
-
-    fn active_workflow_panel_slot(&self) -> Option<(usize, &WorkflowPanel)> {
-        let id = self.workflow.workflow_active_panel.as_deref()?;
-        self.workflow.workflow_panels
-            .iter()
-            .enumerate()
-            .find(|(_, panel)| panel.id() == id)
-    }
-
-    pub fn active_workflow_panel(&self) -> Option<&WorkflowPanel> {
-        self.active_workflow_panel_slot().map(|(_, panel)| panel)
-    }
-
-    pub fn active_workflow_run_panel(&self) -> Option<&WorkflowRunPanel> {
-        match self.active_workflow_panel() {
-            Some(WorkflowPanel::Run(run)) => Some(run),
-            _ => None,
-        }
-    }
-
     fn open_workflow_run_panel(&mut self, workflow: &WorkflowListItem) {
         if let Some(existing) = self.workflow.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id
@@ -236,7 +212,7 @@ impl AppState {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
-        let id = self.next_workflow_panel_id("wf");
+        let id = self.workflow.next_workflow_panel_id("wf");
         if workflow.saved_id.as_ref().is_some_and(String::is_empty) {
             self.workflow.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
             return;
@@ -299,7 +275,7 @@ impl AppState {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
-        let id = self.next_workflow_panel_id("ai");
+        let id = self.workflow.next_workflow_panel_id("ai");
         self.workflow.workflow_panels
             .push(WorkflowPanel::AiCreate { id: id.clone() });
         self.activate_workflow_panel(Some(id));
@@ -375,7 +351,7 @@ impl AppState {
             self.workflow.workflow_active_step = first;
             return;
         }
-        let id = self.next_workflow_panel_id("hist");
+        let id = self.workflow.next_workflow_panel_id("hist");
         let panel = WorkflowHistoryPanel {
             id,
             history_id: history_id.to_owned(),
@@ -437,7 +413,7 @@ impl AppState {
         if self.workflow_run_is_pending() {
             return;
         }
-        let Some((slot, WorkflowPanel::Run(run))) = self.active_workflow_panel_slot() else {
+        let Some((slot, WorkflowPanel::Run(run))) = self.workflow.active_workflow_panel_slot() else {
             return;
         };
         if run.saved_id.is_none()
@@ -455,7 +431,7 @@ impl AppState {
     }
 
     pub fn workflow_variable(&self, name: &str) -> Option<&str> {
-        self.active_workflow_run_panel()?
+        self.workflow.active_workflow_run_panel()?
             .variables
             .iter()
             .find(|(definition, _)| definition.name == name)
@@ -670,7 +646,7 @@ impl AppState {
             return;
         }
         if self.workflow.workflow_side_tab != tab {
-            self.retire_workflow_history_read();
+            self.workflow.retire_workflow_history_read();
         }
         self.workflow.workflow_context_menu = None;
         self.workflow.workflow_side_tab = tab;

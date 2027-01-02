@@ -95,7 +95,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     assert!(!state.workflow_panel_is_running(&owner.id));
     assert_eq!(owner.saved_id.as_deref(), Some("owner-saved"));
     assert_eq!(owner.history_run_id.as_deref(), Some("history-owner"));
-    assert_eq!(state.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
+    assert_eq!(state.workflow.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
     let accepted = owner.result.as_ref().unwrap();
     let (last, _) = state.workflow.workflow_runs.latest.as_ref().unwrap();
     assert!(Arc::ptr_eq(accepted, last));
@@ -113,7 +113,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     assert_eq!(state.workflow.workflow_active_step, Some(0));
     assert!(Arc::ptr_eq(
         state
-            .active_workflow_run_panel()
+            .workflow.active_workflow_run_panel()
             .unwrap()
             .result
             .as_ref()
@@ -147,10 +147,10 @@ fn closed_or_mismatched_run_cannot_adopt_the_visible_panels_result() {
         assert!(state.latest_workflow_summaries().is_empty());
         assert!(!state.workflow_run_is_pending());
         assert_eq!(state.workflow.workflow_active_step, Some(0));
-        assert_eq!(state.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
+        assert_eq!(state.workflow.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
         assert!(Arc::ptr_eq(
             state
-                .active_workflow_run_panel()
+                .workflow.active_workflow_run_panel()
                 .unwrap()
                 .result
                 .as_ref()
@@ -205,7 +205,7 @@ fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
         );
         assert!(Arc::ptr_eq(
             state
-                .active_workflow_run_panel()
+                .workflow.active_workflow_run_panel()
                 .unwrap()
                 .result
                 .as_ref()

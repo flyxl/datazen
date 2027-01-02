@@ -105,11 +105,13 @@ fn valid_inventory(boards: &[Dashboard]) -> bool {
         .all(|board| valid_board(board) && ids.insert(board.id.as_str()))
 }
 
-impl AppState {
+impl crate::state_def::DashboardStore {
     pub(crate) fn retire_recorded_dashboard(&mut self) {
-        self.dashboard.native_dashboard_selection.recorded.clear();
+        self.native_dashboard_selection.recorded.clear();
     }
+}
 
+impl AppState {
     fn recorded_dashboard_active(&self) -> bool {
         self.active == Section::Dashboards && self.desktop.dashboard_read_only()
     }

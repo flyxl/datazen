@@ -14,27 +14,29 @@ pub(crate) struct HistoryReadState {
     pub(crate) failed: bool,
 }
 
-impl AppState {
+impl crate::state_def::WorkflowStore {
     pub(crate) fn workflow_history_loading(&self) -> bool {
-        self.workflow.workflow_history_read.pending.is_some()
+        self.workflow_history_read.pending.is_some()
     }
 
     pub(crate) fn retire_workflow_history_read(&mut self) {
-        self.workflow.workflow_history_read.pending = None;
+        self.workflow_history_read.pending = None;
     }
 
     pub(super) fn retire_workflow_report_read(&mut self) {
-        if matches!(self.workflow.workflow_history_read.pending, Some(Requested::Report(_))) {
+        if matches!(self.workflow_history_read.pending, Some(Requested::Report(_))) {
             self.retire_workflow_history_read();
         }
     }
+}
 
+impl AppState {
     fn workflow_history_current(&self) -> bool {
         self.active == Section::Workflows && self.workflow.workflow_side_tab == WorkflowSideTab::History
     }
 
     fn begin_workflow_history_read(&mut self, requested: Requested) {
-        if !self.workflow_history_current() || self.workflow_history_loading() {
+        if !self.workflow_history_current() || self.workflow.workflow_history_loading() {
             return;
         }
         let Some(generation) = self.workflow.workflow_history_read.generation.checked_add(1) else {
@@ -117,7 +119,7 @@ impl AppState {
 
     fn workflow_history_failed(&mut self, error: String) {
         self.workflow.workflow_history_read.failed = true;
-        self.retire_workflow_history_read();
+        self.workflow.retire_workflow_history_read();
         self.workflow.workflow_history_items.clear();
         self.workflow.workflow_list = Rc::default();
         self.workflow.workflow_list_loading = false;

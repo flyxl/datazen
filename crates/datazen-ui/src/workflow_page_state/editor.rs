@@ -166,7 +166,7 @@ fn writable_yaml(edit: &mut WorkflowEditPanel) -> Option<&mut SqlEditor> {
 
 impl AppState {
     pub(super) fn active_workflow_edit(&self) -> Option<&WorkflowEditPanel> {
-        match self.active_workflow_panel()? {
+        match self.workflow.active_workflow_panel()? {
             WorkflowPanel::Edit(edit) => Some(edit),
             _ => None,
         }
@@ -323,7 +323,7 @@ impl AppState {
         target: WorkflowEditTarget,
         document: WorkflowEditorDocument,
     ) {
-        let id = self.next_workflow_panel_id("edit");
+        let id = self.workflow.next_workflow_panel_id("edit");
         self.workflow.workflow_panels
             .push(WorkflowPanel::Edit(WorkflowEditPanel {
                 id: id.clone(),

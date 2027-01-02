@@ -66,7 +66,7 @@ pub fn workflow_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
 
 
 fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-    let active = state.active_workflow_panel();
+    let active = state.workflow.active_workflow_panel();
     let run = match active {
         Some(WorkflowPanel::Run(run))
             if state

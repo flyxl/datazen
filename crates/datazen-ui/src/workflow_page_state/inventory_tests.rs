@@ -69,7 +69,7 @@ fn asynchronous_inventory_owns_the_exact_rows_and_cannot_run_or_write() {
     assert_eq!(state.workflow.workflow_list.len(), 2);
     let owner = Rc::downgrade(&state.workflow.workflow_list);
     state.select_rendered_workflow_row(&owner, 1);
-    let panel = state.active_workflow_run_panel().unwrap();
+    let panel = state.workflow.active_workflow_run_panel().unwrap();
     assert_eq!(panel.saved_id.as_deref(), Some("two"));
     assert_eq!(panel.variables[0].1.text, i64::MAX.to_string());
     state.execute_active_workflow();
@@ -160,7 +160,7 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     state.set_workflow_side_tab(WorkflowSideTab::History);
     state.set_workflow_side_tab(WorkflowSideTab::History);
     assert_eq!(calls.borrow().as_slice(), &[HistoryCall::List(1)]);
-    assert!(state.workflow_history_loading());
+    assert!(state.workflow.workflow_history_loading());
     let rows = vec![history("one", "flow-a"), history("two", "flow-b")];
     state.deliver_host_job(AdapterDelivery::WorkflowHistory { generation: 0, result: Ok(rows.clone()) });
     assert!(state.workflow.workflow_history_items.is_empty());
@@ -186,7 +186,7 @@ fn workflow_history_read_is_exactly_owned_and_never_simulates_a_report_or_clear(
     state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 2, result: Ok(report.clone()) });
     assert!(state.workflow.workflow_panels.is_empty());
     state.deliver_host_job(AdapterDelivery::WorkflowReport { generation: 4, result: Ok(report.clone()) });
-    let Some(WorkflowPanel::History(opened)) = state.active_workflow_panel() else {
+    let Some(WorkflowPanel::History(opened)) = state.workflow.active_workflow_panel() else {
         panic!("read-only report did not mount");
     };
     assert_eq!(opened.history_id, "two");

@@ -135,7 +135,7 @@ fn step_tab(
                 || owner.is_none()
                 || state.workflow.workflow_active_panel != owner
                 || !state
-                    .active_workflow_panel()
+                    .workflow.active_workflow_panel()
                     .and_then(WorkflowPanel::execution_result)
                     .and_then(|result| result.steps.get(index))
                     .is_some_and(|step| step.step_id == step_id)

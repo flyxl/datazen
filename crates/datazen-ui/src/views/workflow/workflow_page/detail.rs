@@ -292,7 +292,7 @@ fn view_toggle_entry(
                 || state.workflow.workflow_active_panel != owner.0
                 || state.workflow.workflow_active_step != owner.1
                 || !state
-                    .active_workflow_panel()
+                    .workflow.active_workflow_panel()
                     .and_then(WorkflowPanel::execution_result)
                     .zip(owner.1)
                     .and_then(|(result, index)| result.steps.get(index))

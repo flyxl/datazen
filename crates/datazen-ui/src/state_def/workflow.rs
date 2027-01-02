@@ -2,7 +2,7 @@ use super::results::{WorkflowChartExport, WorkflowStepChart};
 use crate::components::chart::renderers::RendererCache;
 use crate::views::workflow_page::{
     WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowPanel, WorkflowSideTab,
-    WorkflowListItem, WorkflowStepOrder,
+    WorkflowListItem, WorkflowRunPanel, WorkflowStepOrder,
 };
 use crate::views::{
     HistoryListItem, WorkflowCommandDefinition, WorkflowConnectionOption, WorkflowDraft,
@@ -53,5 +53,31 @@ crate::state_macros::state_with_defaults! {
         pub(crate) workflow_chart_export_id: u64,
         pub(crate) workflow_chart_image_export: Option<WorkflowChartExport>,
         pub workflow_panel_counter: u32,
+    }
+}
+
+impl WorkflowStore {
+    pub(crate) fn next_workflow_panel_id(&mut self, prefix: &str) -> String {
+        self.workflow_panel_counter += 1;
+        format!("{prefix}-{}", self.workflow_panel_counter)
+    }
+
+    pub(crate) fn active_workflow_panel_slot(&self) -> Option<(usize, &WorkflowPanel)> {
+        let id = self.workflow_active_panel.as_deref()?;
+        self.workflow_panels
+            .iter()
+            .enumerate()
+            .find(|(_, panel)| panel.id() == id)
+    }
+
+    pub fn active_workflow_panel(&self) -> Option<&WorkflowPanel> {
+        self.active_workflow_panel_slot().map(|(_, panel)| panel)
+    }
+
+    pub fn active_workflow_run_panel(&self) -> Option<&WorkflowRunPanel> {
+        match self.active_workflow_panel() {
+            Some(WorkflowPanel::Run(run)) => Some(run),
+            _ => None,
+        }
     }
 }

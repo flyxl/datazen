@@ -155,20 +155,20 @@ fn a_replaced_workflow_panel_or_newer_run_cannot_reuse_an_old_dashboard_confirma
         assert!(dialog.can_confirm());
         let choice = dialog.confirm();
         if retired == "closed-record" {
-            let original = state.active_workflow_run_panel().unwrap().id.clone();
+            let original = state.workflow.active_workflow_run_panel().unwrap().id.clone();
             open_run(&mut state, "peer");
             state.close_workflow_panel(&original);
         }
         state.execute_active_workflow();
         assert!(state
-            .active_workflow_run_panel()
+            .workflow.active_workflow_run_panel()
             .unwrap()
             .history_run_id
             .is_none());
         reply(&mut state, &calls, "replacement-history", &report);
         assert!(Arc::ptr_eq(
             state
-                .active_workflow_run_panel()
+                .workflow.active_workflow_run_panel()
                 .unwrap()
                 .result
                 .as_ref()

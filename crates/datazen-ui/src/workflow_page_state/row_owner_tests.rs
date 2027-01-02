@@ -75,7 +75,7 @@ fn retained_workflow_row_cannot_open_after_inventory_or_surface_changes() {
     rt.frame(1.0);
     let run = rt
         .state
-        .active_workflow_run_panel()
+        .workflow.active_workflow_run_panel()
         .expect("live row opens its run panel");
     assert_eq!(run.workflow_id, rt.state.workflow.workflow_list[1].id);
     assert_eq!(run.workflow_name, rt.state.workflow.workflow_list[1].name);

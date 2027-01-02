@@ -407,7 +407,7 @@ fn compact_selected_workflow_uses_one_scoped_job_and_drops_a_retired_reply() {
         && node.key.as_deref() == Some("workflow-execution-result-final-output-text")
         && node.text.as_deref() == Some("Current scoped receipt")));
     assert!(
-        rt.state.active_workflow_run_panel().is_none(),
+        rt.state.workflow.active_workflow_run_panel().is_none(),
         "no standalone owner was created"
     );
     assert!(
