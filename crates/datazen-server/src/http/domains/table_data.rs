@@ -128,6 +128,9 @@ use crate::http::router::{api_error_response, invalid_argument, SessionIdentity}
 use crate::storage::named_views::{ServerNamedViewStore, UuidNamedViewIdMinter};
 use crate::storage::{AdminStore, ServerConnections, ServerProfiles};
 
+mod result_row;
+use result_row::read_statement_row;
+
 /// tableData 域的装配状态：管理库句柄（v9 `named_views` 表；调用方负责
 /// 先 `migrate`）+ 驱动注册表与执行半边（W8-a P2）+ 连接事实与会话面
 /// （W8-a 接线刀）。所有实例与既有域共享（bootstrap 既有纪律）。
@@ -1113,68 +1116,6 @@ async fn resolve_result_cell_target(
     })
 }
 
-/// 读一个执行的全部产物块（桌面 `chunks` 助手的 server 同构投影：分页计数
-/// 来自首块的 `publishedChunkCount`）。读取走 [`ServerArtifactChunks`] 端口
-/// （刀3 提交半边同款），错误 503（台账/产物故障不是调用方的输入错误）。
-async fn collect_execution_chunks(
-    runtime: &Arc<RuntimeConnectionUseCases>,
-    ctx: &RequestContext,
-    view: &datazen::execution::application::views::ExecutionView,
-) -> Result<Vec<datazen::execution::ResultChunk>, Response> {
-    let reader = ServerArtifactChunks(runtime.clone());
-    let mut chunks = Vec::new();
-    for artifact in &view.artifact_ids {
-        let first = reader
-            .read_chunk(ctx, artifact, Counter::ZERO)
-            .await
-            .map_err(api_error_response)?;
-        for index in 0..first.published_chunk_count.get() {
-            let chunk = if index == 0 {
-                first.clone()
-            } else {
-                reader
-                    .read_chunk(ctx, artifact, Counter::new(index))
-                    .await
-                    .map_err(api_error_response)?
-            };
-            chunks.push(chunk);
-        }
-    }
-    Ok(chunks)
-}
-
-/// 产物行收集（#191 后的统一词汇表，MCP `read_rows` 同款双通道裁决）：
-/// 语句载荷在 output 通道（`kind: "rows"` + `statementIndex`）优先，typed
-/// `chunk.rows` 通道兜底（`publish_rows` 形状）。`statement_index` 筛掉同一
-/// 执行内其他语句的块。
-fn statement_rows(chunks: &[datazen::execution::ResultChunk], statement_index: u32) -> Vec<Value> {
-    let mut rows = Vec::new();
-    for chunk in chunks {
-        if chunk.source.statement_index != statement_index {
-            continue;
-        }
-        match chunk
-            .output
-            .as_ref()
-            .and_then(|output| output.get("kind"))
-            .and_then(Value::as_str)
-        {
-            Some("rows") => {
-                if let Some(batch) = chunk
-                    .output
-                    .as_ref()
-                    .and_then(|output| output.get("rows"))
-                    .and_then(Value::as_array)
-                {
-                    rows.extend(batch.iter().cloned());
-                }
-            }
-            _ => rows.extend(chunk.rows.iter().cloned()),
-        }
-    }
-    rows
-}
-
 /// 两条端点的信封预检（桌面 required 文案镜像）：非空 `dbSessionId` /
 /// `executionId` / `sql` / `column` 与非空 `resultColumns`。commit 的体另有
 /// plan / fingerprint（共享层不可变重建会拒绝空 planId / 空 fingerprint）。
@@ -1319,20 +1260,26 @@ async fn handler_preview_result_cell_change(
         ));
     }
     // 行定位：产物重读 + 结果集坐标（rowIndex 是结果集行序，不是主键值）。
-    let chunks = match collect_execution_chunks(&target.runtime, &identity.ctx, &target.view).await
+    let row = match read_statement_row(
+        &ServerArtifactChunks(target.runtime.clone()),
+        &identity.ctx,
+        &target.view.artifact_ids,
+        request.statement_index,
+        request.row_index,
+    )
+    .await
     {
-        Ok(chunks) => chunks,
-        Err(response) => return response,
+        Ok(row) => row,
+        Err(error) => return api_error_response(error),
     };
-    let rows = statement_rows(&chunks, request.statement_index);
     let not_addressable = |message: String| {
         api_error_response(ApiError::new(
             ApiErrorCode::InvalidArgument,
             format!("{}: {message}", ResultErrorCode::RowNotAddressable.as_str()),
         ))
     };
-    let row: Vec<Option<datazen_driver_api::Value>> = match rows.get(request.row_index) {
-        Some(row) => match serde_json::from_value(row.clone()) {
+    let row: Vec<Option<datazen_driver_api::Value>> = match row {
+        Some(row) => match serde_json::from_value(row) {
             Ok(row) => row,
             Err(_) => {
                 return not_addressable("the result row payload is not a value row".to_owned());
