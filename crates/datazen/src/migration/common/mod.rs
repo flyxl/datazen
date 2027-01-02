@@ -8,4 +8,6 @@ pub mod pairing;
 pub mod recordset;
 pub mod recordset_bounds;
 #[cfg(any(feature = "data_sync", feature = "data_transfer"))]
+pub(crate) mod endpoint;
+#[cfg(any(feature = "data_sync", feature = "data_transfer"))]
 pub(crate) mod source_filter;

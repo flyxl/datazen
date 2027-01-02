@@ -15,6 +15,9 @@ use datazen_driver_api::{
 };
 use serde::Deserialize;
 
+use crate::migration::common::endpoint::normalize_schema;
+pub use crate::migration::common::endpoint::{is_self_database as is_self_sync, resolve_db_name};
+
 use super::job::artifact::RelationIdentity;
 use super::{
     generate_table_sql_with_qualified_table_and_policy, types_eq::types_equivalent,
@@ -65,37 +68,6 @@ impl SyncOptionsInput {
 
 pub fn resolve_options(input: Option<SyncOptionsInput>) -> SyncOptions {
     input.unwrap_or_default().into_options()
-}
-
-/// Normalize selected databases for self-sync checks (UI selection wins over config default).
-pub fn resolve_db_name(selected: Option<&str>, config_default: Option<&str>) -> String {
-    selected
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or(config_default.map(str::trim).filter(|s| !s.is_empty()))
-        .unwrap_or("")
-        .to_string()
-}
-
-pub fn is_self_sync(
-    source_db_session_id: &str,
-    target_db_session_id: &str,
-    source_database: &str,
-    target_database: &str,
-    source_schema: Option<&str>,
-    target_schema: Option<&str>,
-) -> bool {
-    if source_db_session_id != target_db_session_id {
-        return false;
-    }
-    if source_database != target_database {
-        return false;
-    }
-    normalize_schema(source_schema) == normalize_schema(target_schema)
-}
-
-fn normalize_schema(schema: Option<&str>) -> Option<&str> {
-    schema.map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Keep only tables whose `TableInfo.schema` matches (case-sensitive, PostgreSQL).

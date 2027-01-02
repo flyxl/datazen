@@ -46,3 +46,27 @@ fn table_listing_scope_does_not_treat_catalog_as_schema() {
     };
     assert!(table_in_endpoint_schema(&endpoint, &selected));
 }
+
+#[test]
+fn legacy_endpoint_database_selection_falls_back_only_on_blank_input() {
+    for (selected, default, expected) in [
+        (Some("  选定-库  "), Some("fallback"), "选定-库"),
+        (Some("\u{2003}"), Some("  Default  "), "Default"),
+        (None, Some("\t db \n"), "db"),
+        (None, Some(" \t"), ""),
+        (Some(""), None, ""),
+        (None, None, ""),
+    ] {
+        assert_eq!(resolve_db_name(selected, default), expected);
+    }
+}
+
+#[test]
+fn legacy_self_database_path_requires_exact_session_database_and_normalized_schema() {
+    assert!(is_self_database("s", "s", "db", "db", Some(" A "), Some("A")));
+    assert!(is_self_database("s", "s", "db", "db", None, Some(" \t")));
+    assert!(!is_self_database("s", "s", "db", "db", Some("A"), Some("a")));
+    assert!(!is_self_database("s", "other", "db", "db", None, None));
+    assert!(!is_self_database("s", "s", "DB", "db", None, None));
+    assert!(!is_self_database("s", "s", " db", "db", None, None));
+}

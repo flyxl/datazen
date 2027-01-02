@@ -10,7 +10,8 @@ use std::collections::HashMap;
 
 use datazen::migration::data_sync::api::{
     append_bounded_preview_statement, filter_tables_by_schema, finalize_inspect_results,
-    is_self_sync, revalidation_report, validate_active_database, SQL_PREVIEW_IPC_MAX_BYTES,
+    is_self_sync, resolve_db_name, revalidation_report, validate_active_database,
+    SQL_PREVIEW_IPC_MAX_BYTES,
 };
 use datazen::migration::data_sync::{
     ChangeOperation, SqlStatement, SyncSourceFilter, TableMapping, TableMappingStatus, TableResult,
@@ -60,6 +61,16 @@ fn is_self_sync_requires_matching_schema_on_same_connection() {
         Some("public"),
         Some("app")
     ));
+}
+
+#[test]
+fn resolve_database_name_preserves_selection_then_profile_fallback() {
+    assert_eq!(
+        resolve_db_name(Some("  selected "), Some("profile")),
+        "selected"
+    );
+    assert_eq!(resolve_db_name(Some("\t "), Some(" shared ")), "shared");
+    assert_eq!(resolve_db_name(None, None), "");
 }
 
 /// 迁自桌面 `sync/tests.rs::execute_data_sync_rejects_when_target_active_database_changes`
