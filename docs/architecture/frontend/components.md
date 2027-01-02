@@ -813,6 +813,17 @@ export function openConnectionWindow(opts, connectionName, database?, databaseTy
 }
 ```
 
+### 10.3 Rune 主窗口入口与 React 浏览器窗口路由边界
+
+早期迁移验收的 T437 与 T644 对照的是共享 Rune 主窗口入口，而不是整个 Native 宿主的窗口能力。Native 的独立工具窗口由宿主创建，不依赖 React 的 URL 类型路由。
+
+| 迁移任务 | React 浏览器实现 | Rune 主窗口实现 |
+|---|---|---|
+| `T437` | `packages/frontend/src/lib/crossWindowBus.ts` 的 `createBrowserEventChannel` 通过 BroadcastChannel 传递跨标签事件。 | `crates/datazen-ui/src/views/main/main_page.rs` 直接组合共享主窗口；Rune UI crate 根不另设竞争性的跨窗口事件总线。 |
+| `T644` | `packages/frontend/src/lib/windowKind.ts` 的 `getWindowKind()` 根据 URL `?window=` 决定入口。 | `crates/datazen-ui/src/views/app_root.rs` 的 `window_content` 调用 `main_page(state, cx)`，共享主窗口不复制 React 的 URL 类型路由。 |
+
+当前 React 承担浏览器前端，`packages/frontend/src/platform/env.ts` 的 `IS_DESKTOP_BUILD` 为编译期常量 `false`，不使用运行时 `__TAURI_INTERNALS__` 探测。Rune 使用 crate 根的 `target_arch` cfg 区分入口；批量导出的 `BatchExportVm` 由宿主明确设置 `is_desktop`，重置时选择 Zip 或 Single，取消导出控制只在桌面形式且没有 `has_export_override` 时渲染。
+
 ## 8. 设计稿还原规范
 
 ### 11.1 布局尺寸对照

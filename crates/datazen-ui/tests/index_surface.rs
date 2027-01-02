@@ -18,9 +18,9 @@
 //! | `DESKTOP_CAPABILITIES` / `WEB_CAPABILITIES` | no capability constant in `datazen-ui`: the single UI form uses the full desktop-shaped `settings_state::SETTINGS_SECTIONS` directly; the form table itself is host-owned |
 //! | `IS_DESKTOP_BUILD` | `#[cfg(target_arch = "wasm32")]` form gating in `lib.rs` (compile-time, not a runtime probe) + the `is_desktop` flag in the batch-export port |
 //! | `export * from './platform/contracts'` | contract types reachable from `datazen_ui_api` root and its `types` face (`TablePage`/`AppSettings`/`McpHttpStatus`, …) |
-//! | `createBrowserEventChannel` | GAP: Rune is single-window with no cross-window bus; seam documented as T437 in `app_root.rs` |
+//! | `createBrowserEventChannel` | No second bus in the shared Rune main root; T437 boundary in the frontend architecture |
 //! | wapp asset resolver suite | pure kernel in `datazen::wapps::protocol` (`parse_wapp_origin_path`, `safe_relative_path`, `is_valid_wapp_id`, `ORIGIN_ASSET_CSP`); web serving in `datazen-server::wapps_static` |
-//! | `getWindowKind` / `WindowKind` | GAP: one window, no URL router; seam documented as T644 in `app_root.rs` |
+//! | `getWindowKind` / `WindowKind` | Shared Rune main root is direct composition, not the React URL router; T644 boundary in the frontend architecture |
 //! | updater exports | GAP in `datazen-ui`: plugin-updater flows are app/host-owned; only the compile-time channel reasoning exists, on the host side |
 //! | `AppSettings` / `McpHttpStatus` (type-only) | `datazen_ui_api::{AppSettings, McpHttpStatus}` and `datazen_ui_api::types::{…}` |
 //!
@@ -35,6 +35,10 @@ const REACT_ENTRY: &str = include_str!("../../../packages/frontend/src/index.ts"
 const REACT_CAPABILITIES: &str =
     include_str!("../../../packages/frontend/src/platform/capabilities.ts");
 const REACT_ENV: &str = include_str!("../../../packages/frontend/src/platform/env.ts");
+const REACT_EVENT_BUS: &str = include_str!("../../../packages/frontend/src/lib/crossWindowBus.ts");
+const REACT_WINDOW_KIND: &str = include_str!("../../../packages/frontend/src/lib/windowKind.ts");
+const RUNE_WINDOW_BOUNDARY: &str =
+    include_str!("../../../docs/architecture/frontend/components.md");
 const REACT_WAPP_ASSETS: &str =
     include_str!("../../../packages/frontend/src/lib/wappAssetOrigin.ts");
 const REACT_UPDATER: &str = include_str!("../../../packages/frontend/src/lib/updater.ts");
@@ -264,12 +268,17 @@ fn is_desktop_build_is_a_compile_time_form_flag_in_both_assemblies() {
         "the native launch surface stays a public crate-root re-export"
     );
 
-    // The observable consumer of React's flag is the batch-export format/cancel
-    // decision; the Rune port carries that decision as an `is_desktop` flag
-    // documented against React's constant.
+    use datazen_ui::components::connection::batch_export_dialog::{BatchExportVm, OutputMode};
+    let mut vm = BatchExportVm::default();
+    assert!(vm.is_desktop);
+    vm.reset_on_open();
+    assert_eq!(vm.output_mode, OutputMode::Zip);
+    vm.is_desktop = false;
+    vm.reset_on_open();
+    assert_eq!(vm.output_mode, OutputMode::Single);
     assert!(
-        RUNE_BATCH_EXPORT.contains("React's `IS_DESKTOP_BUILD`"),
-        "the batch-export port must name the flag it inherits"
+        RUNE_BATCH_EXPORT.contains("if vm.is_desktop && !vm.has_export_override {"),
+        "the cancel-export control must remain guarded by the desktop form and host override"
     );
 }
 
@@ -305,11 +314,31 @@ fn platform_contract_types_are_reachable_from_the_api_face() {
     );
 }
 
+fn window_boundary(task: &str) -> &str {
+    let key = format!("| `{task}` |");
+    let mut rows = RUNE_WINDOW_BOUNDARY
+        .lines()
+        .filter(|line| line.starts_with(&key));
+    let row = rows
+        .next()
+        .expect("window boundary must have a documented task row");
+    assert!(rows.next().is_none(), "duplicate window boundary: {task}");
+    row
+}
+
 #[test]
 fn browser_event_channel_is_an_honest_single_window_gap() {
-    // Check the active composition and the documented desktop bus boundary.
+    let boundary = window_boundary("T437");
+    assert!(boundary.contains("packages/frontend/src/lib/crossWindowBus.ts"));
+    assert!(boundary.contains("createBrowserEventChannel"));
+    assert!(boundary.contains("crates/datazen-ui/src/views/main/main_page.rs"));
+    assert!(
+        REACT_ENTRY.contains("export { createBrowserEventChannel } from './lib/crossWindowBus';")
+    );
+    assert!(REACT_EVENT_BUS.contains("export function createBrowserEventChannel()"));
+    assert!(REACT_EVENT_BUS.contains("new BroadcastChannel(CHANNEL_NAME)"));
     let main = include_str!("../src/views/main/main_page.rs");
-    assert!(main.contains("lib/crossWindowBus.ts") && main.contains("T437"));
+    assert!(main.contains("pub fn main_page("));
     assert!(RUNE_APP_ROOT.contains("main_page(state, cx)"));
     assert!(
         !RUNE_LIB.contains("create_browser_event_channel")
@@ -317,8 +346,8 @@ fn browser_event_channel_is_an_honest_single_window_gap() {
         "no competing event-bus module may appear in the Rune crate root"
     );
 
-    // The observable substitute is the one-window root: the first frame is the
-    // main composition, so there is no second window to broadcast to.
+    // The first frame directly composes the shared main root. This says nothing
+    // about the Native host's independently owned auxiliary windows.
     let mut rt = runtime();
     rt.frame(0.0);
     assert!(
@@ -393,16 +422,19 @@ fn wapp_asset_resolver_kernel_is_cross_language_pinned() {
 
 #[test]
 fn window_kind_routing_is_an_honest_single_window_seam() {
-    // React's `getWindowKind` reads a URL `?window=` param and routes across
-    // six windows. Rune's host opens one main window; the seam doc names T644
-    // and the unused other arms instead of a divergent router.
+    let boundary = window_boundary("T644");
+    assert!(boundary.contains("packages/frontend/src/lib/windowKind.ts"));
+    assert!(boundary.contains("getWindowKind()"));
+    assert!(boundary.contains("crates/datazen-ui/src/views/app_root.rs"));
     assert!(
-        RUNE_APP_ROOT.contains("lib/windowKind.ts") && RUNE_APP_ROOT.contains("T644"),
-        "the window-kind gap must stay documented with its task id"
+        REACT_ENTRY.contains("export { getWindowKind, type WindowKind } from './lib/windowKind';")
     );
+    assert!(REACT_WINDOW_KIND.contains("export function getWindowKind(): WindowKind"));
+    assert!(REACT_WINDOW_KIND.contains("new URLSearchParams(window.location.search)"));
+    assert!(REACT_WINDOW_KIND.contains("params.get('window')"));
     assert!(
-        RUNE_APP_ROOT.contains("getWindowKind()"),
-        "the React routing source must stay named in the seam table"
+        RUNE_APP_ROOT.contains("fn window_content(")
+            && RUNE_APP_ROOT.contains("main_page(state, cx)")
     );
 
     // Observable: the root composes the main window directly — there is no
