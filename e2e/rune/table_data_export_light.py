@@ -2,13 +2,15 @@
 """Headless Native table-data export dialog open/cancel regression."""
 import argparse
 import csv
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
 import sqlite3
 import unittest
 from contextlib import closing
+import zipfile
+from xml.etree import ElementTree as ET
 
 import run
 from offline import key, scroll_settings
@@ -226,6 +228,102 @@ class TableDataExportLight(run.NativeJourneys):
             (self.artifacts / "filtered-result.csv").write_bytes(destination.read_bytes())
 
 
+    def test_loaded_actual_tsv_markdown_sql_insert_and_xlsx_without_db_writes(self):
+        fixture(self.store,self.db)
+        raw="O'Reilly|雪\nnext\tend"
+        rows=[(1,raw,2.5,None),(2,"plain",None,"kept")]
+        with closing(sqlite3.connect(self.db)) as db,db:
+            db.execute('CREATE TABLE export_probe (id INTEGER PRIMARY KEY, "label""part" TEXT, amount REAL, maybe TEXT)')
+            db.executemany('INSERT INTO export_probe VALUES (?,?,?,?)',rows)
+        profiles=json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"]=True
+        self.store.write_text(json.dumps(profiles),encoding="utf-8")
+        (self.root/"settings.json").write_text(json.dumps({"ui":{"language":"en","themeMode":"light"}}),encoding="utf-8")
+        original=self.db.read_bytes()
+        def readback():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro",uri=True)) as db:
+                return db.execute('SELECT id,"label""part",amount,maybe FROM export_probe ORDER BY id').fetchall(),tuple(db.iterdump())
+        baseline=readback()
+        self.assertEqual(baseline[0],rows)
+        def unchanged():
+            self.assertEqual(readback(),baseline)
+            self.assertEqual(self.db.read_bytes(),original)
+            for suffix in ("-wal","-shm","-journal"):
+                self.assertFalse(self.db.with_name(self.db.name+suffix).exists())
+        size="1440x900"; theme="light"
+        opened=[tap(.65,"conn-open-e2e-sqlite"),tap(3.0,"tree-table-export_probe")]
+        grid=self.replay(opened,until=4.6,size=size,theme=theme)
+        self.expect_rendered(grid,key="tree-table-export_probe")
+        self.expect_rendered(grid,text="plain",within="cell-1-1")
+        unchanged()
+        fmt="data-export-dialog-format-field-trigger"
+        menu_actions=[*opened,tap(5.0,"table-data-export"),tap(6.0,fmt)]
+        format_tree=self.replay(menu_actions,until=6.8,size=size,theme=theme)
+        self.expect_rendered(format_tree,text="Current Page (2 rows)",within="data-export-dialog-range-field-trigger")
+        def option(tree,label):
+            matches=[node["key"] for node in tree["elements"] if node.get("role")=="option" and not node.get("exiting") and visible(tree,text=label,within=node["key"])]
+            self.assertEqual(len(matches),1,(label,matches))
+            return matches[0]
+        labels=["TSV","Markdown","SQL INSERT","Excel (XLSX)"]
+        extensions=["tsv","md","sql","xlsx"]
+        selected={label:option(format_tree,label) for label in labels}
+        self.assertEqual(len(set(selected.values())),4)
+        proof={}
+        expected_tsv='id\tlabel"part\tamount\tmaybe\n1\tO\'Reilly|雪 next end\t2.5\t\n2\tplain\t\tkept'
+        expected_md='| id | label"part | amount | maybe |\n| --- | --- | --- | --- |\n| 1 | O\'Reilly\\|雪<br>next\tend | 2.5 |  |\n| 2 | plain |  | kept |'
+        expected_sql='BEGIN;\nINSERT INTO "export_probe" ("id", "label""part", "amount", "maybe") VALUES\n  (1, \'O\'\'Reilly|雪\nnext\tend\', 2.5, NULL),\n  (2, \'plain\', NULL, \'kept\');\nCOMMIT;'
+        for label,ext in zip(labels,extensions):
+            with self.subTest(format=label):
+                destination=self.root/f"actual-export.{ext}"
+                self.assertFalse(destination.exists())
+                # Save using the same observed visible, uniquely identified option.
+                saved=self.replay([*menu_actions,tap(7.0,selected[label]),
+                    tap(8.3,"data-export-dialog-footer-export"),
+                    {"t":9.5,"type":"file-dialog","path":str(destination)}],
+                    until=12.0,size=size,theme=theme)
+                self.expect_rendered(saved,key="data-export-dialog-success")
+                self.assertTrue(destination.is_file())
+                data=destination.read_bytes()
+                if ext=="tsv":
+                    self.assertEqual(data,expected_tsv.encode("utf-8"))
+                elif ext=="md":
+                    self.assertEqual(data,expected_md.encode("utf-8"))
+                elif ext=="sql":
+                    self.assertEqual(data,expected_sql.encode("utf-8"))
+                else:
+                    ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+                    with zipfile.ZipFile(destination) as book:
+                        self.assertEqual(data[:4],b"PK\x03\x04")
+                        workbook=ET.fromstring(book.read("xl/workbook.xml"))
+                        self.assertEqual([x.attrib["name"] for x in workbook.findall(".//s:sheet",ns)],["Sheet1"])
+                        shared=ET.fromstring(book.read("xl/sharedStrings.xml"))
+                        strings=["".join(n.text or "" for n in si.findall(".//s:t",ns)) for si in shared.findall("s:si",ns)]
+                        sheet=ET.fromstring(book.read("xl/worksheets/sheet1.xml"))
+                        cells={}
+                        for cell in sheet.findall(".//s:c",ns):
+                            v=cell.find("s:v",ns)
+                            if v is None: continue
+                            kind=cell.attrib.get("t"); text=v.text
+                            cells[cell.attrib["r"]]=strings[int(text)] if kind=="s" else float(text)
+                        self.assertEqual(cells,{
+                            "A1":"id","B1":'label"part',"C1":"amount","D1":"maybe",
+                            "A2":1,"B2":raw,"C2":2.5,
+                            "A3":2,"B3":"plain","D3":"kept",
+                        })
+                unchanged()
+                if self.artifacts:
+                    (self.artifacts/f"actual-export.{ext}").write_bytes(data)
+                proof[label]={"format":ext,"bytes":len(data),"sha256":sha256(data).hexdigest(),"independent_readback":True,"db_unchanged":True}
+        self.assertEqual(len(proof),4)
+        unchanged()
+        if self.artifacts:
+            (self.artifacts/"real-export-proof.json").write_text(json.dumps({
+                "formats":proof,"generated_sql_not_executed":True,
+                "db_unchanged":True,"source_database_sha256":sha256(original).hexdigest(),
+                "synthetic_rows":rows,
+            },ensure_ascii=False,indent=2)+"\n")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--binary", required=True, type=Path)
@@ -246,6 +344,7 @@ if __name__ == "__main__":
             ),
             TableDataExportLight("test_grid_entire_table_and_settings_write_the_same_sqlite_data"),
             TableDataExportLight("test_grid_filtered_export_keeps_applied_filter_and_explicit_order"),
+            TableDataExportLight("test_loaded_actual_tsv_markdown_sql_insert_and_xlsx_without_db_writes"),
         ]
     )
     raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
