@@ -3,7 +3,7 @@
 
 use super::{
     object_identity::SchemaObjectIdentity,
-    objects::SchemaObjectSnapshot,
+    objects::{create_operation, drop_operation, replace_operation, SchemaObjectSnapshot},
     operations::MigrationOperation,
     types::{normalize_dialect, PlanRequirement},
 };
@@ -216,75 +216,4 @@ pub(super) fn operation_node_key(operation: &MigrationOperation) -> String {
         DropType { .. } => "drop-type",
     };
     format!("{}|{action}", operation.key())
-}
-
-fn create_operation(object: &SchemaObjectSnapshot) -> Result<MigrationOperation, String> {
-    match object.kind {
-        ObjectKind::View => Ok(MigrationOperation::CreateView {
-            view: object.as_migration_view(),
-        }),
-        ObjectKind::Function | ObjectKind::Procedure => Ok(MigrationOperation::CreateRoutine {
-            routine: object.as_migration_routine()?,
-        }),
-        ObjectKind::Trigger => Ok(MigrationOperation::CreateTrigger {
-            trigger: object.as_migration_trigger()?,
-        }),
-        ObjectKind::Sequence => Ok(MigrationOperation::CreateSequence {
-            sequence: object.as_migration_sequence()?,
-        }),
-        ObjectKind::Type => Ok(MigrationOperation::CreateType {
-            type_definition: object.as_migration_type()?,
-        }),
-        ObjectKind::Table => Err("Tables must be supplied as table schema snapshots".into()),
-    }
-}
-
-fn replace_operation(
-    current: &SchemaObjectSnapshot,
-    desired: &SchemaObjectSnapshot,
-) -> Result<MigrationOperation, String> {
-    Ok(match desired.kind {
-        ObjectKind::View => MigrationOperation::ReplaceView {
-            current: current.as_migration_view(),
-            desired: desired.as_migration_view(),
-        },
-        ObjectKind::Function | ObjectKind::Procedure => MigrationOperation::ReplaceRoutine {
-            current: current.as_migration_routine()?,
-            desired: desired.as_migration_routine()?,
-        },
-        ObjectKind::Trigger => MigrationOperation::ReplaceTrigger {
-            current: current.as_migration_trigger()?,
-            desired: desired.as_migration_trigger()?,
-        },
-        ObjectKind::Sequence => MigrationOperation::ReplaceSequence {
-            current: current.as_migration_sequence()?,
-            desired: desired.as_migration_sequence()?,
-        },
-        ObjectKind::Type => MigrationOperation::ReplaceType {
-            current: current.as_migration_type()?,
-            desired: desired.as_migration_type()?,
-        },
-        ObjectKind::Table => return Err("Tables must be supplied as table schema snapshots".into()),
-    })
-}
-
-fn drop_operation(object: &SchemaObjectSnapshot) -> Result<MigrationOperation, String> {
-    match object.kind {
-        ObjectKind::View => Ok(MigrationOperation::DropView {
-            view: object.as_migration_view(),
-        }),
-        ObjectKind::Function | ObjectKind::Procedure => Ok(MigrationOperation::DropRoutine {
-            routine: object.as_migration_routine()?,
-        }),
-        ObjectKind::Trigger => Ok(MigrationOperation::DropTrigger {
-            trigger: object.as_migration_trigger()?,
-        }),
-        ObjectKind::Sequence => Ok(MigrationOperation::DropSequence {
-            sequence: object.as_migration_sequence()?,
-        }),
-        ObjectKind::Type => Ok(MigrationOperation::DropType {
-            type_definition: object.as_migration_type()?,
-        }),
-        ObjectKind::Table => Err("Tables must be supplied as table schema snapshots".into()),
-    }
 }

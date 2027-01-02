@@ -1,15 +1,13 @@
 //! Validate and plan selected user-defined type migrations.
 
-use super::super::operations::MigrationOperation;
 use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
 use super::{
-    catalog_pairs, finish_object_plan, object_label, render_object_operations, unsupported_plan,
-    with_registered_components, SchemaObjectSnapshot,
+    catalog_pairs, collect_compat_object_operations, finish_object_plan, render_object_operations,
+    unsupported_plan, with_registered_components, SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
     validate_type_definition_with_identity, MigrationCapabilities, MigrationRenderer, ObjectKind,
 };
-use std::collections::BTreeSet;
 
 /// Build a reviewed same-dialect migration plan for user-defined types.
 /// Definitions are opaque driver-owned DDL; no cross-dialect translation is
@@ -54,7 +52,6 @@ pub fn build_type_migration_plan_with_components(
     }
 
     let mut requirements = Vec::new();
-    let mut warnings = Vec::new();
     let validate = |object: &SchemaObjectSnapshot, requirements: &mut Vec<PlanRequirement>| {
         if object.kind != ObjectKind::Type {
             requirements.push(PlanRequirement::Unsupported {
@@ -93,55 +90,10 @@ pub fn build_type_migration_plan_with_components(
         validate,
         &mut requirements,
     );
-    let mut tables = BTreeSet::new();
-    let mut operations = Vec::new();
-    for (source_object, target_object) in pairs.into_values() {
-        let Some(object) = source_object.or(target_object) else {
-            continue;
-        };
-        tables.insert(object_label(object));
-        match (source_object, target_object) {
-            (Some(desired), None) => match desired.as_migration_type() {
-                Ok(type_definition) => {
-                    operations.push(MigrationOperation::CreateType { type_definition })
-                }
-                Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                    operation: desired.name.clone(),
-                    reason,
-                }),
-            },
-            (Some(desired), Some(current))
-                if desired.definition.trim() != current.definition.trim() =>
-            {
-                match (current.as_migration_type(), desired.as_migration_type()) {
-                    (Ok(current), Ok(desired)) => {
-                        operations.push(MigrationOperation::ReplaceType { current, desired })
-                    }
-                    (Err(reason), _) | (_, Err(reason)) => {
-                        requirements.push(PlanRequirement::Unsupported {
-                            operation: desired.name.clone(),
-                            reason,
-                        })
-                    }
-                }
-            }
-            (None, Some(current)) => match current.as_migration_type() {
-                Ok(type_definition) => {
-                    let operation = MigrationOperation::DropType { type_definition };
-                    if allow_destructive {
-                        operations.push(operation);
-                    } else {
-                        warnings.push(format!("Skipped destructive operation {}", operation.key()));
-                    }
-                }
-                Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                    operation: current.name.clone(),
-                    reason,
-                }),
-            },
-            _ => {}
-        }
-    }
+    let (mut tables, operations, warnings) =
+        collect_compat_object_operations(pairs.into_values(), allow_destructive, &mut requirements);
+    tables.sort_unstable();
+    tables.dedup();
 
     let statements = render_object_operations(
         &operations,
@@ -155,7 +107,7 @@ pub fn build_type_migration_plan_with_components(
 
     finish_object_plan(
         "type",
-        tables.into_iter().collect(),
+        tables,
         source_dialect,
         target_dialect,
         statements,

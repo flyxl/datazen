@@ -492,5 +492,124 @@ fn object_label(object: &SchemaObjectSnapshot) -> String {
     }
 }
 
+pub(super) fn create_operation(object: &SchemaObjectSnapshot) -> Result<MigrationOperation, String> {
+    match object.kind {
+        ObjectKind::View => Ok(MigrationOperation::CreateView {
+            view: object.as_migration_view(),
+        }),
+        ObjectKind::Function | ObjectKind::Procedure => Ok(MigrationOperation::CreateRoutine {
+            routine: object.as_migration_routine()?,
+        }),
+        ObjectKind::Trigger => Ok(MigrationOperation::CreateTrigger {
+            trigger: object.as_migration_trigger()?,
+        }),
+        ObjectKind::Sequence => Ok(MigrationOperation::CreateSequence {
+            sequence: object.as_migration_sequence()?,
+        }),
+        ObjectKind::Type => Ok(MigrationOperation::CreateType {
+            type_definition: object.as_migration_type()?,
+        }),
+        ObjectKind::Table => Err("Tables must be supplied as table schema snapshots".into()),
+    }
+}
+
+pub(super) fn replace_operation(
+    current: &SchemaObjectSnapshot,
+    desired: &SchemaObjectSnapshot,
+) -> Result<MigrationOperation, String> {
+    Ok(match desired.kind {
+        ObjectKind::View => MigrationOperation::ReplaceView {
+            current: current.as_migration_view(),
+            desired: desired.as_migration_view(),
+        },
+        ObjectKind::Function | ObjectKind::Procedure => MigrationOperation::ReplaceRoutine {
+            current: current.as_migration_routine()?,
+            desired: desired.as_migration_routine()?,
+        },
+        ObjectKind::Trigger => MigrationOperation::ReplaceTrigger {
+            current: current.as_migration_trigger()?,
+            desired: desired.as_migration_trigger()?,
+        },
+        ObjectKind::Sequence => MigrationOperation::ReplaceSequence {
+            current: current.as_migration_sequence()?,
+            desired: desired.as_migration_sequence()?,
+        },
+        ObjectKind::Type => MigrationOperation::ReplaceType {
+            current: current.as_migration_type()?,
+            desired: desired.as_migration_type()?,
+        },
+        ObjectKind::Table => return Err("Tables must be supplied as table schema snapshots".into()),
+    })
+}
+
+pub(super) fn drop_operation(object: &SchemaObjectSnapshot) -> Result<MigrationOperation, String> {
+    match object.kind {
+        ObjectKind::View => Ok(MigrationOperation::DropView {
+            view: object.as_migration_view(),
+        }),
+        ObjectKind::Function | ObjectKind::Procedure => Ok(MigrationOperation::DropRoutine {
+            routine: object.as_migration_routine()?,
+        }),
+        ObjectKind::Trigger => Ok(MigrationOperation::DropTrigger {
+            trigger: object.as_migration_trigger()?,
+        }),
+        ObjectKind::Sequence => Ok(MigrationOperation::DropSequence {
+            sequence: object.as_migration_sequence()?,
+        }),
+        ObjectKind::Type => Ok(MigrationOperation::DropType {
+            type_definition: object.as_migration_type()?,
+        }),
+        ObjectKind::Table => Err("Tables must be supplied as table schema snapshots".into()),
+    }
+}
+
+fn collect_compat_object_operations<'a>(
+    pairs: impl IntoIterator<
+        Item = (
+            Option<&'a SchemaObjectSnapshot>,
+            Option<&'a SchemaObjectSnapshot>,
+        ),
+    >,
+    allow_destructive: bool,
+    requirements: &mut Vec<PlanRequirement>,
+) -> (Vec<String>, Vec<MigrationOperation>, Vec<String>) {
+    let mut tables = Vec::new();
+    let mut operations = Vec::new();
+    let mut warnings = Vec::new();
+    for (desired, current) in pairs {
+        let Some(object) = desired.or(current) else {
+            continue;
+        };
+        tables.push(object_label(object));
+        let operation = match (desired, current) {
+            (Some(desired), None) => create_operation(desired),
+            (Some(desired), Some(current))
+                if desired.definition.trim() != current.definition.trim() =>
+            {
+                replace_operation(current, desired)
+            }
+            (None, Some(current)) => match drop_operation(current) {
+                Ok(operation) if !allow_destructive => {
+                    warnings.push(format!("Skipped destructive operation {}", operation.key()));
+                    continue;
+                }
+                other => other,
+            },
+            _ => continue,
+        };
+        match operation {
+            Ok(operation) => operations.push(operation),
+            Err(reason) => requirements.push(PlanRequirement::Unsupported {
+                operation: object.name.clone(),
+                reason,
+            }),
+        }
+    }
+    (tables, operations, warnings)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod compat_collection_tests;

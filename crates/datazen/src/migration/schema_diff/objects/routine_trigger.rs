@@ -1,10 +1,9 @@
 //! Validate and plan selected routine and trigger migrations.
 
-use super::super::operations::MigrationOperation;
 use super::super::types::{normalize_dialect, PlanRequirement, SchemaDiffPlan};
 use super::{
-    catalog_pairs, finish_object_plan, object_label, render_object_operations, unsupported_plan,
-    with_registered_components, SchemaObjectSnapshot,
+    catalog_pairs, collect_compat_object_operations, finish_object_plan, render_object_operations,
+    unsupported_plan, with_registered_components, SchemaObjectSnapshot,
 };
 use datazen_driver_api::{
     validate_object_definition_with_identity, MigrationCapabilities, MigrationRenderer, ObjectKind,
@@ -53,7 +52,6 @@ pub fn build_routine_trigger_migration_plan_with_components(
     }
 
     let mut requirements = Vec::new();
-    let mut warnings = Vec::new();
     let valid_kind = |kind: ObjectKind| {
         matches!(
             kind,
@@ -117,101 +115,8 @@ pub fn build_routine_trigger_migration_plan_with_components(
         validate,
         &mut requirements,
     );
-    let mut tables = Vec::new();
-    let mut operations = Vec::new();
-    for (source_object, target_object) in pairs.into_values() {
-        let Some(object) = source_object.or(target_object) else {
-            continue;
-        };
-        let label = object_label(object);
-        tables.push(label);
-        match (source_object, target_object) {
-            (Some(desired), None) => match desired.kind {
-                ObjectKind::Trigger => match desired.as_migration_trigger() {
-                    Ok(trigger) => operations.push(MigrationOperation::CreateTrigger { trigger }),
-                    Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                        operation: desired.name.clone(),
-                        reason,
-                    }),
-                },
-                ObjectKind::Function | ObjectKind::Procedure => {
-                    match desired.as_migration_routine() {
-                        Ok(routine) => {
-                            operations.push(MigrationOperation::CreateRoutine { routine })
-                        }
-                        Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                            operation: desired.name.clone(),
-                            reason,
-                        }),
-                    }
-                }
-                _ => requirements.push(PlanRequirement::Unsupported {
-                    operation: desired.name.clone(),
-                    reason: "Only functions, procedures, and triggers are supported".into(),
-                }),
-            },
-            (Some(desired), Some(current))
-                if desired.definition.trim() != current.definition.trim() =>
-            {
-                match desired.kind {
-                    ObjectKind::Trigger => match (
-                        current.as_migration_trigger(),
-                        desired.as_migration_trigger(),
-                    ) {
-                        (Ok(current), Ok(desired)) => {
-                            operations.push(MigrationOperation::ReplaceTrigger { current, desired })
-                        }
-                        (Err(reason), _) | (_, Err(reason)) => {
-                            requirements.push(PlanRequirement::Unsupported {
-                                operation: desired.name.clone(),
-                                reason,
-                            })
-                        }
-                    },
-                    ObjectKind::Function | ObjectKind::Procedure => match (
-                        current.as_migration_routine(),
-                        desired.as_migration_routine(),
-                    ) {
-                        (Ok(current), Ok(desired)) => {
-                            operations.push(MigrationOperation::ReplaceRoutine { current, desired })
-                        }
-                        (Err(reason), _) | (_, Err(reason)) => {
-                            requirements.push(PlanRequirement::Unsupported {
-                                operation: desired.name.clone(),
-                                reason,
-                            })
-                        }
-                    },
-                    _ => requirements.push(PlanRequirement::Unsupported {
-                        operation: desired.name.clone(),
-                        reason: "Only functions, procedures, and triggers are supported".into(),
-                    }),
-                }
-            }
-            (None, Some(current)) => {
-                let operation = match current.kind {
-                    ObjectKind::Trigger => current
-                        .as_migration_trigger()
-                        .map(|trigger| MigrationOperation::DropTrigger { trigger }),
-                    ObjectKind::Function | ObjectKind::Procedure => current
-                        .as_migration_routine()
-                        .map(|routine| MigrationOperation::DropRoutine { routine }),
-                    _ => Err("Only functions, procedures, and triggers are supported".into()),
-                };
-                match operation {
-                    Ok(operation) if allow_destructive => operations.push(operation),
-                    Ok(operation) => {
-                        warnings.push(format!("Skipped destructive operation {}", operation.key()))
-                    }
-                    Err(reason) => requirements.push(PlanRequirement::Unsupported {
-                        operation: current.name.clone(),
-                        reason,
-                    }),
-                }
-            }
-            _ => {}
-        }
-    }
+    let (tables, operations, warnings) =
+        collect_compat_object_operations(pairs.into_values(), allow_destructive, &mut requirements);
 
     let statements = render_object_operations(
         &operations,

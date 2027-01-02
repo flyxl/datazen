@@ -806,6 +806,36 @@ fn test_tester_unified_object_diff_emits_exact_replace_and_drop_operations() {
     assert!(batch.requirements.is_empty(), "{:?}", batch.requirements);
     assert_eq!(batch.operations.len(), 6);
     assert_eq!(batch.transitions.len(), 6);
+    let expected = [
+        HostMigrationOperation::ReplaceView {
+            current: target[0].as_migration_view(), desired: source[0].as_migration_view(),
+        },
+        HostMigrationOperation::ReplaceRoutine {
+            current: target[1].as_migration_routine().unwrap(),
+            desired: source[1].as_migration_routine().unwrap(),
+        },
+        HostMigrationOperation::ReplaceTrigger {
+            current: target[2].as_migration_trigger().unwrap(),
+            desired: source[2].as_migration_trigger().unwrap(),
+        },
+        HostMigrationOperation::ReplaceSequence {
+            current: target[3].as_migration_sequence().unwrap(),
+            desired: source[3].as_migration_sequence().unwrap(),
+        },
+        HostMigrationOperation::ReplaceType {
+            current: target[4].as_migration_type().unwrap(),
+            desired: source[4].as_migration_type().unwrap(),
+        },
+        HostMigrationOperation::DropView { view: target[5].as_migration_view() },
+    ];
+    for (index, operation) in expected.iter().enumerate() {
+        assert!(batch.operations.contains(operation), "{operation:?}");
+        let key = crate::migration::schema_diff::unified_objects::operation_node_key(operation);
+        let transition = &batch.transitions[&key];
+        assert_eq!(transition.before, target[index].dependencies);
+        assert_eq!(transition.after, source.get(index)
+            .map(|object| object.dependencies.clone()).unwrap_or(Some(Vec::new())));
+    }
     assert!(batch
         .operations
         .iter()
