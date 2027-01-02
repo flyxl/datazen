@@ -422,10 +422,30 @@ fn assert_per_view(rt: &Runtime<AuditProbe>, recorded_canvases: usize, mounted_c
     let columns = rt.state.pipeline.transform_columns.borrow();
     assert_eq!(columns.len(), builds.len());
     assert!(columns.iter().all(|count| *count == rt.state.result.columns.len()));
-    let count_key = |key| rt.elements().iter().filter(|e| e.key.as_deref() == Some(key) && !e.exiting).count();
-    assert_eq!(count_key(ROOT_KEY), 1, "one mounted chart root");
-    assert_eq!(count_key("chart-canvas"), mounted_canvases, "exact mounted canvas count");
-    assert_eq!(count_key("chart-axis-configurator"), 1, "the actual axis remains mounted");
+    let mounted = rt.elements();
+    let owners = |key: &str| {
+        mounted
+            .iter()
+            .filter(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            .collect::<Vec<_>>()
+    };
+    let main = owners(ROOT_KEY);
+    let overlay = owners(OVERLAY_KEY);
+    assert_eq!(main.len(), 1, "one mounted chart root");
+    assert_eq!(overlay.len(), usize::from(rt.state.expanded), "only the expanded view mounts its overlay");
+    let canvases = owners("chart-canvas");
+    let axes = owners("chart-axis-configurator");
+    assert_eq!(canvases.len(), mounted_canvases, "exact mounted canvas count");
+    assert_eq!(axes.len(), main.len() + overlay.len(), "exactly one real axis per mounted owner");
+    for (owner, expected_canvases) in main.into_iter().map(|main| (main, mounted_canvases - overlay.len()))
+        .chain(overlay.iter().map(|&overlay| (overlay, 1)))
+    {
+        let prefix = format!("{}/", owner.path);
+        assert_eq!(axes.iter().filter(|axis| axis.path.starts_with(&prefix)).count(), 1,
+            "one actual axis within {}", owner.key.as_deref().unwrap());
+        assert_eq!(canvases.iter().filter(|canvas| canvas.path.starts_with(&prefix)).count(), expected_canvases,
+            "exact canvases within {}", owner.key.as_deref().unwrap());
+    }
 }
 
 
