@@ -8,10 +8,18 @@ use crate::ui::prelude::*;
 use crate::{i18n::t, state_def::AppState, types::Section};
 use datazen_ui_api::{
     native_dashboard_integer_table::{
-        Action, DisplayLease, IntegerTable, Outcome, ReportScalar, ScalarTable, Target,
+        Action, DisplayLease, Outcome, Target,
     },
     NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
 };
+
+mod capture;
+use capture::Capture;
+
+enum Display {
+    Tile(Capture),
+    History(Capture),
+}
 
 #[derive(Default)]
 pub(super) struct IntegerState {
@@ -20,8 +28,7 @@ pub(super) struct IntegerState {
     lease: Option<DisplayLease>,
     owner: Option<Target>,
     pending: Option<Action>,
-    latest: Option<DisplayTable>,
-    detail: Option<DisplayTable>,
+    display: Option<Display>,
     failed: bool,
 }
 impl IntegerState {
@@ -57,51 +64,6 @@ fn initial_view(w: &Widget) -> TileViewMode {
         TileViewMode::Table
     }
 }
-// A display projection only. Never infer schema, chart configuration or SQL
-// from retained values. Convert once per accepted reply (not per frame).
-pub(super) struct DisplayTable {
-    pub(super) columns: Vec<String>,
-    pub(super) rows: Vec<Vec<serde_json::Value>>,
-    pub(super) integer_only: bool,
-}
-impl DisplayTable {
-    fn from_detail(reply: Outcome) -> Option<Self> {
-        use serde_json::{Number, Value};
-        let table = match reply {
-            Outcome::Detail(IntegerTable { columns, rows }) => Self {
-                columns,
-                rows: rows
-                    .into_iter()
-                    .map(|r| r.into_iter().map(Value::from).collect())
-                    .collect(),
-                integer_only: true,
-            },
-            Outcome::ScalarDetail(ScalarTable { columns, rows }) => Self {
-                columns,
-                rows: rows
-                    .into_iter()
-                    .map(|r| {
-                        r.into_iter()
-                            .map(|v| {
-                                Some(match v {
-                                    ReportScalar::Null => Value::Null,
-                                    ReportScalar::Integer(n) => Value::from(n),
-                                    ReportScalar::Real(n) => Value::Number(Number::from_f64(n)?),
-                                    ReportScalar::Text(s) => Value::String(s),
-                                })
-                            })
-                            .collect::<Option<Vec<_>>>()
-                    })
-                    .collect::<Option<Vec<_>>>()?,
-                integer_only: false,
-            },
-            _ => return None,
-        };
-        (!table.columns.is_empty() && table.rows.iter().all(|r| r.len() == table.columns.len()))
-            .then_some(table)
-    }
-}
-
 impl AppState {
     fn integer_owner(&self, target: &Target) -> Option<Widget> {
         if self.active != Section::Dashboards
@@ -129,8 +91,7 @@ impl AppState {
             ui.owner = Some(target.clone())
         }
         ui.failed = false;
-        ui.latest = None;
-        ui.detail = None;
+        ui.display = None;
         ui.lease = None;
         if !self
             .desktop
@@ -140,7 +101,6 @@ impl AppState {
             return;
         }
         if action == Action::History {
-            ui.detail = None;
             ui.drawer.begin_resync(initial_view(&w))
         }
         ui.pending = Some(action);
@@ -164,7 +124,7 @@ impl AppState {
         if select && !ui.drawer.select(&id) {
             return;
         }
-        ui.detail = None;
+        ui.display = None;
         ui.lease = None;
         let action = Action::Detail(id);
         if self
@@ -288,11 +248,11 @@ impl AppState {
                 }
             }
             (Action::Detail(id), detail @ (Outcome::Detail(_) | Outcome::ScalarDetail(_))) => {
-                if let Some(data) = DisplayTable::from_detail(detail) {
+                if let Some(data) = Capture::from_detail(detail) {
                     if ui.drawer.complete_run(&id, ui.drawer.run_epoch) {
-                        ui.detail = Some(data)
+                        ui.display = Some(Display::History(data));
                     } else if !ui.drawer.open {
-                        ui.latest = Some(data)
+                        ui.display = Some(Display::Tile(data));
                     }
                 } else {
                     ui.failed = true;
@@ -352,7 +312,7 @@ pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Ki
             if ui.failed {
                 return body.child(text(t("dashboard.nativeCatalogError")).color(k.c.danger.fg));
             }
-            if let Some(data) = &ui.latest {
+            if let Some(Display::Tile(data)) = &ui.display {
                 if !ui.lease.as_ref().is_some_and(|l| {
                     state
                         .desktop
@@ -362,15 +322,15 @@ pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Ki
                         text(t("dashboard.legacyReportSourceChanged")).color(k.c.danger.fg),
                     );
                 }
-                let config = ui.lease.as_ref().and_then(|lease| {
-                    state
-                        .desktop
-                        .native_dashboard_integer_chart_config(&target, lease)
-                });
                 return body.child(if is_chart(w) {
-                    chart(data, config.as_ref(), dark)
+                    let config = ui.lease.as_ref().and_then(|lease| {
+                        state
+                            .desktop
+                            .native_dashboard_integer_chart_config(&target, lease)
+                    });
+                    data.chart(config.as_ref(), dark)
                 } else {
-                    super::retained_table::integer_table(data, k)
+                    data.table(k)
                 });
             }
         }
@@ -441,22 +401,19 @@ pub(super) fn overlay(
             }
         });
     let render;
-    if let Some(data) = ui.detail.as_ref().filter(|_| proof) {
-        let config = ui.lease.as_ref().and_then(|lease| {
-            state
-                .desktop
-                .native_dashboard_integer_chart_config(owner, lease)
+    if let Some(Display::History(data)) = ui.display.as_ref().filter(|_| proof) {
+        let config = ui.lease.as_ref().filter(|_| is_chart(w)).and_then(|lease| {
+            state.desktop.native_dashboard_integer_chart_config(owner, lease)
         });
-        let valid = config.is_some();
-        let mode = ui.drawer.view_mode;
+        let chart_available = config.is_some();
+        let chart = is_chart(w) && ui.drawer.view_mode == TileViewMode::Chart;
         render = move |k: &Kit| {
-            if is_chart(w) && mode == TileViewMode::Chart {
-                chart(data, config.as_ref(), dark)
+            if chart {
+                data.chart(config.as_ref(), dark)
             } else {
-                super::retained_table::integer_table(data, k)
+                data.table(k)
             }
         };
-        let chart_available = is_chart(w) && valid;
         drawer = drawer.result(&render, chart_available);
         if chart_available {
             let owner = owner.clone();
@@ -469,67 +426,4 @@ pub(super) fn overlay(
         }
     }
     drawer.build(dark, layer);
-}
-
-fn chart(data: &DisplayTable, config: Option<&datazen_ui_api::ChartConfig>, dark: bool) -> El {
-    use crate::components::chart::{
-        chart_empty_state::{ChartEmptyReason, ChartEmptyState},
-        chart_view::{ColumnInfo, StatementCell, StatementResult, MAX_CHART_ROWS},
-    };
-    use serde_json::Value;
-    let empty = |reason| {
-        crate::ui::layout::full_column("dashboard-stock-scalar-chart")
-            .h(270.0)
-            .child(ChartEmptyState::new(reason).build(dark))
-    };
-    let Some(config) = config else {
-        return empty(ChartEmptyReason::NoConfig);
-    };
-    let unique = |name: &str| {
-        data.columns
-            .iter()
-            .filter(|column| column.as_str() == name)
-            .count()
-            == 1
-    };
-    if !config.x_axis.as_ref().is_some_and(|x| unique(x))
-        || config.y_axes.is_empty()
-        || !config.y_axes.iter().all(|y| unique(y))
-        || config.group_by.as_ref().is_some_and(|g| !unique(g))
-    {
-        return empty(ChartEmptyReason::NoConfig);
-    }
-    if data.rows.is_empty() {
-        return empty(ChartEmptyReason::NoData);
-    }
-    // Only the chart projection uses the shared floating-point renderer.
-    // The exact original integer and Unicode cells remain in the table.
-    let result = StatementResult {
-        columns: data
-            .columns
-            .iter()
-            .map(|name| ColumnInfo {
-                name: name.clone(),
-                data_type: String::new(),
-            })
-            .collect(),
-        rows: data
-            .rows
-            .iter()
-            .take(MAX_CHART_ROWS)
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell {
-                        Value::Null => StatementCell::Null,
-                        Value::String(s) => StatementCell::Text(s.clone()),
-                        Value::Number(n) => n
-                            .as_f64()
-                            .map_or(StatementCell::Null, StatementCell::Number),
-                        _ => StatementCell::NonScalar,
-                    })
-                    .collect()
-            })
-            .collect(),
-    };
-    super::query_result_chart::mount_stock_scalar(&result, config, dark)
 }

@@ -7,7 +7,7 @@ use datazen_ui_api::{
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource, TablePage,
 };
 use rune::{Env, Runtime};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 #[derive(Default)]
 enum Configuration {
     #[default]
@@ -21,6 +21,7 @@ enum Configuration {
 struct Recorder {
     chart: bool,
     config: Configuration,
+    chart_config_reads: Cell<usize>,
     scalar: bool,
     releases: usize,
     calls: Vec<Action>,
@@ -190,6 +191,7 @@ impl datazen_ui_api::ports::DashboardPort for Host {
             return None;
         }
         let recorder = self.0.borrow();
+        recorder.chart_config_reads.set(recorder.chart_config_reads.get() + 1);
         if !recorder.chart {
             return None;
         }
@@ -306,6 +308,7 @@ fn mounted_integer_run_restart_history_detail_and_revocation() {
             .to_string()
             .contains("-9223372036854775808"));
         assert!(!r.borrow().calls.contains(&Action::Run));
+        assert_eq!(r.borrow().chart_config_reads.get(), 0, "a plain table never reads chart configuration");
     }
 }
 #[test]
@@ -385,6 +388,7 @@ fn mounted_scalar_snapshot_run_and_history_keep_types_without_reexecution() {
         );
         let rendered = rt.accessibility_json().to_string();
         assert!(rendered.contains("标签-old") && !rendered.contains("标签-new"));
+        assert_eq!(r.borrow().chart_config_reads.get(), 0, "a plain scalar table has no chart to load");
         r.borrow_mut().valid = false;
         rt.invalidate();
         frames(&mut rt);
@@ -410,6 +414,7 @@ fn mounted_saved_scalar_chart_history_toggle_is_read_only_and_revocation_hides_i
             [Action::Run, Action::Detail("new".into())]
         );
         assert!(rt.find("dashboard-stock-scalar-chart").is_some());
+        assert!(r.borrow().chart_config_reads.get() > 0, "a chart still resolves its saved configuration");
         drop(rt);
         r.borrow_mut().calls.clear();
         let mut rt = mount(r.clone(), size);

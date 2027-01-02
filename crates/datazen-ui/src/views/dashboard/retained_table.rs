@@ -67,6 +67,7 @@ fn captured_grid(
     captured_cells(
         columns,
         &data.rows,
+        json_glyph,
         data.truncated,
         k,
         content,
@@ -76,14 +77,18 @@ fn captured_grid(
     )
 }
 
-// Use the same captured grid as other reports. Scalar snapshots contain no
-// declared types, so leave that header line empty rather than guessing one.
-pub(super) fn integer_table(data: &super::native_integer_tile::DisplayTable, k: &Kit) -> El {
-    let kind = if data.integer_only { "INTEGER" } else { "" };
-    let columns = data.columns.iter().map(|name| (name.as_str(), kind));
+/// Use the shared grid for the original stock report cells, without a JSON mirror.
+pub(super) fn stock_table<Cell>(
+    columns: &[String],
+    kind: &str,
+    rows: &[Vec<Cell>],
+    glyph: fn(&Cell) -> String,
+    k: &Kit,
+) -> El {
     captured_cells(
-        columns,
-        &data.rows,
+        columns.iter().map(|name| (name.as_str(), kind)),
+        rows,
+        glyph,
         false,
         k,
         crate::ui::layout::flexible_stack("dashboard-integer-table", 4.0),
@@ -93,9 +98,18 @@ pub(super) fn integer_table(data: &super::native_integer_tile::DisplayTable, k: 
     )
 }
 
-fn captured_cells<'a>(
+fn json_glyph(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "NULL".to_owned(),
+        serde_json::Value::String(value) => value.clone(),
+        value => value.to_string(),
+    }
+}
+
+fn captured_cells<'a, Cell>(
     columns: impl ExactSizeIterator<Item = (&'a str, &'a str)>,
-    rows: &[Vec<serde_json::Value>],
+    rows: &[Vec<Cell>],
+    glyph: fn(&Cell) -> String,
     truncated: bool,
     k: &Kit,
     mut content: El,
@@ -160,13 +174,8 @@ fn captured_cells<'a>(
                 .px(8.0)
         });
         for (ordinal, value) in values.iter().enumerate() {
-            let value = match value {
-                serde_json::Value::Null => "NULL".to_owned(),
-                serde_json::Value::String(value) => value.clone(),
-                value => value.to_string(),
-            };
             cells = cells.child(
-                k.base_text(value, k.ty.text_xsmall)
+                k.base_text(glyph(value), k.ty.text_xsmall)
                     .key(format!("dashboard-exact-cell-{index}-{ordinal}"))
                     .w(120.0)
                     .selectable(true)
