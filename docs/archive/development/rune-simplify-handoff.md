@@ -1,3 +1,38 @@
+# Rune 精简交接 · 第 314 轮（指定正式及真实门禁完成）
+
+基于313安全段发布 c7719a9d866db6dfb92c108c39fe5a96c2389098，五个独立减量候选、六次顺序cherry-pick（含独立wire test-only）构成 a4f749153f8e1ed5d316931ce90463ad346175a3（tree 3449a75cc332731ff52de85b7983f8850929d299，40后像逐一核对）；仅Navigator owner import纠偏为最终 c6b771e54cc459578f1d4b47a71415c8b6e52b43（tree 3086377abacf44571b53f3ea96320cda12ec2c55，41路径）。安全/历史文档零交叠，Cargo.lock、Rune 10a7c6727、私有Pro c5c7be3f 和原E2E子树不变。**指定正式342 unique pass（340指定+2相关过滤附带），0当前正式失败/ignored；指定真实Native12个唯一方法实际通过（默认9、验证专用WGSL3）**。前次默认detached renderer、实际夹具失败保留，不等同默认产品所有窗口或完整视觉/浏览器/发布验收。远端发布以实际核验为准。
+
+## 本轮真实改造与严格核算
+
+| 实际合成提交（原独立证据） | 真实改造及规范净变化 |
+|---|---|
+| 4fd8dce / fa2bb50（原84cf97f / 82739a52） | 独立wire矩阵0行；Core已有domain统一执行/取消回执、effect/state/error等6个相同契约，保留旧公开路径reexport，去6次同进程serde中转及1次accepted receipt clone。持久化Value/idempotency/HTTP wire及不同ResultCompleteness/port CancelReceipt保留；2,633→2,579（−54）。 |
+| bd46953（原e12f38b） | 真实typed catalog共用已有叶层datazen-sql::schema的TableInfo/TableType；DriverAPI/UIAPI旧路径reexport、QueryTool RelationKind同一类型，去两个Host转换点。不同ListCatalogOutput rowCount alias、Navigator legacy parse、协议/鉴权不动；1,361→1,341（−20）。 |
+| 450ce9a（原f8e500d） | Language pack真实安装仅持有原canonical review+basename，旧三镜像与重复step/token/label退役，现有token/digest/owner及取消/确认/计数饱和显示不变；546→481（−65）。 |
+| ad18e11（原d92a32d） | Navigator按当前真实catalog借用连接与匹配结果，去四map深复制/重复候选及payload复制；原排序、重复、空scope、原始identity及分组优先级保留。724→678（−46）。初始a4f正式Native check唯一E0432 canonical ConnectionSnapshot import（raw 870ec1e3…），c6b一处import纠偏271→271，非减量。 |
+| a4f7491（原7cb99b6） | Onboarding去实际Journey渲染壳未使用的重复state/feed/callback/FinishPath/sample directive/detected resync seam；保留真正Journey owner操作、WizardFooter/DoneStep、布局和a11y键、真实凭据/导入/样例/保存。旧mock-only断言迁至真实owner mounted行为，真实geometry/entry/probe/typing/controls既有断言保留；−139。 |
+
+规范完整三crate **UI215,292→215,042（−250）、UIAPI25,455→25,432（−23）、Host77,537→77,529（−8）**＝318,284→318,003（−281）。外围7,996→7,953（−43，Core−54/catalog叶层+11），严格 **326,280→325,956（−324）**，目标236,138尚差89,818，基线472,278累计净少146,322（约30.98%）。原313安全+181独立保留。a4f全规范计数 c6a47efbbf61aa4f0d4ac7c2d771bb775197658d554d52e7b3aaafcffe55801a，c6b仅import等长收据 9e56fc39f61ce58277488ea7a7297d427341af87bde97fb5889aa9080cb0f5e4。全历史外围普查绝对范围含无关旧删除，初始绝对比较断言不适用的raw保留；只用两边增量−43与独立精确11路径3466→3423一致交叉验证。−54−20−65−46−139＝−324；wire/test-only、纯搬移、非Rust生产物理1,230不计收益。去复制与serde属源码证据，不冒充整条请求性能。
+
+## 当前精确正式门禁
+
+- 修正后实际默认Native check33.77s、WASM26.49s、Pro check1m26均exit0（raw fb436583… / 8dfdc0b2… / 21bbd1f2…）；Pro首个launcher seed锁解析失败raw76351efe…保留，独立launcher离线修正不改公共锁，638共享包ID、4私有、无public→private逆依赖（graph253b35ca…），非Pro runtime。9个额外Driver消费者实际check37.06s exit0 c6226492…（ClickHouse、Elasticsearch、HBase、HTTP support、InfluxDB、MongoDB、SQLServer、Vector、VictoriaMetrics）。DuckDB bundled C++冷构建不在本轮有限范围，**未尝试、未验，不是编译失败**，不冒充全部Driver兼容或真库。新默认CE实际link3m21 exit0、无附加feature/私有provider，封签74071b3736f0ef455dc7148b4282a9fe39c8b600b4174c637fab77eed01cf60d，provenance09945c8d4d2d5f0a63ec02e565e67f22d5472f4bd34eb0df7a7bef829e923628。
+- Core101/101（执行state/effect/error/disposition/coherence、registry/gateway、新wire矩阵），8b68ba77…；Server正式in-process HTTP execution_routes8/8（7无关filtered不计，execution/read/receipt/cancel、org/principal/unknown404现有权限），aa9e10eb7d8cc4d7cd6fd17df7031606098ae5aeadb5569fbf9cb705404b6012，非新Server CLI运行/外部HTTP/真实PG/浏览器。不重复计313安全段352。
+- Catalog DriverAPI2/2 ad63d6f2…、UIAPI34/34 e0b4d110…（指定32+同过滤2相关附带，scope9946e410…，非全UIAPI）、Host4/4 d1880ac9…，UI Web wire8包含在共享30中。共享UI官方30/30（Journey9含新增真实owner mounted5、detected12、Web wire8与locale owner1），f5164bd92373c465cba8fb7964d0a9f836630ae5d31c6128bab0df019f2dc492，仅一次。
+- 独立12 target共163/163：Language7、Navigator52（含2新增scope）、ARIA18＝77；9个Onboarding target 8/6/10/9/8/10/16/9/10＝86，全部exact registration/name/原断言/ELF前后SHA和reader-release核对（进度ff2b048b3ef76b329f73218f67c7fe7c9217da31214cabc0b4adf2639e29666f）。Language第一链接SIGBUS、df0、exit101无实际，raw9047d31c…保留，精确生成物回收后同source warm真实7/7 82696b6b…。Onboarding独立86+共用21＝107，不重复加到全轮342。
+- 合计 **342 PASS = Core101+Server8+DriverAPI2+UIAPI34+Host4+共用UI30+独立163；340指定+2附带；0正式失败/ignored**。不把编译check当测试或把前次失败改称首次绿。
+
+## 指定真实Native实际（两种构建分开）
+
+- 默认CE 74071…真实9个唯一方法：新鲜隔离SQLite显式Run真实结果1（replacement witness b9190b7b…，不是新的加密PG auth），Stop-state lifecycle、关闭拒绝、不支持Stop保持query2（a7621dfd…，不声称支持主动取消或真实PG）；SQLite200表/200列真实读取、rank8/Apply draft不执行SQL或写DB/history1（24.783s，154b5c5ac8c562f03982c0b83891d2df2ade4f0809e5478c24dad0a53f5453ec）；语言包确认2（浅/深，合成ZIP、预览无写、Back/Escape、focus、显式安装字节/sample/no-clobber，1f1057046f63e6fbed80583468aee8251683e0a37409c17bba13198e4c426de9）；Navigator3（分组、真实SQLite view及离线合成PG无连接UI，d1e0e63a4cec4777dc510cd1be495445761b65fc2bf49fa534232290cb9c79e3）。语言2/Nav2较早42059默认f583相关源before单独有实测，非final312新默认；17对应真实tree逐字节同，SQLite三复跑独立逻辑读回同（7ba1d347c74fa9855956efa9550b7e4f9cd4fba72aec859ca7e4035a00f34d09），非全视觉或时延。旧f583精确退役保留旧证据；默认9包括SQLite replacement，不额外加一项。
+- 默认Onboarding首次实际0/3：Sample/Manual detached启动no Vulkan adapter；Import普通窗口真实export完成，detached启动同错误，无终态验收。聚合 a5f341336727aae5f82b421ab22f83665c8ca6529bb74e9e178e3ce1a7eb8887、raw bdd7cd17…/e07cb4ea…/6d3851c0…。最初preflight祖先误判纠偏在任何fixture启动前，真实40+1路径祖先、source/ELF guard保留。仅Sample一次真实已知软件Vulkan环境纠偏后同默认seal仍exit101: unsupported Vulkan feature WGSL source not found in precompiled builtin_spv archive（57760d0e21bb3a044ad30adb88ae47e6a8aec6e9f1bbd82a2dbc01d9eb2bced4 raw07244f85…），未重跑默认Manual/Import。默认detached GPU/shader能力缺口仍开放，不把附加feature验证叫默认产品通过。
+- 单独验证专用同c6b，仅额外 rune/wgsl-compiler 和已验证合法软件lavapipe，实际link1m58 exit0，新封签664553894a9375777bcd12864f4b0a4c9cd6ccbf98913d4cdc57a75ca4b3f2b3、provenance7589c560d47b810e51293fe30edcd8626db7deb3696fbd3892d26454ef522be1。三个原有独立tape/hash、所有操作/窗口/断言不变，归档当前E2E Git blobs，同一产品源、隔离合成SQLite/文件/profile，不用真实凭据/外部DB。
+  - Sample实际1/1（c82e9e2d5d83ed1365d6fd1ca7d54c9e15134603a9d2779ac1c681d47fb9b26a raw54053e54…），真实Sample→Continue→Skip→Open→明确Run、独立库8行/合计7300、4地区结果、唯一Sample profile、完成标记，无AI配置持久化。
+  - Manual首次WGSL真实0/1（ecc28666d176423fdf70fb341af0f94149e49822cc1b6c06da34f17ee07e0a45 raw9e838784…），tested tree4ebbfe26…显示输入只到 customers.sq，真实Host只读验证拒绝/Connection failed/Save disabled；额外临时目录前缀令原完整路径73字符（旧实测49），原t4.55按0.027s/字符至6.494s而Test点6.4s，实际69字符、最后4个未键入。manual owner/form同源未改、Save门槛不弱化；仅恢复原private tempfile形态，所有原路径/动作/时间/窗口/断言不变。授权一次同封签实际1/1（f024e19686363ab4d2b707c09c42a1b502410ba3c950401c53feb12f5fc278a3 raw518ad32d…），tested tree1fc701bf…完整49字符、Connected SQLite、Save可用，真实Test→Stage/进入AI step，profile仍不持久化、独立SQLite完整文件hash和row不变（389bd980…）；仅证明Test/Stage，不声称Manual Open。
+  - Import此前Manual红时未启动，恢复环境后首次当前validation实际1/1 65.991s（b6b6080400eb1b795caff3618f10d1407b95b85a45e176937ce4ae4d649919bb raw1c4b9591…），真实UI加密export、脚本chooser、错密码拒绝/验证review与Back/Finish、明确Open才durable、真实restart后SQLite marker，完整DB与archive前后无写，独立证据8dab2ce2…。系统picker/D-Bus既有豁免不变，脚本选择不是系统chooser实测通过。Sample未重复。
+
+最终完整汇总 9d3a733d31a4715834efb3a5598c6fe1958818fd60fb81f4c38e0106e9c9e0a7：**342唯一正式及12唯一真实方法actual pass（默认9+验证专用3）**，零最终指定方法未解决/skip；原默认renderer/shader差异、首次Manual真实红与所有编译/guard失败保留，默认detached仍未修。各当前封签前后一致、隔离fixture与读者终态释放。非全平台、全驱动、默认detached、真实Web浏览器、Editor Pro≥90%/React功能视觉平价或正式发布验收。隔夜连接低优先调查未修；后续未验独立候选不计。
+
 # Rune 精简交接 · 第 313 轮独立安全段（指定实际门禁完成）
 
 本段只接受 Data Transfer 的独立安全修正，不混入下一批 DTO/UI 减量候选。精确实际源码 `b3cbd2729dcd7e12a60f42decad66d488f706021`（tree `e336ee4f89c384d93ae9c95d12332a0961a7fc72`），父提交为第312轮发布 `06bfae79e497cf037844eb5b668716164bba146f` 与独立安全候选 `b3aaf9ab64246074fa9979bad82060d31c8c00fa`。23个安全路径后像逐一相同，原312的21个产品/文档路径保持，变更路径零交叠，Cargo.lock、Rune `10a7c6727`、私有Pro `c5c7be3f` 均不变。**指定352个唯一实际通过（349受控/正式+3真实PG/MySQL），0当前指定未解决，2既有声明live ignored未重跑。** 远端发布以实际远端核验为准，不是全产品、包装或全平台验收。

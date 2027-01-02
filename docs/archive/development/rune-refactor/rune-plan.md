@@ -2,7 +2,13 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第313轮独立安全段实绩与未完成闸（2027-01-02，当前权威状态）
+## 第314轮指定实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确当前 c6b771e5（安全段发布 c7719a9 → 六顺序pick a4f7491 → Navigator canonical import net0），真实五项共享/归属：Execution契约−54、表catalog−20、Language review−65、Navigator−46、Onboarding−139（wire tests0）。UI215,042 / UIAPI25,432 / Host77,529＝318,003（−281），外围7,953（−43），**严格325,956（−324），距236,138仍需净减89,818**；基线472,278累计净少146,322（约30.98%），此前313安全成本+181独立保留。纯搬移、测试、无关删除、不验候选不计，未宣称whole-request耗时/RSS改善。
+
+详见[交接台账](../rune-simplify-handoff.md)。当前342唯一正式actual PASS（340指定+2附带，0失败/ignored），默认Native/WASM/Pro兼容与9额外Driver消费者check绿，DuckDB bundled未尝试/覆盖缺口。真实默认9（SQLite replacement不是新PG凭据，含明确Run/Stop边界、200表rank draft、语言浅深及Navigator），默认Onboarding首次三adapter错误和Sample真实软件Vulkan后缺预编译shader红保留；验证专用WGSL同源不同ELF真实3/3（Sample实际Run/独立读回、Manual同封签仅恢复旧private tempfile长度、真实Test/Stage无写、Import真实export/明确Open/restart/独立DB文件无写），最终12唯一真实通过。原Manual路径截断导致拒绝真红与前后证据保留，未改动作断言；系统chooser仅既有豁免。聚合9d3a733d…。默认detached产品GPU、完整真实Web浏览器/EP平价/视觉/全平台正式包仍开放，低优先隔夜未修。后续独立候选待实际，不能按未验行数直接宣布全局减半完成。
+
+## 第313轮独立安全段实绩与未完成闸（历史验收）
 
 本段精确 `b3cbd272`，基于发布312 `06bfae79` 与独立 `b3aaf9ab`（23安全后像逐一相同，零path overlap，lock/vendor不变）。只接受Transfer确认提交、未知行数及持久化manual fence、当前snapshot原始tuple/ordinal/checkpoint证据校验；默认shared authorized handler执行一次、原durable_result时机与校验保留。此前ACK不是当前未知target的验证，禁止无独立证明的自动重试/重放，Native既有恢复裁决修正而非声称自动重放发生。UI215,292 / UIAPI25,455 / Host77,537＝318,284（−35）；外围7,996（Core+216），**严格326,280（+181安全成本，非减量），距236,138仍需净减90,142**。独立DTO/UI候选、测试/搬移、未实测减量不计。
 
