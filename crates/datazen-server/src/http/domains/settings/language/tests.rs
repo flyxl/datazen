@@ -1,118 +1,11 @@
-//! Exercise the actual authenticated router and SQLite settings table. No
-//! identity extension is injected and no request reaches an external IdP.
+//! Exercise the actual authenticated router and SQLite language leaf.
 use super::*;
-use crate::{
-    csrf::{self, CsrfSecret},
-    http::router::{build_router_with_auth, AuthDeps},
-    policy::{PolicyService, Role},
-    storage::{
-        login_sessions::{LoginSessionMode, NewLoginSession},
-        AdminStore, LoginSessions,
-    },
-};
-use axum::{
-    body::{to_bytes, Body},
-    http::{header, Request},
-};
+use super::super::test_support::{Fixture, Login, ORG, OTHER};
+use axum::{body::Body, http::Request};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-const SECRET: &[u8] = b"isolated-language-settings-fixture";
-const ORG: &str = "language-org";
-const OTHER: &str = "language-peer-org";
 const PATH: &str = "/api/v1/settings/language";
-
-struct Login {
-    organization: &'static str,
-    principal: &'static str,
-    session: String,
-    csrf: String,
-}
-
-struct Fixture {
-    store: Arc<AdminStore>,
-    policy: Arc<PolicyService>,
-    app: Router,
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let store = Arc::new(AdminStore::open_in_memory().unwrap());
-        store.migrate().unwrap();
-        let policy = Arc::new(PolicyService::new(store.clone(), SECRET.to_vec()).unwrap());
-        for (organization, principal, role) in [
-            (ORG, "first", Role::OrgAdmin),
-            (ORG, "peer", Role::OrgMember),
-            (OTHER, "foreign", Role::OrgAdmin),
-        ] {
-            policy
-                .create_membership(organization, principal, role, "isolated seed")
-                .unwrap();
-        }
-        let app = build_router_with_auth(AuthDeps {
-            store: store.clone(),
-            policy: policy.clone(),
-            server_secret: SECRET.to_vec(),
-            idle_ttl_seconds: 3600,
-            rate_limit: None,
-            sse: None,
-            oidc: None,
-            domains: None,
-            mcp: None,
-            wapp_assets: None,
-            domain_routers: Some(vec![super::super::settings_router(SettingsState {
-                store: store.clone(),
-            })]),
-        })
-        .unwrap();
-        Self { store, policy, app }
-    }
-
-    fn login(&self, organization: &'static str, principal: &'static str) -> Login {
-        let now = chrono::Utc::now();
-        let session = uuid::Uuid::new_v4().to_string();
-        let permission_version = self.policy.permission_version(organization).unwrap();
-        LoginSessions::new(self.store.clone())
-            .create(NewLoginSession {
-                organization_id: organization.into(),
-                session_id: session.clone(),
-                principal_id: principal.into(),
-                auth_time: now.to_rfc3339(),
-                issued_at: now.to_rfc3339(),
-                absolute_expires_at: (now + chrono::Duration::hours(2)).to_rfc3339(),
-                idle_expires_at: (now + chrono::Duration::hours(1)).to_rfc3339(),
-                permission_version,
-                client_binding: "isolated language settings".into(),
-                mode: LoginSessionMode::Cookie,
-                native_secret_hash: None,
-            })
-            .unwrap();
-        let csrf = csrf::mint(&CsrfSecret::new(SECRET.to_vec()).unwrap(), &session).unwrap();
-        Login {
-            organization,
-            principal,
-            session,
-            csrf,
-        }
-    }
-
-    fn sections(&self, organization: &str) -> Vec<(String, String, String, String)> {
-        let conn = self.store.lock_for_adapter().unwrap();
-        let mut statement = conn
-            .prepare(
-                "SELECT section, settings_json, created_at, updated_at FROM server_settings
-             WHERE organization_id = ?1 ORDER BY section",
-            )
-            .unwrap();
-        statement
-            .query_map([organization], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    }
-}
 
 impl Login {
     fn update(&self, expected: &str, language: &str) -> Value {
@@ -122,50 +15,6 @@ impl Login {
             "expected": expected,
             "language": language
         })
-    }
-
-    async fn call(
-        &self,
-        app: &Router,
-        method: &str,
-        path: &str,
-        body: Value,
-    ) -> (StatusCode, Value) {
-        self.with_header(app, method, path, body, &self.csrf).await
-    }
-
-    async fn with_header(
-        &self,
-        app: &Router,
-        method: &str,
-        path: &str,
-        body: Value,
-        csrf_header: &str,
-    ) -> (StatusCode, Value) {
-        let request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(
-                header::COOKIE,
-                format!(
-                    "__Host-dz_session={}; __Host-dz_csrf={}",
-                    self.session, self.csrf
-                ),
-            )
-            .header(crate::csrf::CSRF_HEADER, csrf_header)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(if method == "GET" {
-                Body::empty()
-            } else {
-                Body::from(body.to_string())
-            })
-            .unwrap();
-        let response = app.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let wire =
-            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
-                .unwrap();
-        (status, wire)
     }
 }
 

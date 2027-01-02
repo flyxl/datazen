@@ -51,11 +51,15 @@ pub(crate) async fn guard(
     // Mounted Rune reads opt into the current login proof. Existing
     // unpinned GETs retain their read contract. The report-only Workflow
     // endpoint has no legacy client and always requires proof.
-    let pinned_read = method == Method::GET
+    // The mounted snippet leaf is a separate read/write endpoint without
+    // a legacy unsigned consumer. GET and HEAD both bind the actual login.
+    let snippet_read = path == "/api/v1/settings/sql-snippets"
+        && matches!(method, Method::GET | Method::HEAD);
+    let pinned_read = snippet_read || (method == Method::GET
         && (path == "/api/v1/workflow-run-report"
             || (req.headers().contains_key(CSRF_HEADER)
                 && (matches!(path.as_str(), "/api/v1/workflows" | "/api/v1/workflow-runs")
-                    || dashboard_read_path(&path))));
+                    || dashboard_read_path(&path)))));
     if !under_api(&path) || auth_exempt(&path) || (is_safe(&method) && !pinned_read) {
         return next.run(req).await;
     }

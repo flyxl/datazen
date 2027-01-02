@@ -6,6 +6,8 @@
 //! | `saveSettings` | `PUT /api/v1/settings` | — | 200 | `{ settings }` → `SharedSettings` |
 //! | `LanguagePreferencePort.read` | `GET /api/v1/settings/language` | — | 200 | — → `LanguagePreferenceReceipt` |
 //! | `LanguagePreferencePort.write` | `PATCH /api/v1/settings/language` | — | 200 | `LanguagePreferenceUpdate` → `LanguagePreferenceReceipt` |
+//! | Rune saved snippets | `GET /api/v1/settings/sql-snippets` | fixed login | 200 | — → exact organization snippet receipt |
+//! | Rune snippet edit | `PATCH /api/v1/settings/sql-snippets` | fixed login | 200 | exact row mutation → confirmed scoped receipt |
 //!
 //! 前两者保留通用整档合同；后两者仅服务真实登录绑定端口（§6.1），
 //! PATCH 原子 CAS 单叶并继续通过真实认证/CSRF，旧 MethodMap 无新增键。
@@ -47,6 +49,10 @@ use crate::http::router::{api_error_response, invalid_argument, SessionIdentity}
 use crate::storage::AdminStore;
 
 mod language;
+mod snippets;
+#[cfg(test)]
+#[path = "settings/tests/support.rs"]
+mod test_support;
 
 /// settings 域的装配状态：管理库句柄 + 每请求按会话组织装配 service。
 #[derive(Clone)]
@@ -77,6 +83,10 @@ pub fn settings_router(state: SettingsState) -> Router {
         .route(
             "/api/v1/settings/language",
             get(language::read).patch(language::write),
+        )
+        .route(
+            "/api/v1/settings/sql-snippets",
+            get(snippets::read).patch(snippets::write),
         )
         .with_state(state)
 }
