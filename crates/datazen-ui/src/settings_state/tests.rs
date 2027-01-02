@@ -14,7 +14,9 @@ fn shell_preferences_without_projection_keep_distinct_legacy_fallbacks() {
         .unwrap();
     state
         .workspace
-        .write_setting(Setting::ThemeMode { mode: "light".into() })
+        .write_setting(Setting::ThemeMode {
+            mode: "light".into(),
+        })
         .unwrap();
     state.system_dark.set(true);
     assert_eq!(state.builtin_language(), BuiltinLanguage::English);
@@ -285,4 +287,127 @@ fn actual_column_width_application_uses_one_key_read_per_column_and_distinct_fal
         "unsupported narrow read preserves old fallback"
     );
     assert_eq!(reads.get(), (1, 1));
+}
+
+#[test]
+fn remote_editor_gesture_commits_final_value_once_and_never_writes_memory_or_cancelled_preview() {
+    use crate::ui::slider::SliderGesture;
+    use datazen_ui_api::{
+        ports::{EditorPreferenceStatus, LanguagePreferencePhase as Phase},
+        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+    };
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+
+    struct Remote {
+        status: Rc<Cell<EditorPreferenceStatus>>,
+        actions: Rc<RefCell<Vec<Setting>>>,
+    }
+    datazen_ui_api::default_desktop_ports!(Remote, except PreferencesPort);
+    impl datazen_ui_api::ports::ConnectionPort for Remote {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+    }
+    impl datazen_ui_api::ports::TablePort for Remote {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("settings must not read DB")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("settings must not write DB")
+        }
+    }
+    impl datazen_ui_api::ports::PreferencesPort for Remote {
+        fn read_async_editor_preferences(&self) -> Option<EditorPreferenceStatus> {
+            Some(self.status.get())
+        }
+        fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
+            Some(self.status.get().observed.unwrap_or_default())
+        }
+        fn write_ui_setting(&mut self, _: Setting) -> Result<(), String> {
+            panic!("remote editor must not use synchronous write")
+        }
+        fn begin_async_editor_preference(&mut self, setting: Setting) -> bool {
+            self.actions.borrow_mut().push(setting);
+            self.status.set(EditorPreferenceStatus {
+                phase: Phase::Saving,
+                ..self.status.get()
+            });
+            true
+        }
+    }
+    impl DesktopAdapter for Remote {}
+    let status = Rc::new(Cell::new(EditorPreferenceStatus {
+        observed: Some(EditorPreferences::default()),
+        login_current: true,
+        phase: Phase::Ready,
+        font_size_known: true,
+        font_family_known: false,
+        syntax_theme_known: true,
+        quote_policy_known: true,
+    }));
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let mut state = AppState::default();
+    state
+        .workspace
+        .write_setting(Setting::EditorFontSize { points: 24 })
+        .unwrap();
+    state.desktop = Box::new(Remote {
+        status: status.clone(),
+        actions: actions.clone(),
+    });
+    state.open_settings(Some("editor"));
+    assert_eq!(state.editor_font_size(), 13);
+    state.editor_size_gesture(SliderGesture::Preview(16.0));
+    state.editor_size_gesture(SliderGesture::Preview(19.0));
+    assert_eq!(state.settings_content.editor_font_size_draft, Some(19));
+    assert_eq!(state.editor_font_size(), 13);
+    assert!(actions.borrow().is_empty());
+    state.editor_size_gesture(SliderGesture::Cancel);
+    assert!(state.settings_content.editor_font_size_draft.is_none());
+    assert!(actions.borrow().is_empty());
+    state.editor_size_gesture(SliderGesture::Preview(17.0));
+    state.set_settings_section("general");
+    state.set_settings_section("editor");
+    state.editor_size_gesture(SliderGesture::Commit(21.0));
+    assert!(actions.borrow().is_empty());
+    state.editor_size_gesture(SliderGesture::Preview(17.0));
+    state.editor_size_gesture(SliderGesture::Preview(19.0));
+    state.editor_size_gesture(SliderGesture::Commit(21.0));
+    assert_eq!(
+        *actions.borrow(),
+        vec![Setting::EditorFontSize { points: 21 }]
+    );
+    assert_eq!(state.editor_font_size(), 13);
+    assert!(state.settings_content.editor_font_size_draft.is_none());
+    state.save_editor_font_size(22);
+    assert_eq!(actions.borrow().len(), 1);
+    status.set(EditorPreferenceStatus {
+        phase: Phase::Ready,
+        observed: Some(EditorPreferences {
+            font_size: 21,
+            ..Default::default()
+        }),
+        ..status.get()
+    });
+    assert_eq!(state.editor_font_size(), 21);
+    state.save_editor_font_family(datazen_ui_api::EditorFontFamily::Bundled);
+    assert_eq!(
+        actions.borrow().len(),
+        2,
+        "explicit fallback choice must reach the raw remote CAS"
+    );
+    assert!(state
+        .workspace
+        .read_settings()
+        .contains(&Setting::EditorFontSize { points: 24 }));
 }

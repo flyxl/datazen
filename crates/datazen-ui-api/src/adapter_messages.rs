@@ -352,6 +352,7 @@ pub enum AdapterDelivery {
     },
     NativeDashboardScheduleUpdated,
     LanguagePreferenceUpdated,
+    EditorPreferencesUpdated { completion_changed: bool },
     NativeDashboardNotification {
         title: String,
         body: String,

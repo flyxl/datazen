@@ -16,6 +16,12 @@ impl AppState {
             }
             AdapterDelivery::NativeDashboardScheduleUpdated
             | AdapterDelivery::LanguagePreferenceUpdated => {}
+            AdapterDelivery::EditorPreferencesUpdated { completion_changed } => {
+                self.settings_content.editor_font_size_draft = None;
+                if completion_changed {
+                    self.sql.completion_close();
+                }
+            }
             AdapterDelivery::NativeDashboardNotification { title, body } => {
                 self.shell_feedback.dashboard_notification(title, body)
             }

@@ -53,9 +53,9 @@ pub(crate) async fn guard(
     // endpoint has no legacy client and always requires proof.
     // The mounted snippet leaf is a separate read/write endpoint without
     // a legacy unsigned consumer. GET and HEAD both bind the actual login.
-    let snippet_read = path == "/api/v1/settings/sql-snippets"
+    let preference_read = matches!(path.as_str(), "/api/v1/settings/sql-snippets" | "/api/v1/settings/editor")
         && matches!(method, Method::GET | Method::HEAD);
-    let pinned_read = snippet_read || (method == Method::GET
+    let pinned_read = preference_read || (method == Method::GET
         && (path == "/api/v1/workflow-run-report"
             || (req.headers().contains_key(CSRF_HEADER)
                 && (matches!(path.as_str(), "/api/v1/workflows" | "/api/v1/workflow-runs")

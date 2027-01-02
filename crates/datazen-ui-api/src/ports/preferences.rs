@@ -79,7 +79,30 @@ pub struct LanguagePreferenceStatus {
     pub phase: LanguagePreferencePhase,
 }
 
+pub use datazen_domain_contracts::editor_preferences::{EditorPreferenceChange, EditorPreferenceValues};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorPreferenceStatus {
+    pub observed: Option<EditorPreferences>,
+    pub login_current: bool,
+    pub phase: LanguagePreferencePhase,
+    pub font_size_known: bool,
+    pub font_family_known: bool,
+    pub syntax_theme_known: bool,
+    pub quote_policy_known: bool,
+}
+
 pub trait PreferencesPort {
+    fn read_async_editor_preferences(&self) -> Option<EditorPreferenceStatus> {
+        None
+    }
+
+    fn refresh_async_editor_preferences(&mut self) {}
+
+    fn begin_async_editor_preference(&mut self, _setting: Setting) -> bool {
+        false
+    }
+
     fn read_async_language_preference(&self) -> Option<LanguagePreferenceStatus> {
         None
     }

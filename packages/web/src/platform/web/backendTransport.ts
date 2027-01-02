@@ -40,6 +40,7 @@ import {
   type LanguagePreferencePort,
   type LanguagePreferenceUpdate,
   type SqlSnippetPort,
+  type EditorPreferencePort,
   type BackendTransport,
   type ConnectionEvent,
   type EventEnvelope,
@@ -113,6 +114,7 @@ function readCsrfCookie(): string | null {
  */
 export interface RuneReadPorts {
   snippets: SqlSnippetPort;
+  editor: EditorPreferencePort;
   workflows: {
     inventory(): Promise<Uint8Array>;
     history(): Promise<Uint8Array>;
@@ -318,32 +320,38 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         const proof = new URLSearchParams({ expectedWorkflowId: workflowId, expectedBoardUpdatedAt: boardUpdatedAt });
         return read(`${path}${path.includes('?') ? '&' : '?'}${proof}`, method);
       };
-      let snippetLoginRetired = false;
-      const snippetLogin = () => {
-        if (snippetLoginRetired) throw new ApiError('PermissionDenied', 'Reload before viewing or changing saved snippets.');
+      let settingsLoginRetired = false;
+      const settingsLogin = () => {
+        if (settingsLoginRetired) throw new ApiError('PermissionDenied', 'Reload before viewing or changing saved settings.');
         try {
           return requireCurrentLogin();
         } catch (error) {
-          snippetLoginRetired = true;
+          settingsLoginRetired = true;
           throw error;
         }
       };
-      const snippetRequest = async (method: 'GET' | 'PATCH', body?: string) => {
-        const token = snippetLogin();
-        const response = await send(method, `${baseUrl}/settings/sql-snippets`, body, 'sqlSnippets', token, true);
-        snippetLogin();
-        if (!response.ok) throw await rejectionOf(response, 'sqlSnippets');
+      const preferenceRequest = async (path: '/settings/sql-snippets' | '/settings/editor', method: 'GET' | 'PATCH', body?: string) => {
+        const token = settingsLogin();
+        const response = await send(method, `${baseUrl}${path}`, body, 'sharedSetting', token, true);
+        settingsLogin();
+        if (!response.ok) throw await rejectionOf(response, 'sharedSetting');
         const bytes = new Uint8Array(await response.arrayBuffer());
-        snippetLogin();
+        settingsLogin();
         return bytes;
+      };
+      const settingsCurrent = (): boolean => {
+        try { settingsLogin(); return true; } catch { return false; }
       };
       return {
         snippets: {
-          current: () => {
-            try { snippetLogin(); return true; } catch { return false; }
-          },
-          inventory: () => snippetRequest('GET'),
-          mutate: body => snippetRequest('PATCH', body),
+          current: settingsCurrent,
+          inventory: () => preferenceRequest('/settings/sql-snippets', 'GET'),
+          mutate: body => preferenceRequest('/settings/sql-snippets', 'PATCH', body),
+        },
+        editor: {
+          current: settingsCurrent,
+          inventory: () => preferenceRequest('/settings/editor', 'GET'),
+          mutate: body => preferenceRequest('/settings/editor', 'PATCH', body),
         },
         workflows: {
           inventory: () => route('listWorkflows', {}),

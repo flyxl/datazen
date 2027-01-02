@@ -67,6 +67,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) custom_number_error: Option<String>,
         pub open_contribution_select: Option<String>,
         pub pool_size_edit: TextEdit,
+        pub(crate) editor_font_size_draft: Option<u32>,
         pub(crate) native_time_display: super::native_time_display_live::Panel,
         pub(crate) native_table_data_settings:
             Option<super::table_data_settings_section::TableDataSettingsState>,

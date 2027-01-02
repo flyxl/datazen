@@ -53,7 +53,7 @@ pub use migration_runs::ServerMigrationRuns;
 pub use org_memory::ServerOrgMemories;
 pub use profiles::ServerProfiles;
 pub use schema_diff_profiles::ServerSchemaDiffProfiles;
-pub(crate) use settings::SnippetWrite;
+pub(crate) use settings::{EditorPreferenceWrite, SnippetWrite};
 pub use settings::{default_shared_settings, ServerSettingsStore};
 pub use sync_assets::{ServerSyncProfiles, ServerSyncTasks};
 pub use tunnels::ServerTunnels;

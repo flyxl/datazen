@@ -25,9 +25,10 @@ fn font_label(family: EditorFontFamily) -> &'static str {
 
 pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Select) -> Select {
     field
-        .open(state.settings_content.open_select == Some(which))
+        .disabled(!state.editor_preferences_editable())
+        .open(state.editor_preferences_editable() && state.settings_content.open_select == Some(which))
         .on_toggle(move |state: &mut AppState| {
-            if state.in_settings_section("editor") {
+            if state.in_settings_section("editor") && state.editor_preferences_editable() {
                 state.settings_content.toggle_select(which);
             }
         })
@@ -36,6 +37,18 @@ pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Sele
                 state.settings_content.close_select();
             }
         })
+}
+
+fn saved_choice_label<'a>(
+    state: &AppState,
+    known: impl FnOnce(datazen_ui_api::ports::EditorPreferenceStatus) -> bool,
+    label: &'a str,
+) -> &'a str {
+    match state.remote_editor_status() {
+        Some(status) if status.observed.is_none() => t("settings.webEditorUnconfirmed"),
+        Some(status) if !known(status) => t("settings.webEditorUnknown"),
+        _ => label,
+    }
 }
 
 pub(super) fn font_family_row(
@@ -47,7 +60,7 @@ pub(super) fn font_family_row(
     let label = t("settings.fontFamily");
     let choices = EditorFontFamily::MODES.map(|family| (family.css_family(), font_label(family)));
     let field = Select::from_pairs("settings-editor-font-family", choices)
-        .current(Some(font_label(family)))
+        .current(Some(saved_choice_label(state, |status| status.font_family_known, font_label(family))))
         .label(label);
     let select = editor_select(state, SettingsSelect::EditorFontFamily, field).on_choose(
         |state: &mut AppState, value, _tx| {
@@ -67,8 +80,12 @@ pub(super) fn completion_quote_policy_row(
     overlays: &mut Vec<El>,
 ) -> El {
     let label = t("settings.editorCompletionQuotePolicy");
-    let field =
-        settings_ui::quote_policy_select("settings-completion-quote-policy", policy).label(label);
+    let mut field = settings_ui::quote_policy_select("settings-completion-quote-policy", policy).label(label);
+    if let Some(status) = state.remote_editor_status() {
+        if status.observed.is_none() || !status.quote_policy_known {
+            field = field.current(Some(saved_choice_label(state, |status| status.quote_policy_known, "")));
+        }
+    }
     let select = editor_select(state, SettingsSelect::QuotePolicy, field).on_choose(
         |state: &mut AppState, value, _tx| {
             if let Some(policy) = Policy::from_wire(value) {
@@ -80,7 +97,7 @@ pub(super) fn completion_quote_policy_row(
     field = open_on_enter(
         field,
         "settings-completion-quote-policy-trigger",
-        |state: &AppState| state.in_settings_section("editor"),
+        |state: &AppState| state.in_settings_section("editor") && state.editor_preferences_editable(),
         |state: &AppState| state.settings_content.open_select.is_some(),
         |state: &mut AppState| {
             state.settings_content.toggle_select(SettingsSelect::QuotePolicy)
@@ -97,14 +114,17 @@ pub(super) fn completion_quote_policy_row(
 }
 
 pub(super) fn completion_include_table_prefix_row(
+    state: &AppState,
     enabled: bool,
     kit: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
+    let mut spec = ToggleRow::table_prefix(enabled);
+    spec.disabled = !state.editor_preferences_editable();
     settings_ui::toggle_row(
         kit,
         overlays,
-        ToggleRow::table_prefix(enabled),
+        spec,
         std::rc::Rc::new(AppState::save_editor_completion_include_table_prefix),
     )
 }
@@ -125,7 +145,7 @@ pub(super) fn row(
     let open = state.settings_content.open_select == Some(SettingsSelect::SyntaxTheme);
     let choices = SQL_SYNTAX_PRESETS.map(|preset| (preset.id, preset.label));
     let field = Select::from_pairs(THEME_SELECT, choices)
-        .current(Some(current.label))
+        .current(Some(saved_choice_label(state, |status| status.syntax_theme_known, current.label)))
         .label(label);
     let select = editor_select(state, SettingsSelect::SyntaxTheme, field).on_choose(
         |state: &mut AppState, value, _tx| {
@@ -169,7 +189,7 @@ fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open:
         trigger = open_on_enter(
             trigger,
             THEME_TRIGGER,
-            |state: &AppState| state.in_settings_section("editor"),
+            |state: &AppState| state.in_settings_section("editor") && state.editor_preferences_editable(),
             |state: &AppState| state.settings_content.open_select.is_some(),
             |state: &mut AppState| {
                 state.settings_content.toggle_select(SettingsSelect::SyntaxTheme)

@@ -1,3 +1,5 @@
+use datazen_domain_contracts::editor_preferences::SqlSyntaxTheme;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Palette {
     pub entries: &'static [(&'static str, &'static str)],
@@ -38,7 +40,7 @@ impl SqlSyntaxPreset {
 }
 
 const SOLARIZED: SqlSyntaxPreset = SqlSyntaxPreset {
-    id: "solarized-dark",
+    id: SqlSyntaxTheme::SOLARIZED_DARK.id(),
     label: "Solarized Dark",
     dark: Palette {
         entries: &[
@@ -78,7 +80,7 @@ const SOLARIZED: SqlSyntaxPreset = SqlSyntaxPreset {
 
 pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
     SqlSyntaxPreset {
-        id: "default",
+        id: SqlSyntaxTheme::DEFAULT.id(),
         label: "Default (DataZen)",
         dark: Palette {
             entries: &[
@@ -110,7 +112,7 @@ pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
         },
     },
     SqlSyntaxPreset {
-        id: "vscode-dark",
+        id: SqlSyntaxTheme::VSCODE_DARK.id(),
         label: "Visual Studio Dark+",
         dark: Palette {
             entries: &[
@@ -146,7 +148,7 @@ pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
         },
     },
     SqlSyntaxPreset {
-        id: "monokai",
+        id: SqlSyntaxTheme::MONOKAI.id(),
         label: "Monokai",
         dark: Palette {
             entries: &[
@@ -185,12 +187,12 @@ pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
     },
     SOLARIZED,
     SqlSyntaxPreset {
-        id: "solarized-light",
+        id: SqlSyntaxTheme::SOLARIZED_LIGHT.id(),
         label: "Solarized Light",
         ..SOLARIZED
     },
     SqlSyntaxPreset {
-        id: "dracula",
+        id: SqlSyntaxTheme::DRACULA.id(),
         label: "Dracula",
         dark: Palette {
             entries: &[
@@ -228,7 +230,7 @@ pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
         },
     },
     SqlSyntaxPreset {
-        id: "github-dark",
+        id: SqlSyntaxTheme::GITHUB_DARK.id(),
         label: "GitHub Dark",
         dark: Palette {
             entries: &[

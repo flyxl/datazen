@@ -276,7 +276,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut overlays = Vec::new();
     let heading = settings_ui::plain_title(k, "settings-live-editor-title", t("settings.editor"));
     let preferences = state.editor_preferences();
-    let font_size = font_size_row(preferences.font_size, dark, k, &mut overlays);
+    let font_size = font_size_row(state, preferences.font_size, dark, k, &mut overlays);
     let soft_wrap = state.native_editor_soft_wrap_policy().map(|checked| {
         settings_ui::toggle_row(
             k,
@@ -292,6 +292,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     });
     layout::stack("settings-section-editor", 20.0)
         .child(heading)
+        .children(editor_remote_status(state, theme, dark))
         .child(font_size)
         .child(editor_syntax_live::font_family_row(
             state,
@@ -313,6 +314,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             &mut overlays,
         ))
         .child(editor_syntax_live::completion_include_table_prefix_row(
+            state,
             preferences.include_table_prefix,
             k,
             &mut overlays,
@@ -341,19 +343,27 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .children(overlays)
 }
 
-fn font_size_row(size: u32, dark: bool, k: &rune_kit::Kit, overlays: &mut Vec<El>) -> El {
+fn font_size_row(state: &AppState, size: u32, dark: bool, k: &rune_kit::Kit, overlays: &mut Vec<El>) -> El {
     use crate::ui::slider::Slider;
     use datazen_ui_api::{MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE};
 
     let label = t("settings.fontSize");
+    let status = state.remote_editor_status();
+    let size = state.settings_content.editor_font_size_draft.unwrap_or(size);
     let slider = Slider::<AppState>::new("settings-font-size", f64::from(size))
         .min(f64::from(MIN_EDITOR_FONT_SIZE))
         .max(f64::from(MAX_EDITOR_FONT_SIZE))
         .step(1.0)
         .label(label)
         .surface_thumb()
-        .on_change(|state, size| state.save_editor_font_size(size as u32))
-        .build(dark);
+        .disabled(!state.editor_preferences_editable())
+        .on_change(|state, size| state.save_editor_font_size(size as u32));
+    let slider = if status.is_some() { slider.on_gesture(AppState::editor_size_gesture) } else { slider }.build(dark);
+    let shown = match status {
+        Some(status) if status.observed.is_none() => "—".to_owned(),
+        Some(status) if !status.font_size_known && state.settings_content.editor_font_size_draft.is_none() => format!("{size}px*"),
+        _ => format!("{size}px"),
+    };
     settings_ui::setting_row(
         k,
         overlays,
@@ -364,11 +374,55 @@ fn font_size_row(size: u32, dark: bool, k: &rune_kit::Kit, overlays: &mut Vec<El
             .child(col().flex_width().child(slider))
             .child(
                 row().w(48.0).justify_end().child(
-                    k.muted_text(format!("{size}px"), typography::BODY)
+                    k.muted_text(shown, typography::BODY)
                         .key("settings-font-size-value"),
                 ),
             ),
     )
+}
+
+fn editor_remote_status(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El> {
+    use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+    let status = state.remote_editor_status()?;
+    let label = if !status.login_current {
+        "settings.webEditorReload"
+    } else if state.settings_content.editor_font_size_draft.is_some() {
+        "settings.webEditorRelease"
+    } else {
+        match status.phase {
+            Phase::Reading => "settings.webEditorLoading",
+            Phase::Saving => "settings.webEditorSaving",
+            Phase::ReadFailed => "settings.webEditorReadFailed",
+            Phase::WriteFailed => "settings.webEditorWriteFailed",
+            Phase::Ready => "settings.webEditorConfirmed",
+        }
+    };
+    let mut content = layout::stack("settings-web-editor-state", 8.0).child(
+        text(t(label)).key("settings-web-editor-status").role("status")
+            .color(theme.text_secondary).w_full().wrap(),
+    );
+    if status.observed.is_some()
+        && !(status.font_size_known && status.font_family_known && status.syntax_theme_known && status.quote_policy_known)
+    {
+        content = content.child(text(t("settings.webEditorUnknownHint"))
+            .key("settings-web-editor-unknown-hint").color(theme.text_secondary).w_full().wrap());
+    }
+    if status.login_current && state.settings_content.editor_font_size_draft.is_none()
+        && matches!(status.phase, Phase::Ready | Phase::ReadFailed | Phase::WriteFailed)
+    {
+        content = content.child(
+            Button::new(t("settings.webEditorRefresh"))
+                .build(&kit(dark))
+                .key("settings-web-editor-refresh")
+                .on_press(|state: &mut AppState| {
+                    if state.in_settings_section("editor") {
+                        state.settings_content.close_select();
+                        state.desktop.refresh_async_editor_preferences();
+                    }
+                }),
+        );
+    }
+    Some(content)
 }
 
 fn section_title(label: &str, theme: tok::Theme) -> El {

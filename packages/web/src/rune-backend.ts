@@ -573,6 +573,12 @@ export function createRuneDispatch(
       case 'mutateSqlSnippets':
         if (!reads) throw new Error('Saved SQL snippets are unavailable.');
         return reads.snippets.mutate(stringArgument(argument));
+      case 'readEditorPreferences':
+        if (!reads) throw new Error('Saved editor preferences are unavailable.');
+        return reads.editor.inventory();
+      case 'mutateEditorPreference':
+        if (!reads) throw new Error('Saved editor preferences are unavailable.');
+        return reads.editor.mutate(stringArgument(argument));
       case 'getWorkflowReport': {
         const ids = argument as { historyId?: unknown; workflowId?: unknown } | null;
         next = reads && typeof ids?.historyId === 'string' && typeof ids.workflowId === 'string'

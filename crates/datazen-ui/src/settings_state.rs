@@ -75,9 +75,11 @@ impl AppState {
         }
         self.retire_native_startup_diagnostics();
         crate::views::native_time_display_live::retire(self);
+        self.settings_content.editor_font_size_draft = None;
         if section == "editor" {
             self.refresh_keymap_drafts();
             self.refresh_remote_snippets();
+            self.desktop.refresh_async_editor_preferences();
         }
         if section == "dataBrowsing" {
             self.desktop.refresh_native_time_display_settings();
@@ -301,11 +303,50 @@ impl AppState {
             .unwrap_or_else(|| EditorPreferences::from_settings(&self.ui_settings()))
     }
 
+    pub(crate) fn remote_editor_status(&self) -> Option<datazen_ui_api::ports::EditorPreferenceStatus> {
+        self.desktop.read_async_editor_preferences()
+    }
+
+    pub(crate) fn editor_preferences_editable(&self) -> bool {
+        self.remote_editor_status().is_none_or(|status| {
+            status.phase == datazen_ui_api::ports::LanguagePreferencePhase::Ready
+                && status.observed.is_some()
+        })
+    }
+
+    fn submit_remote_editor_preference(&mut self, setting: Setting) -> bool {
+        if self.remote_editor_status().is_none() {
+            return false;
+        }
+        if self.in_settings_section("editor") && self.editor_preferences_editable() {
+            self.desktop.begin_async_editor_preference(setting);
+        }
+        true
+    }
+
+    pub(crate) fn editor_size_gesture(&mut self, gesture: crate::ui::slider::SliderGesture) {
+        use crate::ui::slider::SliderGesture;
+        match gesture {
+            SliderGesture::Preview(size) if self.in_settings_section("editor") && self.editor_preferences_editable() => {
+                self.settings_content.editor_font_size_draft = Some(size as u32);
+            }
+            SliderGesture::Commit(size) if self.settings_content.editor_font_size_draft.take().is_some() => {
+                self.save_editor_font_size(size as u32);
+            }
+            _ => {
+                self.settings_content.editor_font_size_draft = None;
+            }
+        }
+    }
+
     pub fn editor_font_size(&self) -> u32 {
         self.editor_preferences().font_size
     }
 
     pub(crate) fn save_editor_font_size(&mut self, points: u32) {
+        if self.submit_remote_editor_preference(Setting::EditorFontSize { points }) {
+            return;
+        }
         if points != self.editor_font_size() {
             self.settings_error = self
                 .write_ui_setting(Setting::EditorFontSize { points })
@@ -334,6 +375,9 @@ impl AppState {
             return;
         }
         self.settings_content.close_select();
+        if self.submit_remote_editor_preference(Setting::EditorFontFamily { family }) {
+            return;
+        }
         self.settings_error = self
             .write_ui_setting(Setting::EditorFontFamily { family })
             .err();
@@ -353,6 +397,9 @@ impl AppState {
             return;
         }
         self.settings_content.close_select();
+        if self.submit_remote_editor_preference(Setting::EditorCompletionQuotePolicy { policy }) {
+            return;
+        }
         if policy != self.editor_completion_quote_policy() {
             self.settings_error = self
                 .write_ui_setting(Setting::EditorCompletionQuotePolicy { policy })
@@ -367,6 +414,9 @@ impl AppState {
 
     pub(crate) fn save_editor_completion_include_table_prefix(&mut self, enabled: bool) {
         if !self.on_editor_settings() {
+            return;
+        }
+        if self.submit_remote_editor_preference(Setting::EditorCompletionIncludeTablePrefix { enabled }) {
             return;
         }
         if enabled != self.editor_completion_include_table_prefix() {
@@ -386,6 +436,9 @@ impl AppState {
             return;
         }
         self.settings_content.close_select();
+        if self.submit_remote_editor_preference(Setting::SqlSyntaxTheme { theme }) {
+            return;
+        }
         if theme != self.sql_syntax_theme() {
             self.settings_error = self
                 .write_ui_setting(Setting::SqlSyntaxTheme { theme })

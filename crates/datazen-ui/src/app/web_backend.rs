@@ -21,6 +21,8 @@ use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
 mod dashboard_reads;
+mod editor_preferences;
+mod settings_identity;
 mod language_preferences;
 mod snippets;
 mod tables;
@@ -38,6 +40,7 @@ struct Mailbox {
     driver_catalog: RefCell<CreationCatalog>,
     language: RefCell<LanguagePreference>,
     snippets: RefCell<snippets::Flight>,
+    editor: RefCell<super::web_editor_preferences::EditorPreference>,
 }
 
 struct WebAdapter {
@@ -46,7 +49,7 @@ struct WebAdapter {
     initial_tool: Option<datazen_ui_api::native_transfer::MigrationOperation>,
     mailbox: Rc<Mailbox>,
     inventory_request: InventoryRequest,
-    snippet_identity: Rc<snippets::Identity>,
+    settings_identity: Rc<settings_identity::Identity>,
 }
 
 impl WebAdapter {
@@ -971,7 +974,7 @@ pub fn start_web(
     initial_tool: Option<String>,
     organization_id: String,
     principal_id: String,
-    snippet_login_current: Function,
+    settings_login_current: Function,
 ) -> Result<(), JsError> {
     let initial_tool = match initial_tool.as_deref() {
         None => None,
@@ -989,13 +992,14 @@ pub fn start_web(
         initial_tool,
         mailbox: mailbox.clone(),
         inventory_request: InventoryRequest::default(),
-        snippet_identity: Rc::new(snippets::Identity::new(
+        settings_identity: Rc::new(settings_identity::Identity::new(
             organization_id,
             principal_id,
-            snippet_login_current,
+            settings_login_current,
         )),
     };
     datazen_ui_api::ports::PreferencesPort::refresh_async_language_preference(&mut adapter);
+    datazen_ui_api::ports::PreferencesPort::refresh_async_editor_preferences(&mut adapter);
     let app = super::app_with_web_tool(Box::new(adapter), initial_tool);
     let _ = mailbox.app.set(app.handle());
     app.try_run().map_err(|error| JsError::new(&error))

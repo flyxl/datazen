@@ -68,6 +68,7 @@ impl AppState {
             self.query_detail_open = false;
         }
         if self.active == Section::Settings {
+            self.settings_content.editor_font_size_draft = None;
             self.retire_native_startup_diagnostics();
             crate::views::native_time_display_live::retire(self);
             self.retire_settings_cleanup();
@@ -79,6 +80,7 @@ impl AppState {
         self.active = section;
         if entering && self.in_settings_section("editor") {
             self.refresh_remote_snippets();
+            self.desktop.refresh_async_editor_preferences();
         }
         #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
         self.sync_general_locale_entry();

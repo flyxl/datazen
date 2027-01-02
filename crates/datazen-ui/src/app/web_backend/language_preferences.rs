@@ -2,6 +2,22 @@
 use super::*;
 
 impl datazen_ui_api::ports::PreferencesPort for WebAdapter {
+    fn read_async_editor_preferences(&self) -> Option<datazen_ui_api::ports::EditorPreferenceStatus> {
+        Some(self.confirmed_editor_status())
+    }
+
+    fn refresh_async_editor_preferences(&mut self) {
+        self.refresh_editor_values();
+    }
+
+    fn begin_async_editor_preference(&mut self, setting: datazen_ui_api::Setting) -> bool {
+        self.write_editor_value(setting)
+    }
+
+    fn read_ui_editor_preferences(&self) -> Option<datazen_ui_api::ports::EditorPreferences> {
+        Some(self.confirmed_editor_status().observed.unwrap_or_default())
+    }
+
     fn read_async_language_preference(
         &self,
     ) -> Option<datazen_ui_api::ports::LanguagePreferenceStatus> {
@@ -45,6 +61,15 @@ impl datazen_ui_api::ports::PreferencesPort for WebAdapter {
     fn write_ui_setting(&mut self, setting: datazen_ui_api::Setting) -> Result<(), String> {
         if matches!(setting, datazen_ui_api::Setting::BuiltinLanguage { .. }) {
             return Err("Language must be saved through its confirmed Web preference.".into());
+        }
+        if matches!(setting,
+            datazen_ui_api::Setting::EditorFontSize { .. }
+            | datazen_ui_api::Setting::EditorFontFamily { .. }
+            | datazen_ui_api::Setting::SqlSyntaxTheme { .. }
+            | datazen_ui_api::Setting::EditorCompletionQuotePolicy { .. }
+            | datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { .. }
+        ) {
+            return Err("Editor settings must be saved through their confirmed Web preference.".into());
         }
         Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
     }

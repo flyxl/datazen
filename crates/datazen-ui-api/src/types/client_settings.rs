@@ -1,10 +1,8 @@
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::connection_types::Value;
-
 
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -105,16 +103,7 @@ wire_enum! {
     }
 }
 
-
-wire_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    pub enum EditorCompletionQuotePolicy {
-        Unquoted => "unquoted",
-        Always => "always",
-        Both => "both",
-    }
-}
+pub use datazen_domain_contracts::editor_preferences::EditorCompletionQuotePolicy;
 
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

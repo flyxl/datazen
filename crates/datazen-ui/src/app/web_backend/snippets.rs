@@ -2,32 +2,6 @@ use super::*;
 use crate::app::web_snippets::{decode, prepare};
 use datazen_ui_api::native_legacy_snippets::{Delivery, Error, Owner, Request};
 
-pub(super) struct Identity {
-    organization_id: String,
-    principal_id: String,
-    current: Function,
-}
-
-impl Identity {
-    pub(super) fn new(organization_id: String, principal_id: String, current: Function) -> Self {
-        Self {
-            organization_id,
-            principal_id,
-            current,
-        }
-    }
-    fn current(&self) -> bool {
-        !self.organization_id.is_empty()
-            && !self.principal_id.is_empty()
-            && self
-                .current
-                .call0(&JsValue::UNDEFINED)
-                .ok()
-                .and_then(|value| value.as_bool())
-                == Some(true)
-    }
-}
-
 #[derive(Default)]
 pub(super) enum Flight {
     #[default]
@@ -69,7 +43,7 @@ impl datazen_ui_api::ports::SqlWorkspacePort for WebAdapter {
     }
 
     fn remote_snippets_login_current(&self) -> Option<bool> {
-        Some(self.snippet_identity.current())
+        Some(self.settings_identity.current())
     }
 
     fn begin_native_legacy_snippets(
@@ -77,13 +51,13 @@ impl datazen_ui_api::ports::SqlWorkspacePort for WebAdapter {
         owner: Owner,
         request: Request,
     ) -> Result<(), Error> {
-        if !self.snippet_identity.current() {
+        if !self.settings_identity.current() {
             return Err(Error::Unavailable);
         }
         if !matches!(*self.mailbox.snippets.borrow(), Flight::Idle) {
             return Err(Error::Busy);
         }
-        let identity = self.snippet_identity.clone();
+        let identity = self.settings_identity.clone();
         let (body, witness) = prepare(
             request,
             &identity.organization_id,
@@ -132,7 +106,7 @@ impl datazen_ui_api::ports::SqlWorkspacePort for WebAdapter {
         let Flight::Ready(mut ready) = std::mem::take(&mut *flight) else {
             return None;
         };
-        if !self.snippet_identity.current() {
+        if !self.settings_identity.current() {
             ready.result = Err(Error::Unavailable);
         }
         Some(ready)

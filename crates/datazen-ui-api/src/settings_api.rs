@@ -1,85 +1,10 @@
+use crate::theme_pack_apply::parse_wapp_theme_pack_id;
 
-use crate::{theme_editor_colors::SQL_SYNTAX_PRESETS, theme_pack_apply::parse_wapp_theme_pack_id};
-
-pub const MIN_EDITOR_FONT_SIZE: u32 = 10;
-pub const MAX_EDITOR_FONT_SIZE: u32 = 24;
-pub const DEFAULT_EDITOR_FONT_SIZE: u32 = 13;
+pub use datazen_domain_contracts::editor_preferences::{
+    EditorCompletionQuotePolicy as NativeEditorCompletionQuotePolicy, EditorFontFamily,
+    SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE, MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE,
+};
 pub const DEFAULT_QUERY_RESULT_LIMIT: u64 = 5000;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SqlSyntaxTheme(&'static str);
-
-impl SqlSyntaxTheme {
-    pub const DEFAULT: Self = Self("default");
-
-    pub fn from_id(id: &str) -> Option<Self> {
-        SQL_SYNTAX_PRESETS
-            .iter()
-            .find(|preset| preset.id == id)
-            .map(|preset| Self(preset.id))
-    }
-
-    pub const fn id(self) -> &'static str {
-        self.0
-    }
-}
-
-impl Default for SqlSyntaxTheme {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EditorFontFamily {
-    #[default]
-    Bundled,
-    System,
-}
-
-impl EditorFontFamily {
-    pub const MODES: [Self; 2] = [Self::Bundled, Self::System];
-
-    pub const fn css_family(self) -> &'static str {
-        match self {
-            Self::Bundled => "IBM Plex Mono, monospace",
-            Self::System => "monospace",
-        }
-    }
-
-    pub fn from_css_family(value: &str) -> Option<Self> {
-        Self::MODES
-            .into_iter()
-            .find(|mode| mode.css_family() == value.trim())
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum NativeEditorCompletionQuotePolicy {
-    #[default]
-    Unquoted,
-    Always,
-    Both,
-}
-
-impl NativeEditorCompletionQuotePolicy {
-    pub const fn from_wire(value: &str) -> Option<Self> {
-        match value.as_bytes() {
-            b"unquoted" => Some(Self::Unquoted),
-            b"always" => Some(Self::Always),
-            b"both" => Some(Self::Both),
-            _ => None,
-        }
-    }
-
-    pub const fn as_wire(self) -> &'static str {
-        match self {
-            Self::Unquoted => "unquoted",
-            Self::Always => "always",
-            Self::Both => "both",
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {

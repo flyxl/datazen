@@ -36,7 +36,7 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{header::CACHE_CONTROL, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -50,6 +50,7 @@ use crate::storage::AdminStore;
 
 mod language;
 mod snippets;
+mod editor_preferences;
 #[cfg(test)]
 #[path = "settings/tests/support.rs"]
 mod test_support;
@@ -88,7 +89,18 @@ pub fn settings_router(state: SettingsState) -> Router {
             "/api/v1/settings/sql-snippets",
             get(snippets::read).patch(snippets::write),
         )
+        .route(
+            "/api/v1/settings/editor",
+            get(editor_preferences::read).patch(editor_preferences::write),
+        )
         .with_state(state)
+}
+
+fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// 本域的 `SettingsError` → wire 映射（见模块头的错误 wire 登记）。

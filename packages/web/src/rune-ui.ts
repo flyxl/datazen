@@ -13,7 +13,7 @@ type RuneWasmModule = {
     initialTool: string | null,
     organizationId: string,
     principalId: string,
-    snippetLoginCurrent: () => boolean,
+    settingsLoginCurrent: () => boolean,
   ) => void;
 };
 
@@ -81,7 +81,7 @@ export async function startRuneUi(): Promise<void> {
         initialTool,
         identity.organizationId,
         identity.principalId,
-        reads.snippets.current,
+        reads.editor.current,
       ),
     );
     hideSplash();

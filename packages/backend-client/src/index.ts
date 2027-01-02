@@ -70,7 +70,7 @@ export { createClients } from './clients';
 
 export type {
   SettingsMethodMap, SettingsClient, LanguageLogin, BuiltinLanguagePreference,
-  LanguagePreferenceUpdate, LanguagePreferenceReceipt, LanguagePreferencePort, SqlSnippetPort,
+  LanguagePreferenceUpdate, LanguagePreferenceReceipt, LanguagePreferencePort, SqlSnippetPort, EditorPreferencePort,
 } from './settingsClient';
 export { createSettingsMethods, isLanguagePreferenceReceipt } from './settingsClient';
 

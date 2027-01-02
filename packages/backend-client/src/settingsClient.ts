@@ -69,15 +69,18 @@ export interface LanguagePreferencePort {
   write(expected: string, language: BuiltinLanguagePreference): Promise<string>;
 }
 
-/** The mounted Rune login owns these exact-row requests. Raw bytes cross the
+/** The mounted Rune login owns these exact row/leaf requests. Raw bytes cross the
  * WASM boundary once; the strict shared Rust row/mutation contract validates
  * identity, content and the authoritative response before the UI publishes it.
  * current() is a local admission check, not an HTTP method. */
-export interface SqlSnippetPort {
+export interface BoundSettingsPort {
   current(): boolean;
   inventory(): Promise<Uint8Array>;
   mutate(encodedUpdate: string): Promise<Uint8Array>;
 }
+
+export type SqlSnippetPort = BoundSettingsPort;
+export type EditorPreferencePort = BoundSettingsPort;
 
 /** Build the Settings domain client over a transport. */
 export function createSettingsMethods(

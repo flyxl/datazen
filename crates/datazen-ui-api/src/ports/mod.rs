@@ -35,7 +35,7 @@ pub use key_value::KeyValuePort;
 pub use localization::LocalizationPort;
 pub use mcp::McpPort;
 pub use preferences::{
-    EditorPreferences, LanguagePreferencePhase, LanguagePreferenceStatus, PreferencesPort,
+    EditorPreferenceChange, EditorPreferenceStatus, EditorPreferenceValues, EditorPreferences, LanguagePreferencePhase, LanguagePreferenceStatus, PreferencesPort,
     ShellAppearance,
 };
 pub use query::QueryPort;

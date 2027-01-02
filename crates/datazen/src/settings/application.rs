@@ -53,10 +53,7 @@ impl SettingsService {
     pub fn normalize(mut settings: SharedSettings) -> Result<SharedSettings, SettingsError> {
         let p = &settings.preferences;
         let valid = matches!(p.theme.mode.as_str(), "light" | "dark" | "system")
-            && matches!(
-                p.editor_completion_quote_policy.as_str(),
-                "unquoted" | "always" | "both"
-            )
+            && datazen_domain_contracts::editor_preferences::EditorCompletionQuotePolicy::from_wire(&p.editor_completion_quote_policy).is_some()
             && matches!(p.keymap_preset.as_str(), "default" | "dbeaver" | "navicat")
             && matches!(
                 p.sql_execution_strategy.as_str(),

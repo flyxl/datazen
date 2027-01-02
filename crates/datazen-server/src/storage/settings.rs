@@ -45,7 +45,9 @@ use crate::storage::AdminStore;
 
 mod language;
 mod snippets;
+mod editor_preferences;
 pub(crate) use snippets::SnippetWrite;
+pub(crate) use editor_preferences::EditorPreferenceWrite;
 
 /// 宿主 blob（`read_app_settings` / `write_app_settings`）的 section 键。
 /// 不与 `SharedSettings` 的顶层 wire 键重叠。
@@ -103,6 +105,49 @@ pub fn default_shared_settings() -> SharedSettings {
 
 fn backend(error: impl std::fmt::Display) -> SettingsRepositoryError {
     SettingsRepositoryError::BackendUnavailable(error.to_string())
+}
+
+fn stored_preferences(
+    conn: &rusqlite::Connection,
+    organization: &str,
+) -> Result<Option<String>, SettingsRepositoryError> {
+    conn.query_row(
+        "SELECT settings_json FROM server_settings WHERE organization_id = ?1 AND section = 'preferences'",
+        [organization],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(backend)
+}
+
+fn write_preference_leaf(
+    tx: &rusqlite::Transaction<'_>,
+    organization: &str,
+    path: &'static str,
+    json: &str,
+    existing: bool,
+) -> Result<(), SettingsRepositoryError> {
+    let now = now_string();
+    let affected = if existing {
+        tx.execute(
+            "UPDATE server_settings
+             SET settings_json = json_set(settings_json, ?2, json(?3)), updated_at = ?4
+             WHERE organization_id = ?1 AND section = 'preferences'",
+            params![organization, path, json, now],
+        )
+    } else {
+        let defaults = serde_json::to_string(&default_shared_settings().preferences)
+            .map_err(|_| backend("Default preferences could not be encoded."))?;
+        tx.execute(
+            "INSERT INTO server_settings(organization_id, section, settings_json, created_at, updated_at)
+             VALUES (?1, 'preferences', json_set(?2, ?3, json(?4)), ?5, ?5)",
+            params![organization, defaults, path, json, now],
+        )
+    }.map_err(backend)?;
+    if affected != 1 {
+        return Err(backend("The preference write was not confirmed."));
+    }
+    Ok(())
 }
 
 fn now_string() -> String {

@@ -60,7 +60,7 @@
 | dataSync | 22 | 22 | 0 | §6.16（W8 刀3e-3 + 刀3e-4b 全域收口：资产与读面十三 + 执行面九） |
 | **合计** | **115** | **111** | **4** | |
 
-通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 与 `SqlSnippetPort` 专用 GET/PATCH 不在通用分发表：另 4 个专用方法、4 条唯一 HTTP 路由；合计域面 119 方法、115 服务、113 个唯一 HTTP 路由、4 排除。另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）。§6.5 的 uploads 已有 `createArtifactUpload` 方法，已计入通用分发表。
+通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort`、`SqlSnippetPort` 与 `EditorPreferencePort` 专用 GET/PATCH 不在通用分发表：另 6 个专用方法、6 条唯一 HTTP 路由；合计域面 121 方法、117 服务、115 个唯一 HTTP 路由、4 排除。另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）。§6.5 的 uploads 已有 `createArtifactUpload` 方法，已计入通用分发表。
 
 ## 5. 服务自举路由（非域面）
 
@@ -108,6 +108,17 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 - GET 和 PATCH 都需要挂载前捕获的会话绑定 CSRF 证明；回执 `Cache-Control: no-store`。同主体重新登录亦使旧端口失效。当前实际登录选择组织，客户端主体/组织仅用于拒绝错误回执或请求。
 - 原子事务只更改组织设置的 `sqlSnippets` 路径。添加使用明确新 ID，同 ID、完全相同内容为无写 no-op；编辑/删除基于已观察行的稳定 ID 和完整内容，冲突返回 409。不同 ID 的窄修改可以合并，旧整档 GET/PUT 仍是 last-write-wins，不保证旧整档写不会覆盖并发片段修改。丢失回执须显式刷新，不自动重试或宣称成功。
 - 本地片段文件及 Native 编辑器合同不变。Web 仅发布身份一致且结果确认的真实列表，不以本机/内存模拟值填补未知、忙或失败状态。
+
+**登录绑定的编辑器共享偏好（独立于通用 `MethodMap`）**：`EditorPreferencePort` 复用片段端口的挂载前固定会话证明及原始 JSON 字节边界。
+
+| 受绑定的域客户端方法 | 路由 | 幂等令牌 | 成功 | 请求 → 响应 |
+| --- | --- | --- | --- | --- |
+| `EditorPreferencePort.inventory` | `GET /api/v1/settings/editor` | — | 200 | — → 组织/主体、`EditorPreferenceValues`、`changed` |
+| `EditorPreferencePort.mutate` | `PATCH /api/v1/settings/editor` | — | 200 | 组织/主体断言、严格 `EditorPreferenceChange` → 同一回执 |
+
+- 五个共享字段为字号、字体、语法主题、补全引号策略和表前缀开关；只接受固定字段的原始期望值与合法的新值，原子比较并只写对应单叶。同值不写、不同字段并发可以合并，同字段过期返回 409。旧整档 PUT 仍独立且 last-write-wins，不保证与窄写并发安全。
+- 以前存储的未知字体、语法主题、引号策略或 Rune 范围外字号不因此归一化。界面可以使用安全显示回退，但不宣称已保存；只有用户显式选择且收到同登录的确认后才应用。指针移动为本地预览，正常松开提交最终字号，取消手势不写。
+- GET/HEAD/PATCH 使用固定登录证明并返回 `Cache-Control: no-store`；登录切换、错误或丢失写回执不发布新偏好，不自动重试。原生本机设置的同步持久协议保持不变。
 
 ### 6.2 identity
 
@@ -549,8 +560,8 @@ apply / execute / SQL 预览 / 冲突检查 / 恢复核验）。
 
 ## 9. 验收核对（WR-C2 门槛）
 
-1. **一一对应**：§4 通用面 115 方法、111 服务/109 唯一路由、4 排除；登录绑定的语言及 SQL 片段端口另有 4 个域客户端方法与 4 个唯一路由（§6.1）。逐方法可在 §6 表中点到路由，反向每条域面路由均有通用或专用合同。
-2. **多余端点为零**：域面合计 115 服务/113 唯一路由均有方法背书；专用语言与 SQL 片段写面不得注册在通用 `HTTP_ROUTES`，登录绑定必须实际生效。
+1. **一一对应**：§4 通用面 115 方法、111 服务/109 唯一路由、4 排除；登录绑定的语言、SQL 片段与编辑器偏好端口另有 6 个域客户端方法与 6 个唯一路由（§6.1）。逐方法可在 §6 表中点到路由，反向每条域面路由均有通用或专用合同。
+2. **多余端点为零**：域面合计 117 服务/115 唯一路由均有方法背书；专用语言、SQL 片段和编辑器偏好写面不得注册在通用 `HTTP_ROUTES`，登录绑定必须实际生效。
 3. **`WEB_CAPABILITIES` 不含桌面专属项**：updater `false`、settings 分节收窄（§7）；桌面专属能力零 HTTP 路由（§8）。
 
 WR-D 落地时的机器核对（WR-C3 接管）：同用例双传输测试逐方法断言 IPC 与 HTTP 的请求/响应形状同源；CI 契约断言扫描本表路由与 axum router 逐条对齐。

@@ -21,6 +21,8 @@ mod web_inventory;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_language_preference;
 #[cfg(any(target_arch = "wasm32", test))]
+mod web_editor_preferences;
+#[cfg(any(target_arch = "wasm32", test))]
 mod web_snippets;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_query;

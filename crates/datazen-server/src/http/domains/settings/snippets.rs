@@ -3,7 +3,8 @@
 use super::*;
 use crate::storage::SnippetWrite;
 use axum::extract::rejection::JsonRejection;
-use axum::http::{header::CACHE_CONTROL, HeaderValue};
+#[cfg(test)]
+use axum::http::header::CACHE_CONTROL;
 use datazen::settings::{
     snippets::{SnippetMutation, SnippetMutationError},
     SqlSnippet,
@@ -18,13 +19,6 @@ struct Receipt<'a> {
     principal_id: &'a str,
     snippets: Vec<SqlSnippet>,
     changed: bool,
-}
-
-fn no_store(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
 }
 
 fn unavailable() -> Response {

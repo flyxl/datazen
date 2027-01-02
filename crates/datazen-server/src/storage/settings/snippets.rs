@@ -1,6 +1,6 @@
 //! Read and atomically update only the persisted organization's snippet
 //! leaf, without round-tripping unrelated preferences through a stale DTO.
-use super::{backend, default_shared_settings, now_string, ServerSettingsStore};
+use super::{backend, default_shared_settings, stored_preferences, write_preference_leaf, ServerSettingsStore};
 use datazen::settings::{
     snippets::{
         apply_snippet_mutation, validate_inventory, SnippetMutation, SnippetMutationError,
@@ -8,27 +8,13 @@ use datazen::settings::{
     },
     SettingsRepositoryError, SqlSnippet,
 };
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::TransactionBehavior;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredSnippets {
     sql_snippets: Vec<SqlSnippet>,
-}
-
-fn stored_preferences(
-    conn: &Connection,
-    organization: &str,
-) -> Result<Option<String>, SettingsRepositoryError> {
-    conn.query_row(
-        "SELECT settings_json FROM server_settings
-         WHERE organization_id = ?1 AND section = 'preferences'",
-        [organization],
-        |row| row.get(0),
-    )
-    .optional()
-    .map_err(backend)
 }
 
 fn decode(raw: &str) -> Result<Vec<SqlSnippet>, SettingsRepositoryError> {
@@ -96,27 +82,7 @@ impl ServerSettingsStore {
             if json.len() > MAX_SNIPPET_COLLECTION_BYTES {
                 return Ok(SnippetWrite::Rejected(SnippetMutationError::TooLarge));
             }
-            let now = now_string();
-            let affected = if existing {
-                tx.execute(
-                    "UPDATE server_settings
-                     SET settings_json = json_set(settings_json, '$.sqlSnippets', json(?2)),
-                         updated_at = ?3
-                     WHERE organization_id = ?1 AND section = 'preferences'",
-                    params![this.organization_id, json, now],
-                )
-            } else {
-                let defaults = serde_json::to_string(&default_shared_settings().preferences)
-                    .map_err(|_| backend("Default preferences could not be encoded."))?;
-                tx.execute(
-                    "INSERT INTO server_settings(organization_id, section, settings_json, created_at, updated_at)
-                     VALUES (?1, 'preferences', json_set(?2, '$.sqlSnippets', json(?3)), ?4, ?4)",
-                    params![this.organization_id, defaults, json, now],
-                )
-            }.map_err(backend)?;
-            if affected != 1 {
-                return Err(backend("SQL snippet write was not confirmed."));
-            }
+            write_preference_leaf(&tx, &this.organization_id, "$.sqlSnippets", &json, existing)?;
             // The same transaction observes the exact authoritative value.
             // Excess size or malformed receipt rolls back; no partial write.
             let confirmed = stored_preferences(&tx, &this.organization_id)?
