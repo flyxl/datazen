@@ -2,11 +2,13 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第309轮分段验证lower当前实绩与未完成闸（2027-01-02，当前权威状态）
+## 第310轮当前实绩与未完成闸（2027-01-02，当前权威状态）
 
-第306严格327,833（+2,010）；第307严格328,189（+356）；第308严格326,012（−2,177）；第309已发布 `2b29c66` 七提交小合流，三项318,044不变、外围累计7,779，**严格325,823，净减189（R/T共享−202，Legacy安全+13），距236,138还需净减89,685**。非Rust物理1,230与私有不变。源归一、测试与功能证明独立；无关搬移/注释/测试不能当减量。
+第306严格327,833（+2,010）；第307严格328,189（+356）；第308严格326,012（−2,177）；第309严格325,823（−189）；第310已发布 `92e86772` 七提交，三项317,898（UI214,875 / UIAPI25,455 / Host77,568）、外围累计7,779，**严格325,677，净减146（导出真实−219，Chart性能+21、ValueSearch正确性+32、Filter正确性+20），距236,138尚需净减89,539**。非Rust物理1,230与私有不变。源码归一、测试、功能证据独立；无关搬移/注释/测试不能当减量。
 
-详见[交接台账](../rune-simplify-handoff.md)。当前新实际仅合流相关R/T官方33/33（0失败/忽略），独立old34/34、新33/33与Legacy453（合流锁图/本地crate tree等价）是已验scope不再累加。原最小feature图E0433及旧双伪handle、Legacy真ref 0/2失败均保留，当前显式workflow同图真实合成HTTP通过，不是所有服务实际。默认 Native/WASM/Pro兼容与16库检查绿，无新Native/Pro实际产品链接。独立MySQL1真实Oracle和Transfer A/B/C 278（旧0/6转六原名称绿）均未合入，D/E未完成；不称全Transfer恢复。独立Filter4、Chart1真实before、ValueSearch真实PG单选双扫描安全红待修复after。下一轮优先导出真实减量与有实际before证据的scope安全、Chart性能；Feature缺口/私有≥90%/真实浏览器/default detached/其他平台/完整React parity/发布仍开放。
+详见[交接台账](../rune-simplify-handoff.md)。新指定正式2,900不同通过（UIAPI878、Host674、UI1243、Core26、standalone79），0当前指定失败，另外17既有声明忽略不计。当前精确默认Native/WASM/Pro兼容绿，实际默认a88真link；新规定21真实独立方法通过（真实导出12、ValueSearch3、Chart1、Filter4、connection1）；Tauri0.3.0 S0两真实PNG同尺寸/locale，已知局部20px差异未闭。保留首Host link SIGBUS、两GPU环境错误、离线parser错误及真实旧scope红等，不把旧失败伪称初次全绿。独立Transfer A/B/C278真绿、D/E旧Core1/12与真实PG/MySQL快照各1、旧Host1/3、独立MySQL quota1均未合入，D/E仍待真实归一修复，非全Transfer已恢复。
+
+下一轮优先用户指定的AppState完整按领域/真实owner拆分，独立worktree按互斥字段和调用范围归属后统一精确合流/编译/真实验证；保持唯一所有者、无镜像/透传壳、数据与动作生命周期同行，明确跨域请求/响应和每tab/连接会话身份。搬移不是减量，删除冗余同步/克隆另实测。保留独立已发现的真实功能安全问题，暂不开其他未开始优化。兼容Feature缺口/私有≥90%/完整React parity/真实Web浏览器/default detached/其他平台/发布仍开放。
 
 下文旧试点表为初次审查快照，方法有效；当前总量以本节及预算表为准。
 
