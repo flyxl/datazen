@@ -35,16 +35,17 @@ fn bind<S: 'static>(f: &Option<EditFn<S>>) -> Option<EditFn<S>> {
 /// Builder for the ported component. The host keeps [`NamedViewVm`] in `S`;
 /// text drafts are bound through accessors so Rune can route keystrokes.
 pub struct NamedViewMenu<'a, S: 'static> {
-    vm: &'a NamedViewVm,
+    vm: Option<&'a NamedViewVm>,
     name_edit: Option<EditFn<S>>,
     rename_edit: Option<EditFn<S>>,
     on_action: Option<ActionFn<S>>,
 }
 
 impl<'a, S: 'static> NamedViewMenu<'a, S> {
-    pub fn new(vm: &'a NamedViewVm) -> Self {
+    /// With no open menu, the trigger needs no table-state snapshot.
+    pub fn new(vm: impl Into<Option<&'a NamedViewVm>>) -> Self {
         Self {
-            vm,
+            vm: vm.into(),
             name_edit: None,
             rename_edit: None,
             on_action: None,
@@ -89,7 +90,7 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
     pub(crate) fn trigger(&self, dark: bool) -> El {
         let k = kit(dark);
         let trigger_label = t("filter.view.savedViews");
-        let open = self.vm.state.is_open();
+        let open = self.vm.is_some_and(|vm| vm.state.is_open());
         let trigger = crate::ui::button::hinted_action("named-view-trigger", trigger_label)
             .h(28.0)
             .px(6.0)
@@ -111,11 +112,11 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
     }
 
     pub(crate) fn panel(&self, dark: bool) -> Option<El> {
-        let k = kit(dark);
-        let vm = self.vm;
+        let vm = self.vm?;
         if !vm.state.is_open() {
             return None;
         }
+        let k = kit(dark);
 
         let mut panel = col()
             .key("named-view-panel")

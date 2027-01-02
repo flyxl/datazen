@@ -113,13 +113,8 @@ fn to_wire(view: ui::NamedView) -> Result<NamedView, String> {
 }
 
 pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec<El>) -> El {
-    let idle = vm(state, owner);
     let current = state.grid.toolbar.owner.as_ref() == Some(owner);
-    let model = if current {
-        state.grid.toolbar.saved.vm.as_ref().unwrap_or(&idle)
-    } else {
-        &idle
-    };
+    let model = state.grid.toolbar.saved.vm.as_ref().filter(|_| current);
     let dispatch = owner.clone();
     let menu = NamedViewMenu::new(model)
         .on_name_edit(|state: &mut AppState| {
@@ -175,8 +170,6 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
     if !Toolbar::bind(state, owner) {
         return;
     }
-    let language = state.builtin_language();
-    let mut snapshot = vm(state, owner);
     let saved = &mut state.grid.toolbar.saved;
     if saved.waiting.is_some() || saved.picking || saved.confirmation.is_some() {
         return;
@@ -186,11 +179,18 @@ fn act(state: &mut AppState, owner: &Owner, action: Action, tx: &mut Tx) {
         tx.return_focus(TRIGGER, tx.by_keys());
         return;
     }
-    let model = saved.vm.get_or_insert_with(|| snapshot.clone());
-    model.applied = snapshot.applied;
-    model.dirty = snapshot.dirty;
-    model.draft = snapshot.draft.take();
-    model.columns = snapshot.columns;
+    let language = state.builtin_language();
+    let snapshot = vm(state, owner);
+    let model = match &mut state.grid.toolbar.saved.vm {
+        Some(model) => {
+            model.applied = snapshot.applied;
+            model.dirty = snapshot.dirty;
+            model.draft = snapshot.draft;
+            model.columns = snapshot.columns;
+            model
+        }
+        vacant @ None => vacant.insert(snapshot),
+    };
     let effects = i18n::with_language(language, || ui::step(model, action.clone()));
     match action {
         Action::SaveAs => tx.focus("named-view-name-input", tx.by_keys()),

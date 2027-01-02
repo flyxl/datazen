@@ -171,6 +171,32 @@ fn starts_idle_with_no_panel_and_the_trigger_label() {
     assert_eq!(element(&rt, "named-view-trigger").expanded, Some(false));
 }
 
+/// A closed live toolbar has no saved-view snapshot yet, but its trigger is
+/// exactly the existing idle presentation and dispatches the same intent.
+#[test]
+fn absent_model_uses_the_real_idle_trigger_without_a_panel() {
+    fn view(_actions: &Vec<NamedViewAction>, _cx: &mut Cx<Vec<NamedViewAction>>) -> El {
+        NamedViewMenu::<Vec<NamedViewAction>>::new(None::<&NamedViewVm>)
+            .on_action(|actions, action| actions.push(action))
+            .build(true)
+    }
+    let mut rt = Runtime::new(Vec::new(), view, (960.0, 640.0), Env {
+        system_dark: true,
+        scale: 1.0,
+    });
+    rt.frame(0.0);
+    let idle = runtime(MenuState::Idle, Vec::new(), true, (960.0, 640.0));
+    assert!(!has(&rt, "named-view-panel"));
+    let actual = element(&rt, "named-view-trigger");
+    let reference = element(&idle, "named-view-trigger");
+    assert_eq!(actual.label, reference.label);
+    assert_eq!(actual.expanded, Some(false));
+    assert_eq!(actual.rect, reference.rect);
+    click(&mut rt, "named-view-trigger");
+    assert_eq!(rt.state, vec![NamedViewAction::Trigger]);
+    assert!(!has(&rt, "named-view-panel"));
+}
+
 #[test]
 fn trigger_opens_loading_with_no_entries_then_list() {
     let mut rt = runtime(MenuState::Idle, Vec::new(), true, (960.0, 640.0));
