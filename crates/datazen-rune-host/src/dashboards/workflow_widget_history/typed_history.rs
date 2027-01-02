@@ -119,7 +119,7 @@ impl IntegerTableHistory {
 }
 
 pub(crate) struct ScalarTableHistory {
-    key: Key,
+    pub(super) key: Key,
     columns: Vec<String>,
     limit: u16,
 }
