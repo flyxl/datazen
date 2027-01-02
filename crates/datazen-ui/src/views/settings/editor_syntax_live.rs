@@ -129,6 +129,39 @@ pub(super) fn completion_include_table_prefix_row(
     )
 }
 
+pub(super) fn paste_in_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {
+    use datazen_ui_api::NativeEditorFeaturePreference as Preference;
+    let labels = state.paste_in_labels()?;
+    let content = match state.query_editor_tabs.paste_in.setting {
+        Some(preference @ (Preference::Missing | Preference::Value(_))) => {
+            return Some(settings_ui::toggle_row(
+                kit,
+                overlays,
+                ToggleRow::new("settings-editor-paste-as-in", labels.setting, preference.enabled()?)
+                    .hint(labels.setting_hint),
+                std::rc::Rc::new(AppState::save_paste_in_setting),
+            ));
+        }
+        Some(Preference::Conflict) => {
+            let controls = [(labels.enable, true, "settings-editor-paste-enable"), (labels.disable, false, "settings-editor-paste-disable")]
+                .into_iter().map(|(label, enabled, key)| {
+                    crate::ui::dialog::on_activate(
+                        Button::new(label).build_keyed(kit, key).focusable(true),
+                        key.to_owned(),
+                        move |s: &mut AppState, _| s.save_paste_in_setting(enabled),
+                    )
+                }).collect::<Vec<_>>();
+            col().gap(5.0).child(kit.muted_text(labels.conflict, crate::ui::typography::BODY))
+                .child(rune::row().gap(6.0).children(controls))
+        }
+        None => kit.muted_text(labels.unavailable, crate::ui::typography::BODY),
+    };
+    Some(setting_row(
+        kit, overlays, "settings-editor-paste-as-in-row".to_owned(), labels.setting,
+        Some(labels.setting_hint), content,
+    ))
+}
+
 const THEME_SELECT: &str = "settings-sql-syntax-theme";
 const THEME_TRIGGER: &str = "settings-sql-syntax-theme-trigger";
 

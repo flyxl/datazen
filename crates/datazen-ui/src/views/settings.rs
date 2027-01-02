@@ -319,6 +319,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             k,
             &mut overlays,
         ))
+        .children(editor_syntax_live::paste_in_row(state, k, &mut overlays))
         .children(state.desktop.native_fk_prediction().map(|preference| {
             settings_ui::toggle_row(
                 k,

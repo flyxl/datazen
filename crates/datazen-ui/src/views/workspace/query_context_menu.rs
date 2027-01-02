@@ -42,6 +42,7 @@ impl SqlAction {
 #[derive(Clone, Copy)]
 enum Command {
     Edit(char),
+    PasteIn(crate::native_editor_features::PasteInMode),
     Sql(SqlAction),
 }
 
@@ -68,6 +69,7 @@ fn activate(
     state.sql.focus();
     tx.focus(QUERY_EDITOR, false);
     match cmd {
+        Command::PasteIn(mode) => state.start_paste_in(mode, tx),
         Command::Edit('v') => {
             let owner = owner.clone();
             let revision = state.sql.revision();
@@ -137,6 +139,34 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         ("common.selectAll", 'a', false),
     ] {
         menu = menu.item(item(label, Command::Edit(c), disabled));
+    }
+    if state.query_editor_tabs.paste_in.menu_enabled {
+        if let Some(labels) = state.paste_in_labels() {
+            use crate::native_editor_features::PasteInMode;
+            let leaves = [
+                (labels.auto_type, PasteInMode::AutoType),
+                (labels.all_strings, PasteInMode::AllStrings),
+            ]
+            .into_iter()
+            .map(|(label, mode)| {
+                let owner = owner.clone();
+                menu::Entry::item(Item::new(label).on_select_tx(move |s: &mut AppState, tx| {
+                    activate(s, tx, &owner, epoch, Command::PasteIn(mode));
+                }))
+            })
+            .collect();
+            let submenu_owner = owner.clone();
+            menu = menu.item(
+                Item::new(labels.menu)
+                    .shortcut(if cfg!(target_os = "macos") { "⌘+Shift+V" } else { "Ctrl+Shift+V" })
+                    .submenu(leaves, state.query_editor_tabs.paste_in.submenu_open)
+                    .on_submenu_change(move |s: &mut AppState, open| {
+                        if current(s, &submenu_owner, epoch) {
+                            s.query_editor_tabs.paste_in.submenu_open = open;
+                        }
+                    }),
+            );
+        }
     }
     menu = menu.separator();
     let modifier = if cfg!(target_os = "macos") {

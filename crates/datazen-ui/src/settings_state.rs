@@ -77,6 +77,7 @@ impl AppState {
         crate::views::native_time_display_live::retire(self);
         self.settings_content.editor_font_size_draft = None;
         if section == "editor" {
+            self.refresh_paste_in_setting();
             self.refresh_keymap_drafts();
             self.refresh_remote_snippets();
             self.desktop.refresh_async_editor_preferences();

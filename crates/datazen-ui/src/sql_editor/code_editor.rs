@@ -34,6 +34,20 @@ impl SqlEditor {
         &mut self.document
     }
 
+    pub(crate) fn apply_query_paste_in(&mut self, plan: crate::native_editor_features::PasteInEdit) -> bool {
+        if self.composition().is_some()
+            || self.doc().get(plan.range.clone()).is_none_or(|original| original == plan.insertion.as_str())
+            || plan.range.start.checked_add(plan.insertion.len()) != Some(plan.caret)
+        {
+            return false;
+        }
+        self.push_history();
+        self.apply_change(plan.range.start, plan.range.end, &plan.insertion);
+        self.set_main_caret(plan.caret);
+        self.bound_document();
+        true
+    }
+
     fn field_selection(&mut self) {
         let carets = self.document.carets();
         let ranges = carets
@@ -202,6 +216,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .on_edit(|s: &mut AppState| s.sql.bound_document())
         .on_key(key)
         .on_input_selection(|s: &mut AppState, _| {
+            s.cancel_paste_in();
             let main = s.sql.selection.main();
             if (main.anchor, main.head) != (s.sql.document.anchor, s.sql.document.focus) {
                 s.sql.completion_close();
@@ -209,8 +224,12 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             s.sql.field_selection();
             s.cancel_query_regex();
         })
-        .on_change(|s: &mut AppState, _| s.sql.field_changed())
+        .on_change(|s: &mut AppState, _| {
+            s.cancel_paste_in();
+            s.sql.field_changed();
+        })
         .on_input_paste(move |s: &mut AppState, content, tx| {
+            s.cancel_paste_in();
             if s.sql.composition().is_some() {
                 if let Some(viewport) = s.query_editor_viewport() {
                     viewport.restore(tx, wrap);
@@ -226,6 +245,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
                 return;
             }
             s.sql.focused = focused;
+            if !focused { s.cancel_paste_in(); }
             if focused {
                 s.results.focused = false;
             }

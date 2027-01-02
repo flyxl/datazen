@@ -16,6 +16,7 @@ use crate::{
 
 pub(crate) mod execution_ask;
 pub(crate) mod execution_review;
+pub(crate) mod paste_in;
 pub(crate) mod unsaved;
 
 pub(crate) struct OneShot<T>(Option<(Rc<()>, T)>);
@@ -135,6 +136,7 @@ pub(crate) struct QueryEditorTabs {
     scroll_restore_pending: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
     snippets_menu: Option<u32>,
+    pub(crate) paste_in: paste_in::PasteInState,
     pub(crate) context_point: Option<rune::PointerPress>,
     pub(crate) context_favorite: Option<crate::app::query_favorite::FavoriteDraft>,
     pub(crate) context_epoch: u64,
@@ -278,9 +280,11 @@ impl AppState {
         self.query_editor_tabs.context_favorite = self.capture_query_context_favorite();
         self.query_editor_tabs.context_epoch = self.query_editor_tabs.context_epoch.wrapping_add(1);
         self.query_editor_tabs.context_point = Some(point);
+        self.refresh_paste_in_menu();
     }
 
     pub(crate) fn close_query_document_context(&mut self) {
+        self.query_editor_tabs.paste_in.dismiss_menu();
         self.query_editor_tabs.context_point = None;
         self.query_editor_tabs.context_favorite = None;
     }
@@ -390,6 +394,7 @@ impl AppState {
         let old = std::mem::take(&mut self.query_editor_tabs);
         self.query_editor_tabs.next_result_id = old.next_result_id;
         self.query_editor_tabs.execution_ask.enabled = old.execution_ask.enabled;
+        self.query_editor_tabs.paste_in.last_mode = old.paste_in.last_mode;
         let active = std::mem::take(&mut self.results);
         self.release_result_resources(
             active.tabs.into_iter().chain(
@@ -417,6 +422,7 @@ impl AppState {
     }
 
     pub(crate) fn cancel_query_editor_input(&mut self) {
+        self.cancel_paste_in();
         self.results.export_dialog = None;
         if let Some(tab) = self.results.selected_mut() {
             tab.chart.dismiss_overlays();

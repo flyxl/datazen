@@ -294,6 +294,12 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             return false;
         }
+        if state.paste_in_shortcut(ev, tx) {
+            return true;
+        }
+        if state.owns_query_document_shortcut(tx) {
+            state.cancel_paste_in();
+        }
         if sql_editor::goto_line::holds_focus(state, tx) {
             return true;
         }
@@ -732,7 +738,7 @@ fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn shell_dialog_blocks_keys(state: &AppState) -> bool {
+pub(crate) fn shell_dialog_blocks_keys(state: &AppState) -> bool {
     state.unsaved_close_active()
         || state.hub.rename.is_some()
         || state.workspace_sql_file.is_some()
@@ -749,6 +755,9 @@ fn shell_dialog_blocks_keys(state: &AppState) -> bool {
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
+    if sql_editor::query_canvas_focused(tx) {
+        state.cancel_paste_in();
+    }
     if state.app_approval_active() || shell_dialog_blocks_keys(state) {
         return true;
     }

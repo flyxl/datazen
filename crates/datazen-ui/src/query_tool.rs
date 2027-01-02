@@ -67,6 +67,10 @@ pub enum QueryToolEditResult {
 }
 
 pub trait NativeQueryTool {
+    fn editor_features(&self) -> Option<&dyn crate::native_editor_features::NativeEditorFeatures> {
+        None
+    }
+
     fn entry_label(&self, scope: &QueryToolScope, language: BuiltinLanguage) -> Option<String>;
     fn open(&mut self, _context: &QueryToolContext<'_>) -> Option<QueryToolRead> {
         None
@@ -143,7 +147,7 @@ pub(crate) struct QueryToolHost {
 }
 
 impl AppState {
-    fn query_tool_scope(&self) -> Option<QueryToolScope> {
+    pub(crate) fn query_tool_scope(&self) -> Option<QueryToolScope> {
         if self.query_tool.provider.is_none()
             || self.active != Section::Workspace
             || self.native_kv.is_some()
@@ -221,6 +225,7 @@ impl AppState {
         if &scope != expected {
             return false;
         }
+        self.cancel_paste_in();
         if self.query_tool_mounted() {
             return self.hide_query_tool(true);
         }

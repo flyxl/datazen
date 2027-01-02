@@ -70,6 +70,7 @@ pub(crate) fn rail_hint(
 }
 
 pub(crate) fn window_focus(state: &mut AppState, focused: bool, _: &mut Tx) {
+    if !focused { state.cancel_paste_in(); }
     let feedback = &mut state.shell_feedback;
     feedback.window_focused = focused;
     if !focused {

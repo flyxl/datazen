@@ -71,6 +71,7 @@ mod native_transfer_state;
 mod native_window_close;
 pub mod pane_keys;
 pub mod query_tool;
+pub mod native_editor_features;
 pub mod schema_workflows_state;
 pub mod search_state;
 mod shell_feedback;

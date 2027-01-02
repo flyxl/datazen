@@ -66,6 +66,7 @@ impl AppState {
         {
             return;
         }
+        self.cancel_paste_in();
         if !self
             .desktop
             .native_query_transaction_open(tab, &context.current)
@@ -91,6 +92,7 @@ impl AppState {
         mut target: NativeQueryDatabase,
         database: String,
     ) {
+        self.cancel_paste_in();
         target.database = database;
         self.query_database_targets.insert(tab, target);
         self.sync_query_tool_target();
