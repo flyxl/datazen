@@ -13,7 +13,7 @@ use datazen_ui_api::{
     ImportErrorStrategy, ImportFinalStatus, ImportFormat, ImportParseErrorKind, ImportParseResult,
     ImportProgress, ImportProgressStatus, ImportRowFailure, ImportRunResult,
 };
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json};
 use sha2::{Digest, Sha256};
 
 use super::live_transfer::profile;
@@ -53,7 +53,7 @@ pub(super) async fn append(
     if opened_identity.is_some() {
         return Err("The reviewed table import is missing its mapping.".into());
     }
-    let rows = project(&current.parsed, approved.columns.iter());
+    let rows = project_unique_sources(current.parsed.rows, approved.columns.iter());
     let committed_rows = current.import.append(&approved.columns, &rows).await?;
     Ok(ImportRunResult {
         status: ImportFinalStatus::Completed,
@@ -81,7 +81,10 @@ async fn append_table(current: Prepared, write: ImportWrite) -> Result<ImportRun
     {
         return Err("The import needs a mapping with one source per target column.".into());
     }
-    let rows = project(&current.parsed, write.pairs.iter().map(|pair| &pair.source));
+    let rows = project_unique_sources(
+        current.parsed.rows,
+        write.pairs.iter().map(|pair| &pair.source),
+    );
     let columns = write
         .pairs
         .iter()
@@ -137,25 +140,23 @@ async fn append_table(current: Prepared, write: ImportWrite) -> Result<ImportRun
     })
 }
 
-fn project<'a>(
-    parsed: &ImportParseResult,
+fn project_unique_sources<'a>(
+    rows: Vec<Map<String, Json>>,
     sources: impl Iterator<Item = &'a String> + Clone,
 ) -> Vec<Vec<Value>> {
-    parsed
-        .rows
-        .iter()
-        .map(|row| {
+    rows.into_iter()
+        .map(|mut row| {
             sources
                 .clone()
-                .map(|key| match row.get(key) {
+                .map(|key| match row.remove(key) {
                     None | Some(Json::Null) => Value::Null,
-                    Some(Json::String(value)) => Value::String(value.clone()),
-                    Some(Json::Bool(value)) => Value::Bool(*value),
+                    Some(Json::String(value)) => Value::String(value),
+                    Some(Json::Bool(value)) => Value::Bool(value),
                     Some(Json::Number(value)) => value.as_i64().map_or_else(
                         || value.as_f64().map_or(Value::Null, Value::Float),
                         Value::Integer,
                     ),
-                    Some(value) => Value::Json(value.clone()),
+                    Some(value) => Value::Json(value),
                 })
                 .collect()
         })
@@ -337,3 +338,7 @@ fn settings_csv(bytes: &[u8], options: &CsvParseOptions) -> Result<Source, Strin
         chosen_sheet: None,
     })
 }
+
+#[cfg(test)]
+#[path = "live_csv_import/project_tests.rs"]
+mod project_tests;
