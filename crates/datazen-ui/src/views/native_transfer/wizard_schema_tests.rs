@@ -449,3 +449,168 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
         "rollback cannot be promised when the review lacks transaction capability"
     );
 }
+
+fn schema_objects_layout_fixture(objects: bool) -> (AppState, Requests) {
+    use datazen_ui_api::native_schema_deploy::{ObjectCatalog, SchemaObject};
+
+    let (mut state, requests) = schema(Objects);
+    state.load_schema_objects(None, false);
+    let epoch = match requests.borrow().last().unwrap() {
+        AdapterJob::ReadNativeSchemaObjects { epoch, endpoints } => {
+            assert_eq!(endpoints.source.identity, "source");
+            assert_eq!(endpoints.target.identity, "target");
+            *epoch
+        }
+        request => panic!("expected scoped schema catalog request, got {request:?}"),
+    };
+    let catalog = |side: &str| ObjectCatalog {
+        objects: if objects {
+            vec![
+                SchemaObject {
+                    kind: "view".into(),
+                    schema: None,
+                    name: format!("{side}_view"),
+                    signature: None,
+                    target_schema: None,
+                    target_name: None,
+                },
+                SchemaObject {
+                    kind: "trigger".into(),
+                    schema: None,
+                    name: format!("{side}_trigger"),
+                    signature: None,
+                    target_schema: None,
+                    target_name: Some("t1".into()),
+                },
+            ]
+        } else {
+            Vec::new()
+        },
+        errors: Vec::new(),
+    };
+    state.deliver_host_job(AdapterDelivery::NativeSchemaObjectsRead {
+        epoch,
+        result: Ok((catalog("source"), catalog("target"))),
+    });
+    requests.borrow_mut().clear();
+    (state, requests)
+}
+
+fn assert_wizard_clip_contains(rt: &Runtime<AppState>, key: &str) {
+    let viewport = node(rt, "migration-wizard-scroll").rect;
+    let rect = node(rt, key).rect;
+    assert!(
+        rect[0] >= viewport[0]
+            && rect[1] >= viewport[1]
+            && rect[0] + rect[2] <= viewport[0] + viewport[2]
+            && rect[1] + rect[3] <= viewport[1] + viewport[3],
+        "{key} outside scroll clip: rect={rect:?}, viewport={viewport:?}"
+    );
+    let (x, y) = rt.find(key).expect("visible click point");
+    assert!(
+        rt.element_at(x, y)
+            .is_some_and(|hit| hit.path().contains(key)),
+        "{key} must also be physically hit-testable"
+    );
+}
+
+fn wheel_schema_layout(rt: &mut Runtime<AppState>, delta: f32) {
+    let [x, y, w, h] = node(rt, "migration-wizard-scroll").rect;
+    rt.wheel(x + w / 2.0, y + h / 2.0, delta);
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn schema_objects_mounted_reveals_the_lower_target_and_keeps_the_footer() {
+    let (state, requests) = schema_objects_layout_fixture(true);
+    let mut rt = mount(state, (900.0, 640.0), false);
+    let nav = node(&rt, "schema-diff-wizard-nav").rect;
+    let footer = node(&rt, "schema-diff-status-bar").rect;
+    click(&mut rt, "schema-diff-object-kind-toggle-source-trigger");
+    let viewport = node(&rt, "migration-wizard-scroll").rect;
+    let content = node(&rt, "migration-wizard-content").rect;
+    assert!(
+        content[3] > viewport[3],
+        "overflow must belong to the scroll body: content={content:?}, viewport={viewport:?}"
+    );
+    assert!(node(&rt, "vertical-scrollbar").rect[3] > 0.0);
+    let header = "schema-diff-object-kind-toggle-target-trigger";
+    let original = node(&rt, header).rect;
+    assert!(original[1] + original[3] > viewport[1] + viewport[3]);
+    wheel_schema_layout(&mut rt, -240.0);
+    assert!(node(&rt, header).rect[1] < original[1]);
+    assert_wizard_clip_contains(&rt, header);
+    click(&mut rt, header);
+    let target = "schema-diff-object-row-target-trigger-0";
+    assert_wizard_clip_contains(&rt, target);
+    click(&mut rt, target);
+    let (source_objects, target_objects) = rt.state.tools.native_transfer.schema_objects.selected();
+    assert!(source_objects.is_empty());
+    assert_eq!(target_objects.len(), 1);
+    assert_eq!(target_objects[0].name, "target_trigger");
+    assert_eq!(target_objects[0].target_name.as_deref(), Some("t1"));
+    assert_eq!(node(&rt, "schema-diff-wizard-nav").rect, nav);
+    assert_eq!(node(&rt, "schema-diff-status-bar").rect, footer);
+    assert!(
+        requests.borrow().is_empty(),
+        "catalog interactions must not dispatch a schema write"
+    );
+
+    click(&mut rt, "schema-diff-object-select-none-target");
+    wheel_schema_layout(&mut rt, 240.0);
+    assert_wizard_clip_contains(&rt, "schema-diff-objects-select-none");
+    click(&mut rt, "schema-diff-objects-select-none");
+    click(&mut rt, "native-schema-compare");
+    let message = t("schemaDiff.selectionRequired");
+    let error = rt
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(message) && !element.exiting)
+        .expect("actual empty selection status");
+    let viewport = node(&rt, "migration-wizard-scroll").rect;
+    assert!(
+        error.rect[1] >= viewport[1] && error.rect[1] + error.rect[3] <= viewport[1] + viewport[3],
+        "empty selection error outside scroll clip: error={:?}, viewport={viewport:?}",
+        error.rect
+    );
+    assert_eq!(rt.state.tools.native_transfer.step, Objects);
+    assert_eq!(node(&rt, "schema-diff-wizard-nav").rect, nav);
+    assert_eq!(node(&rt, "schema-diff-status-bar").rect, footer);
+    assert!(requests.borrow().is_empty());
+}
+
+#[test]
+fn schema_objects_mounted_short_selection_error_keeps_the_bottom_margin() {
+    for size in [(900.0, 640.0), DESIGN] {
+        let (state, requests) = schema_objects_layout_fixture(false);
+        let mut rt = mount(state, size, false);
+        let nav = node(&rt, "schema-diff-wizard-nav").rect;
+        let footer = node(&rt, "schema-diff-status-bar").rect;
+        click(&mut rt, "schema-diff-objects-select-none");
+        click(&mut rt, "native-schema-compare");
+        let viewport = node(&rt, "migration-wizard-scroll").rect;
+        let content = node(&rt, "migration-wizard-content").rect;
+        let message = t("schemaDiff.selectionRequired");
+        let error = rt
+            .elements()
+            .into_iter()
+            .find(|element| element.text.as_deref() == Some(message) && !element.exiting)
+            .expect("actual empty selection status");
+        assert!(
+            (content[3] - viewport[3]).abs() <= 0.5,
+            "short body fills the viewport: content={content:?}, viewport={viewport:?}"
+        );
+        assert!(
+            (viewport[1] + viewport[3] - error.rect[1] - error.rect[3] - 24.0).abs() <= 0.5,
+            "short error keeps the existing bottom padding: error={:?}, viewport={viewport:?}",
+            error.rect
+        );
+        assert_eq!(node(&rt, "vertical-scrollbar").rect[3], 0.0);
+        assert_eq!(node(&rt, "schema-diff-wizard-nav").rect, nav);
+        assert_eq!(node(&rt, "schema-diff-status-bar").rect, footer);
+        assert_eq!(rt.state.tools.native_transfer.step, Objects);
+        assert!(requests.borrow().is_empty());
+    }
+}

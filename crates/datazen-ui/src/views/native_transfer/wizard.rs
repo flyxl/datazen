@@ -44,12 +44,6 @@ pub(crate) fn view(
         history::header_action(state, dark, viewport.map(|rect| rect[3]));
     let height = viewport.map_or(640.0, |rect| rect[3]);
     let content = body(state, step, dark, width, height, &mut layer);
-    let fill_selection_error = tool == NativeTool::SchemaDiff && step == Objects;
-    let content = if fill_selection_error {
-        content.flex_height()
-    } else {
-        content
-    };
     super::wizard_profiles::mount_error(state, dark, &mut layer);
     if tool == NativeTool::Transfer {
         super::wizard_transfer_dialogs::operation_error(state, dark, &mut layer);
@@ -66,14 +60,19 @@ pub(crate) fn view(
     } else {
         24.0
     };
-    let mut inner = layout::flexible_column("migration-wizard-content")
+    let content = if tool == NativeTool::SchemaDiff && step == Objects {
+        match rune::memo::layout_size(&scrollbars::area_key("migration-wizard-scroll")) {
+            Some([_, available]) => content.min_h((available - 2.0 * pad_y).max(0.0)),
+            None => content,
+        }
+    } else {
+        content
+    };
+    let inner = layout::flexible_column("migration-wizard-content")
         .max_w(if compact { 672.0 } else { 1152.0 })
         .px(24.0)
         .py(pad_y)
         .child(content);
-    if fill_selection_error {
-        inner = inner.h_full();
-    }
     let scroll = layout::pane("migration-wizard-scroll")
         .shrink()
         .items_center()
