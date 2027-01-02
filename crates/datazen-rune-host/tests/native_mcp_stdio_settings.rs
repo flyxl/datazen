@@ -73,6 +73,20 @@ fn mounted_stdio_create_rename_and_reopen_without_process() {
     fs::write(path.join("settings.json"), original).unwrap();
     let mut rt = mount(path, 1440.0);
     press(&mut rt, "mcp-add-server");
+    let args = rt
+        .elements()
+        .into_iter()
+        .find(|element| !element.exiting && element.key.as_deref() == Some("mcp-server-args"))
+        .expect("mounted argument textbox");
+    assert!(args.focusable);
+    assert_eq!(
+        args.accessible_name.as_deref(),
+        Some(datazen_ui::i18n::translate_for_view(
+            None,
+            rt.state.builtin_language(),
+            "mcpClient.args",
+        )),
+    );
     field(&mut rt, "mcp-server-id", "discard");
     press(&mut rt, "mcp-server-cancel");
     assert_eq!(fs::read(path.join("settings.json")).unwrap(), original);

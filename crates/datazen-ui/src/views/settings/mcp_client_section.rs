@@ -308,8 +308,10 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         let args_lens = Rc::clone(&self.args_edit);
         let args_edit_for_submit = Rc::clone(&self.args_edit);
+        let args_label = t("mcpClient.args");
         let args_input = text_input(&state.draft.args, TextStyle::new(14.0, 400.0))
             .key("mcp-server-args")
+            .label(args_label)
             .w_full()
             .min_h(76.0)
             .px(12.0)
@@ -322,7 +324,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         form = form.child(plain_row(
             k,
             "mcp-server-form-args",
-            t("mcpClient.args"),
+            args_label,
             args_input,
         ));
 
