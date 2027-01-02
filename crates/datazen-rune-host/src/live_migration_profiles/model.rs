@@ -260,26 +260,7 @@ impl StoredProfile {
                             })
                         })
                         .collect::<Result<_, api::Error>>()?,
-                    options: sync::SyncOptions {
-                        insert: options.insert,
-                        update: options.update,
-                        delete: options.delete,
-                        matching_strategy: match options.matching_strategy {
-                            api::SyncMatchingStrategy::PrimaryKey => {
-                                sync::MatchingStrategy::PrimaryKey
-                            }
-                        },
-                        batch_size: options.batch_size,
-                        large_value_mode: match options.large_value_mode {
-                            api::SyncLargeValueMode::Full => sync::LargeValueMode::Full,
-                            api::SyncLargeValueMode::Hash => sync::LargeValueMode::Hash,
-                        },
-                        conflict_policy: match options.conflict_policy {
-                            api::SyncConflictPolicy::Abort => sync::ConflictPolicy::Abort,
-                            api::SyncConflictPolicy::Skip => sync::ConflictPolicy::Skip,
-                            api::SyncConflictPolicy::Force => sync::ConflictPolicy::Force,
-                        },
-                    },
+                    options: super::super::live_data_sync::core_options(options),
                     created_at,
                     updated_at,
                 };
@@ -509,19 +490,10 @@ fn sync_draft(profile: sync::profile::SyncProfile) -> Result<api::Draft, api::Er
             insert: profile.options.insert,
             update: profile.options.update,
             delete: profile.options.delete,
-            matching_strategy: match profile.options.matching_strategy {
-                sync::MatchingStrategy::PrimaryKey => api::SyncMatchingStrategy::PrimaryKey,
-            },
+            matching_strategy: profile.options.matching_strategy,
             batch_size: profile.options.batch_size,
-            large_value_mode: match profile.options.large_value_mode {
-                sync::LargeValueMode::Full => api::SyncLargeValueMode::Full,
-                sync::LargeValueMode::Hash => api::SyncLargeValueMode::Hash,
-            },
-            conflict_policy: match profile.options.conflict_policy {
-                sync::ConflictPolicy::Abort => api::SyncConflictPolicy::Abort,
-                sync::ConflictPolicy::Skip => api::SyncConflictPolicy::Skip,
-                sync::ConflictPolicy::Force => api::SyncConflictPolicy::Force,
-            },
+            large_value_mode: profile.options.large_value_mode,
+            conflict_policy: profile.options.conflict_policy,
         }),
     })
 }

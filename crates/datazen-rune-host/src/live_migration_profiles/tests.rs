@@ -653,3 +653,116 @@ fn schema_profile_round_trips_multiple_tables_and_a_target_only_table() {
         .unwrap();
     assert_eq!(stored.into_draft().unwrap(), selection);
 }
+
+#[test]
+fn shared_sync_option_enums_keep_the_frozen_wire_validation_and_profile_round_trip() {
+    use datazen::migration::data_sync::{
+        ConflictPolicy, DataSyncError, LargeValueMode, MatchingStrategy, SyncOptions as CoreOptions,
+    };
+    use datazen_ui_api::native_migration_profiles::{
+        SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy,
+    };
+    use serde_json::json;
+
+    let matching: MatchingStrategy = SyncMatchingStrategy::PrimaryKey;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let service = service(path);
+    let run_request =
+        |request| futures_executor::block_on(run(path, &service, None, Kind::Sync, request));
+
+    // Core's original persisted serde contract, including defaults and bounds.
+    let default = CoreOptions::default();
+    assert_eq!(
+        super::super::live_data_sync::core_options(SyncOptions::default()),
+        default
+    );
+    let mut old = json!({
+        "insert": true, "update": true, "delete": false,
+        "matchingStrategy": "primaryKey", "batchSize": 1000, "largeValueMode": "full"
+    });
+    assert_eq!(
+        serde_json::from_value::<CoreOptions>(old.clone()).unwrap(),
+        default
+    );
+    old["conflictPolicy"] = json!("abort");
+    assert_eq!(serde_json::to_value(&default).unwrap(), old);
+    for (field, bad) in [
+        ("matchingStrategy", json!("primary_key")),
+        ("largeValueMode", json!("Hash")),
+        ("conflictPolicy", json!(null)),
+        ("conflictPolicy", json!("unknown")),
+        ("unexpected", json!(true)),
+    ] {
+        let mut invalid = old.clone();
+        invalid[field] = bad;
+        assert!(serde_json::from_value::<CoreOptions>(invalid).is_err());
+    }
+    for batch_size in [0, 1, 1000, 1001] {
+        let options = CoreOptions {
+            batch_size,
+            ..CoreOptions::default()
+        };
+        let checked: Result<(), DataSyncError> = options.validate();
+        assert_eq!(
+            checked,
+            if (1..=1000).contains(&batch_size) {
+                Ok(())
+            } else {
+                Err(DataSyncError::Validation(
+                    "batchSize must be between 1 and 1000".into(),
+                ))
+            }
+        );
+    }
+
+    for (large_value_mode, mode) in [
+        (SyncLargeValueMode::Full, "full"),
+        (SyncLargeValueMode::Hash, "hash"),
+    ] {
+        for (conflict_policy, policy) in [
+            (SyncConflictPolicy::Abort, "abort"),
+            (SyncConflictPolicy::Skip, "skip"),
+            (SyncConflictPolicy::Force, "force"),
+        ] {
+            let canonical_mode: LargeValueMode = large_value_mode;
+            let canonical_policy: ConflictPolicy = conflict_policy;
+            let ui = SyncOptions {
+                insert: false,
+                update: true,
+                delete: true,
+                matching_strategy: matching,
+                batch_size: 17,
+                large_value_mode: canonical_mode,
+                conflict_policy: canonical_policy,
+            };
+            let golden = json!({
+                "insert": false, "update": true, "delete": true,
+                "matchingStrategy": "primaryKey", "batchSize": 17,
+                "largeValueMode": mode, "conflictPolicy": policy
+            });
+            let core: CoreOptions = serde_json::from_value(golden.clone()).unwrap();
+            assert_eq!(super::super::live_data_sync::core_options(ui.clone()), core);
+            assert_eq!(serde_json::to_value(&core).unwrap(), golden);
+
+            let mut draft = draft(Kind::Sync);
+            draft.options = Options::Sync(ui);
+            let saved = saved(
+                run_request(Request::Save {
+                    expected: None,
+                    draft: draft.clone(),
+                })
+                .unwrap(),
+            );
+            let persisted = read_sync_profile(path, &saved.revision.id).unwrap();
+            assert_eq!(serde_json::to_value(&persisted.options).unwrap(), golden);
+            assert_eq!(
+                run_request(Request::Load(saved.revision.clone())),
+                Ok(Reply::Loaded {
+                    profile: saved,
+                    draft
+                })
+            );
+        }
+    }
+}

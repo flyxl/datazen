@@ -4,6 +4,37 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchingStrategy {
+    #[default]
+    PrimaryKey,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LargeValueMode {
+    #[default]
+    Full,
+    Hash,
+}
+
+/// Behaviour when an UPDATE or DELETE no longer matches the target row that
+/// was captured during comparison.
+///
+/// `Abort` is deliberately the default. `Skip` is useful for long-running
+/// synchronizations where independent rows may continue after a concurrent
+/// edit. `Force` only removes the optimistic target-row predicate from
+/// UPDATE/DELETE; INSERT conflicts remain database errors.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ConflictPolicy {
+    #[default]
+    Abort,
+    Skip,
+    Force,
+}
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TableMappingStatus {

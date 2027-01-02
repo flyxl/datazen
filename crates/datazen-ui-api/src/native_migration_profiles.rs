@@ -118,26 +118,10 @@ impl Default for TransferOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SyncConflictPolicy {
-    #[default]
-    Abort,
-    Skip,
-    Force,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SyncLargeValueMode {
-    #[default]
-    Full,
-    Hash,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SyncMatchingStrategy {
-    #[default]
-    PrimaryKey,
-}
+pub use datazen_sql::sync::{
+    ConflictPolicy as SyncConflictPolicy, LargeValueMode as SyncLargeValueMode,
+    MatchingStrategy as SyncMatchingStrategy,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SyncOptions {

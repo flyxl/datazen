@@ -36,7 +36,7 @@ use datazen::{
             structure_fingerprint, ChangeBlock, ChangeSetArtifact, ColumnMeta, RelationIdentity,
             TableMeta,
         },
-        ChangeOperation, ConflictPolicy, Endpoint, LargeValueMode, RowChange, SyncOptions,
+        ChangeOperation, Endpoint, RowChange, SyncOptions,
         SyncSourceFilter, TableChangeSet, TableMapping, TableResult,
     },
 };
@@ -726,22 +726,15 @@ impl Plan {
     }
 }
 
-fn core_options(options: profile::SyncOptions) -> SyncOptions {
+pub(super) fn core_options(options: profile::SyncOptions) -> SyncOptions {
     SyncOptions {
         insert: options.insert,
         update: options.update,
         delete: options.delete,
+        matching_strategy: options.matching_strategy,
         batch_size: options.batch_size,
-        large_value_mode: match options.large_value_mode {
-            profile::SyncLargeValueMode::Full => LargeValueMode::Full,
-            profile::SyncLargeValueMode::Hash => LargeValueMode::Hash,
-        },
-        conflict_policy: match options.conflict_policy {
-            profile::SyncConflictPolicy::Abort => ConflictPolicy::Abort,
-            profile::SyncConflictPolicy::Skip => ConflictPolicy::Skip,
-            profile::SyncConflictPolicy::Force => ConflictPolicy::Force,
-        },
-        ..SyncOptions::default()
+        large_value_mode: options.large_value_mode,
+        conflict_policy: options.conflict_policy,
     }
 }
 
