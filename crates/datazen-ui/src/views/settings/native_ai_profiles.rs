@@ -617,7 +617,7 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
         profile: |s| s.ai.native_ai_profiles.view.editing_profile.as_ref(),
         dark: AppState::dark_theme,
         form: native_profile_slots! {
-            native_ai_profiles.draft;
+            ai.native_ai_profiles.draft;
             reset_catalog: |s: &mut AppState| s.ai.native_ai_profiles.retire_model_actions();
             open: |s| s.ai.native_ai_profiles.dropdown,
             set_open: |s, value| s.ai.native_ai_profiles.dropdown = value,
