@@ -216,7 +216,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) {
         on_action: Some(Rc::new(move |state, action| {
             reduce(state, &action_owner, &action_instance, action)
         })),
-        on_edit_structure: None,
     };
     if dialog.vm.show_create {
         let owner = expected.clone();

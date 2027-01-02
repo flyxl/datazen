@@ -14,12 +14,27 @@ fn actual_driver_capabilities_supply_the_only_method_values() {
     state.accept_capabilities(StructureCapabilities {
         create_index: true,
         index_type: true,
-        index_methods: vec!["gin".into(), "driver_custom".into(), "btree".into(), "hash".into(), "gist".into()],
+        index_methods: vec![
+            "gin".into(),
+            "driver_custom".into(),
+            "btree".into(),
+            "hash".into(),
+            "gist".into(),
+        ],
         ..Default::default()
     });
-    assert_eq!(state.methods().collect::<Vec<_>>(), ["gin", "driver_custom", "btree", "hash", "gist"]);
+    assert_eq!(
+        state.methods().collect::<Vec<_>>(),
+        ["gin", "driver_custom", "btree", "hash", "gist"]
+    );
     assert_eq!(state.index_type, "btree");
-    for (method, label) in [("btree", "B-Tree"), ("hash", "Hash"), ("gin", "GIN"), ("gist", "GiST"), ("driver_custom", "driver_custom")] {
+    for (method, label) in [
+        ("btree", "B-Tree"),
+        ("hash", "Hash"),
+        ("gin", "GIN"),
+        ("gist", "GiST"),
+        ("driver_custom", "driver_custom"),
+    ] {
         assert_eq!(index_method_label(method), label);
     }
     state.reduce(&IndexesAction::SetMethod("driver_custom".into()), "users");
@@ -27,7 +42,9 @@ fn actual_driver_capabilities_supply_the_only_method_values() {
     state.reduce(&IndexesAction::SetMethod("not_offered".into()), "users");
     assert_eq!(state.index_type, "driver_custom");
     state.accept_capabilities(StructureCapabilities {
-        create_index: true, index_type: true, index_methods: vec!["btree".into(), "B-Tree".into()],
+        create_index: true,
+        index_type: true,
+        index_methods: vec!["btree".into(), "B-Tree".into()],
         ..Default::default()
     });
     assert_eq!(state.method_label("btree"), "btree");
@@ -38,8 +55,18 @@ fn actual_driver_capabilities_supply_the_only_method_values() {
 fn unsupported_or_fixed_drivers_cannot_invent_a_method_or_review() {
     for caps in [
         StructureCapabilities::default(),
-        StructureCapabilities { create_index: false, index_type: true, index_methods: vec!["hash".into()], ..Default::default() },
-        StructureCapabilities { create_index: true, index_type: true, index_methods: Vec::new(), ..Default::default() },
+        StructureCapabilities {
+            create_index: false,
+            index_type: true,
+            index_methods: vec!["hash".into()],
+            ..Default::default()
+        },
+        StructureCapabilities {
+            create_index: true,
+            index_type: true,
+            index_methods: Vec::new(),
+            ..Default::default()
+        },
     ] {
         let mut state = IndexesViewState::default();
         state.accept_capabilities(caps);
@@ -50,7 +77,10 @@ fn unsupported_or_fixed_drivers_cannot_invent_a_method_or_review() {
     }
     let mut state = IndexesViewState::default();
     state.accept_capabilities(StructureCapabilities {
-        create_index: true, index_type: false, index_methods: vec!["ignored".into()], ..Default::default()
+        create_index: true,
+        index_type: false,
+        index_methods: vec!["ignored".into()],
+        ..Default::default()
     });
     assert_eq!(state.methods().collect::<Vec<_>>(), ["btree"]);
     assert_eq!(state.index_type, "btree");
@@ -82,17 +112,27 @@ fn suggested_and_effective_names_follow_the_react_helpers() {
     assert_eq!(state.effective_name("users"), "custom");
 }
 
+#[path = "indexes_view/connected_fixture.rs"]
+mod connected_fixture;
+
 #[test]
 fn load_failure_falls_back_to_the_translated_message_and_clears_both_lists() {
-    let mut state = IndexesViewState::default();
-    state.loading = true;
-    state.submitting = true;
-    state.apply_load(Err(String::new()));
-    assert!(!state.loading && !state.submitting);
-    assert_eq!(state.error, datazen_ui::i18n::t("indexes.loadFailed"));
-    assert!(state.indexes.is_empty() && state.columns.is_empty());
-
-    state.apply_load(Err("boom".to_owned()));
-    assert_eq!(state.error, "boom", "a concrete message is preserved verbatim");
+    use connected_fixture::{structure, Mounted, MIN, TABLE};
+    let mut actual = Mounted::loaded(MIN, false, structure());
+    assert!(actual.has("index-row-0"));
+    actual
+        .rt
+        .update(|state, _| state.begin_structure_read(TABLE));
+    actual.rt.frame(0.0);
+    assert!(actual.has("idx-loading"));
+    actual.deliver(Err(String::new()));
     assert_eq!(ERROR_KEY, "idx-error");
+    actual.expect_text("idx-error-text", datazen_ui::i18n::t("indexes.loadFailed"));
+    assert!(!actual.has("index-row-0"));
+    let entry = &actual.rt.state.structures[TABLE];
+    assert!(!entry.loading && entry.data.is_none());
+    actual.press("idx-retry");
+    actual.deliver(Err("boom".into()));
+    actual.expect_text("idx-error-text", "boom");
+    assert!(actual.rt.state.structures[TABLE].data.is_none());
 }
