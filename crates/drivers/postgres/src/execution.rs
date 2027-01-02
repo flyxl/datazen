@@ -328,8 +328,10 @@ impl PostgresDriver {
         index: usize,
         on_event: &QueryStreamCallback,
     ) -> Result<(), DriverError> {
-        Self::stream_statement_with_null_provenance(connection, stmt, limit, index, on_event, false)
-            .await
+        Self::stream_statement_with_null_provenance(
+            connection, stmt, limit, index, on_event, false, None,
+        )
+        .await
     }
 
     async fn stream_statement_with_null_provenance(
@@ -339,6 +341,7 @@ impl PostgresDriver {
         index: usize,
         on_event: &QueryStreamCallback,
         track_null: bool,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<(), DriverError> {
         use futures_util::TryStreamExt;
         let (effective_sql, applied_limit) = apply_select_limit(stmt, limit);
@@ -353,6 +356,10 @@ impl PostgresDriver {
                     .await
                     .map_err(|e| DriverError::QueryFailed(format!("[{stmt}] {e}")))?
                 {
+                    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+                    {
+                        return Err(DriverError::QueryCancelled);
+                    }
                     if !batcher.started() {
                         batcher.start(Self::columns_of_row(&row));
                     }

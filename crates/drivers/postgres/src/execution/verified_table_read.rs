@@ -19,6 +19,7 @@ impl PostgresDriver {
         read: VerifiedTableRead<'_>,
         callback: QueryStreamCallback,
     ) -> Result<(), DriverError> {
+        read.check_cancel()?;
         let exact = read.exact_relation(self)?;
         let database = read.target.database().ok_or_else(unavailable)?;
         let schema = read.target.schema().ok_or_else(unavailable)?;
@@ -38,6 +39,7 @@ impl PostgresDriver {
         {
             return Err(unavailable());
         }
+        read.check_cancel()?;
         let start = Instant::now();
         let mut transaction = connection
             .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -72,15 +74,24 @@ impl PostgresDriver {
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;
         read.require_schema(&before)?;
-        Self::stream_statement_with_null_provenance(
+        if let Err(error) = Self::stream_statement_with_null_provenance(
             &mut transaction,
             read.sql,
             None,
             0,
             &callback,
             true,
+            Some(read.cancelled),
         )
-        .await?;
+        .await
+        {
+            transaction.rollback().await.map_err(|_| unavailable())?;
+            return Err(error);
+        }
+        if read.check_cancel().is_err() {
+            transaction.rollback().await.map_err(|_| unavailable())?;
+            return Err(DriverError::QueryCancelled);
+        }
         let after = self
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;

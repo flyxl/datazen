@@ -891,6 +891,7 @@ pub async fn write_data_file(
 
     // Capture column type errors from formatting writes if the driver is not
     // streaming rows (they are written inside the callback above).
+    let cancellation = cancel.flag();
     let stream = match (&update_source, &update_projection) {
         (Some(proven), Some(projection)) => {
             fetcher::stream_verified_table_read(
@@ -901,6 +902,7 @@ pub async fn write_data_file(
                     sql: &sql,
                     projected_columns: projection.columns(),
                     expected_schema: &proven.schema,
+                    cancelled: &cancellation,
                 },
                 &callback,
             )

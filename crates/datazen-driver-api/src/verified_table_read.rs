@@ -1,5 +1,6 @@
 use crate::result_origin::{direct_table_projection_relation, same_quoted_direct_projection};
 use crate::{DatabaseDriver, DriverError, SqlTarget, TableSchema};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Clone, Copy)]
 pub struct VerifiedTableRead<'a> {
@@ -7,9 +8,18 @@ pub struct VerifiedTableRead<'a> {
     pub sql: &'a str,
     pub projected_columns: &'a [String],
     pub expected_schema: &'a TableSchema,
+    pub cancelled: &'a AtomicBool,
 }
 
 impl VerifiedTableRead<'_> {
+    pub fn check_cancel(self) -> Result<(), DriverError> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            Err(DriverError::QueryCancelled)
+        } else {
+            Ok(())
+        }
+    }
+
     pub fn exact_relation(self, driver: &dyn DatabaseDriver) -> Result<String, DriverError> {
         let invalid = || {
             DriverError::InvalidConfig(

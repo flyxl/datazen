@@ -195,6 +195,7 @@ impl SqliteDriver {
         index: usize,
         on_event: &QueryStreamCallback,
         track_null: bool,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<(), DriverError> {
         use futures_util::TryStreamExt;
         let (effective_sql, applied_limit) = apply_sqlite_select_limit(stmt, limit);
@@ -211,6 +212,9 @@ impl SqliteDriver {
             .await
             .map_err(|e| DriverError::QueryFailed(format!("[{stmt}] {e}")))?
         {
+            if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Err(DriverError::QueryCancelled);
+            }
             if !batcher.started() {
                 batcher.start(Self::columns_of_row(&row));
             }
@@ -1020,7 +1024,7 @@ impl DatabaseDriver for SqliteDriver {
                 .acquire()
                 .await
                 .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
-            Self::stream_statement_on(&mut connection, stmt, limit, index, &on_event, false)
+            Self::stream_statement_on(&mut connection, stmt, limit, index, &on_event, false, None)
                 .await?;
         }
 

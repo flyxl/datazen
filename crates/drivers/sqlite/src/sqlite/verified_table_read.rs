@@ -50,6 +50,7 @@ pub(super) async fn stream(
     read: VerifiedTableRead<'_>,
     callback: QueryStreamCallback,
 ) -> Result<(), DriverError> {
+    read.check_cancel()?;
     read.exact_relation(driver)?;
     let database = read.target.database().ok_or_else(unavailable)?;
     let table = read.expected_schema.table_name.as_str();
@@ -64,11 +65,29 @@ pub(super) async fn stream(
             return Err(unavailable());
         }
     }
+    read.check_cancel()?;
     let start = Instant::now();
     let mut transaction = connection.begin().await.map_err(|_| unavailable())?;
     let before = table_schema_on(driver, &mut transaction, database, table).await?;
     read.require_schema(&before)?;
-    SqliteDriver::stream_statement_on(&mut transaction, read.sql, None, 0, &callback, true).await?;
+    if let Err(error) = SqliteDriver::stream_statement_on(
+        &mut transaction,
+        read.sql,
+        None,
+        0,
+        &callback,
+        true,
+        Some(read.cancelled),
+    )
+    .await
+    {
+        transaction.rollback().await.map_err(|_| unavailable())?;
+        return Err(error);
+    }
+    if read.check_cancel().is_err() {
+        transaction.rollback().await.map_err(|_| unavailable())?;
+        return Err(DriverError::QueryCancelled);
+    }
     let after = table_schema_on(driver, &mut transaction, database, table).await?;
     read.require_schema(&after)?;
     transaction.rollback().await.map_err(|_| unavailable())?;
