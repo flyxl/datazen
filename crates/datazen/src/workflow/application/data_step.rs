@@ -8,6 +8,7 @@
 //! shape that query steps and the dashboard consumer already understand.
 
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 use super::context::{json_value_to_string, WorkflowContext};
 
@@ -29,20 +30,20 @@ pub fn resolve_rows_expression(expr: &str, context: &WorkflowContext) -> Result<
 
 /// Coerce an arbitrary JSON value into a `Vec<Value>` where each element is an
 /// object. Non-object entries are wrapped as `{ "value": <item> }`.
-fn rows_to_objects(value: &Value) -> Result<Vec<Value>, String> {
+fn rows_to_objects(value: Value) -> Result<Vec<Value>, String> {
     match value {
-        Value::Array(items) => {
-            let mut rows = Vec::new();
-            for item in items {
-                match item {
-                    Value::Object(_) => rows.push(item.clone()),
-                    _ => rows.push(serde_json::json!({ "value": item.clone() })),
+        Value::Array(items) => Ok(items
+            .into_iter()
+            .map(|item| {
+                if item.is_object() {
+                    item
+                } else {
+                    Value::Object([("value".into(), item)].into_iter().collect())
                 }
-            }
-            Ok(rows)
-        }
-        Value::Object(map) if map.contains_key("rows") => match map.get("rows") {
-            Some(Value::Array(items)) => Ok(items.clone()),
+            })
+            .collect()),
+        Value::Object(mut map) if map.contains_key("rows") => match map.remove("rows") {
+            Some(Value::Array(items)) => Ok(items),
             _ => Err("expression resolved to an object whose `rows` is not an array".into()),
         },
         Value::Null => Ok(Vec::new()),
@@ -52,11 +53,13 @@ fn rows_to_objects(value: &Value) -> Result<Vec<Value>, String> {
 
 /// Build the standard result object `{ "rows": [...], "columns": [...] }`.
 pub fn build_table(rows: Vec<Value>, columns: Vec<String>) -> Value {
-    serde_json::json!({
-        "rows": rows,
-        "columns": columns,
-        "rows_count": rows.len(),
-    })
+    let count = rows.len();
+    let columns = columns.into_iter().map(Value::String).collect();
+    Value::Object(Map::from_iter([
+        ("rows".into(), Value::Array(rows)),
+        ("columns".into(), Value::Array(columns)),
+        ("rows_count".into(), count.into()),
+    ]))
 }
 
 fn push_column(columns: &mut Vec<String>, name: String) {
@@ -65,33 +68,40 @@ fn push_column(columns: &mut Vec<String>, name: String) {
     }
 }
 
+static NULL: Value = Value::Null;
+
 /// Resolve a dot path (e.g. `order.amount` or `amount[0]`) against an object.
-fn access<'a>(obj: &'a Map<String, Value>, path: &str) -> Value {
-    let mut current: Value = serde_json::to_value(obj).unwrap_or(Value::Object(obj.clone()));
-    for part in path.split('.') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        if let Some(idx_bracket) = part.find('[') {
-            let field = &part[..idx_bracket];
-            let idx_str = part[idx_bracket + 1..].trim_end_matches(']');
-            let next = if !field.is_empty() {
-                current.get(field).cloned().unwrap_or(Value::Null)
+fn access<'a>(obj: &'a Map<String, Value>, path: &str) -> Cow<'a, Value> {
+    let mut current: Option<&Value> = None;
+    for part in path
+        .split('.')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let field = |name: &str| match current {
+            Some(value) => value.get(name),
+            None => obj.get(name),
+        };
+        let next = if let Some(idx_bracket) = part.find('[') {
+            let name = &part[..idx_bracket];
+            let source = if !name.is_empty() {
+                field(name)
             } else {
-                current.clone()
+                current
             };
-            current = match idx_str.parse::<usize>() {
-                Ok(i) => next.get(i).cloned().unwrap_or(Value::Null),
-                Err(_) => Value::Null,
-            };
+            part[idx_bracket + 1..]
+                .trim_end_matches(']')
+                .parse::<usize>()
+                .ok()
+                .and_then(|idx| source?.get(idx))
         } else if let Ok(idx) = part.parse::<usize>() {
-            current = current.get(idx).cloned().unwrap_or(Value::Null);
+            current.and_then(|value| value.get(idx))
         } else {
-            current = current.get(part).cloned().unwrap_or(Value::Null);
-        }
+            field(part)
+        };
+        current = Some(next.unwrap_or(&NULL));
     }
-    current
+    current.map_or_else(|| Cow::Owned(Value::Object(obj.clone())), Cow::Borrowed)
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -110,7 +120,7 @@ pub fn run_merge(
 
     for source in sources {
         let raw = resolve_rows_expression(&source.source, context)?;
-        let rows = rows_to_objects(&raw)?;
+        let rows = rows_to_objects(raw)?;
 
         for row in rows {
             let obj = match row {
@@ -118,28 +128,24 @@ pub fn run_merge(
                 _ => return Err(format!("merge source resolved to a non-object row: {row}")),
             };
 
-            let mut out = Map::new();
-
             // When no projection is declared, keep all source columns as-is.
-            if source.columns.is_empty() {
-                for (k, v) in &obj {
-                    out.insert(k.clone(), v.clone());
+            let mut out = if source.columns.is_empty() {
+                for k in obj.keys() {
                     push_column(&mut column_order, k.clone());
                 }
+                obj
             } else {
                 // Projected / renamed columns.
+                let mut out = Map::new();
                 for (output_name, src_field) in &source.columns {
-                    let field_path = src_field
-                        .as_str()
-                        .ok_or_else(|| {
-                            format!("merge: column '{output_name}' must map to a string field path")
-                        })?
-                        .to_string();
-                    let v = access(&obj, &field_path);
-                    out.insert(output_name.clone(), v);
+                    let field_path = src_field.as_str().ok_or_else(|| {
+                        format!("merge: column '{output_name}' must map to a string field path")
+                    })?;
+                    out.insert(output_name.clone(), access(&obj, field_path).into_owned());
                     push_column(&mut column_order, output_name.clone());
                 }
-            }
+                out
+            };
 
             // Constant `add` columns.
             for (k, v) in &source.add {
@@ -199,7 +205,7 @@ pub fn run_transform(
     context: &WorkflowContext,
 ) -> Result<Value, String> {
     let raw = resolve_rows_expression(from, context)?;
-    let mut rows = rows_to_objects(&raw)?;
+    let mut rows = rows_to_objects(raw)?;
 
     // Compute columns first.
     if !add_columns.is_empty() {
@@ -232,9 +238,10 @@ pub fn run_transform(
     if let Some(sb) = sort_by {
         let desc = sb.trim_start().starts_with('-');
         let field = sb.trim_start().trim_start_matches('-').trim().to_string();
+        let empty = Map::new();
         rows.sort_by(|a, b| {
-            let av = access(a.as_object().unwrap_or(&Map::new()), &field);
-            let bv = access(b.as_object().unwrap_or(&Map::new()), &field);
+            let av = access(a.as_object().unwrap_or(&empty), &field);
+            let bv = access(b.as_object().unwrap_or(&empty), &field);
             compare_json(&av, &bv)
                 .then_with(|| json_value_to_string(&av).cmp(&json_value_to_string(&bv)))
         });
@@ -500,7 +507,7 @@ impl<'a> RowParser<'a> {
         match self.next() {
             Some(Tok::Num(n)) => Ok(Value::from(n)),
             Some(Tok::Str(s)) => Ok(Value::String(s)),
-            Some(Tok::Ident(name)) => Ok(access(self.row, &name)),
+            Some(Tok::Ident(name)) => Ok(access(self.row, &name).into_owned()),
             Some(Tok::LParen) => {
                 let v = self.parse()?;
                 self.expect_op(")")?;
@@ -747,3 +754,6 @@ mod tests {
         assert_eq!(evaluate_expression("age * 2", &row).unwrap(), 60.0);
     }
 }
+
+#[cfg(test)]
+mod ownership_tests;

@@ -573,3 +573,216 @@ fn a_workflow_runs_its_steps_through_the_live_session() {
     assert_eq!(std::fs::read(path).unwrap(), history);
     assert_eq!(std::fs::read(database).unwrap(), source);
 }
+
+#[test]
+fn read_only_saved_workflow_merges_and_transforms_real_sqlite_rows_without_changing_source() {
+    use datazen::workflow::domain::model::{MergeSource, TransformColumn};
+    use datazen_ui_api::StepStatus;
+    use serde_json::{json, Map, Value};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = opened_sqlite_adapter(dir.path(), "workflow-data-step.db", true);
+    let path = dir.path().join("workflow-data-step.db");
+    let sql = "SELECT id, name, CASE WHEN id = 2 THEN NULL ELSE 9223372036854775807 END AS precise FROM users WHERE id BETWEEN 1 AND 4 ORDER BY id";
+    let read_all = || {
+        let db = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut stmt = db
+            .prepare("SELECT id, name FROM users ORDER BY id")
+            .unwrap();
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows
+    };
+    let before = read_all();
+    assert_eq!(before.len(), 60);
+    let read_selected = || {
+        let db = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut stmt = db.prepare(sql).unwrap();
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows
+    };
+    let selected = read_selected();
+    assert_eq!(
+        selected,
+        vec![
+            (1, "user-01".to_owned(), Some(i64::MAX)),
+            (2, "user-02".to_owned(), None),
+            (3, "user-03".to_owned(), Some(i64::MAX)),
+            (4, "user-04".to_owned(), Some(i64::MAX)),
+        ]
+    );
+    let definition = WorkflowDefinition {
+        database: None,
+        id: "readonly-data-steps".into(),
+        name: "Read-only data steps".into(),
+        description: "Synthetic saved workflow".into(),
+        version: None,
+        author: None,
+        variables: Vec::new(),
+        connection: None,
+        steps: vec![
+            WorkflowStep::Query {
+                id: "source".into(),
+                sql: sql.into(),
+                connection: None,
+                database: None,
+                timeout_secs: Some(60),
+                on_error: None,
+            },
+            WorkflowStep::Merge {
+                id: "merged".into(),
+                sources: vec![
+                    MergeSource {
+                        source: "steps.source.rows".into(),
+                        columns: json!({"id":"id","name":"name","precise":"precise"})
+                            .as_object()
+                            .unwrap()
+                            .clone(),
+                        add: json!({"origin":"projected"}).as_object().unwrap().clone(),
+                    },
+                    MergeSource {
+                        source: "steps.source.rows".into(),
+                        columns: Map::new(),
+                        add: json!({"origin":"whole"}).as_object().unwrap().clone(),
+                    },
+                ],
+                columns: None,
+                timeout_secs: Some(60),
+                on_error: None,
+            },
+            WorkflowStep::Transform {
+                id: "transformed".into(),
+                from: "steps.merged.rows".into(),
+                add_columns: vec![TransformColumn {
+                    name: "score".into(),
+                    expr: "id * 2".into(),
+                }],
+                filter: Some("id >= 2".into()),
+                sort_by: Some("-score".into()),
+                offset: Some(1),
+                limit: Some(5),
+                timeout_secs: Some(60),
+                on_error: None,
+            },
+        ],
+        blocks: Vec::new(),
+        output: None,
+        timeout_secs: Some(60),
+        error_handling: None,
+        schedule: None,
+        visibility: WorkflowVisibility::User,
+    };
+    // The existing typed registry path is how legacy saved definitions reach
+    // the runner, independently of the narrower visual/YAML editor create UI.
+    futures_executor::block_on(
+        adapter
+            .workflows
+            .save(&crate::dashboards::host_scope(), &definition),
+    )
+    .unwrap();
+    let registry = dir.path().join("workflows.json");
+    let registry_before = std::fs::read(&registry).unwrap();
+    let db_before = std::fs::read(&path).unwrap();
+
+    assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
+        generation: 19,
+        workflow_id: definition.id.clone(),
+        scope: None,
+        variables: Default::default(),
+    }));
+    let saved = poll_native_workflow_run(&mut adapter, 19).unwrap().unwrap();
+    assert_eq!(saved.workflow_id, definition.id);
+    assert!(saved.report.success, "{:?}", saved.report.error);
+    assert_eq!(
+        saved
+            .report
+            .steps
+            .iter()
+            .map(|step| (step.step_id.as_str(), step.step_type.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("source", "query"),
+            ("merged", "merge"),
+            ("transformed", "transform")
+        ]
+    );
+    assert!(saved
+        .report
+        .steps
+        .iter()
+        .all(|step| step.status == StepStatus::Success));
+    let source = saved.report.steps[0].result.as_ref().unwrap();
+    let merged = saved.report.steps[1].result.as_ref().unwrap();
+    let transformed = saved.report.steps[2].result.as_ref().unwrap();
+    let expected_source: Vec<Value> = selected
+        .iter()
+        .map(|(id, name, precise)| json!({"id":id,"name":name,"precise":precise}))
+        .collect();
+    assert_eq!(source["rows"], Value::Array(expected_source.clone()));
+    assert_eq!(saved.report.steps[0].sql_executed.as_deref(), Some(sql));
+    let mut expected_merged = Vec::new();
+    for origin in ["projected", "whole"] {
+        for row in &expected_source {
+            let mut row = row.clone();
+            row["origin"] = json!(origin);
+            expected_merged.push(row);
+        }
+    }
+    assert_eq!(merged["rows"], Value::Array(expected_merged.clone()));
+    assert_eq!(merged["rows_count"], 8);
+    let expected_transformed: Vec<Value> = [
+        (4, "projected"),
+        (3, "whole"),
+        (3, "projected"),
+        (2, "whole"),
+        (2, "projected"),
+    ]
+    .into_iter()
+    .map(|(id, origin)| {
+        let mut row = expected_merged
+            .iter()
+            .find(|row| row["id"] == id && row["origin"] == origin)
+            .unwrap()
+            .clone();
+        row["score"] = json!((id * 2) as f64);
+        row
+    })
+    .collect();
+    assert_eq!(transformed["rows"], Value::Array(expected_transformed));
+    assert_eq!(transformed["rows_count"], 5);
+    assert_eq!(transformed["rows"][0]["precise"].as_i64(), Some(i64::MAX));
+    assert!(transformed["rows"][4]["precise"].is_null());
+
+    assert_eq!(read_all(), before);
+    assert_eq!(read_selected(), selected);
+    assert_eq!(std::fs::read(path).unwrap(), db_before);
+    assert_eq!(std::fs::read(registry).unwrap(), registry_before);
+    let history = adapter
+        .get_native_workflow_history(saved.history_run_id.as_deref().unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&history.result, &saved.report));
+}
