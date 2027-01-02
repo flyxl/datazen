@@ -16,34 +16,7 @@ pub use datazen_ui_api::{
 
 pub const ALL_CHART_TYPES: [ChartType; 5] = ChartType::ALL;
 
-#[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)]
-pub struct ChartField {
-    pub name: String,
-    pub data_type: String,
-    pub inferred_type: InferredFieldType,
-    pub distinct_count: Option<u64>,
-    pub sample_values: Vec<ChartValue>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)]
-pub enum ChartValue {
-    Text(String),
-    Number(f64),
-    Null,
-}
-
-#[allow(dead_code)]
-impl ChartValue {
-    pub fn as_display(&self) -> String {
-        match self {
-            Self::Text(s) => s.clone(),
-            Self::Number(n) => n.to_string(),
-            Self::Null => String::new(),
-        }
-    }
-}
+pub use crate::support::chart_field_inference::{ChartField, PlotValue as ChartValue};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 #[allow(dead_code)]

@@ -28,9 +28,11 @@ pub fn recommend_chart(fields: &[ChartField], row_count: usize) -> Option<ChartR
     }
 
     if let Some(cat) = categories.next() {
-        let distinct_ratio = cat.distinct_count as f64 / row_count as f64;
+        let distinct_ratio = cat
+            .distinct_count
+            .map(|count| count as f64 / row_count as f64);
 
-        if cat.distinct_count <= 8 && row_count <= 20 {
+        if cat.distinct_count.is_some_and(|count| count <= 8) && row_count <= 20 {
             return Some(ChartRecommendation {
                 chart_type: ChartType::Pie,
                 x_axis: Some(cat.name.clone()),
@@ -47,7 +49,7 @@ pub fn recommend_chart(fields: &[ChartField], row_count: usize) -> Option<ChartR
             x_axis: Some(cat.name.clone()),
             y_axes: series(),
             group_by: categories.next().map(|f| f.name.clone()),
-            aggregation: if distinct_ratio < 0.5 {
+            aggregation: if distinct_ratio.is_some_and(|ratio| ratio < 0.5) {
                 AggregationType::Sum
             } else {
                 AggregationType::None
@@ -94,7 +96,7 @@ mod tests {
             name: name.to_owned(),
             data_type: "text".to_owned(),
             inferred_type: kind,
-            distinct_count: distinct,
+            distinct_count: Some(distinct as u64),
             sample_values: Vec::new(),
         }
     }
@@ -179,6 +181,24 @@ mod tests {
         let rec = recommend_chart(&fields, 20).unwrap();
         assert_eq!(rec.aggregation, AggregationType::None);
         assert_eq!(rec.group_by, None);
+    }
+
+    #[test]
+    fn unknown_cardinality_is_not_zero_or_low_diversity() {
+        let mut fields = vec![
+            field("category", InferredFieldType::Categorical, 0),
+            field("amount", InferredFieldType::Numeric, 30),
+        ];
+        let known = recommend_chart(&fields, 20).unwrap();
+        assert_eq!(known.chart_type, ChartType::Pie);
+        fields[0].distinct_count = None;
+        let unknown = recommend_chart(&fields, 20).unwrap();
+        assert_eq!(unknown.chart_type, ChartType::Bar);
+        assert_eq!(unknown.aggregation, AggregationType::None);
+        fields[0].distinct_count = Some(0);
+        assert_eq!(recommend_chart(&fields, 30).unwrap().aggregation, AggregationType::Sum);
+        fields[0].distinct_count = None;
+        assert_eq!(recommend_chart(&fields, 30).unwrap().aggregation, AggregationType::None);
     }
 
     #[test]

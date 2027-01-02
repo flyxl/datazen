@@ -99,8 +99,8 @@ impl AuditPipeline {
 }
 
 impl ChartPipeline for AuditPipeline {
-    fn infer_fields(&self, _result: &StatementResult) -> Vec<ChartField> {
-        self.fields.clone()
+    fn infer_fields(&self, _result: &StatementResult) -> std::borrow::Cow<'_, [ChartField]> {
+        std::borrow::Cow::Owned(self.fields.clone())
     }
 
     fn recommend(&self, _fields: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {

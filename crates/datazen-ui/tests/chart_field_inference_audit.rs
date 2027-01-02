@@ -1,7 +1,7 @@
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, ChartColumn, ChartResult, ChartValue,
-    InferredFieldType,
+    InferredFieldType, PlotValue,
 };
 
 fn col(name: &str, data_type: &str) -> ChartColumn {
@@ -82,14 +82,14 @@ fn audit_distinct_set_is_first_seen_string_forms_and_chartable_needs_a_number() 
         rows,
     };
     let fields = infer_all_fields(&result);
-    assert_eq!(fields[0].distinct_count, 49);
+    assert_eq!(fields[0].distinct_count, Some(49));
     assert_eq!(
         fields[0].sample_values,
-        vec!["k0", "k1", "k2", "k4", "k5"]
+        vec![PlotValue::Text("k0".into()), PlotValue::Text("k1".into()), PlotValue::Text("k2".into()), PlotValue::Text("k4".into()), PlotValue::Text("k5".into())]
     );
     assert_eq!(fields[1].inferred_type, InferredFieldType::Numeric);
-    assert_eq!(fields[1].distinct_count, 1);
-    assert_eq!(fields[1].sample_values, vec!["1".to_owned()]);
+    assert_eq!(fields[1].distinct_count, Some(1));
+    assert_eq!(fields[1].sample_values, vec![PlotValue::Text("1".into())]);
     assert!(is_chartable_result(&result));
 
     let only_infinity = ChartResult {

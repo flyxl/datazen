@@ -144,8 +144,8 @@ impl FakePipeline {
 }
 
 impl ChartPipeline for FakePipeline {
-    fn infer_fields(&self, _result: &StatementResult) -> Vec<ChartField> {
-        self.fields.clone()
+    fn infer_fields(&self, _result: &StatementResult) -> std::borrow::Cow<'_, [ChartField]> {
+        std::borrow::Cow::Borrowed(&self.fields)
     }
 
     fn recommend(&self, _fields: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {

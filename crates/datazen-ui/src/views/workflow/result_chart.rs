@@ -7,7 +7,7 @@ use rune::{col, El, Tx};
 use crate::{
     components::chart::{
         axis_configurator::AxisConfigurator,
-        chart_canvas::{ChartConfig, ChartField},
+        chart_canvas::ChartConfig,
         chart_toolbar::ExportFormat,
         chart_view::{sync_config, ChartPipeline, ChartRecommendation, ChartView, StatementResult},
         native_export::{save_destination, settle, snapshot, ChartExportStatus},
@@ -188,20 +188,27 @@ pub(super) struct StepChartData {
     pub(super) result: Rc<StatementResult>,
     pub(super) pipeline: NativeChartPipeline,
     pub(super) recommendation: Option<ChartRecommendation>,
-    fields: Vec<ChartField>,
 }
 
 impl StepChartData {
     pub(super) fn new(rows: &StepRows<'_>) -> Self {
         let result = Rc::new(step_chart_result(rows));
         let pipeline = NativeChartPipeline::new(&result);
-        let fields = pipeline.infer_fields(&result);
-        let recommendation = pipeline.recommend(&fields, rows.len());
-        Self { result, pipeline, recommendation, fields }
+        let recommendation = pipeline.recommend(&pipeline.infer_fields(&result), rows.len());
+        Self {
+            result,
+            pipeline,
+            recommendation,
+        }
     }
 
     pub(super) fn config(&self, saved: Option<&ChartConfig>) -> ChartConfig {
-        sync_config(saved, self.recommendation.as_ref(), &self.fields).config
+        sync_config(
+            saved,
+            self.recommendation.as_ref(),
+            &self.pipeline.infer_fields(&self.result),
+        )
+        .config
     }
 }
 

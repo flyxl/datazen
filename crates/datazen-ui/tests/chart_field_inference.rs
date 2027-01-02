@@ -1,7 +1,7 @@
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, ChartColumn, ChartField, ChartResult,
-    ChartValue, InferredFieldType,
+    ChartValue, InferredFieldType, PlotValue,
 };
 
 fn col(data_type: &str) -> ChartColumn {
@@ -113,10 +113,10 @@ fn infer_all_fields_samples_fifty_and_keeps_five_distinct() {
     };
     let fields = infer_all_fields(&result);
     assert_eq!(fields.len(), 2);
-    assert_eq!(fields[0].distinct_count, 50);
+    assert_eq!(fields[0].distinct_count, Some(50));
     assert_eq!(
         fields[0].sample_values,
-        vec!["v0", "v1", "v2", "v3", "v4"]
+        vec![PlotValue::Text("v0".into()), PlotValue::Text("v1".into()), PlotValue::Text("v2".into()), PlotValue::Text("v3".into()), PlotValue::Text("v4".into())]
     );
     assert_eq!(fields[0].inferred_type, InferredFieldType::Categorical);
     assert_eq!(fields[1].inferred_type, InferredFieldType::Numeric);
@@ -151,8 +151,8 @@ fn empty_result_is_not_chartable_and_text_without_a_number_is_not() {
             name: "label".into(),
             data_type: "text".into(),
             inferred_type: InferredFieldType::Categorical,
-            distinct_count: 2,
-            sample_values: vec!["a".into(), "b".into()],
+            distinct_count: Some(2),
+            sample_values: vec![PlotValue::Text("a".into()), PlotValue::Text("b".into())],
         }]
     );
 }
@@ -172,10 +172,10 @@ fn nulls_do_not_enter_the_distinct_set_and_objects_stringify() {
         ],
     };
     let fields = infer_all_fields(&result);
-    assert_eq!(fields[0].distinct_count, 2);
+    assert_eq!(fields[0].distinct_count, Some(2));
     assert_eq!(
         fields[0].sample_values,
-        vec!["[object Object]", "1,a"]
+        vec![PlotValue::Text("[object Object]".into()), PlotValue::Text("1,a".into())]
     );
     assert_eq!(fields[0].inferred_type, InferredFieldType::Categorical);
 }

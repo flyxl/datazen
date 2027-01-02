@@ -1,7 +1,7 @@
 
 use datazen_ui::support::chart_field_inference::{
     infer_all_fields, infer_field_type, is_chartable_result, js_string, ChartColumn, ChartResult,
-    ChartValue, InferredFieldType,
+    ChartValue, InferredFieldType, PlotValue,
 };
 use datazen_ui::support::chart_format::{
     format_axis_tick, format_compact, format_epoch_ms, format_number, format_percent, is_epoch_ms,
@@ -211,15 +211,15 @@ fn inference_order_samples_and_documented_number_and_date_narrowing() {
         rows,
     };
     let field = &infer_all_fields(&sampled)[0];
-    assert_eq!(field.distinct_count, 6);
+    assert_eq!(field.distinct_count, Some(6));
     assert_eq!(
         field.sample_values,
         vec![
-            "a".to_owned(),
-            "b".to_owned(),
-            "c".to_owned(),
-            "d".to_owned(),
-            "e".to_owned()
+            PlotValue::Text("a".into()),
+            PlotValue::Text("b".into()),
+            PlotValue::Text("c".into()),
+            PlotValue::Text("d".into()),
+            PlotValue::Text("e".into())
         ]
     );
     assert!(!is_chartable_result(&sampled));
@@ -238,5 +238,5 @@ fn inference_order_samples_and_documented_number_and_date_narrowing() {
     };
     let numeric = &infer_all_fields(&numeric_samples)[0];
     assert_eq!(numeric.inferred_type, InferredFieldType::Numeric);
-    assert_eq!(numeric.sample_values, vec!["1e-7".to_owned(), "1e+21".to_owned()]);
+    assert_eq!(numeric.sample_values, vec![PlotValue::Text("1e-7".into()), PlotValue::Text("1e+21".into())]);
 }

@@ -1,5 +1,7 @@
+use std::borrow::Cow;
+
 use super::{
-    chart_canvas::{ChartConfig, ChartField, ChartValue},
+    chart_canvas::{ChartConfig, ChartField},
     chart_view::{
         ChartPipeline, ChartRecommendation, StatementCell, StatementResult, TransformResult,
     },
@@ -7,23 +9,7 @@ use super::{
 };
 use crate::support::{chart_field_inference as inference, chart_recommend::recommend_chart};
 
-impl From<inference::ChartField> for ChartField {
-    fn from(field: inference::ChartField) -> Self {
-        Self {
-            name: field.name,
-            data_type: field.data_type,
-            inferred_type: field.inferred_type,
-            distinct_count: Some(field.distinct_count as u64),
-            sample_values: field
-                .sample_values
-                .into_iter()
-                .map(ChartValue::Text)
-                .collect(),
-        }
-    }
-}
-
-pub(crate) struct NativeChartPipeline(Vec<inference::ChartField>);
+pub(crate) struct NativeChartPipeline(Vec<ChartField>);
 
 impl NativeChartPipeline {
     pub(crate) fn is_chartable(result: &StatementResult) -> bool {
@@ -46,8 +32,8 @@ impl NativeChartPipeline {
 }
 
 impl ChartPipeline for NativeChartPipeline {
-    fn infer_fields(&self, _: &StatementResult) -> Vec<ChartField> {
-        self.0.iter().cloned().map(ChartField::from).collect()
+    fn infer_fields(&self, _: &StatementResult) -> Cow<'_, [ChartField]> {
+        Cow::Borrowed(&self.0)
     }
 
     fn recommend(&self, _: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {
@@ -56,5 +42,42 @@ impl ChartPipeline for NativeChartPipeline {
 
     fn transform(&self, result: &StatementResult, config: &ChartConfig) -> TransformResult {
         transform_data(result, config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::chart::{chart_canvas::ChartValue, chart_view::ColumnInfo};
+
+    #[test]
+    fn native_pipeline_borrows_the_same_canonical_fields_and_samples() {
+        let result = StatementResult {
+            columns: vec![ColumnInfo {
+                name: "n".into(),
+                data_type: "integer".into(),
+            }],
+            rows: vec![vec![StatementCell::Number(3.0)], vec![StatementCell::Null]],
+        };
+        let pipeline = NativeChartPipeline::new(&result);
+        let first = pipeline.infer_fields(&result);
+        let second = pipeline.infer_fields(&result);
+        assert!(matches!(&first, Cow::Borrowed(_)));
+        assert!(matches!(&second, Cow::Borrowed(_)));
+        assert!(std::ptr::eq(first.as_ptr(), second.as_ptr()));
+        assert!(std::ptr::eq(
+            first[0].sample_values.as_ptr(),
+            second[0].sample_values.as_ptr()
+        ));
+        assert_eq!(first[0].distinct_count, Some(1));
+        assert_eq!(first[0].sample_values, [ChartValue::Text("3".into())]);
+        let empty = NativeChartPipeline::new(&StatementResult {
+            columns: result.columns,
+            rows: Vec::new(),
+        });
+        assert_eq!(
+            empty.infer_fields(&StatementResult::default())[0].distinct_count,
+            Some(0)
+        );
     }
 }

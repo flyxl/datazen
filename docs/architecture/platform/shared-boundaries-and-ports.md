@@ -217,7 +217,7 @@ flowchart TD
 
 Wapp 安装清单由 `datazen::workspace_apps::WappManifest` 的严格解析与校验独立负责；Rune UI 只消费 `WappSummary`、桥接权限及管理评审回执。原 `datazen_ui_api::types::wapp` 的未接线清单类型（`WappManifest`、`WappPageContribution`、`WappThemeContribution`、`WappContributions`、`WappAiTool`、`WappAiToolCommand`、`WappAiContribution`）已退役，不是 SDK/HTTP 接口。需要解析安装包的宿主应使用 Core 清单；UI 应使用摘要，不引入 Core 依赖。本地 Rust 类型清理不改变已发布 Wapp SDK、清单 JSON、协议版本或 Web 接口。
 
-图表的持久配置、枚举和推荐仍使用 `datazen-ui-api` 的现有契约。未接入任何端口的 `ChartField`、`ChartDataPoint`、`ChartDataPointValue` JSON 草稿已退役；推断数据与绘图点分别由实际 Rune `support::chart_field_inference`、`components::chart::chart_canvas` 的本地类型持有，不改变既有 `ChartConfig`、结果 wire 或 Web SDK。
+图表的持久配置、枚举和推荐仍使用 `datazen-ui-api` 的现有契约。未接入任何端口的 `ChartField`、`ChartDataPoint`、`ChartDataPointValue` JSON 草稿已退役；Rune `support::chart_field_inference::ChartField` 是字段的唯一拥有者；`chart_canvas::ChartField` 及绘图值 `ChartValue` 保留原导出路径。已知基数使用 `Some(n)`，`None` 不能当作零或低基数。原始推断值（包括布尔、数组和对象）与绘图值的语义仍独立。`ChartPipeline::infer_fields` 返回 `Cow<'_, [ChartField]>`，原生借用同一字段切片，自定义 pipeline 可提供拥有的字段；不改变既有 `ChartConfig`、结果 wire 或 Web SDK。
 
 原 `datazen_ui_api::import_data` 中迁移期未接线的 JSON/XLSX 模拟解析器、注入式文本解码、通用 `parse_import_data`/`ParsedData` 和 `generate_insert_sql`，以及仅供旧解码器使用的 `base64_to_bytes`/`bytes_to_base64` 等 Rust helper 已退役。真实导入由 `datazen-rune-host::live_csv_import` 负责读取、校验、review 和数据写入，CSV 继续共用 UI API 的有界解析器、格式/编码列表、错误与导入 DTO；二进制编码沿用实际调用方已有 Base64 实现。本次为内部 Rust 源码接口退役，不改变 Driver/Wapp SDK、HTTP、持久 JSON 或导入端口/回执。
 

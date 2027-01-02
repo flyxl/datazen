@@ -32,8 +32,25 @@ pub struct ChartField {
     pub name: String,
     pub data_type: String,
     pub inferred_type: InferredFieldType,
-    pub distinct_count: usize,
-    pub sample_values: Vec<String>,
+    pub distinct_count: Option<u64>,
+    pub sample_values: Vec<PlotValue>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlotValue {
+    Text(String),
+    Number(f64),
+    Null,
+}
+
+impl PlotValue {
+    pub fn as_display(&self) -> String {
+        match self {
+            Self::Text(s) => s.clone(),
+            Self::Number(n) => n.to_string(),
+            Self::Null => String::new(),
+        }
+    }
 }
 
 pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> InferredFieldType {
@@ -90,11 +107,14 @@ pub(crate) fn infer_rows<T>(
             let mut distinct = Vec::new();
             for sample in samples.iter().filter(|v| !is_null(v)) {
                 let text = js_string(sample);
-                if !distinct.iter().any(|seen: &String| seen == &text) {
-                    distinct.push(text);
+                if !distinct
+                    .iter()
+                    .any(|seen| matches!(seen, PlotValue::Text(value) if value == &text))
+                {
+                    distinct.push(PlotValue::Text(text));
                 }
             }
-            let distinct_count = distinct.len();
+            let distinct_count = Some(distinct.len() as u64);
             distinct.truncate(5);
             ChartField {
                 name: col.name.clone(),

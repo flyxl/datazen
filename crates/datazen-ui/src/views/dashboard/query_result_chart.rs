@@ -232,9 +232,6 @@ pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<ChartField> {
         })
         .collect();
     inf::infer_rows(&columns, &chart.table.rows, value)
-        .into_iter()
-        .map(ChartField::from)
-        .collect()
 }
 
 #[cfg(test)]

@@ -81,7 +81,7 @@ pub struct TransformResult {
 
 
 pub trait ChartPipeline {
-    fn infer_fields(&self, result: &StatementResult) -> Vec<ChartField>;
+    fn infer_fields(&self, result: &StatementResult) -> Cow<'_, [ChartField]>;
     fn recommend(&self, fields: &[ChartField], row_count: usize) -> Option<ChartRecommendation>;
     fn transform(&self, result: &StatementResult, config: &ChartConfig) -> TransformResult;
 }
@@ -354,7 +354,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
         }
     }
 
-    fn body(&self, k: &Kit, dark: bool, d: &Derived) -> El {
+    fn body(&self, k: &Kit, dark: bool, d: &Derived<'_>) -> El {
         row()
             .key(BODY_KEY)
             .flex_pane()
@@ -362,7 +362,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .child(self.area(k, dark, d))
     }
 
-    fn axis_panel(&self, d: &Derived) -> Option<El> {
+    fn axis_panel(&self, d: &Derived<'_>) -> Option<El> {
         self.axis_slot.as_ref().map(|slot| slot(&AxisSlot {
             fields: &d.fields,
             config: self.config,
@@ -371,7 +371,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
         }))
     }
 
-    fn area(&self, k: &Kit, dark: bool, d: &Derived) -> El {
+    fn area(&self, k: &Kit, dark: bool, d: &Derived<'_>) -> El {
         let mut area = crate::ui::layout::split_column(AREA_KEY)
             .min_h(0.0)
             .scroll(ScrollSpec::default());
@@ -393,7 +393,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
         area
     }
 
-    fn split_grid(&self, k: &Kit, dark: bool, d: &Derived) -> El {
+    fn split_grid(&self, k: &Kit, dark: bool, d: &Derived<'_>) -> El {
         let mut grid = el()
             .key(SPLIT_GRID_KEY)
             .w_full()
@@ -448,7 +448,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
         pub(crate) overlay_status: Option<(&'static str, String)>;
     }
 
-    fn overlay(&self, k: &Kit, dark: bool, d: &Derived) -> El {
+    fn overlay(&self, k: &Kit, dark: bool, d: &Derived<'_>) -> El {
         let c = &k.c;
         let close = close_button(k).on_optional_press(&self.callbacks.on_close);
         let overlay = col()
@@ -542,8 +542,8 @@ impl<'a, S: 'static> ChartView<'a, S> {
     }
 }
 
-struct Derived {
-    fields: Vec<ChartField>,
+struct Derived<'a> {
+    fields: Cow<'a, [ChartField]>,
     recommendation: Option<ChartRecommendation>,
     transform: TransformResult,
     render_config: ChartConfig,

@@ -13,7 +13,7 @@ fn field(name: &str, kind: InferredFieldType, distinct: usize) -> ChartField {
         name: name.to_owned(),
         data_type: "text".to_owned(),
         inferred_type: kind,
-        distinct_count: distinct,
+        distinct_count: Some(distinct as u64),
         sample_values: Vec::new(),
     }
 }
