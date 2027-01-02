@@ -335,3 +335,66 @@ pub(super) fn open_delivery(
         catalog,
     })
 }
+
+pub(super) fn close_delivery(
+    runtime: &tokio::runtime::Runtime,
+    worker_runtime: &Arc<RuntimeConnectionUseCases>,
+    worker_session: &Arc<Mutex<LiveSession>>,
+    worker_schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    retained_time_read: &mut retained_time_display::Worker,
+    request: datazen_ui_api::native_sql_close::Request,
+    reply: std::sync::mpsc::Sender<datazen_ui_api::native_sql_close::Outcome>,
+) {
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    retained_time_read.clear();
+    let owns_attachment = worker_session
+        .lock()
+        .is_ok_and(|session| saved_sql_close_owner(&session).as_ref() == Some(&request.owner));
+    if owns_attachment {
+        runtime.block_on(live_table_transaction::retire_connection(
+            worker_runtime,
+            worker_session,
+            &request.owner.connection_id,
+        ));
+    }
+    let outcome = runtime.block_on(close_owned_sql(
+        worker_session,
+        worker_schemas,
+        &request.owner,
+    ));
+    let _ = reply.send(outcome);
+}
+
+pub(super) fn retire_delivery(
+    runtime: &tokio::runtime::Runtime,
+    worker_runtime: &Arc<RuntimeConnectionUseCases>,
+    worker_session: &Arc<Mutex<LiveSession>>,
+    worker_schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    retained_time_read: &mut retained_time_display::Worker,
+    retained: &mut retained_kv::Sessions,
+    index_attachment_revision: &mut Option<(String, u32, u64)>,
+    id: String,
+) {
+    runtime.block_on(live_table_transaction::retire_connection(
+        worker_runtime,
+        worker_session,
+        &id,
+    ));
+    let detached = runtime.block_on(retire_edited_connection(
+        worker_session,
+        worker_schemas,
+        retained,
+        &id,
+    ));
+    if detached {
+        *index_attachment_revision = None;
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        retained_time_read.clear();
+    }
+    runtime.block_on(worker_runtime.close_sessions_for_connection(
+        crate::host_request_context(),
+        &datazen::shared::id::ConnectionId::new(id),
+    ));
+}

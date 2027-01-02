@@ -286,6 +286,7 @@ mod settings_values;
 use settings_values::*;
 
 mod dashboard_drafts;
+mod dashboard_refresh_worker;
 use dashboard_drafts::{BasicDashboardSqlPreflight, DashboardTitleLease, same_basic_dashboard_sql_source};
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 use dashboard_drafts::{NativeManualReportDraft, NativeCapturedReportDraft, NativePendingQueryDraft};
@@ -1012,22 +1013,12 @@ impl LiveAdapter {
                             result: runtime.block_on(live_prompts::run(&worker_data_dir, &registry, request)),
                         }),
                         HostJob::CloseSql { request, reply } => {
-                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            retained_time_read.clear();
-                            let owns_attachment = worker_session.lock().is_ok_and(|session| {
-                                saved_sql_close_owner(&session).as_ref() == Some(&request.owner)
-                            });
-                            if owns_attachment {
-                                runtime.block_on(live_table_transaction::retire_connection(
-                                    &worker_runtime,
-                                    &worker_session,
-                                    &request.owner.connection_id,
-                                ));
-                            }
-                            let outcome = runtime.block_on(close_owned_sql(
-                                &worker_session, &worker_schemas, &request.owner,
-                            ));
-                            let _ = reply.send(outcome);
+                            session_lifecycle::close_delivery(
+                                &runtime, &worker_runtime, &worker_session, &worker_schemas,
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                &mut retained_time_read,
+                                request, reply,
+                            );
                             continue;
                         }
                         HostJob::CloseKv { connection_id, session_generation } => {
@@ -1037,23 +1028,12 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::RetireEditedConnection { id } => {
-                            runtime.block_on(live_table_transaction::retire_connection(
-                                &worker_runtime,
-                                &worker_session,
-                                &id,
-                            ));
-                            let detached = runtime.block_on(retire_edited_connection(
-                                &worker_session, &worker_schemas, &mut retained, &id,
-                            ));
-                            if detached {
-                                index_attachment_revision = None;
+                            session_lifecycle::retire_delivery(
+                                &runtime, &worker_runtime, &worker_session, &worker_schemas,
                                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                                retained_time_read.clear();
-                            }
-                            runtime.block_on(worker_runtime.close_sessions_for_connection(
-                                crate::host_request_context(),
-                                &datazen::shared::id::ConnectionId::new(id),
-                            ));
+                                &mut retained_time_read,
+                                &mut retained, &mut index_attachment_revision, id,
+                            );
                             continue;
                         }
                         HostJob::ProbeConnection { request_id, config } => {
@@ -1292,40 +1272,22 @@ impl LiveAdapter {
                             };
                             HostAnswer::Structure { generation, table, structure, fk_actions }
                         }
-                        HostJob::RefreshNativeDashboardQuery(request) => {
-                            let previous = worker_dashboard_store.latest_query_alert(&request).map(|run| run.0);
-                            let result = runtime.block_on(query_dashboard::refresh(
-                                &worker_drivers,
-                                &worker_runtime, &worker_profiles, &worker_service,
-                                &worker_workflows, &worker_dashboard_store, &request,
-                            ));
-                            if let Some(host) = monitor_host.as_ref() {
-                                if let Some((_, status, alert)) = worker_dashboard_store.latest_query_alert(&request)
-                                    .filter(|run| Some(&run.0) != previous.as_ref()) {
-                                    runtime.block_on(host.observe_interactive(&request.board_id, &request.widget_id,
-                                        &request.workflow_id, status, alert));
-                                }
-                            }
-                            Deliver(AdapterDelivery::NativeDashboardQueryRefreshed { request, result })
-                        }
+                        HostJob::RefreshNativeDashboardQuery(request) =>
+                            dashboard_refresh_worker::query_delivery(
+                                &runtime, &worker_drivers, &worker_runtime, &worker_profiles, &worker_service,
+                                &worker_workflows, &worker_dashboard_store, &monitor_host, request,
+                            ),
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                         HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                             runtime.block_on(legacy_dashboard_report::run(job,&worker_data_dir,&worker_session,&worker_profiles))),
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report", feature = "native-workflow-widget-run"))]
                         HostJob::RunNativeIntegerTable(packet) => HostAnswer::NativeIntegerTableRan(runtime.block_on(
                             legacy_dashboard_report::stock::run(packet, &worker_data_dir, &worker_session, &worker_profiles))),
-                        HostJob::RefreshNativeDashboardSql { generation, id } => {
-                            let bars = runtime.block_on(query_dashboard::refresh_saved_sql(
-                                &worker_drivers,
-                                &worker_runtime, &worker_profiles, &worker_service, &worker_workflows, &worker_dashboard_store, id,
-                            ));
-                            if let (Some(host), Ok(run)) = (monitor_host.as_ref(), &bars) {
-                                runtime.block_on(host.observe_interactive(&run.board_id, &run.widget_id,
-                                    &run.workflow_id, datazen::dashboard::domain::types::WidgetRunStatus::Ok, run.alert));
-                            }
-                            let alert_fired = bars.as_ref().is_ok_and(|result| result.alert.is_some_and(|(fired, _)| fired));
-                            HostAnswer::WidgetBars { generation, id, bars: bars.map(|result| result.bars), alert_fired }
-                        }
+                        HostJob::RefreshNativeDashboardSql { generation, id } =>
+                            dashboard_refresh_worker::bars_delivery(
+                                &runtime, &worker_drivers, &worker_runtime, &worker_profiles, &worker_service,
+                                &worker_workflows, &worker_dashboard_store, &monitor_host, generation, id,
+                            ),
                         HostJob::WidgetBars { generation, id, session } => {
                             let bars = if session.allows(&worker_session) {
                                 runtime.block_on(widget_bars(
