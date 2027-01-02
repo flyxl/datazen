@@ -2,7 +2,13 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第312轮指定实绩与未完成闸（2027-01-02，当前权威状态）
+## 第313轮独立安全段实绩与未完成闸（2027-01-02，当前权威状态）
+
+本段精确 `b3cbd272`，基于发布312 `06bfae79` 与独立 `b3aaf9ab`（23安全后像逐一相同，零path overlap，lock/vendor不变）。只接受Transfer确认提交、未知行数及持久化manual fence、当前snapshot原始tuple/ordinal/checkpoint证据校验；默认shared authorized handler执行一次、原durable_result时机与校验保留。此前ACK不是当前未知target的验证，禁止无独立证明的自动重试/重放，Native既有恢复裁决修正而非声称自动重放发生。UI215,292 / UIAPI25,455 / Host77,537＝318,284（−35）；外围7,996（Core+216），**严格326,280（+181安全成本，非减量），距236,138仍需净减90,142**。独立DTO/UI候选、测试/搬移、未实测减量不计。
+
+详见[交接台账](../rune-simplify-handoff.md)。旧D/E归一2/12与Host1/3的12真红逐名当前绿。当前352唯一实际通过（349受控/正式+3真实PG/MySQL，即Core311/Host9/Kernel9/Restore11/Watch12），0当前未解决、2既有声明live ignored未重跑。真实PG第二target batch同一受控确认丢失观察、实际commit与rollback读回4/2行均Failed/Unknown、仅此前ACK2确认/后表无写；真实PG/Oracle保存cursor有效只继续剩余行、错误ordinal/type先于target write拒绝。非网络故障复现、非跨重启旧snapshot保证。Host首链接SIGBUS、watch缺已有test-harness编译错误同源纠偏后真绿，原红保留。Server现行兼容check48.52s通过，旧repo guard同源实际证据不计新Server runtime。聚合 `3bfc127fb…`。本段未新建默认Native可执行包、未重新全量WASM/完整UI/真实Web浏览器/EP平价或全平台视觉，低优先隔夜断连未修。后续独立减量候选按既定真实验收，不误计本段正确性成本为收益。
+
+## 第312轮指定实绩与未完成闸（历史验收）
 
 第312精确最终产品 `ea880cd`、单行测试watchdog纠偏最终 `a836389` 基于311 `f44e248`（初始 `42059f326` 五提交，后续五提交修真布局/相关测试），保留原接口：真实导入独占typed projection move、SQL-file mock执行退役、SchemaDiff旧catalog投影退役/真实双侧picker和实测滚动/错误揭示修复、Server workflow history借用JSON读取。最终实际UI215,292 / UIAPI25,455 / Host77,572＝318,319（本轮−65），外围7,780（+1），**严格326,099（−64），距236,138仍需净减89,961**；累计净少146,179（约30.95%）。真实初始−72及布局成本+8分开。非Rust生产、私有不变。两项测量只说明投影/局部存储申请量，不代表全流程性能。
 
