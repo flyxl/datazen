@@ -78,6 +78,7 @@ export const LAYERS = Object.freeze([
   { id: 'ui', path: 'crates/datazen-ui', kind: 'rust' },
   { id: 'ui', path: 'crates/datazen-er-layout', kind: 'rust' },
   { id: 'ui-api', path: 'crates/datazen-ui-api', kind: 'rust' },
+  { id: 'domain-contracts', path: 'crates/datazen-domain-contracts', kind: 'rust' },
   { id: 'ui-runtime', path: 'vendor/rune/crates/*', kind: 'rust' },
   { id: 'ui-runtime', path: 'vendor/rune/themes/*', kind: 'rust' },
   // The confined host helper is not shared UI, a SQL dialect, or an executable driver.

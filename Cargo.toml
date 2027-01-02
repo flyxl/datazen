@@ -13,6 +13,7 @@ members = [
     "crates/datazen",
     "crates/datazen-rune-host",
     "crates/datazen-server",
+    "crates/datazen-domain-contracts",
     "crates/datazen-ui-api",
     "crates/datazen-ui",
     "crates/drivers/*",
@@ -32,6 +33,7 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 # Path crates — the only place a member's relative path is spelled out.
 datazen-ui-api = { path = "crates/datazen-ui-api" }
+datazen-domain-contracts = { path = "crates/datazen-domain-contracts" }
 datazen-er-layout = { path = "crates/datazen-er-layout" }
 datazen-sql = { path = "crates/datazen-sql", version = "0.0.1" }
 datazen-sql-formatter = { path = "crates/datazen-sql-formatter" }

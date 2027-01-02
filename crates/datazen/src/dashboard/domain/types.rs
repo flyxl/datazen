@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+pub use datazen_domain_contracts::dashboard::{
+    DashboardLayout, DashboardWorkflowRef, RunIndexEntry, WidgetLayout, WidgetRun, WidgetRunStatus,
+};
+
 pub const MIN_REFRESH_SEC: u32 = 30;
 #[allow(dead_code)]
 pub const REFRESH_WARN_BELOW_SEC: u32 = 60;
@@ -76,22 +80,6 @@ impl Default for ChartConfig {
             color_scheme: "default".into(),
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct DashboardLayout {
-    pub cols: u32,
-    pub row_height: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WidgetLayout {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -304,56 +292,6 @@ pub struct Dashboard {
     pub enabled: bool,
     #[serde(default)]
     pub refresh_paused: bool,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum WidgetRunStatus {
-    Ok,
-    Error,
-    Timeout,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WidgetRun {
-    pub id: String,
-    pub dashboard_id: String,
-    pub widget_id: String,
-    pub workflow_id: String,
-    pub started_at: String,
-    pub finished_at: String,
-    pub status: WidgetRunStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    pub row_count: u32,
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_fired: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_value: Option<f64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct DashboardWorkflowRef {
-    pub workflow_id: String,
-    pub dashboard_id: String,
-    pub widget_id: String,
-    pub dashboard_name: String,
-    pub widget_title: String,
-}
-
-/// One entry of a widget's run history index.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct RunIndexEntry {
-    pub id: String,
-    pub started_at: String,
-    pub status: WidgetRunStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_fired: Option<bool>,
 }
 
 // Form-split F4: `MonitorSettings` / `MonitorEmailSettings` moved to

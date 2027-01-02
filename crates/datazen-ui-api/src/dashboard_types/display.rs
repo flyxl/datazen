@@ -1,5 +1,5 @@
 //! Widget display and refresh settings shared by the dashboard and its editor.
-use super::{AlertOperator, WidgetRunStatus};
+use super::AlertOperator;
 use serde::{Deserialize, Serialize};
 
 wire_enum! {
@@ -62,16 +62,6 @@ impl AlertOperator {
             .into_iter()
             .find(|op| op.as_str() == value)
             .unwrap_or(Self::Gt)
-    }
-}
-
-impl WidgetRunStatus {
-    /// Unknown status text must never be presented as a successful run.
-    pub fn from_str(value: &str) -> Self {
-        [Self::Ok, Self::Timeout]
-            .into_iter()
-            .find(|status| status.as_str() == value)
-            .unwrap_or(Self::Error)
     }
 }
 

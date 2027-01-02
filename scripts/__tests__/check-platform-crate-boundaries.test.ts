@@ -93,12 +93,12 @@ function fixture(
 }
 
 const CORE = [
-  { name: 'datazen-rune-host', dir: 'crates/datazen-rune-host' },
   { name: 'datazen-driver-api', dir: 'crates/datazen-driver-api' },
   { name: 'datazen', dir: 'crates/datazen' },
   { name: 'datazen-server', dir: 'crates/datazen-server' },
   { name: 'datazen-ui', dir: 'crates/datazen-ui' },
   { name: 'datazen-ui-api', dir: 'crates/datazen-ui-api' },
+  { name: 'datazen-domain-contracts', dir: 'crates/datazen-domain-contracts' },
   { name: 'datazen-rune-host', dir: 'crates/datazen-rune-host' },
   { name: 'datazen-sql', dir: 'crates/datazen-sql' },
   { name: 'datazen-sql-formatter', dir: 'crates/datazen-sql-formatter' },
@@ -174,6 +174,7 @@ describe('classifyMemberDir', () => {
     expect(layerIdOf('crates/datazen-er-layout')).toBe('ui');
     expect(layerIdOf('crates/datazen-rune-host')).toBe('host');
     expect(layerIdOf('crates/datazen-ui-api')).toBe('ui-api');
+    expect(layerIdOf('crates/datazen-domain-contracts')).toBe('domain-contracts');
     expect(layerIdOf('crates/datazen-sql')).toBe('sql');
     expect(layerIdOf('crates/datazen-sql-formatter')).toBe('sql');
     expect(layerIdOf('vendor/rune/crates/rune')).toBe('ui-runtime');
@@ -362,6 +363,42 @@ describe('checkPlatformCrateBoundaries', () => {
       );
     },
   );
+
+  it('allows one neutral domain leaf for Core and the UI port, not Rune or drivers', () => {
+    const leaf = 'datazen-domain-contracts';
+    const edges = {
+      ...clean,
+      datazen: ['datazen-driver-api', leaf],
+      'datazen-ui': ['datazen-ui-api'],
+      'datazen-ui-api': [leaf],
+      [leaf]: ['serde', 'serde_json'],
+    };
+    const external = [{ name: 'serde' }, { name: 'serde_json' }];
+    const allowed = run(fixture(CORE, edges, external));
+    expect(allowed.violations).toEqual([]);
+    expect(allowed.errors).toEqual([]);
+    expect(allowed.evaluated.find(({ rule }) => rule === 'F-19')?.subjects).toEqual([leaf]);
+
+    const prohibited = run(fixture(CORE, {
+      ...edges,
+      rune: [leaf],
+      'datazen-driver-redis': [leaf],
+    }, external));
+    expect(prohibited.violations.join('\n')).toMatch(/F-15.*rune.*datazen-domain-contracts/);
+    expect(prohibited.violations.join('\n')).toMatch(/F-01.*datazen-driver-redis.*datazen-domain-contracts/);
+  });
+
+  it('rejects every workspace dependency and dormant outside dependency of the domain leaf', () => {
+    const leaf = 'datazen-domain-contracts';
+    const graph = fixture(CORE, { ...clean, [leaf]: ['datazen-sql'] });
+    expect(run(graph).violations.join('\n')).toMatch(/F-19.*datazen-domain-contracts.*datazen-sql/);
+    const dormant = fixture(CORE, clean);
+    const source = dormant.packages.find((p) => p.name === leaf);
+    Object.assign(source ?? {}, {
+      dependencies: [{ name: 'reqwest', optional: true, rename: 'hidden' }],
+    });
+    expect(run(dormant).violations.join('\n')).toMatch(/F-19.*datazen-domain-contracts.*reqwest/);
+  });
 
   it('checks resolved Rune dependencies from the nested workspace', () => {
     const graph = fixture(CORE, { ...clean, 'datazen-ui': ['rune'], rune: ['datazen'] });

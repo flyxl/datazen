@@ -119,7 +119,7 @@ export const PREFIX = '[platform-crate-tests]';
  * Layers whose crates must be unit-tested in CI. A crate appears here by
  * virtue of the directory it lives in, not by its name.
  */
-export const TESTED_LAYERS = Object.freeze(['modules', 'infra', 'server']);
+export const TESTED_LAYERS = Object.freeze(['modules', 'infra', 'server', 'domain-contracts']);
 
 /**
  * Cargo target selectors that must also be tested, per crate, in a profile the

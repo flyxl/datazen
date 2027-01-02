@@ -8,8 +8,9 @@
 //!   `types/dashboard.ts` (contract §6.15; the Rust native shapes are
 //!   `datazen::dashboard::domain::types` and
 //!   `datazen::monitor::domain::grant`, serialized camelCase). The React
-//!   facade re-exports those names. The shared UI types preserve the kernel
-//!   wire shapes and field widths for conversion by the native host.
+//!   facade re-exports those names. Shared dashboard geometry and recorded-run values now use the
+//!   same neutral domain contract. UI-only display extensions and
+//!   distinct persistence/write contracts remain separate.
 //! - The **display** vocabulary stays local, exactly as the React file
 //!   keeps it: `Dashboard`/`DashboardWidget` are overridden so
 //!   `chartConfig` is the display [`ChartConfig`] (`chart_types`, T090) —
@@ -34,7 +35,7 @@
 //! | React re-export | Rust side found | decision here |
 //! |---|---|---|
 //! | `Dashboard`, `DashboardWidget` | native `datazen::dashboard::domain::types` (wasm-out) | display overrides declared here with the display `ChartConfig` — the module's only `DashboardWidget`/`Dashboard`, matching the facade's own local `Omit` overrides; the wire twins stay native |
-//! | `DashboardLayout`, `WidgetLayout`, `ViewMode`, `RefreshMode`, `RefreshPolicy`, `AlertMetricKind`, `AlertMetricAgg`, `AlertMetric`, `AlertOperator`, `AlertChannel`, `AlertRule`, `DashboardWorkflowRef`, `WidgetRunStatus`, `RunIndexEntry`, `WidgetRun`, `CreateWidgetFromSqlParams`, `CreateWidgetFromWorkflowParams`, `UpdateHiddenWidgetSqlParams` | same native module (wasm-out) | thin mirrors — same wire, same field widths (`u32` grid cells and seconds, `f64` thresholds, `u32` run row counts) |
+//! | `DashboardLayout`, `WidgetLayout`, `ViewMode`, `RefreshMode`, `RefreshPolicy`, `AlertMetricKind`, `AlertMetricAgg`, `AlertMetric`, `AlertOperator`, `AlertChannel`, `AlertRule`, `DashboardWorkflowRef`, `WidgetRunStatus`, `RunIndexEntry`, `WidgetRun`, `CreateWidgetFromSqlParams`, `CreateWidgetFromWorkflowParams`, `UpdateHiddenWidgetSqlParams` | same native module (wasm-out) | shared neutral `DashboardLayout`, `WidgetLayout`, `WidgetRunStatus`, `RunIndexEntry`, `WidgetRun` and `DashboardWorkflowRef`; other wire mirrors remain distinct |
 //! | `MonitorGrant`, `MonitorScope` | native `datazen::monitor::domain::grant` (wasm-out) | thin mirrors (`u64` revisions; `expiresAt` a `String` — the native twin's `DateTime<Utc>` is already an RFC 3339 string on the wire) |
 //! | `MonitorScope.target`'s `ExecutionTarget` (backend-client `types/session.ts`, with `NamespaceTarget`/`ObjectTarget`) | `types::query`'s canonical serde family (the wire-faithful projection) | re-exported here under the `dashboard_types::` path; one definition, also reached at the crate root |
 //! | `ChartConfig` re-export from `./chart` | `crate::chart_types::ChartConfig` (T090 display version), root-exported | not re-declared — one home (the `context_items` dedupe move of T128); the facade's consumers reach it at the crate root |
@@ -88,37 +89,17 @@
 //! contract.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::chart_types::ChartConfig;
+
+pub use datazen_domain_contracts::dashboard::{
+    DashboardLayout, DashboardWorkflowRef, RunIndexEntry, WidgetLayout, WidgetRun, WidgetRunStatus,
+};
 
 // ---------------------------------------------------------------------------
 // Wire vocabulary (backend-client `types/dashboard.ts`, re-exported by the
 // facade): dashboards and widgets.
 // ---------------------------------------------------------------------------
-
-/// React `DashboardLayout = { cols: number; rowHeight: number }` — the
-/// grid the dashboard lays its widgets out on. Thin mirror of the native
-/// `datazen::dashboard::domain::types::DashboardLayout` (same `u32`
-/// widths).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DashboardLayout {
-    /// Grid column count.
-    pub cols: u32,
-    /// One grid row's height in pixels.
-    pub row_height: u32,
-}
-
-/// Widget bounds in grid units, shared by the editor and persisted layout.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WidgetLayout {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
-}
 
 mod display;
 pub use display::{
@@ -236,75 +217,6 @@ pub struct AlertRule {
     pub threshold: f64,
     pub cooldown_sec: u32,
     pub channels: Vec<AlertChannel>,
-}
-
-// ---------------------------------------------------------------------------
-// Wire vocabulary: widget runs and the workflow-delete gate's read.
-// ---------------------------------------------------------------------------
-
-wire_enum! {
-    /// React `WidgetRunStatus = 'ok' | 'error' | 'timeout'` — how a widget run
-    /// ended.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "lowercase")]
-    pub enum WidgetRunStatus {
-        Ok => "ok",
-        Error => "error",
-        Timeout => "timeout",
-    }
-}
-
-/// React `RunIndexEntry` — one entry of a widget's run history index.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunIndexEntry {
-    pub id: String,
-    pub started_at: String,
-    pub status: WidgetRunStatus,
-    /// Whether the run's alert rule fired.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_fired: Option<bool>,
-}
-
-/// React `WidgetRun` — one completed widget run: its outcome, its result
-/// set, and its alert outcome. `rows` is `unknown[][]` — opaque JSON
-/// cells, nulls included. `rowCount` is the native twin's `u32` width: a
-/// run's rows are bounded by the query max-rows setting, far below
-/// `u32::MAX`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WidgetRun {
-    pub id: String,
-    pub dashboard_id: String,
-    pub widget_id: String,
-    pub workflow_id: String,
-    pub started_at: String,
-    pub finished_at: String,
-    pub status: WidgetRunStatus,
-    /// The run's error message, present only on `error`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    pub row_count: u32,
-    pub columns: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
-    /// Whether the run's alert rule fired.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_fired: Option<bool>,
-    /// The value the alert rule evaluated.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alert_value: Option<f64>,
-}
-
-/// React `DashboardWorkflowRef` — where a workflow is referenced from (the
-/// workflow-delete gate's read).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DashboardWorkflowRef {
-    pub workflow_id: String,
-    pub dashboard_id: String,
-    pub widget_id: String,
-    pub dashboard_name: String,
-    pub widget_title: String,
 }
 
 // ---------------------------------------------------------------------------

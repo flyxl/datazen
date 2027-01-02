@@ -242,10 +242,10 @@ export const RULES = Object.freeze([
     id: 'F-15',
     subjects: ['ui', 'ui-api', 'ui-runtime'],
     subjectsFromSpec: true,
-    allowedLayers: ['ui', 'ui-api', 'ui-runtime', 'sql'],
+    allowedLayers: ['ui', 'ui-api', 'ui-runtime', 'sql', 'domain-contracts'],
     forbiddenBySubject: {
       'ui-api': ['ui', 'ui-runtime'],
-      'ui-runtime': ['ui', 'ui-api'],
+      'ui-runtime': ['ui', 'ui-api', 'domain-contracts'],
     },
     forbiddenCrates: 'spec',
     specTokens: [
@@ -254,6 +254,7 @@ export const RULES = Object.freeze([
       'crates/datazen-er-layout',
       'vendor/rune/crates/*',
       'vendor/rune/themes/*',
+      'datazen-domain-contracts',
     ],
     specCrates: ['tauri*', 'axum', 'actix-web', 'warp', 'tonic', 'react'],
     note: 'Rune presentation stays independent of the native host, core, and drivers',
@@ -299,6 +300,17 @@ export const RULES = Object.freeze([
     specTokens: ['crates/datazen-rune-host', 'crates/drivers/bundle'],
     note: 'Rune must get concrete database services through the driver bundle',
   },
+  {
+    id: 'F-19',
+    subjects: ['domain-contracts'],
+    subjectsFromSpec: true,
+    allowedLayers: [],
+    allowedDirectCrates: ['serde', 'serde_json'],
+    forbiddenCrates: 'spec',
+    specTokens: ['crates/datazen-domain-contracts', 'serde', 'serde_json'],
+    specCrates: ['tauri*', 'axum', 'actix-web', 'warp', 'tonic', 'react'],
+    note: 'shared domain values have no workspace, runtime, transport or I/O dependency',
+  },
 ]);
 
 /**
@@ -323,6 +335,7 @@ export const DEFAULT_REQUIRED_LAYERS = [
   'server',
   'ui',
   'ui-api',
+  'domain-contracts',
   'ui-runtime',
   'sql',
   'regex-worker',
@@ -750,6 +763,24 @@ export function checkPlatformCrateBoundaries(options) {
     }
 
     for (const member of subjects) {
+      if (rule.allowedDirectCrates) {
+        // Include optional/renamed and dev/build declarations as well as the
+        // resolved normal/build graph. A neutral values leaf cannot import
+        // another crate through an inactive feature.
+        const direct = new Set(
+          (index.byId.get(member.id)?.dependencies ?? []).map((dep) => dep.name),
+        );
+        for (const dep of index.nodeById.get(member.id)?.deps ?? []) {
+          direct.add(index.byId.get(dep.pkg)?.name);
+        }
+        for (const name of direct) {
+          if (!rule.allowedDirectCrates.includes(name)) {
+            violations.push(
+              `${rule.id}  ${member.name} (${member.relDir}/Cargo.toml) → ${name}: not an allowed direct dependency.`,
+            );
+          }
+        }
+      }
       const closure = normalBuildClosure(index, member.id);
       for (const pkgId of closure) {
         if (pkgId === member.id) continue;

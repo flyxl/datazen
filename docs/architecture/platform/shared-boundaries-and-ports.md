@@ -182,10 +182,11 @@ flowchart TD
 | F-11 | `crates/datazen-infra` 的 normal + build 工作区依赖只允许自身；不含 `tauri`、`axum`、`actix-web`、`warp`、`tonic`、`react`。改名与定位扩展见 §2.5.1 | 公共基础设施一旦依赖任一上层 crate 或平台传输，就从「垫底」退化成所有形态被迫共同链接的耦合中枢 |
 | F-13 | ~~已退役（2026-10-26，D6 Tunnel）~~：隧道机制已并入 `datazen::tunnel`；其形态中立依赖由 F-14 的内核 crate 闭包统一检查 | 避免为内核 crate 内部 feature 保留一套与它重复的 crate 级边界规则 |
 | F-14 | `modules` 的 normal + build 依赖闭包不含桌面宿主 crates/datazen-desktop（crate 名 datazen-desktop；本行原列的旧 `datazen` 运行时 crate 已随 D8 单 crate 化消解——现内核 crate 即 `datazen`，不存在自含），也不含 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`；`reqwest` 自 D1.5 起豁免——AI Provider 适配（出站 HTTP 客户端）随 ai feature 住在 `datazen::ai::providers`，这是 2026-10-26 的用户决策，不是传输框架渗入 | 功能模块必须由自身 domain/application 契约承载，不能把桌面宿主、旧横向运行时或传输实现带回模块 crate |
-| F-15 | `crates/datazen-ui`、`crates/datazen-ui-api`、`crates/datazen-er-layout` 和 Rune 运行时（`vendor/rune/crates/*`、`vendor/rune/themes/*`）的 normal + build 工作区依赖闭包仅允许这些 UI 层和共享 SQL 契约。禁止引入宿主、服务端、内核、基础设施、驱动及驱动契约，也禁止 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | Native 与 Web 必须能独立组装同一套 UI |
+| F-15 | `crates/datazen-ui`、`crates/datazen-ui-api`、`crates/datazen-er-layout` 和 Rune 运行时（`vendor/rune/crates/*`、`vendor/rune/themes/*`）的 normal + build 工作区依赖闭包仅允许这些 UI 层和共享 SQL 契约；共享 UI 与 UI API 还可依赖 datazen-domain-contracts 纯值叶（Rune 运行时不得依赖它）。禁止引入宿主、服务端、内核、基础设施、驱动及驱动契约，也禁止 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | Native 与 Web 必须能独立组装同一套 UI |
 | F-16 | `crates/datazen-sql`（SQL 文本工具与结构变更契约）和 `crates/datazen-sql-formatter`（纯 Rust SQL 格式化器）同属 SQL 层，且各自为叶节点。两者的 normal + build 依赖闭包均不含其他工作区成员（包括同层的另一个 crate），也不含 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | SQL 工具一旦依赖上层或相互依赖，调用者会一并引入其传递依赖 |
 | F-17 | `crates/datazen-regex-worker` 是 Native 宿主可选的隔离匹配进程；normal + build 依赖闭包不得含其他工作区成员或 `tauri*`、`axum`、`react`、`rquickjs*`、`libquickjs-sys`、`quick-js`、`boa_engine`、`v8`、`deno_core` | 不允许在 UI 线程运行无界匹配，也不允许为搜索嵌入 JS 引擎 |
 | F-18 | `crates/datazen-rune-host` 对驱动实现层只允许直接依赖 `crates/drivers/bundle`，包括测试、构建和可选依赖。宿主可使用独立的 Driver API 契约 | 驱动层负责工厂组合、文件服务、设置声明与操作准入。键值命令名称和请求编码由驱动提供，宿主管理会话归属、取消、超时与结果交付 |
+| F-19 | `crates/datazen-domain-contracts` 是 Core 和 UI API 共用的领域值叶；直接依赖仅允许 serde 和 serde_json（含可选、重命名、测试及 build 声明），normal + build 闭包不含任何工作区成员及 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | 共享同语义 DTO，不引回业务内核、驱动、权限、I/O 或宿主运行时 |
 
 **F-01 的作用域同时覆盖两侧：manifest 声明边与解析闭包。** 上面"crate 依赖闭包"若按字面只理解为 `cargo metadata` 的 `resolve` 图，是**不够的**：那个图是 **feature-resolved 的**，只含当前 feature 解析下真正被链接的边。无人启用的 feature 背后的 optional 依赖根本不在 `resolve.nodes[].deps[]` 里，任何闭包遍历都看不见它。因此 F-01 也约束 `Cargo.toml` 的**声明边**——声明了、但当前 feature 解析不链接的边，同样算违反。两侧任一出现即违规。
 
@@ -209,7 +210,7 @@ flowchart TD
 （连带 `tauri`、`react` 与桌面宿主层）。因此 F-10 整条删除，其断言不被削弱。
 
 **Rune 宿主与共享契约。** `crates/datazen-rune-host` 属于 host 层，负责把连接用例接入 UI 端口。Rune 的作用域白名单仅含 `rune-composition-root`，由宿主在构造单租户请求上下文时确定组织身份。
-`crates/datazen-ui-api` 定义端口与 DTO。`crates/datazen-sql` 提供前端和驱动共用的 SQL 拆分及结构变更契约。
+`crates/datazen-ui-api` 定义端口与 DTO。 `crates/datazen-domain-contracts` 仅收纳 Core 与 UI API 真正同语义、同持久/传输字段的领域值（首批 Dashboard 布局和运行记录），旧公开模块重导出；业务、仓储和显示策略仍各在其所属模块。`crates/datazen-sql` 提供前端和驱动共用的 SQL 拆分及结构变更契约。
 `crates/datazen-driver-api` 和 `crates/datazen-driver-support` 属于 driver-api 层，保留驱动侧原有导出。
 
 **桌面 Job 持久化。** `crates/datazen-local-jobs` 属于 host 层，为 Tauri 和 Rune 提供同一套 SQLite 作业仓储。Tauri 继续使用已有 AppDb，Rune 使用专用本地作业库。作业受理、幂等回执和提交边界使用共享契约，作业库中不保存行值或会话句柄。
@@ -233,6 +234,7 @@ members = [
     "crates/datazen-cli",
     "crates/datazen-rune-host",
     "crates/datazen-ui",
+    "crates/datazen-domain-contracts",
     "crates/datazen-ui-api",
     "crates/datazen-sql",
     "crates/datazen-sql-formatter",

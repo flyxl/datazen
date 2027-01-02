@@ -1762,6 +1762,7 @@ dependencies = [
  "calamine",
  "cbc 0.1.2",
  "chrono",
+ "datazen-domain-contracts",
  "datazen-driver-api",
  "datazen-driver-mysql",
  "datazen-driver-postgres",
@@ -1828,6 +1829,14 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "datazen-domain-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2324,6 +2333,7 @@ dependencies = [
 name = "datazen-ui-api"
 version = "0.1.0"
 dependencies = [
+ "datazen-domain-contracts",
  "datazen-sql",
  "serde",
  "serde_json",
