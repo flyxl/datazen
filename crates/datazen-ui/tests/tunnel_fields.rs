@@ -3,6 +3,7 @@
 //! Probes mount the field group and observe keys, labels and values
 //! through the runtime element tree.
 
+use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
 use datazen_ui::components::connection::http_proxy_tunnel_fields::{

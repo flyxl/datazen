@@ -1,7 +1,7 @@
 //! Native saved tunnel editors, probes and reference review.
 use crate::ui::prelude::*;
 use datazen_ui_api::{
-    BuiltinLanguage, HttpProxyScheme, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
+    BuiltinLanguage, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
     NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus,
     NativeTunnelStoreError, SavedTunnelKind,
 };
@@ -9,9 +9,7 @@ use rune::TextEdit;
 
 use super::settings_ui::section_title;
 use crate::{
-    components::connection::http_proxy_tunnel_fields::{
-        HttpProxyScheme as FieldScheme, HttpProxyTunnelFields, HttpProxyValue,
-    },
+    components::connection::http_proxy_tunnel_fields::{HttpProxyTunnelFields, HttpProxyValue},
     i18n::t,
     ui::{dialog::Dialog, field::TextField, kit::kit, label::Label},
     AppState,
@@ -78,7 +76,7 @@ impl HttpProxyEditor {
             value: HttpProxyValue {
                 host: TextEdit::new(proxy.host),
                 port: TextEdit::new(proxy.port.to_string()),
-                scheme: FieldScheme::from_value(proxy.scheme.as_str()),
+                scheme: proxy.scheme,
                 username: TextEdit::new(proxy.username.unwrap_or_default()),
                 timeout: TextEdit::new(
                     proxy
@@ -138,10 +136,7 @@ impl HttpProxyEditor {
             enabled: true,
             host: host.to_owned(),
             port,
-            scheme: match self.value.scheme {
-                FieldScheme::Http => HttpProxyScheme::Http,
-                FieldScheme::Https => HttpProxyScheme::Https,
-            },
+            scheme: self.value.scheme,
             username: (!username.is_empty()).then(|| username.to_owned()),
             password: None,
             headers: None,
@@ -732,7 +727,7 @@ mod tests {
                     enabled: true,
                     host: "localhost".into(),
                     port: 3128,
-                    scheme: HttpProxyScheme::Http,
+                    scheme: datazen_ui_api::HttpProxyScheme::Http,
                     username: None,
                     password: None,
                     headers: None,

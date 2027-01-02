@@ -179,12 +179,12 @@ wire_enum! {
     /// React `SshAuthMethod = 'password' | 'private_key' | 'agent'` — how an SSH
     /// tunnel leg authenticates.
     ///
-    /// Exists nowhere in Rust yet (driver-api's native `SshTunnelConfig` spells
-    /// `authMethod` as a plain `String` with a `"password"` serde default), so
-    /// this mirror is the canonical closed union until that side narrows.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    /// Driver-api's `SshTunnelConfig` retains its string-based storage
+    /// contract. Native edit requests and UI fields share this closed union.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum SshAuthMethod {
+        #[default]
         Password => "password",
         PrivateKey => "private_key",
         Agent => "agent",
@@ -236,9 +236,10 @@ wire_enum! {
     /// React `HttpProxyTunnelConfig.scheme`'s inline union `'http' | 'https'` —
     /// transport to the proxy itself. React declares it inline with no exported
     /// name; the mirror gives it one.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum HttpProxyScheme {
+        #[default]
         Http => "http",
         Https => "https",
     }
@@ -248,9 +249,10 @@ wire_enum! {
     /// React `WebSocketTunnelConfig.mode`'s inline union `'datazen_v1' |
     /// 'raw_binary'` — the relay protocol. React declares it inline with no
     /// exported name; the mirror gives it one.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum WebSocketMode {
+        #[default]
         DatazenV1 => "datazen_v1",
         RawBinary => "raw_binary",
     }

@@ -1,10 +1,8 @@
 //! Settings wiring for the shared WebSocket relay fields.
 use super::*;
-use crate::components::connection::websocket_tunnel_fields::{
-    WebSocketTunnelFields, WebSocketValue, WsMode,
-};
+use crate::components::connection::websocket_tunnel_fields::{WebSocketTunnelFields, WebSocketValue};
 use crate::ui::button::KeyedButton;
-use datazen_ui_api::{NativeWebSocketDefinition, WebSocketMode, WebSocketTunnelConfig};
+use datazen_ui_api::{NativeWebSocketDefinition, WebSocketTunnelConfig};
 use rune::Tx;
 
 #[derive(Default)]
@@ -34,10 +32,7 @@ impl Editor {
                 .reviewed
                 .as_ref()
                 .and_then(|old| old.relay.ping_interval_secs),
-            mode: Some(match self.fields.mode {
-                WsMode::DatazenV1 => WebSocketMode::DatazenV1,
-                WsMode::RawBinary => WebSocketMode::RawBinary,
-            }),
+            mode: Some(self.fields.mode),
         })
     }
 }
@@ -53,9 +48,7 @@ pub(super) fn load(state: &AppState, id: Option<&str>) -> Editor {
                     .fields
                     .timeout
                     .replace_text(saved.relay.connect_timeout_secs.unwrap_or(30).to_string());
-                if saved.relay.mode == Some(WebSocketMode::RawBinary) {
-                    editor.fields.mode = WsMode::RawBinary;
-                }
+                editor.fields.mode = saved.relay.mode.unwrap_or_default();
                 editor.reviewed = Some(saved);
             }
             Err(_) => editor.load_failed = true,

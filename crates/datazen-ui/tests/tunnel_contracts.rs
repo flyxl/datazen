@@ -3,6 +3,7 @@
 //! The React tester pins contract completeness, defaults, normalization and the
 //! no-op tab fill; those cases are mirrored here.
 
+use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use datazen_ui::components::connection::ssh_tunnel_fields::{
     SshAuthMethod as PortSshAuthMethod, SshFieldsState,
 };
@@ -94,6 +95,9 @@ fn field_ports_re_export_the_contract_without_duplicating_it() {
     let ws_from_contract = WsMode::RawBinary;
     let ws_from_port: PortWsMode = ws_from_contract;
     assert_eq!(ws_from_port, PortWsMode::RawBinary);
+    let _api_auth: datazen_ui_api::SshAuthMethod = from_port;
+    let _api_scheme: datazen_ui_api::HttpProxyScheme = HttpProxyScheme::Https;
+    let _api_mode: datazen_ui_api::WebSocketMode = ws_from_port;
     let _alias_check: SshFieldsState = SshTunnelFieldsValue::default();
 }
 
@@ -101,6 +105,26 @@ fn field_ports_re_export_the_contract_without_duplicating_it() {
 
 #[test]
 fn enum_normalization_matches_the_react_onchange_rules() {
+    // The field's loose selection decoder must not loosen stored or host data.
+    for (value, auth) in [("password", SshAuthMethod::Password), ("private_key", SshAuthMethod::PrivateKey), ("agent", SshAuthMethod::Agent)] {
+        assert_eq!(serde_json::to_string(&auth).unwrap(), format!("\"{value}\""));
+        assert_eq!(serde_json::from_str::<datazen_ui_api::SshAuthMethod>(&format!("\"{value}\"")).unwrap(), auth);
+    }
+    for (value, scheme) in [("http", HttpProxyScheme::Http), ("https", HttpProxyScheme::Https)] {
+        assert_eq!(serde_json::to_string(&scheme).unwrap(), format!("\"{value}\""));
+        assert_eq!(serde_json::from_str::<datazen_ui_api::HttpProxyScheme>(&format!("\"{value}\"")).unwrap(), scheme);
+    }
+    for (value, mode) in [("datazen_v1", WsMode::DatazenV1), ("raw_binary", WsMode::RawBinary)] {
+        assert_eq!(serde_json::to_string(&mode).unwrap(), format!("\"{value}\""));
+        assert_eq!(serde_json::from_str::<datazen_ui_api::WebSocketMode>(&format!("\"{value}\"")).unwrap(), mode);
+    }
+    for invalid in ["", "bogus", "PASSWORD", "privateKey", "rawBinary", "HTTP", "  https "] {
+        let raw = serde_json::to_string(invalid).unwrap();
+        assert!(serde_json::from_str::<datazen_ui_api::SshAuthMethod>(&raw).is_err());
+        assert!(serde_json::from_str::<datazen_ui_api::HttpProxyScheme>(&raw).is_err());
+        assert!(serde_json::from_str::<datazen_ui_api::WebSocketMode>(&raw).is_err());
+    }
+
     assert_eq!(SshAuthMethod::from_value("private_key"), SshAuthMethod::PrivateKey);
     assert_eq!(SshAuthMethod::from_value("agent"), SshAuthMethod::Agent);
     assert_eq!(SshAuthMethod::from_value("password"), SshAuthMethod::Password);

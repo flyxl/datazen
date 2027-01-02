@@ -32,7 +32,7 @@ use super::tunnel_controls::{field_block, field_pair, BoolFn, Choice, EditFn, In
 const ROOT: &str = "new-conn-ws-fields";
 
 pub use super::tunnel_field_contracts::{
-    is_ws_url_valid, WebSocketTunnelFieldsValue as WebSocketValue, WsMode,
+    is_ws_url_valid, TunnelFieldChoice, WebSocketTunnelFieldsValue as WebSocketValue, WsMode,
 };
 
 type ModeFn<S> = Rc<dyn Fn(&mut S, WsMode) + 'static>;

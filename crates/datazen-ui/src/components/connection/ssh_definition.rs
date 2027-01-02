@@ -1,8 +1,6 @@
 //! Convert the shared SSH fields into the host's credential-aware edit.
 use super::ssh_tunnel_fields::{SshAuthMethod, SshFieldsState};
-use datazen_ui_api::{
-    NativeSshLeg, NativeSshLegEdit, NativeTunnelPassword, SshAuthMethod as ApiAuth,
-};
+use datazen_ui_api::{NativeSshLeg, NativeSshLegEdit, NativeTunnelPassword};
 use rune::TextEdit;
 
 pub(crate) struct Leg<'a> {
@@ -52,31 +50,29 @@ impl<'a> Leg<'a> {
         if host.is_empty() || user.is_empty() || port == 0 {
             return None;
         }
-        let auth = match self.auth {
-            SshAuthMethod::Agent => ApiAuth::Agent,
+        match self.auth {
+            SshAuthMethod::Agent => {}
             SshAuthMethod::Password
                 if !self.password.text.is_empty()
                     || saved.is_some_and(|leg| {
-                        leg.auth == ApiAuth::Password && leg.password_configured
-                    }) =>
-            {
-                ApiAuth::Password
-            }
-            SshAuthMethod::PrivateKey if !path.is_empty() => ApiAuth::PrivateKey,
+                        leg.auth == SshAuthMethod::Password && leg.password_configured
+                    }) => {}
+            SshAuthMethod::PrivateKey if !path.is_empty() => {}
             _ => return None,
-        };
+        }
+        let auth = self.auth;
         let password = match auth {
-            ApiAuth::Password if !self.password.text.is_empty() => {
+            SshAuthMethod::Password if !self.password.text.is_empty() => {
                 NativeTunnelPassword::Replace(self.password.text.clone())
             }
-            ApiAuth::Password => NativeTunnelPassword::Keep,
+            SshAuthMethod::Password => NativeTunnelPassword::Keep,
             _ => NativeTunnelPassword::Clear,
         };
         let passphrase = match auth {
-            ApiAuth::PrivateKey if !self.passphrase.text.is_empty() => {
+            SshAuthMethod::PrivateKey if !self.passphrase.text.is_empty() => {
                 NativeTunnelPassword::Replace(self.passphrase.text.clone())
             }
-            ApiAuth::PrivateKey if !clear_passphrase => NativeTunnelPassword::Keep,
+            SshAuthMethod::PrivateKey if !clear_passphrase => NativeTunnelPassword::Keep,
             _ => NativeTunnelPassword::Clear,
         };
         Some(NativeSshLegEdit {
@@ -86,7 +82,7 @@ impl<'a> Leg<'a> {
             auth,
             password,
             passphrase,
-            key_path: (auth == ApiAuth::PrivateKey).then(|| path.to_owned()),
+            key_path: (auth == SshAuthMethod::PrivateKey).then(|| path.to_owned()),
         })
     }
 }

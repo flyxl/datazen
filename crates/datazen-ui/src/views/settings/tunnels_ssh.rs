@@ -51,14 +51,14 @@ impl Editor {
         self.fields.host = TextEdit::new(&saved.target.host);
         self.fields.port = TextEdit::new(saved.target.port.to_string());
         self.fields.username = TextEdit::new(&saved.target.username);
-        self.fields.auth_method = SshAuthMethod::from_value(saved.target.auth.as_str());
+        self.fields.auth_method = saved.target.auth;
         self.fields.key_path = TextEdit::new(saved.target.key_path.as_deref().unwrap_or_default());
         if let Some(jump) = &saved.jump {
             self.fields.jump_enabled = jump.enabled;
             self.fields.jump_host = TextEdit::new(&jump.host);
             self.fields.jump_port = TextEdit::new(jump.port.to_string());
             self.fields.jump_username = TextEdit::new(&jump.username);
-            self.fields.jump_auth_method = SshAuthMethod::from_value(jump.auth.as_str());
+            self.fields.jump_auth_method = jump.auth;
             self.fields.jump_key_path = TextEdit::new(jump.key_path.as_deref().unwrap_or_default());
         }
         self.reviewed = Some(saved);

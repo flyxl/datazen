@@ -5,6 +5,7 @@
 //! no-username standard layout, error transitions, and source guards that no
 //! stand-in or fabricated IPC remains. Observations come from the tree/state.
 
+use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};

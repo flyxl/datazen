@@ -28,7 +28,7 @@ use super::tunnel_controls::{field_block, field_pair, BoolFn, Choice, EditFn, In
 const ROOT: &str = "new-conn-http-proxy-fields";
 
 pub use super::tunnel_field_contracts::{
-    HttpProxyScheme, HttpProxyTunnelFieldsValue as HttpProxyValue,
+    HttpProxyScheme, HttpProxyTunnelFieldsValue as HttpProxyValue, TunnelFieldChoice,
 };
 
 type SchemeFn<S> = Rc<dyn Fn(&mut S, HttpProxyScheme) + 'static>;

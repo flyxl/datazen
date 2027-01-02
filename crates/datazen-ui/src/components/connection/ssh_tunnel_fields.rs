@@ -32,7 +32,9 @@ use crate::ui::label::Label;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Checkbox;
 
-pub use super::tunnel_field_contracts::{SshAuthMethod, SshTunnelFieldsValue as SshFieldsState};
+pub use super::tunnel_field_contracts::{
+    SshAuthMethod, SshTunnelFieldsValue as SshFieldsState, TunnelFieldChoice,
+};
 
 /// Discrete presses the editor asks the host to apply.
 #[derive(Clone, Debug, PartialEq, Eq)]

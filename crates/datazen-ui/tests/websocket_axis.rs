@@ -4,6 +4,7 @@
 //! element tree and from the host-state callbacks, never from component self
 //! reports.
 
+use datazen_ui::components::connection::tunnel_field_contracts::TunnelFieldChoice;
 use std::collections::HashMap;
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};

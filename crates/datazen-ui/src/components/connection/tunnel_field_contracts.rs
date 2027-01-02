@@ -6,8 +6,7 @@
 //! accessors owned by the host, so each value struct here mirrors the same
 //! fields with `TextEdit`s; the setters live in the field ports' `on_vm`/
 //! `on_*` callbacks. This module is now the single definition site: the field
-//! ports re-export these types under their old local names, so no duplicate
-//! enum or DTO remains.
+//! ports re-export the canonical API enum types and these local form drafts.
 //!
 //! Defaults and validation come from React's `useTunnelFormState.ts` and
 //! `useConnectionForm.ts` (ssh port `22`, http-proxy port `8080`, timeout `30`,
@@ -17,88 +16,68 @@ use std::rc::Rc;
 
 use rune::TextEdit;
 
-/// React `SshAuthMethod` (`password | private_key | agent`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SshAuthMethod {
-    #[default]
-    Password,
-    PrivateKey,
-    Agent,
-}
+// The host already uses these exact closed API types. Keep field-port paths
+// stable; only presentation and the widget's permissive choice decoder belong
+// here. The actual API serde remains strict for unrecognized values.
+pub use datazen_ui_api::{HttpProxyScheme, SshAuthMethod, WebSocketMode as WsMode};
 
-impl SshAuthMethod {
-    pub fn from_value(value: &str) -> Self {
+pub trait TunnelFieldChoice<const N: usize>: Copy + Default {
+    const ALL: [Self; N];
+
+    fn value(self) -> &'static str;
+    fn label(self) -> &'static str;
+
+    fn from_value(value: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|choice| choice.value() == value)
             .unwrap_or_default()
     }
+}
 
-    crate::ui::choice_labels! {
-        pub fn value;
-        /// i18n key for the kit option label.
-        pub fn label;
-        {
-            Password => ("password", "newConn.authPassword"),
-            PrivateKey => ("private_key", "newConn.authKey"),
-            Agent => ("agent", "newConn.authAgent"),
+impl TunnelFieldChoice<3> for SshAuthMethod {
+    const ALL: [Self; 3] = [Self::Password, Self::PrivateKey, Self::Agent];
+
+    fn value(self) -> &'static str {
+        self.as_str()
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Password => "newConn.authPassword",
+            Self::PrivateKey => "newConn.authKey",
+            Self::Agent => "newConn.authAgent",
         }
-        pub(crate) const ALL: [Self; 3];
     }
 }
 
-/// React `HttpProxyTunnelFieldsValue['httpProxyScheme']`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HttpProxyScheme {
-    #[default]
-    Http,
-    Https,
-}
+impl TunnelFieldChoice<2> for HttpProxyScheme {
+    const ALL: [Self; 2] = [Self::Http, Self::Https];
 
-impl HttpProxyScheme {
-    pub fn from_value(value: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|choice| choice.value() == value)
-            .unwrap_or_default()
+    fn value(self) -> &'static str {
+        self.as_str()
     }
 
-    crate::ui::choice_labels! {
-        pub fn value;
-        pub fn label;
-        {
-            Http => ("http", "HTTP"),
-            Https => ("https", "HTTPS"),
+    fn label(self) -> &'static str {
+        match self {
+            Self::Http => "HTTP",
+            Self::Https => "HTTPS",
         }
-        pub(crate) const ALL: [Self; 2];
     }
 }
 
-/// React `WebSocketTunnelFieldsValue['wsMode']`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WsMode {
-    #[default]
-    DatazenV1,
-    RawBinary,
-}
+impl TunnelFieldChoice<2> for WsMode {
+    const ALL: [Self; 2] = [Self::DatazenV1, Self::RawBinary];
 
-impl WsMode {
-    /// The component's `onChange`: only the exact raw-binary value survives.
-    pub fn from_value(value: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|choice| choice.value() == value)
-            .unwrap_or_default()
+    fn value(self) -> &'static str {
+        self.as_str()
     }
 
-    crate::ui::choice_labels! {
-        pub fn value;
-        pub fn label;
-        {
-            DatazenV1 => ("datazen_v1", "newConn.wsModeDatazen"),
-            RawBinary => ("raw_binary", "newConn.wsModeRaw"),
+    fn label(self) -> &'static str {
+        match self {
+            Self::DatazenV1 => "newConn.wsModeDatazen",
+            Self::RawBinary => "newConn.wsModeRaw",
         }
-        pub(crate) const ALL: [Self; 2];
     }
 }
 

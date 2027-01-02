@@ -4,14 +4,14 @@ use crate::components::connection::{
     save_tunnel_dialog::{SaveTunnelAction, SaveTunnelDialog, SaveTunnelVm},
     ssh_definition::Leg,
     ssh_tunnel_fields::{SshAction, SshFieldsState, SshTunnelFields},
-    websocket_tunnel_fields::{WebSocketTunnelFields, WebSocketValue, WsMode},
+    websocket_tunnel_fields::{WebSocketTunnelFields, WebSocketValue},
 };
 use crate::ui::button::KeyedButton;
 use crate::ui::select::Select;
 use crate::{i18n::t, state_def::AppState, ui::kit::kit};
 use datazen_ui_api::{
-    types::SavedTunnelSummary, HttpProxyScheme, HttpProxyTunnelConfig, NativeInlineTunnel,
-    NativeSshEdit, NativeTunnelPassword, WebSocketMode, WebSocketTunnelConfig,
+    types::SavedTunnelSummary, HttpProxyTunnelConfig, NativeInlineTunnel,
+    NativeSshEdit, NativeTunnelPassword, WebSocketTunnelConfig,
 };
 use rune::{col, text, El, FileDialogOptions, TextEdit, Tx};
 use rune_kit::ButtonVariant;
@@ -101,11 +101,7 @@ impl Editor {
                     enabled: true,
                     host: host.into(),
                     port,
-                    scheme: if self.proxy.scheme.value() == "https" {
-                        HttpProxyScheme::Https
-                    } else {
-                        HttpProxyScheme::Http
-                    },
+                    scheme: self.proxy.scheme,
                     username: nonempty(self.proxy.username.text.trim()),
                     password: nonempty(&self.proxy.password.text),
                     headers: None,
@@ -125,11 +121,7 @@ impl Editor {
                     headers: None,
                     connect_timeout_secs: Some(timeout),
                     ping_interval_secs: None,
-                    mode: Some(if self.relay.mode == WsMode::RawBinary {
-                        WebSocketMode::RawBinary
-                    } else {
-                        WebSocketMode::DatazenV1
-                    }),
+                    mode: Some(self.relay.mode),
                 }))
             }
         }
