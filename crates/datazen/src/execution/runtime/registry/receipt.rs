@@ -1,117 +1,13 @@
-//! `CancelReceipt` —— 取消回执（补齐的冻结面缺口）。
-//!
-//! **为什么它住在 `registry/` 而不是 `connection/`**：`connection/**` 是 Wave 1 冻结的
-//! 会话/执行 DTO 层，端口的接缝由 Wave 2 的 registry 轨道实现；`SessionPort::cancel_execution`
-//! 在冻结时退化成返回 `ExecutionState`（见 [`super::port`] 的说明），
-//! 补齐它属于**端口实现侧**的职责，因此类型落在 `registry/` 内，由本模块对外导出。
-//!
-//! **`CancelDisposition` 是转出而不是重定义**：三态取值、协议字面量
-//! （`requested` / `unsupported` / `alreadyFinished`）与 serde 形状都已冻结在
-//! `crate::execution::runtime::connection::port::CancelDisposition`，本模块只做 `pub use`。另起一份
-//! 同名枚举会让「同一个字面量有两个 Rust 类型」，线上表现与类型系统一起失真。
-//!
-//! **三态的语义边界**：
-//!
-//! | disposition | 含义 | 必须是 `Err` 吗 |
-//! | --- | --- | --- |
-//! | `requested` | 取消意图已登记 | 否 |
-//! | `unsupported` | 该 driver 的独立控制路径不可达（**正常返回**） | **否**——禁止抛 `CancellationUnsupported` 之类的异常 |
-//! | `alreadyFinished` | 执行已是终态，终态优先不被改写 | 否 |
-//!
-//! **`state` 与 `disposition` 是正交的两个命名空间**：`disposition` 说的是「这次控制请求
-//! 得到了什么处置」，`state` 说的是「执行现在是什么状态」。取消失败绝不允许塌缩成
-//! 「已取消」：驱动不可达是 `unsupported` 而不是 `Cancelled`，绑定对不上是 `Err`。
+//! 三字段执行取消回执与处置统一由 execution domain 提供；此处保留原 registry API。
+//! 终态优先、是否请求登记和状态快照语义保持独立。
 
-use serde::{Deserialize, Serialize};
-
-use crate::execution::runtime::connection::{ExecutionId, ExecutionState};
-
-/// 协议字面量与 serde 形状的**转出**，不是第二份定义。见模块文档的「转出而不是重定义」。
-///
-/// 之所以在这里 `pub use` 一次：三态与 `CancelReceipt` 同属取消这一个概念，
-/// 调用方 `use runtime::registry::CancelDisposition` 就能拿到完整的一对，
-/// 而不必知道三态实际冻结在 `connection::port` 里。
 #[doc(inline)]
-pub use crate::execution::runtime::connection::port::CancelDisposition;
+pub use crate::execution::domain::execution::CancelReceipt;
+#[doc(inline)]
+pub use crate::execution::domain::session::CancelDisposition;
 
-/// `ExecutionState` 的终态判据（「终态优先」）。
-///
-/// `connection::execution` 没有提供这个谓词，而本模块的两条规则都依赖它；
-/// 私有定义是为了避免为它改动 Wave 1 冻结文件。
-const fn is_terminal(state: ExecutionState) -> bool {
-    matches!(
-        state,
-        ExecutionState::Succeeded | ExecutionState::Failed | ExecutionState::Cancelled
-    )
-}
-
-/// 取消回执：`executionId` + `disposition` + `state`。
-///
-/// 三个字段缺一不可：缺 `disposition` 就分不清「不支持取消」与「已是终态」，
-/// 缺 `state` 调用方就得再读一次会话投影才能知道结果，竞态窗口从回执挪到了调用方身上。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CancelReceipt {
-    /// 被取消的那一次执行。**即使处置是 `unsupported` 或 `alreadyFinished` 也必须回填**：
-    /// 调用方需要它把控制请求与执行记录对上，而回执本身就是这条对应关系。
-    pub execution_id: ExecutionId,
-    /// 控制请求得到的处置。
-    pub disposition: CancelDisposition,
-    /// 请求落地后的执行状态快照（终态只能由终态事件给出，
-    /// 本字段是**快照**而不是终态承诺）。
-    pub state: ExecutionState,
-}
-
-impl CancelReceipt {
-    /// 按**终态优先**规则归一化一次取消尝试的观测结果。
-    ///
-    /// 规则只有两条，且顺序不可换：
-    ///
-    /// 1. 执行已是终态（`Succeeded`/`Failed`/`Cancelled`）→ 无论 driver 支不支持取消、
-    ///    绑定对不对得上，一律 `AlreadyFinished` 并原样回填终态。终态不是被取消写出来的，
-    ///    把它改写成 `CancelRequested` 等于凭空捏造一次未发生的干预。
-    /// 2. 非终态下 driver 不支持独立取消路径 → `Unsupported`，**状态保持原样**
-    ///    （`Running` 仍是 `Running`）。把「不支持」写成 `CancelRequested` 是本模块
-    ///    最容易被违反的一条：调用方会据此以为「正在取消中」。
-    ///
-    /// `driver_supports_cancel` 只表达 driver 的独立控制路径是否可达；
-    /// 绑定对不上根本走不到本函数——它在到达后端之前就被 registry 挡掉并返回 `Err`
-    /// （[`super::actor`] 的取消路径），因为伪造的绑定必须**不产生任何后端调用**。
-    pub fn normalize(
-        execution_id: ExecutionId,
-        observed_state: ExecutionState,
-        driver_supports_cancel: bool,
-    ) -> Self {
-        let disposition = if is_terminal(observed_state) {
-            CancelDisposition::AlreadyFinished
-        } else if driver_supports_cancel {
-            CancelDisposition::Requested
-        } else {
-            CancelDisposition::Unsupported
-        };
-        Self {
-            execution_id,
-            disposition,
-            state: observed_state,
-        }
-    }
-
-    /// `disposition` 与 `state` 是否自洽（登记与审计用；不自洽的组合不允许被构造出来）。
-    pub const fn is_coherent(&self) -> bool {
-        match self.disposition {
-            CancelDisposition::AlreadyFinished => is_terminal(self.state),
-            // `Requested` / `Unsupported` 都必须处在非终态：终态只由 AlreadyFinished 给出。
-            CancelDisposition::Requested | CancelDisposition::Unsupported => {
-                !is_terminal(self.state)
-            }
-        }
-    }
-
-    /// 是否真的登记了一次取消意图（`unsupported` / `alreadyFinished` 都不是）。
-    pub const fn is_requested(&self) -> bool {
-        matches!(self.disposition, CancelDisposition::Requested)
-    }
-}
+#[cfg(test)]
+use crate::execution::runtime::connection::{ExecutionId, ExecutionState};
 
 #[cfg(test)]
 mod tests {

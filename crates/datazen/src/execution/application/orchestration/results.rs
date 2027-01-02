@@ -396,10 +396,8 @@ impl RuntimeResultSink {
         if let Some(entry) = lock(&self.0).get_mut(id) {
             match entry.outcome.take() {
                 Some(outcome) if success => {
-                    entry.view.state =
-                        convert::json_convert(outcome.state).unwrap_or(ExecutionState::Failed);
-                    entry.view.effect_outcome = convert::json_convert(outcome.effect_outcome)
-                        .unwrap_or(EffectOutcome::Unknown);
+                    entry.view.state = outcome.state;
+                    entry.view.effect_outcome = outcome.effect_outcome;
                     if let Some(p) = entry.view.provenance.as_mut() {
                         p.context_after = convert::context(&outcome.context_after);
                     }

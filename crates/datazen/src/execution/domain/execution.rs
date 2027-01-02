@@ -2,10 +2,13 @@
 //! `dto/execution.rs` 的域侧）。
 //!
 //! 状态机规则（终态不可被取消改写、未知结局不给终态）随类型驻留在本层；
-//! 实时视图与回执（`ExecutionView`、`ExecutionReceipt`、`ResultChunk`）在
-//! [`crate::execution::application`](super::super::application)。
+//! 共享执行/取消回执与状态词汇位于本层；实时视图 `ExecutionView`、`ResultChunk`
+//! 在 [`crate::execution::application`](super::super::application)。
 
 use serde::{Deserialize, Serialize};
+
+use super::session::CancelDisposition;
+use crate::shared::id::{ExecutionId, StreamId};
 
 /// 数据库实际生效范围。与 [`ExecutionErrorCode`] **正交**：
 /// `sqlError` 可以对应 `completed`/`rolledBack`/`partiallyApplied`/`unknown` 任一（§13.1）。
@@ -18,6 +21,45 @@ pub enum EffectOutcome {
     PartiallyApplied,
     /// 超时、协议错误、取消或连接丢失导致生效范围无法判定时**必须**是 `Unknown`。
     Unknown,
+}
+
+impl EffectOutcome {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EffectOutcome::NotStarted => "notStarted",
+            EffectOutcome::Completed => "completed",
+            EffectOutcome::RolledBack => "rolledBack",
+            EffectOutcome::PartiallyApplied => "partiallyApplied",
+            EffectOutcome::Unknown => "unknown",
+        }
+    }
+
+    /// 该 `errorCode` 本身是否属于「作用域不可判定」的一类。
+    ///
+    /// 与终态正交：判定只看 `errorCode`。判定要求 `errorCode` 与 `effectOutcome`
+    /// 独立取值，所以夹具在**造出**终态时需要这条（本方法），在**校验**终态时需要
+    /// [`EffectOutcome::requires_unknown_for_undecidable_error`]。
+    pub const fn is_undecidable(code: Option<ExecutionErrorCode>) -> bool {
+        matches!(
+            code,
+            Some(
+                ExecutionErrorCode::Timeout
+                    | ExecutionErrorCode::ProtocolError
+                    | ExecutionErrorCode::Cancelled
+                    | ExecutionErrorCode::ResourceLost
+            )
+        )
+    }
+
+    /// 该终态是否「作用域不可判定」。
+    ///
+    /// 超时 / 协议错误 / 取消 / 连接丢失且作用域不可判定时，
+    /// `effectOutcome` **必须**为 `unknown`；禁止仅因「看到取消请求」就写 `rolledBack`。
+    pub fn requires_unknown_for_undecidable_error(self, code: Option<ExecutionErrorCode>) -> bool {
+        EffectOutcome::is_undecidable(code)
+            && self != EffectOutcome::Unknown
+            && !matches!(self, EffectOutcome::NotStarted)
+    }
 }
 
 /// 执行状态机。`CancelRequested` 只表示取消请求已送达驱动，
@@ -35,7 +77,7 @@ pub enum ExecutionState {
 
 impl ExecutionState {
     /// 是否已进入终态。只有终态执行才允许回收会话的执行占用。
-    pub fn is_terminal(self) -> bool {
+    pub const fn is_terminal(self) -> bool {
         matches!(self, Self::Succeeded | Self::Failed | Self::Cancelled)
     }
 
@@ -90,6 +132,97 @@ pub enum ExecutionErrorCode {
     PipelineAborted,
     /// 已建立执行记录后由宿主二次校验拒绝。
     HostRejected,
+}
+
+impl ExecutionErrorCode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ExecutionErrorCode::SqlError => "sqlError",
+            ExecutionErrorCode::ProtocolError => "protocolError",
+            ExecutionErrorCode::Cancelled => "cancelled",
+            ExecutionErrorCode::Timeout => "timeout",
+            ExecutionErrorCode::ResourceLost => "resourceLost",
+            ExecutionErrorCode::PipelineAborted => "pipelineAborted",
+            ExecutionErrorCode::HostRejected => "hostRejected",
+        }
+    }
+}
+
+/// 已接受执行的回执。**已接受 ≠ SQL 成功**：本回执只表示执行记录已建立（§13.1）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionReceipt {
+    pub execution_id: ExecutionId,
+    pub stream_id: StreamId,
+    pub state: ExecutionState,
+}
+
+/// 取消回执：`executionId` + `disposition` + `state`。
+///
+/// 三个字段缺一不可：缺 `disposition` 就分不清「不支持取消」与「已是终态」，
+/// 缺 `state` 调用方就得再读一次会话投影才能知道结果，竞态窗口从回执挪到了调用方身上。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelReceipt {
+    /// 被取消的那一次执行。**即使处置是 `unsupported` 或 `alreadyFinished` 也必须回填**：
+    /// 调用方需要它把控制请求与执行记录对上，而回执本身就是这条对应关系。
+    pub execution_id: ExecutionId,
+    /// 控制请求得到的处置。
+    pub disposition: CancelDisposition,
+    /// 请求落地后的执行状态快照（终态只能由终态事件给出，
+    /// 本字段是**快照**而不是终态承诺）。
+    pub state: ExecutionState,
+}
+
+impl CancelReceipt {
+    /// 按**终态优先**规则归一化一次取消尝试的观测结果。
+    ///
+    /// 规则只有两条，且顺序不可换：
+    ///
+    /// 1. 执行已是终态（`Succeeded`/`Failed`/`Cancelled`）→ 无论 driver 支不支持取消、
+    ///    绑定对不对得上，一律 `AlreadyFinished` 并原样回填终态。终态不是被取消写出来的，
+    ///    把它改写成 `CancelRequested` 等于凭空捏造一次未发生的干预。
+    /// 2. 非终态下 driver 不支持独立取消路径 → `Unsupported`，**状态保持原样**
+    ///    （`Running` 仍是 `Running`）。把「不支持」写成 `CancelRequested` 是本模块
+    ///    最容易被违反的一条：调用方会据此以为「正在取消中」。
+    ///
+    /// `driver_supports_cancel` 只表达 driver 的独立控制路径是否可达；
+    /// 绑定对不上根本走不到本函数——它在到达后端之前就被 registry 挡掉并返回 `Err`
+    /// （`runtime::registry::actor` 的取消路径），因为伪造的绑定必须**不产生任何后端调用**。
+    pub fn normalize(
+        execution_id: ExecutionId,
+        observed_state: ExecutionState,
+        driver_supports_cancel: bool,
+    ) -> Self {
+        let disposition = if observed_state.is_terminal() {
+            CancelDisposition::AlreadyFinished
+        } else if driver_supports_cancel {
+            CancelDisposition::Requested
+        } else {
+            CancelDisposition::Unsupported
+        };
+        Self {
+            execution_id,
+            disposition,
+            state: observed_state,
+        }
+    }
+
+    /// `disposition` 与 `state` 是否自洽（登记与审计用；不自洽的组合不允许被构造出来）。
+    pub const fn is_coherent(&self) -> bool {
+        match self.disposition {
+            CancelDisposition::AlreadyFinished => self.state.is_terminal(),
+            // `Requested` / `Unsupported` 都必须处在非终态：终态只由 AlreadyFinished 给出。
+            CancelDisposition::Requested | CancelDisposition::Unsupported => {
+                !self.state.is_terminal()
+            }
+        }
+    }
+
+    /// 是否真的登记了一次取消意图（`unsupported` / `alreadyFinished` 都不是）。
+    pub const fn is_requested(&self) -> bool {
+        matches!(self.disposition, CancelDisposition::Requested)
+    }
 }
 
 /// 结果完整性。

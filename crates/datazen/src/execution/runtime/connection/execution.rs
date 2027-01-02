@@ -1,10 +1,12 @@
 //! 执行与结果投影类型。
 //!
-//! 依赖方向：本文件只向下依赖 `types`（标识）与 `session`（会话上下文），不被它们回指。
+//! 依赖领域执行词汇及 `types`（标识）与 `session`（会话上下文）。
 
 use serde::{Deserialize, Serialize};
 
-use super::types::{Counter, ExecutionId, StreamId};
+#[cfg(test)]
+use super::types::StreamId;
+use super::types::{Counter, ExecutionId};
 
 /// 会话级 fake 命令清单。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,103 +69,9 @@ impl SessionCommand {
     }
 }
 
-/// 执行终态错误码。**独立于** `ApiError.code`。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ExecutionErrorCode {
-    SqlError,
-    ProtocolError,
-    Cancelled,
-    Timeout,
-    ResourceLost,
-    PipelineAborted,
-    HostRejected,
-}
-
-impl ExecutionErrorCode {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            ExecutionErrorCode::SqlError => "sqlError",
-            ExecutionErrorCode::ProtocolError => "protocolError",
-            ExecutionErrorCode::Cancelled => "cancelled",
-            ExecutionErrorCode::Timeout => "timeout",
-            ExecutionErrorCode::ResourceLost => "resourceLost",
-            ExecutionErrorCode::PipelineAborted => "pipelineAborted",
-            ExecutionErrorCode::HostRejected => "hostRejected",
-        }
-    }
-}
-
-/// 副作用终态。与 [`ExecutionErrorCode`] **正交**：两者独立取值，不存在互推关系。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EffectOutcome {
-    NotStarted,
-    Completed,
-    RolledBack,
-    PartiallyApplied,
-    Unknown,
-}
-
-impl EffectOutcome {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            EffectOutcome::NotStarted => "notStarted",
-            EffectOutcome::Completed => "completed",
-            EffectOutcome::RolledBack => "rolledBack",
-            EffectOutcome::PartiallyApplied => "partiallyApplied",
-            EffectOutcome::Unknown => "unknown",
-        }
-    }
-
-    /// 该 `errorCode` 本身是否属于「作用域不可判定」的一类。
-    ///
-    /// 与终态正交：判定只看 `errorCode`。判定要求 `errorCode` 与 `effectOutcome`
-    /// 独立取值，所以夹具在**造出**终态时需要这条（本方法），在**校验**终态时需要
-    /// [`EffectOutcome::requires_unknown_for_undecidable_error`]。
-    pub const fn is_undecidable(code: Option<ExecutionErrorCode>) -> bool {
-        matches!(
-            code,
-            Some(
-                ExecutionErrorCode::Timeout
-                    | ExecutionErrorCode::ProtocolError
-                    | ExecutionErrorCode::Cancelled
-                    | ExecutionErrorCode::ResourceLost
-            )
-        )
-    }
-
-    /// 该终态是否「作用域不可判定」。
-    ///
-    /// 超时 / 协议错误 / 取消 / 连接丢失且作用域不可判定时，
-    /// `effectOutcome` **必须**为 `unknown`；禁止仅因「看到取消请求」就写 `rolledBack`。
-    pub fn requires_unknown_for_undecidable_error(self, code: Option<ExecutionErrorCode>) -> bool {
-        EffectOutcome::is_undecidable(code)
-            && self != EffectOutcome::Unknown
-            && !matches!(self, EffectOutcome::NotStarted)
-    }
-}
-
-/// 执行状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ExecutionState {
-    Queued,
-    Running,
-    CancelRequested,
-    Succeeded,
-    Failed,
-    Cancelled,
-}
-
-/// 执行回执。**拿到回执 ≠ SQL 成功**。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecutionReceipt {
-    pub execution_id: ExecutionId,
-    pub stream_id: StreamId,
-    pub state: ExecutionState,
-}
+pub use crate::execution::domain::execution::{
+    EffectOutcome, ExecutionErrorCode, ExecutionReceipt, ExecutionState,
+};
 
 /// 结果完整性。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

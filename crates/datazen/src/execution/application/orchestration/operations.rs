@@ -122,8 +122,9 @@ impl RuntimeConnectionUseCases {
             .accept(&Self::principal(ctx, &request.handle), gateway_request)
             .await
             .map_err(gateway_error)?;
-        let receipt: ExecutionReceipt = convert::json_convert(accepted.receipt.clone())?;
-        if !accepted.is_replay() {
+        let replay = accepted.is_replay();
+        let receipt = accepted.receipt;
+        if !replay {
             self.inner.sink.admit(
                 ctx.clone(),
                 view.handle.clone(),
@@ -667,10 +668,7 @@ impl ConnectionUseCases for RuntimeConnectionUseCases {
                 old.closed = Some(CloseReceipt {
                     db_session_id: request.handle.db_session_id.clone(),
                     state: SessionState::Closed,
-                    effect_outcome: physical
-                        .map(|p| convert::json_convert(p.effect))
-                        .transpose()?
-                        .unwrap_or(EffectOutcome::Unknown),
+                    effect_outcome: physical.map(|p| p.effect).unwrap_or(EffectOutcome::Unknown),
                     resource_release: release,
                 });
                 old.closed_at = Some(Instant::now());
@@ -774,7 +772,7 @@ impl ConnectionUseCases for RuntimeConnectionUseCases {
                 }
                 None => ResourceRelease::Pending,
             };
-            receipt.effect_outcome = convert::json_convert(physical.effect)?;
+            receipt.effect_outcome = physical.effect;
         }
         let _ = self
             .inner
@@ -825,7 +823,7 @@ impl ConnectionUseCases for RuntimeConnectionUseCases {
             .cancel_registered(&convert::handle(&handle)?, &id)
             .await
             .map_err(convert::runtime)?;
-        convert::json_convert(receipt)
+        Ok(receipt)
     }
     async fn subscribe_events(
         &self,

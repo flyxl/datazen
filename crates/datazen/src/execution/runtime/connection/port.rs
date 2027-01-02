@@ -242,24 +242,7 @@ pub enum CloseOutcome {
     CloseUnconfirmed,
 }
 
-/// 精确取消的处置。`unsupported` 是**正常返回值，不是异常**。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CancelDisposition {
-    Requested,
-    Unsupported,
-    AlreadyFinished,
-}
-
-impl CancelDisposition {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            CancelDisposition::Requested => "requested",
-            CancelDisposition::Unsupported => "unsupported",
-            CancelDisposition::AlreadyFinished => "alreadyFinished",
-        }
-    }
-}
+pub use crate::execution::domain::session::CancelDisposition;
 
 /// 预算类别。permit 台账按它分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

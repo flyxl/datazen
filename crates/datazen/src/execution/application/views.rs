@@ -12,15 +12,20 @@
 use serde::{Deserialize, Serialize};
 
 use crate::execution::domain::target::ExecutionTarget;
+#[cfg(test)]
+use crate::execution::domain::CancelDisposition;
+#[cfg(test)]
+use crate::shared::id::StreamId;
+
 use crate::execution::domain::{
-    AttachmentState, CancelDisposition, EffectOutcome, ExecutionErrorCode, ExecutionState,
-    ResourceRelease, ResultCompleteness, ResultProvenance, SessionContext, SessionHandle,
-    SessionState, StatementResultSource,
+    AttachmentState, EffectOutcome, ExecutionErrorCode, ExecutionState, ResourceRelease,
+    ResultCompleteness, ResultProvenance, SessionContext, SessionHandle, SessionState,
+    StatementResultSource,
 };
 use crate::shared::context::OwnerRef;
 use crate::shared::id::{
     ArtifactId, AttachmentToken, ConnectionId, Counter, DbSessionId, ExecutionId, ResourceId,
-    StreamId, Timestamp,
+    Timestamp,
 };
 
 /// 会话视图：客户端可见的会话全貌。`activeExecutionId` 在执行中指向唯一执行
@@ -85,24 +90,7 @@ pub struct OpenSessionReceipt {
     pub attachment_token: AttachmentToken,
 }
 
-/// 取消请求的结果。`disposition='unsupported'` 是**正常取值**，
-/// 不以异常 `CancellationUnsupported` 表达（§13.1）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CancelReceipt {
-    pub execution_id: ExecutionId,
-    pub disposition: CancelDisposition,
-    pub state: ExecutionState,
-}
-
-/// 已接受执行的回执。**已接受 ≠ SQL 成功**：本回执只表示执行记录已建立（§13.1）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExecutionReceipt {
-    pub execution_id: ExecutionId,
-    pub stream_id: StreamId,
-    pub state: ExecutionState,
-}
+pub use crate::execution::domain::execution::{CancelReceipt, ExecutionReceipt};
 
 /// 实时响应专用的运行时绑定。**永不落盘**（§4.4）：
 /// 资源丢失、关闭或替换后立即失效，调用方必须拿到 `SessionLost`。

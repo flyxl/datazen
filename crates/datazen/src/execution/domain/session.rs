@@ -110,6 +110,16 @@ pub enum CancelDisposition {
     AlreadyFinished,
 }
 
+impl CancelDisposition {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CancelDisposition::Requested => "requested",
+            CancelDisposition::Unsupported => "unsupported",
+            CancelDisposition::AlreadyFinished => "alreadyFinished",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
