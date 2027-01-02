@@ -218,12 +218,43 @@ fn form_body_keeps_react_testids_labels_and_no_key_echo() {
     }
 }
 
+/// The mounted form consumes the adapter's linked driver catalog. The
+/// default demo's unimplemented adapter intentionally has no port authority.
+struct LinkedFormCatalog([(&'static str, u16); 2]);
+datazen_ui_api::default_desktop_ports!(LinkedFormCatalog);
+impl datazen_ui_api::ports::ConnectionPort for LinkedFormCatalog {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+    fn available_engines(&self) -> Vec<String> {
+        self.0.iter().map(|(id, _)| (*id).to_owned()).collect()
+    }
+    fn default_connection_port(&self, engine: &str) -> Option<u16> {
+        self.0.iter().find(|(id, _)| *id == engine).map(|(_, port)| *port)
+    }
+}
+impl datazen_ui_api::ports::TablePort for LinkedFormCatalog {}
+impl datazen_ui_api::DesktopAdapter for LinkedFormCatalog {}
+
+fn visible_port(rt: &Runtime<datazen_ui::AppState>) -> rune::ElementInfo {
+    let port = rt.elements().into_iter().find(|node| {
+        !node.exiting && node.key.as_deref() == Some("input")
+            && node.path.split('/').any(|key| key == "connection-port-input")
+    }).expect("the linked port editor is mounted");
+    assert!(port.visible[2] > 0.0 && port.visible[3] > 0.0);
+    port
+}
+
 #[test]
 fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
     let mut rt = datazen_ui::test_support::runtime();
+    // A test-only provider for the same capability used by Native's real
+    // driver registry and the Web creation catalog; no demo fallbacks.
+    rt.state.desktop = Box::new(LinkedFormCatalog([("postgresql", 5432), ("mysql", 3306)]));
     rt.state.open_connection_dialog();
     rt.frame(0.0);
     assert!(rt.find("connection-dialog").is_some());
+    assert_eq!(visible_port(&rt).text.as_deref(), Some("5432"));
     assert!(rt.find("connection-engine-option-mysql").is_some());
     rt.try_click("connection-engine-option-mysql").unwrap();
     rt.settle_all();
@@ -231,12 +262,7 @@ fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
     assert_eq!(rt.state.connection_engine.text, "mysql");
     assert!(rt.find("connection-address-input").is_some());
     assert!(rt.find("connection-port-input").is_some());
-    let port = rt.elements().into_iter().find(|node| {
-        !node.exiting && node.key.as_deref() == Some("input")
-            && node.path.split('/').any(|key| key == "connection-port-input")
-    }).expect("the live port editor is mounted");
-    assert_eq!(port.text.as_deref(), Some("3306"));
-    assert!(port.visible[2] > 0.0 && port.visible[3] > 0.0);
+    assert_eq!(visible_port(&rt).text.as_deref(), Some("3306"));
     assert!(rt.find("new-conn-db-type-field-trigger").is_none());
     assert!(rt.find("new-conn-group-field-trigger").is_none());
 }
