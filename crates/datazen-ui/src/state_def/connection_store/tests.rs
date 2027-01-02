@@ -88,7 +88,7 @@ fn deferred_catalog_admits_only_exact_session_and_database_then_moves_node() {
     let catalog = store.desktop_catalog.as_ref().unwrap();
     assert_eq!(catalog.databases[0].schemas[0].tables, vec!["orders".to_owned()]);
     assert!(!store.begin_database_catalog_view("same", "a", |_| panic!("already loaded")));
-    let late = catalog.databases[0].clone();
+    let late = store.desktop_catalog.as_ref().unwrap().databases[0].clone();
     assert!(store
         .finish_database_catalog_view("same", 9, "a", Ok(late))
         .is_none());
