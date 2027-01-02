@@ -20,6 +20,17 @@ pub enum DashboardRunsError {
 
     #[error("Not found: {0}")]
     NotFound(String),
+
+    #[error("The current dashboard or widget changed.")]
+    Changed,
+}
+
+/// Only the selected persisted card's expected binding; not a run or a new
+/// Dashboard DTO. Checked with the read in one repository snapshot.
+#[derive(Clone, Copy)]
+pub struct CurrentWidgetRead<'a> {
+    pub workflow_id: &'a str,
+    pub board_updated_at: &'a str,
 }
 
 /// The rows a host stores widget runs as.
@@ -51,13 +62,18 @@ pub trait DashboardRunRepository: Send + Sync {
         dashboard_id: &str,
         widget_id: &str,
         limit: u32,
+        current: Option<CurrentWidgetRead<'_>>,
     ) -> Result<Vec<RunIndexEntry>, DashboardRunsError>;
 
-    /// One stored run row.
+    /// One stored run row of the exact dashboard/widget. When current proof
+    /// is present, verify it in the same repository read snapshot.
     fn run_row(
         &self,
         scope: &OrganizationScope,
+        dashboard_id: &str,
+        widget_id: &str,
         run_id: &str,
+        current: Option<CurrentWidgetRead<'_>>,
     ) -> Result<WidgetRunRecord, DashboardRunsError>;
 }
 
@@ -151,7 +167,20 @@ pub fn list_run_index(
     widget_id: &str,
     limit: usize,
 ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
-    store.list_run_index(scope, dashboard_id, widget_id, limit as u32)
+    list_scoped_run_index(scope, store, dashboard_id, widget_id, limit, None)
+}
+
+/// The existing history index, optionally restricted to the current
+/// persisted board revision and workflow for login-bound readers.
+pub fn list_scoped_run_index(
+    scope: &OrganizationScope,
+    store: &dyn DashboardRunRepository,
+    dashboard_id: &str,
+    widget_id: &str,
+    limit: usize,
+    current: Option<CurrentWidgetRead<'_>>,
+) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
+    store.list_run_index(scope, dashboard_id, widget_id, limit as u32, current)
 }
 
 /// One run of a widget.
@@ -166,8 +195,22 @@ pub fn get_run(
     widget_id: &str,
     run_id: &str,
 ) -> Result<WidgetRun, DashboardRunsError> {
-    let record = store.run_row(scope, run_id)?;
-    if record.dashboard_id != dashboard_id || record.widget_id != widget_id {
+    get_scoped_run(scope, store, dashboard_id, widget_id, run_id, None)
+}
+
+pub fn get_scoped_run(
+    scope: &OrganizationScope,
+    store: &dyn DashboardRunRepository,
+    dashboard_id: &str,
+    widget_id: &str,
+    run_id: &str,
+    current: Option<CurrentWidgetRead<'_>>,
+) -> Result<WidgetRun, DashboardRunsError> {
+    let record = store.run_row(scope, dashboard_id, widget_id, run_id, current)?;
+    if record.dashboard_id != dashboard_id
+        || record.widget_id != widget_id
+        || current.is_some_and(|expected| record.workflow_id != expected.workflow_id)
+    {
         return Err(DashboardRunsError::NotFound(run_id.to_string()));
     }
     run_from_record(&record)
@@ -217,7 +260,11 @@ mod tests {
             dashboard_id: &str,
             widget_id: &str,
             limit: u32,
+            current: Option<CurrentWidgetRead<'_>>,
         ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
+            if current.is_some() {
+                return Err(DashboardRunsError::Changed);
+            }
             Ok(self
                 .rows
                 .lock()
@@ -240,13 +287,24 @@ mod tests {
         fn run_row(
             &self,
             scope: &OrganizationScope,
+            dashboard_id: &str,
+            widget_id: &str,
             run_id: &str,
+            current: Option<CurrentWidgetRead<'_>>,
         ) -> Result<WidgetRunRecord, DashboardRunsError> {
+            if current.is_some() {
+                return Err(DashboardRunsError::Changed);
+            }
             self.rows
                 .lock()
                 .unwrap()
                 .iter()
-                .find(|(owner, row)| owner == scope.organization_id() && row.id == run_id)
+                .find(|(owner, row)| {
+                    owner == scope.organization_id()
+                        && row.id == run_id
+                        && row.dashboard_id == dashboard_id
+                        && row.widget_id == widget_id
+                })
                 .map(|(_, row)| row.clone())
                 .ok_or_else(|| DashboardRunsError::NotFound(run_id.to_string()))
         }

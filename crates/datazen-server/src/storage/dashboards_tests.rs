@@ -293,7 +293,7 @@ fn deleting_a_dashboard_cascades_widgets_and_runs() {
 
     // 组件与运行行随仪表板消亡（级联 = 桌面 ON DELETE CASCADE 的对偶）。
     assert!(dashboards.widget_row(&org, "w1").is_err());
-    assert!(runs.run_row(&org, "run-1").is_err());
+    assert!(runs.run_row(&org, "dash-1", "w1", "run-1", None).is_err());
 }
 
 #[test]
@@ -381,7 +381,9 @@ fn run_rows_roundtrip_with_retention_and_latest_protection() {
     assert!(list_run_index(&other_org, &other_runs, "dash-1", "w1", 10)
         .expect("index other org")
         .is_empty());
-    assert!(other_runs.run_row(&other_org, "run-4").is_err());
+    assert!(other_runs
+        .run_row(&other_org, "dash-1", "w1", "run-4", None)
+        .is_err());
 }
 
 #[test]

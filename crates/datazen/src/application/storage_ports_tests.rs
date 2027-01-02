@@ -483,6 +483,7 @@ impl crate::dashboard::runs::DashboardRunRepository for EmptyDashboardRuns {
         _dashboard_id: &str,
         _widget_id: &str,
         _limit: u32,
+        _current: Option<crate::dashboard::runs::CurrentWidgetRead<'_>>,
     ) -> Result<
         Vec<crate::dashboard::types::RunIndexEntry>,
         crate::dashboard::runs::DashboardRunsError,
@@ -493,7 +494,10 @@ impl crate::dashboard::runs::DashboardRunRepository for EmptyDashboardRuns {
     fn run_row(
         &self,
         _scope: &crate::shared::scope::OrganizationScope,
+        _dashboard_id: &str,
+        _widget_id: &str,
         _run_id: &str,
+        _current: Option<crate::dashboard::runs::CurrentWidgetRead<'_>>,
     ) -> Result<
         crate::dashboard::records::WidgetRunRecord,
         crate::dashboard::runs::DashboardRunsError,

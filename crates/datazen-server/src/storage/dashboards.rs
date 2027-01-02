@@ -31,7 +31,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use datazen::dashboard::records::{DashboardRecord, WidgetRecord, WidgetRunRecord};
 use datazen::dashboard::repository::DashboardRepository;
 use datazen::dashboard::repository::DashboardRepositoryError;
-use datazen::dashboard::runs::{parse_status, DashboardRunRepository, DashboardRunsError};
+use datazen::dashboard::runs::{
+    parse_status, CurrentWidgetRead, DashboardRunRepository, DashboardRunsError,
+};
 use datazen::dashboard::types::{DashboardWorkflowRef, RunIndexEntry, WidgetRunStatus};
 use datazen::monitor::domain::MonitorGrant;
 use datazen::shared::scope::OrganizationScope;
@@ -478,6 +480,44 @@ impl ServerDashboardRuns {
             .map_err(|error| DashboardRunsError::Db(error.to_string()))?;
         body(&conn)
     }
+
+    fn with_run_read<T>(
+        &self,
+        scope: &OrganizationScope,
+        dashboard_id: &str,
+        widget_id: &str,
+        current: Option<CurrentWidgetRead<'_>>,
+        read: impl FnOnce(&Connection) -> Result<T, DashboardRunsError>,
+    ) -> Result<T, DashboardRunsError> {
+        self.with_conn(|conn| {
+            let Some(expected) = current else {
+                return read(conn);
+            };
+            // A single SQLite read transaction fixes both current binding and
+            // retained run result even against a separate writer connection.
+            let tx = conn.unchecked_transaction().map_err(runs_backend)?;
+            let physical: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT d.updated_at, w.workflow_id
+                 FROM dashboards d JOIN widgets w ON w.organization_id=d.organization_id
+                    AND w.dashboard_id=d.id
+                 WHERE d.organization_id=?1 AND d.id=?2 AND w.id=?3",
+                    params![scope.organization_id().as_str(), dashboard_id, widget_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(runs_backend)?;
+            let Some((revision, workflow)) = physical else {
+                return Err(DashboardRunsError::NotFound(widget_id.to_owned()));
+            };
+            if revision != expected.board_updated_at || workflow != expected.workflow_id {
+                return Err(DashboardRunsError::Changed);
+            }
+            let value = read(&tx)?;
+            tx.commit().map_err(runs_backend)?;
+            Ok(value)
+        })
+    }
 }
 
 fn runs_backend(error: impl std::fmt::Display) -> DashboardRunsError {
@@ -598,13 +638,15 @@ impl DashboardRunRepository for ServerDashboardRuns {
         dashboard_id: &str,
         widget_id: &str,
         limit: u32,
+        current: Option<CurrentWidgetRead<'_>>,
     ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
-        self.with_conn(|conn| {
+        self.with_run_read(scope, dashboard_id, widget_id, current, |conn| {
             let mut statement = conn
                 .prepare(
                     "SELECT dashboard_id, widget_id, id, started_at, status, alert_fired
                          FROM widget_runs
                          WHERE organization_id = ?1 AND dashboard_id = ?2 AND widget_id = ?3
+                           AND (?5 IS NULL OR workflow_id = ?5)
                          ORDER BY started_at DESC
                          LIMIT ?4",
                 )
@@ -614,7 +656,8 @@ impl DashboardRunRepository for ServerDashboardRuns {
                     scope.organization_id().as_str(),
                     dashboard_id,
                     widget_id,
-                    limit as i64
+                    limit as i64,
+                    current.map(|expected| expected.workflow_id),
                 ])
                 .map_err(runs_backend)?;
             let mut index = Vec::new();
@@ -644,16 +687,26 @@ impl DashboardRunRepository for ServerDashboardRuns {
     fn run_row(
         &self,
         scope: &OrganizationScope,
+        dashboard_id: &str,
+        widget_id: &str,
         run_id: &str,
+        current: Option<CurrentWidgetRead<'_>>,
     ) -> Result<WidgetRunRecord, DashboardRunsError> {
-        self.with_conn(|conn| {
+        self.with_run_read(scope, dashboard_id, widget_id, current, |conn| {
             conn.query_row(
                 "SELECT id, dashboard_id, widget_id, workflow_id, started_at,
                         finished_at, status, error, row_count, columns_json,
                         rows_json, variables_json, alert_fired, alert_value
                  FROM widget_runs
-                 WHERE organization_id = ?1 AND id = ?2",
-                params![scope.organization_id().as_str(), run_id],
+                 WHERE organization_id = ?1 AND id = ?2 AND dashboard_id = ?3 AND widget_id = ?4
+                   AND (?5 IS NULL OR workflow_id = ?5)",
+                params![
+                    scope.organization_id().as_str(),
+                    run_id,
+                    dashboard_id,
+                    widget_id,
+                    current.map(|expected| expected.workflow_id)
+                ],
                 map_run_row,
             )
             .map_err(|error| match error {
@@ -903,3 +956,7 @@ fn map_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WidgetRunRecord> {
         alert_value: row.get(13)?,
     })
 }
+
+#[cfg(test)]
+#[path = "dashboards_current_tests.rs"]
+mod current_tests;

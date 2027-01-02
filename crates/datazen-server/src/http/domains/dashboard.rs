@@ -58,7 +58,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query as QueryParams, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -555,6 +555,56 @@ struct WidgetRunsParams {
     limit: usize,
 }
 
+/// New Rune reads opt into a current stored card; ordinary legacy history
+/// requests keep querying historical rows for the exact board/widget.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CurrentWidgetParams {
+    expected_workflow_id: Option<String>,
+    expected_board_updated_at: Option<String>,
+}
+
+impl CurrentWidgetParams {
+    fn proof(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<dashboard_runs::CurrentWidgetRead<'_>>, Response> {
+        match (&self.expected_workflow_id, &self.expected_board_updated_at) {
+            (None, None) => Ok(None),
+            (Some(workflow), Some(revision)) if !workflow.is_empty() && !revision.is_empty() => {
+                // The dashboard read middleware already checked this token
+                // against the actual cookie login. No unsigned current-proof
+                // route, and no new authority is conferred by these strings.
+                if !headers.contains_key(crate::csrf::CSRF_HEADER) {
+                    return Err(api_error_response(ApiError::new(
+                        ApiErrorCode::PermissionDenied,
+                        "A login-bound current dashboard read is required.",
+                    )));
+                }
+                Ok(Some(dashboard_runs::CurrentWidgetRead {
+                    workflow_id: workflow,
+                    board_updated_at: revision,
+                }))
+            }
+            _ => Err(invalid_argument(
+                "The expected workflow and dashboard revision are required together.",
+            )),
+        }
+    }
+}
+
+fn dashboard_run_error(error: dashboard_runs::DashboardRunsError) -> Response {
+    match error {
+        dashboard_runs::DashboardRunsError::NotFound(_) => not_found_response(),
+        dashboard_runs::DashboardRunsError::Changed => {
+            api_error_response(ApiError::config_revision_mismatch(
+                "The dashboard or widget changed. Reload saved data.",
+            ))
+        }
+        error => store_unavailable(error),
+    }
+}
+
 fn default_limit() -> usize {
     20
 }
@@ -566,20 +616,27 @@ async fn handler_list_widget_runs(
     identity: SessionIdentity,
     Path((dashboard_id, widget_id)): Path<(String, String)>,
     QueryParams(params): QueryParams<WidgetRunsParams>,
+    QueryParams(current): QueryParams<CurrentWidgetParams>,
+    headers: HeaderMap,
 ) -> Response {
     if let Err(response) = ensure_bound_organization(&state, &identity) {
         return response;
     }
+    let proof = match current.proof(&headers) {
+        Ok(proof) => proof,
+        Err(response) => return response,
+    };
     let scope = state.dashboards.scope();
-    match dashboard_runs::list_run_index(
+    match dashboard_runs::list_scoped_run_index(
         &scope,
         &state.runs,
         &dashboard_id,
         &widget_id,
         params.limit,
+        proof,
     ) {
         Ok(index) => no_store_dashboard_read(index),
-        Err(error) => store_unavailable(error),
+        Err(error) => dashboard_run_error(error),
     }
 }
 
@@ -589,15 +646,27 @@ async fn handler_get_widget_run(
     State(state): State<DashboardState>,
     identity: SessionIdentity,
     Path((dashboard_id, widget_id, run_id)): Path<(String, String, String)>,
+    QueryParams(current): QueryParams<CurrentWidgetParams>,
+    headers: HeaderMap,
 ) -> Response {
     if let Err(response) = ensure_bound_organization(&state, &identity) {
         return response;
     }
+    let proof = match current.proof(&headers) {
+        Ok(proof) => proof,
+        Err(response) => return response,
+    };
     let scope = state.dashboards.scope();
-    match dashboard_runs::get_run(&scope, &state.runs, &dashboard_id, &widget_id, &run_id) {
+    match dashboard_runs::get_scoped_run(
+        &scope,
+        &state.runs,
+        &dashboard_id,
+        &widget_id,
+        &run_id,
+        proof,
+    ) {
         Ok(run) => no_store_dashboard_read(run),
-        Err(dashboard_runs::DashboardRunsError::NotFound(_)) => not_found_response(),
-        Err(error) => store_unavailable(error),
+        Err(error) => dashboard_run_error(error),
     }
 }
 

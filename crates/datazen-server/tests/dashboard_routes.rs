@@ -1164,6 +1164,195 @@ async fn rune_dashboard_reads_keep_the_actual_login_and_legacy_get_contract() {
     }
 }
 
+#[tokio::test]
+async fn current_board_read_checks_exact_revision_and_workflow_but_keeps_legacy_history() {
+    use datazen::dashboard::{
+        runs::write_run,
+        types::{MonitorSettings, WidgetRun, WidgetRunStatus},
+    };
+    use datazen::shared::{id::OrganizationId, scope::OrganizationScope};
+
+    let fx = wired_fixture().await;
+    for workflow in ["old-flow", "current-flow", "next-flow"] {
+        put_workflow(
+            &fx.app,
+            &fx.primary,
+            workflow,
+            query_workflow_json(workflow, &fx.connection_id),
+        )
+        .await;
+    }
+    let board = put_dashboard(
+        &fx.app,
+        &fx.primary,
+        dashboard_json("board", "current-flow"),
+    )
+    .await;
+    let revision = board["updatedAt"].as_str().unwrap();
+    let scope = OrganizationScope::new(OrganizationId::new("org-1"));
+    let now = chrono::Utc::now();
+    for (id, workflow, timestamp) in [
+        (
+            "current-run",
+            "current-flow",
+            now - chrono::Duration::minutes(1),
+        ),
+        ("old-run", "old-flow", now),
+    ] {
+        write_run(
+            &scope,
+            &fx.runs,
+            &WidgetRun {
+                id: id.into(),
+                dashboard_id: "board".into(),
+                widget_id: "w1".into(),
+                workflow_id: workflow.into(),
+                started_at: timestamp.to_rfc3339(),
+                finished_at: timestamp.to_rfc3339(),
+                status: WidgetRunStatus::Ok,
+                error: None,
+                row_count: 1,
+                columns: vec!["exact".into()],
+                rows: vec![vec![serde_json::json!(i64::MAX)]],
+                alert_fired: None,
+                alert_value: None,
+            },
+            &MonitorSettings::default(),
+        )
+        .unwrap();
+    }
+    let prefix = "/api/v1/dashboards/board/widgets/w1/runs";
+    let guarded_path = |detail: Option<&str>, workflow: &str, revision: &str| {
+        let endpoint = if let Some(id) = detail {
+            format!("{prefix}/{id}")
+        } else {
+            prefix.to_owned()
+        };
+        let mut url = reqwest::Url::parse(&format!("http://127.0.0.1{endpoint}")).unwrap();
+        url.query_pairs_mut()
+            .append_pair("expectedWorkflowId", workflow)
+            .append_pair("expectedBoardUpdatedAt", revision)
+            .append_pair("limit", "1");
+        format!("{}?{}", url.path(), url.query().unwrap())
+    };
+    let current_index = guarded_path(None, "current-flow", revision);
+    let current_detail = guarded_path(Some("current-run"), "current-flow", revision);
+    let old_detail = guarded_path(Some("old-run"), "current-flow", revision);
+    let (status, result) = call(
+        &fx.app,
+        "GET",
+        &current_index,
+        &fx.primary.cookie,
+        Some(&fx.primary.csrf),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result.as_array().unwrap().len(), 1);
+    assert_eq!(result[0]["id"], "current-run");
+    let (status, result) = call(
+        &fx.app,
+        "GET",
+        &current_detail,
+        &fx.primary.cookie,
+        Some(&fx.primary.csrf),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["rows"][0][0], serde_json::json!(i64::MAX));
+    for (path, account, csrf, expected) in [
+        (
+            old_detail.as_str(),
+            &fx.primary,
+            Some(fx.primary.csrf.as_str()),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            current_index.as_str(),
+            &fx.primary,
+            None,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            current_index.as_str(),
+            &fx.replacement,
+            Some(fx.primary.csrf.as_str()),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            current_index.as_str(),
+            &fx.other_org,
+            Some(fx.other_org.csrf.as_str()),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/v1/dashboards/board/widgets/w1/runs?expectedWorkflowId=current-flow",
+            &fx.primary,
+            Some(fx.primary.csrf.as_str()),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, _) = call(&fx.app, "GET", path, &account.cookie, csrf, None).await;
+        assert_eq!(status, expected, "{path}");
+    }
+    let changed = put_dashboard(
+        &fx.app,
+        &fx.replacement,
+        dashboard_json("board", "next-flow"),
+    )
+    .await;
+    let next_revision = changed["updatedAt"].as_str().unwrap();
+    assert_ne!(next_revision, revision);
+    let wrong_workflow = guarded_path(None, "current-flow", next_revision);
+    for path in [&current_index, &current_detail, &wrong_workflow] {
+        let (status, body) = call(
+            &fx.app,
+            "GET",
+            path,
+            &fx.primary.cookie,
+            Some(&fx.primary.csrf),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["code"], "configRevisionMismatch");
+    }
+    let (status, next) = call(
+        &fx.app,
+        "GET",
+        &guarded_path(None, "next-flow", next_revision),
+        &fx.replacement.cookie,
+        Some(&fx.replacement.csrf),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(next, serde_json::json!([]));
+    let (status, history) = call(
+        &fx.app,
+        "GET",
+        &format!("{prefix}?limit=1"),
+        &fx.primary.cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(history[0]["id"], "old-run");
+    let (status, history) = call(
+        &fx.app,
+        "GET",
+        &format!("{prefix}/old-run"),
+        &fx.primary.cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(history["workflowId"], "old-flow");
+}
+
 // ── t4：monitor 授权面（读/撤 + 拒绝腿） ───────────────────────────────────
 
 #[tokio::test]
