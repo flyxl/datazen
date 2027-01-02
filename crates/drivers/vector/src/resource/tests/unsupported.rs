@@ -12,8 +12,8 @@ use std::sync::Arc;
 use datazen_driver_api::namespace::{NamespaceLevelKind, NamespaceTarget};
 use datazen_driver_api::resource::{Baseline, ResourceError, ResourceHandle, ResourceProvider};
 use datazen_driver_api::session::{
-    CancelDisposition, ContextChangeDisposition, ResetDisposition, SessionHandleKind,
-    SessionHandleRef, TransactionOptions,
+    CancelDisposition, CloseDisposition, ContextChangeDisposition, ResetDisposition,
+    SessionHandleKind, SessionHandleRef, TransactionOptions,
 };
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError};
 
@@ -119,7 +119,18 @@ async fn closing_a_handle_on_an_already_closed_resource_is_success_not_a_refusal
         .acquire_resource(&acquire_request(&config(), scope()), &budget.as_port())
         .await
         .expect("the client registers without a round trip");
-    handle.mark_closed();
+    let peer_budget = Arc::new(BudgetLedger::default());
+    let peer = provider
+        .acquire_resource(&acquire_request(&config(), scope()), &peer_budget.as_port())
+        .await
+        .expect("an independent resource for the same profile opens");
+    assert_ne!(handle, peer);
+    let peer_connection = provider.connection_handle(&peer).unwrap();
+    assert_eq!(
+        provider.close_resource(&handle.clone()).await.unwrap(),
+        CloseDisposition::Closed
+    );
+    assert_eq!(budget.released(), ["1"]);
     let session_handle = SessionHandleRef::new(
         "scan-1",
         SessionHandleKind::Cursor,
@@ -132,17 +143,38 @@ async fn closing_a_handle_on_an_already_closed_resource_is_success_not_a_refusal
         .await
         .expect("the resource is already closed, so this close already happened");
 
-    // Nothing was re-opened and nothing was re-closed: the resource stays gone,
-    // which is the state the `Ok` reports.
     assert!(handle.is_closed());
-    // And the accounting proves the `Ok` was a report, not a second close:
-    // `close_resource` is the only call that releases this permit, so an
-    // untouched ledger is what distinguishes a no-op from a real teardown.
-    assert!(
-        budget.released().is_empty(),
-        "an idempotent close must not release the permit a second time, got {:?}",
-        budget.released()
+    for (resource, epoch) in [
+        (peer.resource_key(), peer.runtime_epoch()),
+        (
+            handle.resource_key(),
+            handle.runtime_epoch().wrapping_add(1),
+        ),
+    ] {
+        let wrong = SessionHandleRef::new("other", SessionHandleKind::Cursor, resource, epoch);
+        assert!(matches!(
+            provider.close_handle(&handle, &wrong).await,
+            Err(ResourceError::InvalidResourceState { .. })
+        ));
+    }
+    assert!(provider.connection_handle(&handle).is_err());
+    assert_eq!(
+        provider.connection_handle(&peer).unwrap().id,
+        peer_connection.id
     );
+    assert!(!peer.is_closed());
+    assert_eq!(budget.released(), ["1"]);
+    assert!(peer_budget.released().is_empty());
+    assert_eq!(
+        provider.close_resource(&peer).await.unwrap(),
+        CloseDisposition::Closed
+    );
+    assert_eq!(peer_budget.released(), ["1"]);
+    assert_eq!(
+        provider.close_resource(&handle).await.unwrap(),
+        CloseDisposition::Closed
+    );
+    assert_eq!(budget.released(), ["1"]);
 }
 
 /// Ordering, not just presence. `is_closed` must be checked *after* ownership,

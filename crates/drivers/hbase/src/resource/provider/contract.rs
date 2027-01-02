@@ -259,6 +259,19 @@ impl ResourceProvider for HBaseResourceProvider {
         session_handle: &SessionHandleRef,
     ) -> Result<(), ResourceError> {
         handle.check(HBASE_PROVIDER_ID, self.runtime_epoch)?;
+        if !session_handle.belongs_to(handle.resource_key(), self.runtime_epoch) {
+            return Err(ResourceError::InvalidResourceState {
+                resource_key: handle.resource_key().to_string(),
+                operation: "close_handle".to_string(),
+                state: format!(
+                    "session handle '{}' belongs to resource '{}' at epoch {}, not to this resource at epoch {}",
+                    session_handle.handle_id,
+                    session_handle.resource_id,
+                    session_handle.runtime_epoch,
+                    self.runtime_epoch
+                ),
+            });
+        }
         // The resource is gone, so every handle issued on it went with it —
         // and this provider issued none in the first place. Repeating the close
         // carries no information; refusing it would make a host that closed
