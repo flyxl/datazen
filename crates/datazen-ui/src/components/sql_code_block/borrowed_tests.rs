@@ -198,18 +198,26 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn measured(run: impl FnOnce() -> El) -> (usize, usize) {
+pub(crate) fn measure<T>(run: impl FnOnce() -> T) -> (T, (usize, usize)) {
     struct Stop;
     impl Drop for Stop {
         fn drop(&mut self) {
             MEASURED.with(|counter| counter.set(None));
         }
     }
-    MEASURED.with(|counter| counter.set(Some((0, 0))));
+    MEASURED.with(|counter| {
+        assert!(counter.get().is_none());
+        counter.set(Some((0, 0)));
+    });
     let stop = Stop;
-    let tree = black_box(run());
+    let output = black_box(run());
     let result = MEASURED.with(|counter| counter.get().unwrap());
     drop(stop);
+    (output, result)
+}
+
+fn measured(run: impl FnOnce() -> El) -> (usize, usize) {
+    let (tree, result) = measure(run);
     drop(tree);
     result
 }

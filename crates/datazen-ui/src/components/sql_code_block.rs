@@ -120,4 +120,4 @@ fn build_surface(
 
 #[cfg(test)]
 #[path = "sql_code_block/borrowed_tests.rs"]
-mod borrowed_tests;
+pub(crate) mod borrowed_tests;

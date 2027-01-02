@@ -30,6 +30,11 @@ fn assert_same_state(old: &SqlEditor, new: &SqlEditor) {
     assert_eq!(old.bound_selection, new.bound_selection);
     assert_eq!(old.document.carets(), new.document.carets());
     assert_eq!(old.document.history_len(), new.document.history_len());
+    assert_eq!(
+        old.document.content_revision(),
+        new.document.content_revision()
+    );
+    assert_eq!(old.document.affinity, new.document.affinity);
     assert_eq!(old.revision(), new.revision());
     assert_eq!(old.completion, new.completion);
     assert_eq!(old.composition(), new.composition());
@@ -226,4 +231,88 @@ fn native_splice_leaves_preedit_cancel_and_no_history_unchanged() {
     assert_eq!(new.revision(), 0);
     assert_eq!(new.document.text.as_ptr(), before);
     assert!(new.undo_stack.is_empty());
+}
+
+#[test]
+fn native_splice_same_buffer_uses_fewer_callback_allocations() {
+    use crate::components::sql_code_block::borrowed_tests::measure;
+    use std::time::Instant;
+
+    fn sample(editor: &mut SqlEditor, callback: fn(&mut SqlEditor)) -> (u128, usize, usize) {
+        let (elapsed, (calls, bytes)) = measure(|| {
+            let start = Instant::now();
+            callback(std::hint::black_box(editor));
+            start.elapsed().as_nanos()
+        });
+        (elapsed, calls, bytes)
+    }
+
+    fn stats(mut samples: Vec<(u128, usize, usize)>) -> ((u128, u128), (usize, usize)) {
+        let n = samples.len();
+        samples.sort_unstable_by_key(|s| s.0);
+        let timing = (samples[n / 2].0, samples[(n * 95).div_ceil(100) - 1].0);
+        samples.sort_unstable_by_key(|s| s.1);
+        let calls = samples[n / 2].1;
+        samples.sort_unstable_by_key(|s| s.2);
+        (timing, (calls, samples[n / 2].2))
+    }
+
+    const UNIT: &str = "SELECT '界e\u{301}🙂';\r\n";
+    for bytes in [1024, 128 * 1024, 1024 * 1024] {
+        let lines = bytes / UNIT.len();
+        let mut doc = UNIT.repeat(lines);
+        doc.extend(std::iter::repeat_n(' ', bytes - doc.len()));
+        let at = (lines / 2) * UNIT.len() + "SELECT '".len();
+        let mut expected = doc.clone();
+        expected.insert_str(at, "猫");
+        let mut old_samples = Vec::new();
+        let mut new_samples = Vec::new();
+        let mut capacities = Vec::new();
+
+        for i in 0..11 {
+            let mut old = SqlEditor::from_doc(doc.clone());
+            let mut new = SqlEditor::from_doc(doc.clone());
+            for editor in [&mut old, &mut new] {
+                editor.set_main_caret(at);
+                preedit_commit(editor.bound_document(), "猫");
+                assert!(editor.document.has_history());
+                assert_eq!(editor.doc(), expected);
+            }
+            let pointer = new.document.text.as_ptr();
+            let (old_sample, new_sample) = if i % 2 == 0 {
+                (
+                    sample(&mut old, SqlEditor::legacy_field_changed),
+                    sample(&mut new, SqlEditor::field_changed),
+                )
+            } else {
+                let new_sample = sample(&mut new, SqlEditor::field_changed);
+                let old_sample = sample(&mut old, SqlEditor::legacy_field_changed);
+                (old_sample, new_sample)
+            };
+            assert_eq!(new.document.text.as_ptr(), pointer);
+            assert_eq!(new.doc(), expected);
+            assert_same_state(&old, &new);
+            assert_eq!(new.undo_stack.last().unwrap().doc, doc);
+            assert!(
+                old_sample.1 > new_sample.1 && old_sample.2 >= new_sample.2 + bytes,
+                "native callback should remove at least the prior-document allocation: {old_sample:?} -> {new_sample:?}"
+            );
+            old_samples.push(old_sample);
+            new_samples.push(new_sample);
+            capacities.push((
+                old.document.text.capacity(),
+                new.document.text.capacity(),
+                old.undo_stack.last().unwrap().doc.capacity(),
+                new.undo_stack.last().unwrap().doc.capacity(),
+            ));
+        }
+        eprintln!(
+            "native field_changed only, {bytes}B initial document, 11 alternating samples (ns, allocation calls, cumulative requested bytes): old={old_samples:?} new={new_samples:?}; per-sample String capacities (old current, new current, old undo, new undo)={capacities:?}"
+        );
+        eprintln!(
+            "native field_changed only, {bytes}B: ((p50 ns, empirical p95 ns), (median alloc calls, median requested B)) old={:?} new={:?}",
+            stats(old_samples),
+            stats(new_samples)
+        );
+    }
 }
