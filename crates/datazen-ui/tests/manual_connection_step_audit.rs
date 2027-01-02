@@ -60,11 +60,11 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         .on_test(|s: &mut Scene| s.test_fired += 1)
         .on_save(|s: &mut Scene| s.save_fired += 1)
         .build(s.dark, &mut layer);
-    let wizard = OnboardingWizard::<Scene>::new()
+    let wizard = OnboardingWizard::new()
         .step(s.step)
         .entry(s.entry)
         .manual(step);
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {

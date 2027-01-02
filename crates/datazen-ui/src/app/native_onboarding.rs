@@ -176,16 +176,9 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         .build(s, dark, &mut layer);
     let done = done_step(s, dark);
     let footer = footer_step(s, dark);
-    let wizard = OnboardingWizard::<Journey>::new()
+    let wizard = OnboardingWizard::new()
         .step(s.state.step)
         .entry(s.state.entry)
-        .has_credentials(s.ai_draft.has_credentials())
-        .busy(s.ai_draft.saving)
-        .can_continue(match s.state.entry {
-            Entry::Import => s.state.can_continue_from_step_one(),
-            Entry::Sample => s.sample_proof.is_some(),
-            Entry::Manual => false,
-        })
         .welcome(welcome)
         .sample(sample)
         .manual(manual::step(
@@ -199,7 +192,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         .done(done)
         .footer(footer)
         .build_for_height(height);
-    let window = OnboardingWindow::<Journey>::new()
+    let window = OnboardingWindow::new()
         .version(env!("CARGO_PKG_VERSION"))
         .viewport_width(width)
         .wizard(wizard)
@@ -564,95 +557,4 @@ pub(crate) fn prefill_sample(state: &mut AppState, id: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    fn step_two(saved: Rc<RefCell<Vec<AiModelProfile>>>, ok: bool) -> Journey {
-        let port = move |profile: AiModelProfile| {
-            saved.borrow_mut().push(profile);
-            if ok {
-                Ok(())
-            } else {
-                Err(())
-            }
-        };
-        Journey {
-            state: WizardState {
-                step: Step::S2,
-                ..WizardState::initial()
-            },
-            ai_save: Some(Box::new(port)),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn finish_without_credentials_finishes_unconfigured() {
-        let saved = Rc::new(RefCell::new(Vec::new()));
-        let mut s = step_two(saved.clone(), true);
-        assert!(!s.ai_draft.has_credentials());
-        finish_ai(&mut s);
-        assert_eq!(s.state.step, Step::S3);
-        assert!(!s.state.ai_configured);
-        assert_eq!(s.state.ai_label, None);
-        assert!(
-            saved.borrow().is_empty(),
-            "nothing may persist without credentials"
-        );
-    }
-
-    #[test]
-    fn finish_with_credentials_saves_the_default_and_reports_its_name() {
-        let saved = Rc::new(RefCell::new(Vec::new()));
-        let mut s = step_two(saved.clone(), true);
-        s.ai_draft.name = TextEdit::new("My model".to_owned());
-        s.ai_draft.api_key = TextEdit::new("sk-test".to_owned());
-        assert!(s.ai_draft.has_credentials());
-        finish_ai(&mut s);
-        assert_eq!(s.state.step, Step::S3);
-        assert!(s.state.ai_configured);
-        assert_eq!(s.state.ai_label.as_deref(), Some("My model"));
-        let written = saved.borrow();
-        assert_eq!(written.len(), 1);
-        assert_eq!(written[0].name, "My model");
-        assert_eq!(written[0].is_default, Some(true));
-        assert!(!s.ai_error);
-        assert!(!s.ai_draft.saving);
-    }
-
-    #[test]
-    fn a_failed_save_keeps_step_two_and_raises_the_error() {
-        let saved = Rc::new(RefCell::new(Vec::new()));
-        let mut s = step_two(saved.clone(), false);
-        s.ai_draft.api_key = TextEdit::new("sk-test".to_owned());
-        finish_ai(&mut s);
-        assert_eq!(
-            s.state.step,
-            Step::S2,
-            "a failed save keeps the journey on step 2"
-        );
-        assert!(!s.state.ai_configured);
-        assert!(s.ai_error);
-        assert_eq!(saved.borrow().len(), 1, "the port ran once");
-        assert!(!s.ai_draft.saving);
-    }
-
-    #[test]
-    fn the_s2_back_remounts_the_step_one_halves() {
-        let mut s = Journey {
-            state: WizardState {
-                step: Step::S2,
-                entry: Entry::Manual,
-                ..WizardState::initial()
-            },
-            ..Default::default()
-        };
-        s.manual_form.name = TextEdit::new("Draft".to_owned());
-        back_from_ai(&mut s);
-        assert_eq!(s.state.step, Step::S1);
-        assert_eq!(s.manual_form.name.text, "");
-        assert_eq!(s.manual_form.database_type, "postgresql");
-    }
-}
+mod tests;

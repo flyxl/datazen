@@ -59,8 +59,8 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if s.standalone {
         return col().key("footer-standalone").w_full().child(footer);
     }
-    let wizard = OnboardingWizard::<Scene>::new().step(s.step).footer(footer);
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    let wizard = OnboardingWizard::new().step(s.step).footer(footer);
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {

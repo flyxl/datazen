@@ -54,8 +54,8 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(label) = &s.ai_label {
         step = step.ai_label(label.clone());
     }
-    let wizard = OnboardingWizard::<Scene>::new().step(s.step).done(step.build(s.dark));
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    let wizard = OnboardingWizard::new().step(s.step).done(step.build(s.dark));
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {

@@ -16,7 +16,7 @@ struct Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let mut window = OnboardingWindow::<Scene>::new();
+    let mut window = OnboardingWindow::new();
     if let Some(version) = s.version {
         window = window.version(version);
     }
@@ -151,27 +151,4 @@ fn every_part_stays_inside_the_window() {
             "dark={dark}: parts leave the window: {outside:?}"
         );
     }
-}
-
-
-struct Probe {
-    fired: bool,
-}
-
-#[test]
-fn the_completion_action_retains_reacts_handler() {
-    let window = OnboardingWindow::<Probe>::new()
-        .on_complete(|s: &mut Probe| s.fired = true);
-    let action = window.completion_action().expect("the handler is retained");
-    let mut probe = Probe { fired: false };
-    action(&mut probe);
-    assert!(probe.fired, "the delivered action is the one supplied");
-    let _ = window.build(true);
-}
-
-#[test]
-fn without_a_completion_action_the_seam_stays_empty() {
-    let window = OnboardingWindow::<Probe>::new();
-    assert!(window.completion_action().is_none());
-    let _ = window.build(false);
 }

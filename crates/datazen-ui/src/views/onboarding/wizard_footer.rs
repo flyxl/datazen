@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::icons::ICON_X;
 
 use super::onboarding_layout::{chrome_text, WIZARD_FOOTER_HEIGHT, WIZARD_FOOTER_PX};
-use super::onboarding_wizard::{visible_step_number, FooterWiring, Step};
+use super::onboarding_wizard::{visible_step_number, Step};
 use super::wizard_state::step_label_key;
 
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
@@ -35,20 +35,6 @@ impl<S: 'static> WizardFooter<S> {
             on_back: None,
             on_continue: None,
             on_finish: None,
-        }
-    }
-
-    pub fn from_wiring(wiring: FooterWiring<S>) -> Self {
-        Self {
-            step: wiring.step,
-            can_continue: wiring.can_continue,
-            show_continue: wiring.show_continue,
-            show_finish: wiring.show_finish,
-            busy: wiring.busy,
-            on_skip: wiring.on_skip,
-            on_back: wiring.on_back,
-            on_continue: wiring.on_continue,
-            on_finish: wiring.on_finish,
         }
     }
 

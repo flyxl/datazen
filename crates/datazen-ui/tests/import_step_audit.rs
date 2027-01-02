@@ -55,11 +55,11 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(result) = &s.import_result {
         step = step.import_result(result.clone());
     }
-    let wizard = OnboardingWizard::<Scene>::new()
+    let wizard = OnboardingWizard::new()
         .step(s.step)
         .entry(s.entry)
         .import(step.build(s.dark));
-    OnboardingWindow::<Scene>::new()
+    OnboardingWindow::new()
         .wizard(wizard.build())
         .build(s.dark)
 }

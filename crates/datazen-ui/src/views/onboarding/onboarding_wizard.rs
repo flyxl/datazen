@@ -1,16 +1,10 @@
 
-#![allow(dead_code)]
-
-use std::rc::Rc;
-
 use crate::ui::layout;
 use rune::{col, El, ScrollSpec};
 
 use super::onboarding_layout::WIZARD_FOOTER_HEIGHT;
 pub use super::wizard_state::{Entry, Step};
 pub use super::use_detected_import_source::ImportApp;
-
-type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImportSource {
@@ -22,38 +16,9 @@ pub enum ImportSource {
 pub const SAMPLE_PRESET_SQL: &str =
     "SELECT region, SUM(amount) AS total\nFROM demo_sales\nGROUP BY region\nORDER BY total DESC;";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PostOnboardingSampleVm {
-    pub connection_name: String,
-    pub sql: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FinishPath {
-    FinishUnconfigured,
-    RequestSave,
-}
-
-pub struct FooterWiring<S: 'static> {
-    pub step: Step,
-    pub can_continue: bool,
-    pub show_continue: bool,
-    pub show_finish: bool,
-    pub busy: bool,
-    pub on_skip: Option<ActionFn<S>>,
-    pub on_back: Option<ActionFn<S>>,
-    pub on_continue: Option<ActionFn<S>>,
-    pub on_finish: Option<ActionFn<S>>,
-}
-
-pub struct OnboardingWizard<S: 'static> {
+pub struct OnboardingWizard {
     step: Step,
     entry: Entry,
-    can_continue: bool,
-    connection_name: Option<String>,
-    has_credentials: bool,
-    busy: bool,
-    import_source: ImportSource,
     welcome: Option<El>,
     manual: Option<El>,
     import: Option<El>,
@@ -61,29 +26,19 @@ pub struct OnboardingWizard<S: 'static> {
     ai: Option<El>,
     done: Option<El>,
     footer: Option<El>,
-    on_skip: Option<ActionFn<S>>,
-    on_back: Option<ActionFn<S>>,
-    on_continue: Option<ActionFn<S>>,
-    on_finish: Option<ActionFn<S>>,
-    on_open: Option<ActionFn<S>>,
 }
 
-impl<S: 'static> Default for OnboardingWizard<S> {
+impl Default for OnboardingWizard {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<S: 'static> OnboardingWizard<S> {
+impl OnboardingWizard {
     pub fn new() -> Self {
         Self {
             step: Step::S0,
             entry: Entry::Manual,
-            can_continue: false,
-            connection_name: None,
-            has_credentials: false,
-            busy: false,
-            import_source: ImportSource::File,
             welcome: None,
             manual: None,
             import: None,
@@ -91,11 +46,6 @@ impl<S: 'static> OnboardingWizard<S> {
             ai: None,
             done: None,
             footer: None,
-            on_skip: None,
-            on_back: None,
-            on_continue: None,
-            on_finish: None,
-            on_open: None,
         }
     }
 
@@ -103,10 +53,6 @@ impl<S: 'static> OnboardingWizard<S> {
     crate::ui::setters! {
         pub step: Step;
         pub entry: Entry;
-        pub can_continue: bool;
-        pub has_credentials: bool;
-        pub busy: bool;
-        pub connection_name: impl Into<String> => Into::into => Some;
     }
 
 
@@ -118,64 +64,6 @@ impl<S: 'static> OnboardingWizard<S> {
         pub ai: El => Some;
         pub done: El => Some;
         pub footer: El => Some;
-    }
-
-
-    crate::ui::callbacks! {
-        on_skip(&mut S);
-        on_back(&mut S);
-        on_continue(&mut S);
-        on_finish(&mut S);
-        on_open(&mut S);
-    }
-
-
-    pub fn footer_wiring(&self) -> FooterWiring<S> {
-        FooterWiring {
-            step: self.step,
-            can_continue: self.can_continue,
-            show_continue: self.step == Step::S1 && self.entry != Entry::Manual,
-            show_finish: self.step == Step::S2,
-            busy: self.busy,
-            on_skip: self.on_skip.clone(),
-            on_back: self.on_back.clone(),
-            on_continue: self.on_continue.clone(),
-            on_finish: self.on_finish.clone(),
-        }
-    }
-
-    pub fn finish_path(&self) -> FinishPath {
-        if self.has_credentials {
-            FinishPath::RequestSave
-        } else {
-            FinishPath::FinishUnconfigured
-        }
-    }
-
-    pub fn post_onboarding_sample(&self) -> Option<PostOnboardingSampleVm> {
-        if self.entry != Entry::Sample {
-            return None;
-        }
-        self.connection_name
-            .as_ref()
-            .map(|name| PostOnboardingSampleVm {
-                connection_name: name.clone(),
-                sql: SAMPLE_PRESET_SQL.to_owned(),
-            })
-    }
-
-    pub fn open_action(&self) -> Option<ActionFn<S>> {
-        self.on_open.clone()
-    }
-
-    pub fn import_source(&self) -> ImportSource {
-        self.import_source
-    }
-
-    pub fn resync_detected(&mut self, detected: Option<ImportApp>) {
-        if let Some(app) = detected {
-            self.import_source = ImportSource::App(app);
-        }
     }
 
 
@@ -198,7 +86,6 @@ impl<S: 'static> OnboardingWizard<S> {
             ai,
             done,
             footer,
-            ..
         } = self;
 
         let mut step_seat = match (step, entry) {

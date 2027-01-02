@@ -10,7 +10,7 @@ use datazen_ui::views::ai::use_model_profile_draft::{
     provider_preset, ModelProfileDraft, SaveRequest, PROVIDER_ORDER,
 };
 use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
-use datazen_ui::views::onboarding::onboarding_wizard::{Entry, FinishPath, OnboardingWizard, Step};
+use datazen_ui::views::onboarding::onboarding_wizard::{Entry, OnboardingWizard, Step};
 use datazen_ui::views::onboarding::steps::ai_provider_step::{AiProviderStep, STEP_MAX_W};
 
 const W: f32 = 960.0;
@@ -134,11 +134,11 @@ fn slots() -> ModelProfileFormSlots<Scene> {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let step = AiProviderStep::new(slots()).build(s, s.dark, &mut layer);
-    let wizard = OnboardingWizard::<Scene>::new()
+    let wizard = OnboardingWizard::new()
         .step(s.step)
         .entry(Entry::Manual)
         .ai(step);
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {
@@ -444,27 +444,13 @@ fn the_security_note_and_hint_frame_the_card() {
 
 
 #[test]
-fn typing_credentials_flips_the_wizards_finish_branch() {
+fn typing_credentials_updates_the_mounted_profile_draft() {
     let mut rt = rt(Scene { ..base() });
     assert!(!rt.state.draft.has_credentials(), "the fresh journey draft has no key");
-    assert_eq!(
-        OnboardingWizard::<Scene>::new()
-            .has_credentials(rt.state.draft.has_credentials())
-            .finish_path(),
-        FinishPath::FinishUnconfigured,
-        "nothing typed: the journey finishes with AI unconfigured"
-    );
 
     type_into(&mut rt, "onboarding-ai-form-api-key", "sk-journey");
     assert_eq!(rt.state.draft.api_key.text, "sk-journey");
     assert!(rt.state.draft.has_credentials(), "the typed key is the wizard's draft");
-    assert_eq!(
-        OnboardingWizard::<Scene>::new()
-            .has_credentials(rt.state.draft.has_credentials())
-            .finish_path(),
-        FinishPath::RequestSave,
-        "credentials typed: the footer's Finish requests the save"
-    );
 
     press(&mut rt, "ai-profile-validate");
     assert_eq!(rt.state.validates, 1, "the inline form's validate action is wired");

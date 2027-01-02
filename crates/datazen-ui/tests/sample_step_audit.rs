@@ -5,7 +5,7 @@ use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 use datazen_ui::views::onboarding::onboarding_wizard::{
-    Entry, OnboardingWizard, Step, SAMPLE_PRESET_SQL,
+    Entry, OnboardingWizard, Step,
 };
 use datazen_ui::views::onboarding::steps::sample_step::{
     SampleStep, SampleStepVm, SampleStatus, SAMPLE_CONNECTION_GROUP, SAMPLE_CONNECTION_NAME,
@@ -38,11 +38,11 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let step = SampleStep::new(s.vm.clone())
         .ready_connection_name(s.ready_connection_name.clone())
         .build(s.dark);
-    let wizard = OnboardingWizard::<Scene>::new()
+    let wizard = OnboardingWizard::new()
         .step(s.step)
         .entry(s.entry)
         .sample(step);
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {
@@ -424,20 +424,8 @@ fn the_seeding_runs_once_per_entry() {
 }
 
 #[test]
-fn the_fixed_identity_feeds_the_wizards_sample_directive() {
+fn the_sample_has_its_fixed_connection_identity() {
     assert_eq!(SAMPLE_CONNECTION_NAME, "Sample Playground");
     assert_eq!(SAMPLE_CONNECTION_GROUP, "Sample");
-    let wizard = OnboardingWizard::<Scene>::new()
-        .entry(Entry::Sample)
-        .connection_name(SAMPLE_CONNECTION_NAME);
-    let directive = wizard.post_onboarding_sample().expect("the sample directive");
-    assert_eq!(directive.connection_name, SAMPLE_CONNECTION_NAME);
-    assert_eq!(directive.sql, SAMPLE_PRESET_SQL, "T114's preset, reused not duplicated");
-    let other = OnboardingWizard::<Scene>::new()
-        .entry(Entry::Manual)
-        .connection_name(SAMPLE_CONNECTION_NAME);
-    assert!(
-        other.post_onboarding_sample().is_none(),
-        "only the sample entry stashes the directive"
-    );
+
 }

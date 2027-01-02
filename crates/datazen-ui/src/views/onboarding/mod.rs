@@ -21,8 +21,7 @@ pub use onboarding_layout::{chrome_text, WIZARD_ASIDE_PX, WIZARD_FOOTER_HEIGHT, 
 pub use onboarding_window::OnboardingWindow;
 #[allow(unused_imports)]
 pub use onboarding_wizard::{
-    visible_step_number, Entry, FinishPath, ImportApp, ImportSource, OnboardingWizard,
-    PostOnboardingSampleVm, Step, SAMPLE_PRESET_SQL,
+    visible_step_number, Entry, ImportApp, ImportSource, OnboardingWizard, Step, SAMPLE_PRESET_SQL,
 };
 #[allow(unused_imports)]
 pub use use_detected_import_source::{DetectedImportSource, ImportProbe, IMPORT_APP_ORDER};

@@ -99,7 +99,6 @@ fn probe_hits(results: &[ImportProbe]) -> Vec<ImportApp> {
 pub mod tests {
     use super::*;
 
-    use crate::views::onboarding::onboarding_wizard::{ImportSource, OnboardingWizard};
 
 
     #[test]
@@ -264,36 +263,6 @@ pub mod tests {
         assert!(!hook.loading());
     }
 
-
-    #[test]
-    fn detected_feeds_the_wizard_resync_seam() {
-        let mut hook = DetectedImportSource::new(true);
-        let round = hook.resync_detection(true);
-        let mut wizard = OnboardingWizard::<()>::new();
-        assert_eq!(
-            wizard.import_source(),
-            ImportSource::File,
-            "useState('file')"
-        );
-        wizard.resync_detected(hook.detected());
-        assert_eq!(wizard.import_source(), ImportSource::File);
-        hook.report_probes(
-            round,
-            &[
-                ImportProbe::Fulfilled { found: true },
-                ImportProbe::Rejected,
-                ImportProbe::Rejected,
-                ImportProbe::Fulfilled { found: true },
-                ImportProbe::Rejected,
-            ],
-        );
-        wizard.resync_detected(hook.detected());
-        assert_eq!(
-            wizard.import_source(),
-            ImportSource::App(ImportApp::Dbeaver),
-            "the first detected client wins"
-        );
-    }
 
     #[test]
     fn detected_apps_feed_the_import_step_checkmark_list() {

@@ -5,7 +5,7 @@ use datazen_ui::views::onboarding::brand_sidebar::ASIDE_WIDTH;
 use datazen_ui::views::onboarding::onboarding_layout::WIZARD_FOOTER_HEIGHT;
 use datazen_ui::views::onboarding::onboarding_window::OnboardingWindow;
 use datazen_ui::views::onboarding::onboarding_wizard::{
-    FinishPath, ImportApp, ImportSource, OnboardingWizard, PostOnboardingSampleVm, SAMPLE_PRESET_SQL,
+    OnboardingWizard, SAMPLE_PRESET_SQL,
     Step, Entry, visible_step_number,
 };
 
@@ -16,52 +16,23 @@ const H: f32 = 720.0;
 struct Scene {
     step: Step,
     entry: Entry,
-    can_continue: bool,
-    connection_name: Option<&'static str>,
-    has_credentials: bool,
-    busy: bool,
     feed: bool,
     dark: bool,
-    skip_fired: bool,
-    back_fired: bool,
-    continue_fired: bool,
-    finish_fired: bool,
-    open_fired: bool,
 }
 
 fn base() -> Scene {
     Scene {
         step: Step::S0,
         entry: Entry::Manual,
-        can_continue: false,
-        connection_name: None,
-        has_credentials: false,
-        busy: false,
         feed: false,
         dark: true,
-        skip_fired: false,
-        back_fired: false,
-        continue_fired: false,
-        finish_fired: false,
-        open_fired: false,
     }
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let mut wizard = OnboardingWizard::<Scene>::new()
+    let mut wizard = OnboardingWizard::new()
         .step(s.step)
-        .entry(s.entry)
-        .can_continue(s.can_continue)
-        .has_credentials(s.has_credentials)
-        .busy(s.busy)
-        .on_skip(|s: &mut Scene| s.skip_fired = true)
-        .on_back(|s: &mut Scene| s.back_fired = true)
-        .on_continue(|s: &mut Scene| s.continue_fired = true)
-        .on_finish(|s: &mut Scene| s.finish_fired = true)
-        .on_open(|s: &mut Scene| s.open_fired = true);
-    if let Some(name) = s.connection_name {
-        wizard = wizard.connection_name(name);
-    }
+        .entry(s.entry);
     if s.feed {
         wizard = wizard
             .welcome(rune::col().key("probe-welcome").w(200.0).h(80.0))
@@ -72,7 +43,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
             .done(rune::col().key("probe-done").w(200.0).h(80.0))
             .footer(rune::col().key("probe-footer").w_full().h(WIZARD_FOOTER_HEIGHT));
     }
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {
@@ -208,87 +179,10 @@ fn every_part_stays_inside_the_window() {
 }
 
 
-#[test]
-fn the_footer_wiring_is_reacts_prop_list() {
-    let cases = [
-        (Step::S0, Entry::Manual, false, false),
-        (Step::S0, Entry::Import, false, false),
-        (Step::S1, Entry::Manual, false, false),
-        (Step::S1, Entry::Import, true, false),
-        (Step::S1, Entry::Sample, true, false),
-        (Step::S2, Entry::Import, false, true),
-        (Step::S3, Entry::Sample, false, false),
-    ];
-    for (step, entry, show_continue, show_finish) in cases {
-        let wiring = OnboardingWizard::<Scene>::new()
-            .step(step)
-            .entry(entry)
-            .can_continue(true)
-            .busy(true)
-            .footer_wiring();
-        assert_eq!(wiring.step, step, "{step:?}/{entry:?}");
-        assert!(wiring.can_continue && wiring.busy, "the feed-ins pass through");
-        assert_eq!(wiring.show_continue, show_continue, "showContinue {step:?}/{entry:?}");
-        assert_eq!(wiring.show_finish, show_finish, "showFinish {step:?}/{entry:?}");
-    }
-}
-
-#[test]
-fn the_default_wiring_matches_initial_state() {
-    let wiring = OnboardingWizard::<Scene>::new().footer_wiring();
-    assert_eq!(wiring.step, Step::S0);
-    assert!(
-        !wiring.show_continue && !wiring.show_finish && !wiring.can_continue && !wiring.busy
-    );
-    assert!(
-        wiring.on_skip.is_none()
-            && wiring.on_back.is_none()
-            && wiring.on_continue.is_none()
-            && wiring.on_finish.is_none(),
-        "no dispatch wired at mount"
-    );
-}
 
 
-#[test]
-fn handle_finish_branches_on_credentials() {
-    let unconfigured = OnboardingWizard::<Scene>::new().has_credentials(false);
-    assert_eq!(unconfigured.finish_path(), FinishPath::FinishUnconfigured);
-    let configured = OnboardingWizard::<Scene>::new().has_credentials(true);
-    assert_eq!(configured.finish_path(), FinishPath::RequestSave);
-}
 
-#[test]
-fn the_sample_open_directive_gates_on_entry_and_connection() {
-    let sample = OnboardingWizard::<Scene>::new()
-        .entry(Entry::Sample)
-        .connection_name("Sample Playground");
-    assert_eq!(
-        sample.post_onboarding_sample(),
-        Some(PostOnboardingSampleVm {
-            connection_name: "Sample Playground".to_owned(),
-            sql: SAMPLE_PRESET_SQL.to_owned(),
-        })
-    );
-    assert_eq!(
-        OnboardingWizard::<Scene>::new().entry(Entry::Sample).post_onboarding_sample(),
-        None
-    );
-    assert_eq!(
-        OnboardingWizard::<Scene>::new()
-            .entry(Entry::Import)
-            .connection_name("x")
-            .post_onboarding_sample(),
-        None
-    );
-    assert_eq!(
-        OnboardingWizard::<Scene>::new()
-            .entry(Entry::Manual)
-            .connection_name("x")
-            .post_onboarding_sample(),
-        None
-    );
-}
+
 
 #[test]
 fn the_preset_sql_is_reacts_literal() {
@@ -298,19 +192,6 @@ fn the_preset_sql_is_reacts_literal() {
     );
 }
 
-#[test]
-fn the_detected_source_resync_ports_the_effect() {
-    let mut wizard = OnboardingWizard::<Scene>::new();
-    assert_eq!(wizard.import_source(), ImportSource::File, "useState('file')");
-    wizard.resync_detected(None);
-    assert_eq!(wizard.import_source(), ImportSource::File);
-    wizard.resync_detected(Some(ImportApp::Dbeaver));
-    assert_eq!(wizard.import_source(), ImportSource::App(ImportApp::Dbeaver));
-    wizard.resync_detected(None);
-    assert_eq!(wizard.import_source(), ImportSource::App(ImportApp::Dbeaver));
-    wizard.resync_detected(Some(ImportApp::Navicat));
-    assert_eq!(wizard.import_source(), ImportSource::App(ImportApp::Navicat));
-}
 
 #[test]
 fn visible_step_number_matches_the_react_helper() {
@@ -318,39 +199,4 @@ fn visible_step_number_matches_the_react_helper() {
     assert_eq!(visible_step_number(Step::S1), Some(1));
     assert_eq!(visible_step_number(Step::S2), Some(2));
     assert_eq!(visible_step_number(Step::S3), None);
-}
-
-
-#[test]
-fn the_action_slots_fire_through_to_the_host() {
-    let wizard = OnboardingWizard::<Scene>::new()
-        .on_skip(|s: &mut Scene| s.skip_fired = true)
-        .on_back(|s: &mut Scene| s.back_fired = true)
-        .on_continue(|s: &mut Scene| s.continue_fired = true)
-        .on_finish(|s: &mut Scene| s.finish_fired = true)
-        .on_open(|s: &mut Scene| s.open_fired = true);
-    let wiring = wizard.footer_wiring();
-    let open_action = wizard.open_action().expect("the open action is retained");
-    let mut probe = base();
-    (wiring.on_skip.clone().expect("onSkip wired"))(&mut probe);
-    (wiring.on_back.clone().expect("onBack wired"))(&mut probe);
-    (wiring.on_continue.clone().expect("onContinue wired"))(&mut probe);
-    (wiring.on_finish.clone().expect("onFinish wired"))(&mut probe);
-    open_action(&mut probe);
-    assert!(
-        probe.skip_fired
-            && probe.back_fired
-            && probe.continue_fired
-            && probe.finish_fired
-            && probe.open_fired,
-        "every delivered action is the one supplied"
-    );
-    let _ = wizard.build();
-}
-
-#[test]
-fn without_an_open_action_the_done_seam_stays_empty() {
-    let wizard = OnboardingWizard::<Scene>::new();
-    assert!(wizard.open_action().is_none());
-    let _ = wizard.build();
 }

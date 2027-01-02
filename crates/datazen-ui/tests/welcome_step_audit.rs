@@ -41,8 +41,8 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     if let Some(app) = s.detected_app {
         step = step.detected_app(app);
     }
-    let wizard = OnboardingWizard::<Scene>::new().step(s.step).welcome(step.build(s.dark));
-    OnboardingWindow::<Scene>::new().wizard(wizard.build()).build(s.dark)
+    let wizard = OnboardingWizard::new().step(s.step).welcome(step.build(s.dark));
+    OnboardingWindow::new().wizard(wizard.build()).build(s.dark)
 }
 
 fn rt(scene: Scene) -> Runtime<Scene> {
