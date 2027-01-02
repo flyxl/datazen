@@ -19,6 +19,7 @@ enum Fault {
     UnknownTargetCommit,
     UnknownSourceClose,
     ConfirmedTargetRollback,
+    ConfirmedSuccess,
 }
 
 fn jobs_at(path: &Path) -> JobHost {
@@ -112,7 +113,10 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
         .connect(&fixture_config("fixture-target"))
         .await
         .unwrap();
-    let names = if matches!(fault, Fault::ConfirmedTargetRollback) {
+    let names = if matches!(
+        fault,
+        Fault::ConfirmedTargetRollback | Fault::ConfirmedSuccess
+    ) {
         vec!["a_first"]
     } else {
         vec!["a_first", "b_second", "z_later"]
@@ -258,16 +262,7 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
         .unwrap();
     let state = jobs.get(&ctx, job_id.clone()).await.unwrap().view.state;
     assert_eq!(state, outcome.state);
-    persist_recovery(
-        &jobs,
-        &ctx,
-        &job_id,
-        &handler,
-        &state,
-        outcome.effect_outcome,
-    )
-    .await
-    .unwrap();
+    persist_recovery(&jobs, &ctx, &job_id).await.unwrap();
     let details = jobs.details(&ctx, job_id.clone()).await.unwrap();
     let writes = target.execute_with_params_calls();
     eprintln!("actual persisted owner: state={:?}, effect={:?}, committed={}, unknown={}, writes={}, boundaries={}, domain={:?}, recovery={:?}", details.job.state,details.job.effect_outcome,details.job.progress.committed.get(),details.job.progress.unknown.get(),writes,details.commit_boundaries.len(),details.domain_results,details.recovery);
@@ -348,4 +343,22 @@ async fn persisted_confirmed_rollback_without_ack_remains_not_executed() {
         .domain_results
         .iter()
         .any(|r| r.result_code == "transferRecoveryFenced"));
+}
+
+#[tokio::test]
+async fn persisted_completed_insert_does_not_manufacture_recovery_offer() {
+    let (details, reopened, writes) = run(Fault::ConfirmedSuccess).await;
+    assert_eq!(writes, 1);
+    assert_eq!(details.job.state, JobState::Succeeded);
+    assert_eq!(details.job.effect_outcome, Some(EffectOutcome::Completed));
+    assert_eq!(details.job.progress.committed.get(), 2);
+    assert_eq!(details.job.progress.unknown.get(), 0);
+    assert_eq!(details.commit_boundaries.len(), 1);
+    assert!(reopened.recovery.is_none());
+    assert!(
+        !reopened
+            .domain_results
+            .iter()
+            .any(is_transfer_recovery_fenced)
+    );
 }
