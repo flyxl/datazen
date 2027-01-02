@@ -6,51 +6,9 @@
 
 use std::collections::HashSet;
 
-use super::dto::NamedViewScope;
-
-/// Trim a view name and collapse every run of whitespace into one space.
-///
-/// `"  Open   orders  "` becomes `"Open orders"`. Two names that differ only
-/// in whitespace are the same name, and the user should not end up with two
-/// entries that read identically.
-pub fn normalize_view_name(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Whether two view names are the same name.
-///
-/// The comparison is **case-insensitive**: `Users` and `users` would be two
-/// entries the user cannot tell apart in a menu.
-pub fn view_names_equal(left: &str, right: &str) -> bool {
-    normalized_name_key(left) == normalized_name_key(right)
-}
-
-/// The key two names are compared by: normalized and lower-cased.
-pub fn normalized_name_key(name: &str) -> String {
-    normalize_view_name(name).to_lowercase()
-}
-
-/// The stable identity of a scope.
-///
-/// The parts are separated and tagged so that a missing database (`None`) and
-/// an empty one (`Some("")`) cannot produce the same key — a table in "no
-/// database" and a table in the database named "" are different tables, and
-/// their views must not share a scope.
-pub fn scope_key(scope: &NamedViewScope) -> String {
-    fn part(value: &Option<String>) -> String {
-        match value {
-            Some(value) => format!("s:{value}"),
-            None => "n:".to_string(),
-        }
-    }
-    format!(
-        "c:{}|d:{}|s:{}|t:{}",
-        scope.connection_id,
-        part(&scope.database),
-        part(&scope.schema),
-        scope.table
-    )
-}
+pub use datazen_domain_contracts::named_views::{
+    normalize_view_name, normalized_name_key, scope_key, view_names_equal,
+};
 
 /// The name an imported view gets.
 ///

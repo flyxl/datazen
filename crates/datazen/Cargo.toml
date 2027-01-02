@@ -191,6 +191,7 @@ connection = [
 # D6 item 1：命名视图（保存的筛选视图）。规则与端口自 modules 迁入；
 # driver-api 提供 filters 词汇（NamedView 的载荷）。
 named_views = [
+    "dep:datazen-domain-contracts",
     "dep:async-trait",
     "dep:serde_json",
     "dep:datazen-driver-api",

@@ -1,34 +1,9 @@
 use super::types::{NamedView, NamedViewScope};
 use std::collections::HashSet;
 
-pub fn normalize_view_name(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-pub fn normalized_name_key(name: &str) -> String {
-    normalize_view_name(name).to_lowercase()
-}
-
-pub fn view_names_equal(left: &str, right: &str) -> bool {
-    normalized_name_key(left) == normalized_name_key(right)
-}
-
-fn tagged_part(value: Option<&str>) -> String {
-    match value {
-        None => "n:".to_owned(),
-        Some(text) => format!("s:{text}"),
-    }
-}
-
-pub fn named_view_scope_key(scope: &NamedViewScope) -> String {
-    format!(
-        "c:{}|d:{}|s:{}|t:{}",
-        scope.connection_id,
-        tagged_part(scope.database.as_deref()),
-        tagged_part(scope.schema.as_deref()),
-        scope.table
-    )
-}
+pub use datazen_domain_contracts::named_views::{
+    normalize_view_name, normalized_name_key, scope_key as named_view_scope_key, view_names_equal,
+};
 
 pub struct ImportNames(HashSet<String>);
 

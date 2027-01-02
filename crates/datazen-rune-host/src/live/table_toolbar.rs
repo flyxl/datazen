@@ -269,7 +269,7 @@ async fn named_views_transaction(
 }
 
 fn as_record(mut view: NamedView, scope: &NamedViewScope, now: &str) -> Result<Record, String> {
-    view.scope = translate(scope).map_err(|_| STORAGE)?;
+    view.scope = scope.clone();
     if view.created_at.is_empty() {
         view.created_at = now.into();
     }

@@ -5,14 +5,7 @@ use crate::{FilterCondition, FilterConnector, SortCondition};
 
 pub const NAMED_VIEW_EXPORT_VERSION: u32 = 1;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NamedViewScope {
-    pub connection_id: String,
-    pub database: Option<String>,
-    pub schema: Option<String>,
-    pub table: String,
-}
+pub use datazen_domain_contracts::named_views::NamedViewScope;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

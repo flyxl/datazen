@@ -14,26 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use datazen_driver_api::filters::{FilterCondition, SortCondition};
 
-/// The scope a named view belongs to.
-///
-/// The scope is the persistent identity of the table the view was saved from:
-/// the **connection id**, the database, the schema and the table. A
-/// `dbSessionId` is runtime state and is never persisted, so it must never
-/// appear here (AGENTS.md, "ID 术语规范").
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NamedViewScope {
-    /// The persistent connection id.
-    pub connection_id: String,
-    /// The logical database, when the engine has one.
-    #[serde(default)]
-    pub database: Option<String>,
-    /// The schema, when the engine has one.
-    #[serde(default)]
-    pub schema: Option<String>,
-    /// The table name.
-    pub table: String,
-}
+pub use datazen_domain_contracts::named_views::NamedViewScope;
 
 /// A saved view of one table.
 ///
