@@ -177,13 +177,14 @@ fn connected_index_rows(
             panel::summary("connected-index-summary", title, count, theme)
                 .child(row().grow(1.0))
                 .children(owner.as_ref().map(|owner| {
-                    native_indexes::edit_structure_control(owner, "idx-edit-in-structure")
+                    native_indexes::edit_structure_control(owner, "idx-edit-in-structure", theme.text)
                 }))
                 .children(owner.as_ref().map(|owner| {
                     native_indexes::control(
                         owner,
                         "idx-new-index".into(),
                         t("common.newIndex"),
+                        theme.text,
                         IndexesAction::OpenCreate,
                     )
                 })),
@@ -200,11 +201,16 @@ fn connected_index_rows(
                 .center()
                 .gap(8.0)
                 .child(typography::secondary_label(theme, t("indexes.noIndexes")).wrap())
-                .child(native_indexes::edit_structure_control(owner, "idx-edit-in-structure-empty"))
+                .child(native_indexes::edit_structure_control(
+                    owner,
+                    "idx-edit-in-structure-empty",
+                    theme.text,
+                ))
                 .child(native_indexes::control(
                     owner,
                     "idx-create-first".into(),
                     t("indexes.createFirst"),
+                    theme.text,
                     IndexesAction::OpenCreate,
                 )),
         );
@@ -249,6 +255,7 @@ fn connected_index_rows(
                     owner,
                     format!("idx-delete-index-{}", item.name),
                     t("common.delete"),
+                    theme.text,
                     IndexesAction::RequestDelete(item.name.clone()),
                 )
             });

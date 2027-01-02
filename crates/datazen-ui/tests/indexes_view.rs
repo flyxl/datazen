@@ -459,3 +459,48 @@ fn connected_empty_worker_error_preserves_the_translated_failure_and_retry() {
     assert!(!mounted.has(ERROR));
     mounted.no_submit();
 }
+
+#[test]
+fn connected_owner_controls_use_visible_ink_in_both_themes() {
+    let mut light_ink = None;
+    for dark in [false, true] {
+        let mounted = Mounted::loaded(MIN, dark, structure());
+        let text_color = |mounted: &Mounted, key: &str, text: &str| {
+            mounted
+                .rt
+                .elements()
+                .into_iter()
+                .find(|element| {
+                    !element.exiting
+                        && element.path.split('/').any(|part| part == key)
+                        && element.text.as_deref() == Some(text)
+                })
+                .and_then(|element| element.text_color)
+                .unwrap_or_else(|| panic!("missing the actual label of {key}"))
+        };
+        let ink = text_color(&mounted, "connected-index-name-0", "users_pkey");
+        if dark {
+            assert_ne!(Some(ink), light_ink, "both themes must actually be mounted");
+        } else {
+            light_ink = Some(ink);
+        }
+        for (key, label) in [
+            ("idx-edit-in-structure", t("indexes.editInStructure")),
+            ("idx-new-index", t("common.newIndex")),
+            ("idx-delete-index-idx_users_email", t("common.delete")),
+        ] {
+            let actual = text_color(&mounted, key, label);
+            assert_eq!(actual, ink, "{key} must follow the owning table's text role");
+            assert!(actual.contrast(mounted.element("indexes-list").fill) >= 4.5);
+        }
+        let empty = Mounted::loaded(MIN, dark, TableStructure::default());
+        for (key, label) in [
+            ("idx-edit-in-structure-empty", t("indexes.editInStructure")),
+            ("idx-create-first", t("indexes.createFirst")),
+        ] {
+            let actual = text_color(&empty, key, label);
+            assert_eq!(actual, ink);
+            assert!(actual.contrast(empty.element("indexes-list").fill) >= 4.5);
+        }
+    }
+}

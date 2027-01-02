@@ -68,9 +68,10 @@ pub(super) fn control(
     owner: &Owner,
     key: String,
     label: &'static str,
+    ink: rune::Color,
     action: IndexesAction,
 ) -> rune::El {
-    owner_control(owner, key, label, move |state, expected| {
+    owner_control(owner, key, label, ink, move |state, expected| {
         if let Some(schema) = state
             .structures
             .get(&expected.target.table)
@@ -90,11 +91,12 @@ pub(super) fn control(
     })
 }
 
-pub(super) fn edit_structure_control(owner: &Owner, key: &str) -> rune::El {
+pub(super) fn edit_structure_control(owner: &Owner, key: &str, ink: rune::Color) -> rune::El {
     owner_control(
         owner,
         key.to_owned(),
         crate::i18n::t("indexes.editInStructure"),
+        ink,
         |state, _| state.set_table_view(TableView::Columns),
     )
 }
@@ -103,6 +105,7 @@ fn owner_control(
     owner: &Owner,
     key: String,
     label: &'static str,
+    ink: rune::Color,
     action: impl Fn(&mut AppState, &Owner) + Clone + 'static,
 ) -> rune::El {
     let expected = owner.clone();
@@ -121,7 +124,7 @@ fn owner_control(
             .h(28.0)
             .px(6.0)
             .center_y()
-            .child(rune::text(label)),
+            .child(rune::text(label).color(ink)),
         key,
         press,
     )

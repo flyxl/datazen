@@ -330,6 +330,17 @@ class ConnectedIndexesLight(run.NativeJourneys):
                     self.assertEqual(visible(tree, key="idx-new-index"), not read_only)
                     self.assertEqual(visible(tree, key="connected-index-header-actions"), not read_only)
                     if not read_only:
+                        # Real labels must be painted in the owning table's visible text role,
+                        # not merely exposed in the semantic tree with white-on-white ink.
+                        def ink_of(snapshot, key, text):
+                            matches = [node["color"] for node in snapshot["elements"]
+                                       if key in node.get("path", "").split("/")
+                                       and node.get("text") == text and not node.get("exiting")]
+                            self.assertEqual(len(matches), 1, key)
+                            return matches[0]
+                        ink = ink_of(tree, "connected-index-name-0", expected[0][0])
+                        self.assertEqual(ink_of(tree, "idx-edit-in-structure", "Edit in Table Structure"), ink)
+                        self.assertEqual(ink_of(tree, "idx-new-index", "New Index"), ink)
                         self.expect_rendered(tree, text="Actions", within="connected-index-header-actions")
                         action_head = self._settled_rect(tree, "connected-index-header-actions")
                         primary_head = self._settled_rect(tree, "connected-index-header-primary")
@@ -341,6 +352,7 @@ class ConnectedIndexesLight(run.NativeJourneys):
                                 self.assertFalse(visible(tree, key=delete_key))
                             else:
                                 delete = self._settled_rect(tree, delete_key)
+                                self.assertEqual(ink_of(tree, delete_key, "Delete"), ink)
                                 self.assertGreaterEqual(delete[0] + .5, action_head[0])
                                 self.assertLessEqual(delete[0] + delete[2], action_head[0] + action_head[2] + .5)
                     empty_shot = (
@@ -350,6 +362,9 @@ class ConnectedIndexesLight(run.NativeJourneys):
                     )
                     empty = self.replay(route("no_named_indexes"), until=7.5, size=size, snap=empty_shot)
                     self.expect_rendered(empty, key="indexes-empty")
+                    if not read_only:
+                        self.assertEqual(ink_of(empty, "idx-edit-in-structure-empty", "Edit in Table Structure"), ink)
+                        self.assertEqual(ink_of(empty, "idx-create-first", "Create First Index"), ink)
                     self.assertFalse(visible(empty, key="indexes-structure-notice"))
                     self.assertFalse(visible(empty, key="index-row-0"))
                     if width == 960 and read_only:
