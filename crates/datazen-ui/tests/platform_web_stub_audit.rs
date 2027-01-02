@@ -19,7 +19,7 @@
 const STUB_TS: &str = include_str!("../../../packages/frontend/src/platform/web/stub.ts");
 
 /// The coder's ruling-test source (for the mapping-table completeness guard).
-const RULING_RS: &str = include_str!("platform_web_stub.rs");
+const RULING_MAPPING: &str = include_str!("contract-fixtures/platform_web_stub_mapping.md");
 
 const SERVICE_METHOD_DECLS: &[&str] = &[
     "async saveTextWithDialog(",
@@ -130,11 +130,11 @@ fn rune_shared_api_has_no_browser_platform_ports() {
 #[test]
 fn ruling_mapping_table_lists_every_stub_method() {
     const HEADER: &str = "| React factory / method | Rune counterpart, or honest absence |";
-    let start = RULING_RS
+    let start = RULING_MAPPING
         .find(HEADER)
         .expect("ruling must have a mapping table header");
-    let after = &RULING_RS[start..];
-    let end = after.find("//! Note:").unwrap_or(after.len());
+    let after = &RULING_MAPPING[start..];
+    let end = after.find("\n\nNote:").expect("mapping table note boundary");
     let table = &after[..end];
 
     const ROW_MARKERS: &[&str] = &[
