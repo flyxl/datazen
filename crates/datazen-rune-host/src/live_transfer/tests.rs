@@ -37,6 +37,13 @@ fn schema_retry_reuses_observed_file_and_refuses_a_replaced_saved_profile() {
                 )
                 .await
                 .unwrap();
+            adapter
+                .execute(
+                    &handle,
+                    &format!("CREATE VIEW \"view.table\" AS SELECT {column} FROM \"same.table\""),
+                )
+                .await
+                .unwrap();
             finish_sqlite_fixture(adapter.as_ref(), handle).await;
         }
         let before = [
@@ -64,6 +71,7 @@ fn schema_retry_reuses_observed_file_and_refuses_a_replaced_saved_profile() {
             .await
             .unwrap();
         assert_eq!(ok.choice.table.as_deref(), Some("same.table"));
+        assert_eq!(ok.tables, ["same.table"]);
         assert_eq!(ok.identity, original_file);
         assert_eq!(ok.columns, vec!["original_schema".to_owned()]);
 
@@ -81,6 +89,7 @@ fn schema_retry_reuses_observed_file_and_refuses_a_replaced_saved_profile() {
             .unwrap();
         assert_ne!(reselected.identity, original_file);
         assert_eq!(reselected.columns, vec!["replacement_schema".to_owned()]);
+        assert_eq!(reselected.tables, ["same.table"]);
         assert_eq!(
             [
                 std::fs::read(&original).unwrap(),
