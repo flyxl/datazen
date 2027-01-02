@@ -522,3 +522,5 @@ mod kernel_cancel;
 mod real_sqlite;
 mod snapshot_paging;
 mod stage_shape;
+
+mod resumed_cursor_prerequisites;
