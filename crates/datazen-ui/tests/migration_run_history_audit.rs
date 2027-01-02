@@ -1,11 +1,10 @@
-
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::migration::migration_run_history_dialog::{
-    rollback_display, MigrationOperation, MigrationRunHistoryDialog, MigrationRunRecord,
-    RollbackDisplay,
+    rollback_display, MigrationOperation, MigrationRunHistoryDialog, RollbackDisplay,
 };
 use datazen_ui::i18n::t;
+use datazen_ui_api::native_transfer::NativeMigrationHistoryRow;
 
 const RUN_ID: &str = "audit-run";
 
@@ -14,7 +13,7 @@ struct AuditProbe {
     dark: bool,
     operation: MigrationOperation,
     open: bool,
-    items: Vec<MigrationRunRecord>,
+    items: Vec<NativeMigrationHistoryRow>,
     selected: Option<String>,
     with_reconcile: bool,
     reconcile_calls: usize,
@@ -38,8 +37,8 @@ fn audit_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
     let mut dialog = MigrationRunHistoryDialog::<AuditProbe>::new(s.operation)
         .open(s.open)
         .open_epoch(1)
-        .items(s.items.clone())
-        .selected(s.selected.clone())
+        .items(&s.items)
+        .selected(s.selected.as_deref())
         .on_open(|st: &mut AuditProbe| st.open = true);
     if s.with_reconcile {
         dialog = dialog.on_reconcile(|st: &mut AuditProbe, _id| {
@@ -81,10 +80,9 @@ fn element(rt: &Runtime<AuditProbe>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("{key} is laid out"))
 }
 
-fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> MigrationRunRecord {
-    MigrationRunRecord {
+fn run(outcome: &str, rollback: &str) -> NativeMigrationHistoryRow {
+    NativeMigrationHistoryRow {
         id: RUN_ID.to_owned(),
-        operation,
         status: "failed".into(),
         outcome: outcome.into(),
         phase: "finished".into(),
@@ -98,6 +96,7 @@ fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> Migratio
         rollback_outcome: rollback.into(),
         error_summary: None,
         confirmed_data_rows: Vec::new(),
+        recovery_revision: None,
     }
 }
 
@@ -110,7 +109,7 @@ fn not_started_and_rolled_back_are_localized_without_warning() {
         let expected = t(key).to_owned();
         assert_ne!(expected, key, "{key} must exist in the translation table");
         assert_eq!(
-            rollback_display(&run(MigrationOperation::DataTransfer, "failed", outcome)),
+            rollback_display(MigrationOperation::DataTransfer, &run("failed", outcome)),
             RollbackDisplay {
                 label: expected.clone(),
                 uncertain: false,
@@ -123,7 +122,7 @@ fn not_started_and_rolled_back_are_localized_without_warning() {
             AuditProbe {
                 open: true,
                 operation: MigrationOperation::DataTransfer,
-                items: vec![run(MigrationOperation::DataTransfer, "failed", outcome)],
+                items: vec![run("failed", outcome)],
                 selected: Some(RUN_ID.to_owned()),
                 ..Default::default()
             },
@@ -149,7 +148,7 @@ fn reconcile_action_is_absent_without_a_callback() {
         AuditProbe {
             open: true,
             operation: MigrationOperation::DataSync,
-            items: vec![run(MigrationOperation::DataSync, "unknown", "unknown")],
+            items: vec![run("unknown", "unknown")],
             selected: Some(RUN_ID.to_owned()),
             with_reconcile: false,
             ..Default::default()
@@ -172,7 +171,7 @@ fn detail_omits_optional_profile_and_error_lines_when_absent() {
     let rt = new_rt(
         AuditProbe {
             open: true,
-            items: vec![run(MigrationOperation::DataSync, "unknown", "unknown")],
+            items: vec![run("unknown", "unknown")],
             selected: Some(RUN_ID.to_owned()),
             ..Default::default()
         },
@@ -204,7 +203,7 @@ fn the_dialog_and_scroll_surface_are_sized_and_on_screen() {
                     dark,
                     open: true,
                     operation: MigrationOperation::DataSync,
-                    items: vec![run(MigrationOperation::DataSync, "unknown", "unknown")],
+                    items: vec![run("unknown", "unknown")],
                     selected: Some(RUN_ID.to_owned()),
                     ..Default::default()
                 },

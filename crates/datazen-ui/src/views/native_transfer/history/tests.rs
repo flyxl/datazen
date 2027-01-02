@@ -242,27 +242,38 @@ fn mounted_migration_history_during_compare_and_sync_selects_and_restores_focus(
         rt.frame(0.0);
         assert!(rt.find("migration-run-loading").is_some());
 
+        let row = NativeMigrationHistoryRow {
+            id: "scoped-run".into(),
+            status: "failed".into(),
+            outcome: "failed".into(),
+            phase: "finished".into(),
+            profile_id: None,
+            profile_revision: None,
+            started_at: "2026-11-29T10:00:00Z".into(),
+            selected_count: 1,
+            committed_count: 0,
+            failed_count: 1,
+            conflict_count: 0,
+            rollback_outcome: "completed".into(),
+            error_summary: None,
+            confirmed_data_rows: Vec::new(),
+            recovery_revision: None,
+        };
+        rt.state
+            .deliver_host_job(AdapterDelivery::NativeMigrationHistoryRead {
+                epoch,
+                operation: MigrationOperation::DataTransfer,
+                result: Ok(vec![row.clone()]),
+            });
+        rt.frame(0.0);
+        assert!(rt.find("migration-run-loading").is_some());
+        assert!(rt.find("migration-run-scoped-run").is_none());
+
         rt.state
             .deliver_host_job(AdapterDelivery::NativeMigrationHistoryRead {
                 epoch,
                 operation,
-                result: Ok(vec![NativeMigrationHistoryRow {
-                    id: "scoped-run".into(),
-                    status: "failed".into(),
-                    outcome: "failed".into(),
-                    phase: "finished".into(),
-                    profile_id: None,
-                    profile_revision: None,
-                    started_at: "2026-11-29T10:00:00Z".into(),
-                    selected_count: 1,
-                    committed_count: 0,
-                    failed_count: 1,
-                    conflict_count: 0,
-                    rollback_outcome: "completed".into(),
-                    error_summary: None,
-                    confirmed_data_rows: Vec::new(),
-                    recovery_revision: None,
-                }]),
+                result: Ok(vec![row]),
             });
         rt.frame(0.0);
         rt.settle_all();
@@ -350,8 +361,7 @@ fn mounted_sync_recovery_rejects_busy_submission_and_ignores_retired_results() {
             result: Ok(NativeSyncHistoryRecovery::ReviewScope {
                 source: None,
                 target: None,
-                reason:
-                    datazen_ui_api::native_transfer::NativeSyncHistoryReview::ChangedProfile,
+                reason: datazen_ui_api::native_transfer::NativeSyncHistoryReview::ChangedProfile,
             }),
         });
     rt.frame(0.0);

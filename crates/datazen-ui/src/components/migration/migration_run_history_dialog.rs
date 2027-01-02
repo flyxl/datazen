@@ -1,4 +1,3 @@
-
 use crate::ui::prelude::*;
 use std::rc::Rc;
 
@@ -15,24 +14,7 @@ const TRIGGER_KEY: &str = "migration-history-open";
 
 pub use datazen_ui_api::native_transfer::MigrationOperation;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MigrationRunRecord {
-    pub id: String,
-    pub operation: MigrationOperation,
-    pub status: String,
-    pub outcome: String,
-    pub phase: String,
-    pub profile_id: Option<String>,
-    pub profile_revision: Option<String>,
-    pub started_at: String,
-    pub selected_count: u64,
-    pub committed_count: u64,
-    pub failed_count: u64,
-    pub conflict_count: u64,
-    pub rollback_outcome: String,
-    pub error_summary: Option<String>,
-    pub confirmed_data_rows: Vec<Option<u64>>,
-}
+use datazen_ui_api::native_transfer::NativeMigrationHistoryRow;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RollbackDisplay {
@@ -41,8 +23,11 @@ pub struct RollbackDisplay {
     pub localized: bool,
 }
 
-pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
-    if run.operation != MigrationOperation::DataTransfer {
+pub fn rollback_display(
+    operation: MigrationOperation,
+    run: &NativeMigrationHistoryRow,
+) -> RollbackDisplay {
+    if operation != MigrationOperation::DataTransfer {
         return RollbackDisplay {
             label: run.rollback_outcome.clone(),
             uncertain: false,
@@ -76,7 +61,7 @@ pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
 
 type Action<S> = Rc<dyn Fn(&mut S)>;
 
-pub struct MigrationRunHistoryDialog<S: 'static> {
+pub struct MigrationRunHistoryDialog<'a, S: 'static> {
     operation: MigrationOperation,
     open: bool,
     open_epoch: u64,
@@ -84,13 +69,13 @@ pub struct MigrationRunHistoryDialog<S: 'static> {
     loading: bool,
     reconciling: bool,
     error: Option<String>,
-    items: Vec<MigrationRunRecord>,
-    selected_id: Option<String>,
+    items: &'a [NativeMigrationHistoryRow],
+    selected_id: Option<&'a str>,
     callbacks: Callbacks<S>,
 }
 
 crate::ui::callback_group! {
-    Callbacks<S> for MigrationRunHistoryDialog<S> {
+    Callbacks<S> for MigrationRunHistoryDialog<'_, S> {
         on_open(&mut S);
         on_close(&mut S);
         on_select(&mut S, String);
@@ -98,7 +83,7 @@ crate::ui::callback_group! {
     }
 }
 
-impl<S: 'static> MigrationRunHistoryDialog<S> {
+impl<'a, S: 'static> MigrationRunHistoryDialog<'a, S> {
     pub fn new(operation: MigrationOperation) -> Self {
         Self {
             operation,
@@ -108,7 +93,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             loading: false,
             reconciling: false,
             error: None,
-            items: Vec::new(),
+            items: &[],
             selected_id: None,
             callbacks: Default::default(),
         }
@@ -119,12 +104,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         pub open_epoch: u64;
         pub loading: bool;
         pub error: Option<String>;
-        pub items: Vec<MigrationRunRecord>;
+        pub items: &'a [NativeMigrationHistoryRow];
         pub(crate) viewport_height: f32;
         pub(crate) reconciling: bool;
     }
 
-    pub fn selected(mut self, id: Option<String>) -> Self {
+    pub fn selected(mut self, id: Option<&'a str>) -> Self {
         self.selected_id = id;
         self
     }
@@ -216,19 +201,18 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             },
         );
 
-        let selected = self.items.iter().find(|run| {
-            self.selected_id
-                .as_deref()
-                .is_some_and(|id| id == run.id.as_str())
-        });
-        for run in &self.items {
+        let selected = self
+            .items
+            .iter()
+            .find(|run| self.selected_id == Some(run.id.as_str()));
+        for run in self.items {
             body = body.child(self.row(run, k));
         }
         body.push_some(selected, |run| self.detail(run, k));
         body
     }
 
-    fn row(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
+    fn row(&self, run: &NativeMigrationHistoryRow, k: &'static Kit) -> El {
         let row_key = format!("migration-run-{}", run.id);
         let mut row_el = crate::ui::layout::flexible_row(row_key.clone())
             .gap(12.0)
@@ -275,8 +259,8 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         )
     }
 
-    fn detail(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
-        let display = rollback_display(run);
+    fn detail(&self, run: &NativeMigrationHistoryRow, k: &'static Kit) -> El {
+        let display = rollback_display(self.operation, run);
         let mut detail = col()
             .key("migration-run-detail")
             .min_w(0.0)
@@ -373,7 +357,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         detail
     }
 
-    fn rollback(&self, k: &'static Kit, run: &MigrationRunRecord, display: &RollbackDisplay) -> El {
+    fn rollback(
+        &self,
+        k: &'static Kit,
+        run: &NativeMigrationHistoryRow,
+        display: &RollbackDisplay,
+    ) -> El {
         let mut wrap =
             crate::ui::layout::flexible_aligned_row("migration-history-rollback-outcome", 0.0)
                 .label(run.rollback_outcome.clone());
@@ -404,7 +393,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         )
     }
 
-    fn reconcile_button(&self, k: &'static Kit, run: &MigrationRunRecord) -> El {
+    fn reconcile_button(&self, k: &'static Kit, run: &NativeMigrationHistoryRow) -> El {
         let label = t("migrationHistory.syncReconcile");
         let mut button = button::small(label, ButtonVariant::Submit)
             .disabled(self.reconciling)

@@ -1,8 +1,6 @@
 use crate::ui::layout::Flexible;
 use crate::{
-    components::migration::migration_run_history_dialog::{
-        MigrationRunHistoryDialog, MigrationRunRecord,
-    },
+    components::migration::migration_run_history_dialog::MigrationRunHistoryDialog,
     native_transfer_state::{MigrationHistoryLoad, NativeTool},
     state_def::AppState,
     types::Section,
@@ -256,27 +254,7 @@ fn build(state: &AppState, dark: bool, viewport_height: Option<f32>) -> Vec<El> 
         Some(MigrationHistoryLoad::Loading) => dialog = dialog.loading(true),
         Some(MigrationHistoryLoad::Error) => dialog = dialog.error(Some(READ_ERROR.into())),
         Some(MigrationHistoryLoad::Ready { rows, selected }) => {
-            let items = rows
-                .iter()
-                .map(|row| MigrationRunRecord {
-                    id: row.id.clone(),
-                    operation,
-                    status: row.status.clone(),
-                    outcome: row.outcome.clone(),
-                    phase: row.phase.clone(),
-                    profile_id: row.profile_id.clone(),
-                    profile_revision: row.profile_revision.clone(),
-                    started_at: row.started_at.clone(),
-                    selected_count: row.selected_count,
-                    committed_count: row.committed_count,
-                    failed_count: row.failed_count,
-                    conflict_count: row.conflict_count,
-                    rollback_outcome: row.rollback_outcome.clone(),
-                    error_summary: row.error_summary.clone(),
-                    confirmed_data_rows: row.confirmed_data_rows.clone(),
-                })
-                .collect();
-            dialog = dialog.items(items).selected(selected.clone());
+            dialog = dialog.items(rows).selected(selected.as_deref());
         }
         None => {}
     }

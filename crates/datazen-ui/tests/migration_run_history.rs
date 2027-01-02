@@ -1,10 +1,10 @@
-
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::migration::migration_run_history_dialog::{
-    rollback_display, MigrationOperation, MigrationRunHistoryDialog, MigrationRunRecord,
+    rollback_display, MigrationOperation, MigrationRunHistoryDialog,
 };
 use datazen_ui::i18n::t;
+use datazen_ui_api::native_transfer::NativeMigrationHistoryRow;
 
 const RUN_ID: &str = "sync-unknown-run";
 
@@ -15,7 +15,7 @@ struct Probe {
     open: bool,
     loading: bool,
     error: Option<String>,
-    items: Vec<MigrationRunRecord>,
+    items: Vec<NativeMigrationHistoryRow>,
     selected: Option<String>,
     open_calls: usize,
     close_calls: usize,
@@ -47,8 +47,8 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .open_epoch(1)
         .loading(s.loading)
         .error(s.error.clone())
-        .items(s.items.clone())
-        .selected(s.selected.clone())
+        .items(&s.items)
+        .selected(s.selected.as_deref())
         .on_open(|st: &mut Probe| {
             st.open_calls += 1;
             st.open = true;
@@ -116,10 +116,9 @@ fn click(rt: &mut Runtime<Probe>, key: &str) {
     settle(rt);
 }
 
-fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> MigrationRunRecord {
-    MigrationRunRecord {
+fn run(outcome: &str, rollback: &str) -> NativeMigrationHistoryRow {
+    NativeMigrationHistoryRow {
         id: RUN_ID.to_owned(),
-        operation,
         status: "failed".to_owned(),
         outcome: outcome.to_owned(),
         phase: "finished".to_owned(),
@@ -133,6 +132,7 @@ fn run(operation: MigrationOperation, outcome: &str, rollback: &str) -> Migratio
         rollback_outcome: rollback.to_owned(),
         error_summary: Some("Commit or rollback could not be confirmed.".to_owned()),
         confirmed_data_rows: Vec::new(),
+        recovery_revision: None,
     }
 }
 
@@ -210,7 +210,7 @@ fn loading_error_and_empty_states_are_mutually_exclusive_as_in_react() {
 fn rows_show_status_phase_timestamp_and_counts_and_select_a_run() {
     let mut rt = runtime();
     rt.state.open = true;
-    rt.state.items = vec![run(MigrationOperation::DataSync, "unknown", "unknown")];
+    rt.state.items = vec![run("unknown", "unknown")];
     settle(&mut rt);
 
     assert!(
@@ -256,7 +256,7 @@ fn rows_show_status_phase_timestamp_and_counts_and_select_a_run() {
 fn detail_shows_outcome_counts_profile_and_error_summary() {
     let mut rt = runtime();
     rt.state.open = true;
-    rt.state.items = vec![run(MigrationOperation::DataSync, "unknown", "unknown")];
+    rt.state.items = vec![run("unknown", "unknown")];
     rt.state.selected = Some(RUN_ID.to_owned());
     settle(&mut rt);
 
@@ -342,7 +342,7 @@ fn rollback_display_branches_exactly_like_react() {
     ];
     for (operation, rollback, expected, uncertain, localized) in cases {
         assert_eq!(
-            rollback_display(&run(operation, "failed", rollback)),
+            rollback_display(operation, &run("failed", rollback)),
             datazen_ui::components::migration::migration_run_history_dialog::RollbackDisplay {
                 label: expected.clone(),
                 uncertain,
@@ -352,8 +352,9 @@ fn rollback_display_branches_exactly_like_react() {
         );
 
         let mut rt = runtime();
+        rt.state.operation = operation;
         rt.state.open = true;
-        rt.state.items = vec![run(operation, "failed", rollback)];
+        rt.state.items = vec![run("failed", rollback)];
         rt.state.selected = Some(RUN_ID.to_owned());
         settle(&mut rt);
         assert_eq!(
@@ -384,7 +385,7 @@ fn rollback_display_branches_exactly_like_react() {
 fn reconcile_is_only_offered_for_unknown_data_sync_runs() {
     let mut rt = runtime();
     rt.state.open = true;
-    rt.state.items = vec![run(MigrationOperation::DataSync, "unknown", "unknown")];
+    rt.state.items = vec![run("unknown", "unknown")];
     rt.state.selected = Some(RUN_ID.to_owned());
     settle(&mut rt);
     assert!(has_key(&rt, "migration-run-reconcile"), "reconcile offered");
@@ -407,7 +408,7 @@ fn reconcile_is_only_offered_for_unknown_data_sync_runs() {
         let mut rt = runtime();
         rt.state.operation = operation;
         rt.state.open = true;
-        rt.state.items = vec![run(operation, outcome, "unknown")];
+        rt.state.items = vec![run(outcome, "unknown")];
         rt.state.selected = Some(RUN_ID.to_owned());
         settle(&mut rt);
         assert!(
@@ -425,7 +426,7 @@ fn the_dialog_fits_both_windows_in_both_themes() {
                 Probe {
                     dark,
                     open: true,
-                    items: vec![run(MigrationOperation::DataSync, "unknown", "unknown")],
+                    items: vec![run("unknown", "unknown")],
                     selected: Some(RUN_ID.to_owned()),
                     ..Default::default()
                 },
