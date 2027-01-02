@@ -1,9 +1,7 @@
-
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::query::query_artifact_export::{
-    ArtifactExportReceipt, ArtifactExportState, QueryArtifactExport, QueryResultArtifacts,
-    ResultCompleteness,
+    ArtifactExportReceipt, ArtifactExportState, QueryArtifactExport, ResultCompleteness,
 };
 use datazen_ui::i18n::t;
 
@@ -16,28 +14,27 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn artifacts(ids: &[&str], completeness: ResultCompleteness) -> QueryResultArtifacts {
-    QueryResultArtifacts {
-        execution_id: "execution-1".to_string(),
-        artifact_ids: ids.iter().map(|id| (*id).to_string()).collect(),
-        result_completeness: completeness,
-    }
+fn artifacts(ids: &[&str], completeness: ResultCompleteness) -> (Vec<String>, ResultCompleteness) {
+    (
+        ids.iter().map(|id| (*id).to_string()).collect(),
+        completeness,
+    )
 }
 
-#[derive(Default)]
 struct Scene {
-    artifacts: QueryResultArtifacts,
+    artifacts: (Vec<String>, ResultCompleteness),
     state: ArtifactExportState,
     exports: Vec<String>,
     dark: bool,
 }
 
 impl Scene {
-    fn with(artifacts: QueryResultArtifacts) -> Self {
+    fn with(artifacts: (Vec<String>, ResultCompleteness)) -> Self {
         Self {
             artifacts,
             dark: true,
-            ..Self::default()
+            state: ArtifactExportState::default(),
+            exports: Vec::new(),
         }
     }
 }
@@ -45,7 +42,8 @@ impl Scene {
 fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
         QueryArtifactExport::<Scene>::new(
-            scene.artifacts.clone(),
+            &scene.artifacts.0,
+            scene.artifacts.1,
             |s: &Scene| &s.state,
             |s: &mut Scene| s.state.begin_export(),
         )
@@ -81,7 +79,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
 }
-
 
 #[test]
 fn begin_export_when_busy_changes_nothing() {
@@ -131,7 +128,6 @@ fn fail_export_leaves_a_prior_saved_mark_alone() {
     assert!(state.saved);
     assert_eq!(state.error.as_deref(), Some("boom"));
 }
-
 
 #[test]
 fn a_stale_press_while_busy_is_swallowed_by_the_guard() {

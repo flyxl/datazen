@@ -1,41 +1,23 @@
-
 use crate::ui::prelude::*;
 use rune::{el, LiveRegion};
 
 use crate::icons::ICON_DOWNLOAD;
 
-crate::state_macros::named_enum! {
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub enum ResultCompleteness {
-        Pending => "pending",
-        #[default]
-        Complete => "complete",
-        Truncated => "truncated",
-    }
-    pub fn as_str;
-    pub fn from_str;
-}
+pub use datazen_ui_api::ResultCompleteness;
 
-#[derive(Clone, Debug, Default)]
-pub struct QueryResultArtifacts {
-    pub execution_id: String,
-    pub artifact_ids: Vec<String>,
-    pub result_completeness: ResultCompleteness,
-}
-
-pub fn dedup_artifact_ids(artifacts: &QueryResultArtifacts) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::with_capacity(artifacts.artifact_ids.len());
-    for id in &artifacts.artifact_ids {
-        if !ids.iter().any(|seen| seen == id) {
-            ids.push(id.clone());
+pub fn dedup_artifact_ids(artifact_ids: &[String]) -> Vec<&str> {
+    let mut ids = Vec::with_capacity(artifact_ids.len());
+    for id in artifact_ids {
+        let id = id.as_str();
+        if !ids.contains(&id) {
+            ids.push(id);
         }
     }
     ids
 }
 
-pub fn should_render(artifacts: &QueryResultArtifacts) -> bool {
-    artifacts.result_completeness != ResultCompleteness::Pending
-        && !dedup_artifact_ids(artifacts).is_empty()
+pub fn should_render(artifact_ids: &[String], completeness: ResultCompleteness) -> bool {
+    completeness != ResultCompleteness::Pending && !artifact_ids.is_empty()
 }
 
 pub fn button_label(artifact_count: usize, index: usize) -> String {
@@ -92,23 +74,26 @@ pub type BeginExportFn<S> = fn(&mut S) -> bool;
 
 pub type ExportArtifactFn<S> = fn(&mut S, String, &mut rune::Tx);
 
-pub struct QueryArtifactExport<S: 'static> {
+pub struct QueryArtifactExport<'a, S: 'static> {
     key: String,
-    artifacts: QueryResultArtifacts,
+    artifact_ids: &'a [String],
+    completeness: ResultCompleteness,
     read_state: ReadExportStateFn<S>,
     begin_export: BeginExportFn<S>,
     on_export: Option<ExportArtifactFn<S>>,
 }
 
-impl<S: 'static> QueryArtifactExport<S> {
+impl<'a, S: 'static> QueryArtifactExport<'a, S> {
     pub fn new(
-        artifacts: QueryResultArtifacts,
+        artifact_ids: &'a [String],
+        completeness: ResultCompleteness,
         read_state: ReadExportStateFn<S>,
         begin_export: BeginExportFn<S>,
     ) -> Self {
         Self {
             key: "query-artifact-export".to_string(),
-            artifacts,
+            artifact_ids,
+            completeness,
             read_state,
             begin_export,
             on_export: None,
@@ -121,12 +106,12 @@ impl<S: 'static> QueryArtifactExport<S> {
     }
 
     pub fn build(self, s: &S, dark: bool) -> El {
-        if !should_render(&self.artifacts) {
+        if !should_render(self.artifact_ids, self.completeness) {
             return el();
         }
         let k = kit(dark);
         let state = (self.read_state)(s);
-        let ids = dedup_artifact_ids(&self.artifacts);
+        let ids = dedup_artifact_ids(self.artifact_ids);
         let count = ids.len();
 
         let mut bar = crate::ui::layout::full_row(self.key.clone())
@@ -138,17 +123,14 @@ impl<S: 'static> QueryArtifactExport<S> {
             .px(12.0)
             .py(6.0);
 
-        for (index, artifact_id) in ids.iter().enumerate() {
+        for (index, artifact_id) in ids.into_iter().enumerate() {
             bar = bar.child(self.button(k, state, artifact_id, count, index));
         }
 
-        bar.push_if(
-            self.artifacts.result_completeness == ResultCompleteness::Truncated,
-            || {
-                typography::warning_caption(k, t("query.artifactExport.partial"))
-                    .key(format!("{}-partial", self.key))
-            },
-        );
+        bar.push_if(self.completeness == ResultCompleteness::Truncated, || {
+            typography::warning_caption(k, t("query.artifactExport.partial"))
+                .key(format!("{}-partial", self.key))
+        });
         bar.push_if(state.busy, || {
             typography::compact(k, t("query.artifactExport.saving"))
                 .key(format!("{}-saving", self.key))

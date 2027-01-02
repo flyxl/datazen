@@ -1,6 +1,5 @@
 use crate::components::query::query_artifact_export::{
-    ArtifactExportReceipt, ArtifactExportState, QueryArtifactExport, QueryResultArtifacts,
-    ResultCompleteness,
+    ArtifactExportReceipt, ArtifactExportState, QueryArtifactExport, ResultCompleteness,
 };
 use crate::{i18n::t, ui::confirm_dialog::ConfirmDialog, AppState};
 use datazen_ui_api::AdapterJob;
@@ -13,28 +12,27 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
         error: None,
     };
     let tab = state.results.selected()?;
-    let artifacts = match &tab.published_results {
-        Some(published) => QueryResultArtifacts {
-            execution_id: published.execution_id.clone(),
-            artifact_ids: published.artifact_ids.clone(),
-            result_completeness: if published.truncated {
+    let (artifact_ids, completeness) = match &tab.published_results {
+        Some(published) => (
+            published.artifact_ids.as_slice(),
+            if published.truncated {
                 ResultCompleteness::Truncated
             } else {
                 ResultCompleteness::Complete
             },
-        },
+        ),
         _ => {
             let source = tab.artifact.as_ref()?;
-            QueryResultArtifacts {
-                execution_id: source.execution_id.clone(),
-                artifact_ids: vec![source.artifact_id.clone()],
-                result_completeness: ResultCompleteness::Complete,
-            }
+            (
+                std::slice::from_ref(&source.artifact_id),
+                ResultCompleteness::Complete,
+            )
         }
     };
     Some(
         QueryArtifactExport::<AppState>::new(
-            artifacts,
+            artifact_ids,
+            completeness,
             |state| {
                 state
                     .results

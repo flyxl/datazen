@@ -1,9 +1,8 @@
-
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::query::query_artifact_export::{
     button_label, dedup_artifact_ids, export_error_message, should_render, ArtifactExportReceipt,
-    ArtifactExportState, QueryArtifactExport, QueryResultArtifacts, ResultCompleteness,
+    ArtifactExportState, QueryArtifactExport, ResultCompleteness,
 };
 use datazen_ui::i18n::{has, t};
 
@@ -16,28 +15,27 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn artifacts(ids: &[&str], completeness: ResultCompleteness) -> QueryResultArtifacts {
-    QueryResultArtifacts {
-        execution_id: "execution-1".to_string(),
-        artifact_ids: ids.iter().map(|id| (*id).to_string()).collect(),
-        result_completeness: completeness,
-    }
+fn artifacts(ids: &[&str], completeness: ResultCompleteness) -> (Vec<String>, ResultCompleteness) {
+    (
+        ids.iter().map(|id| (*id).to_string()).collect(),
+        completeness,
+    )
 }
 
-#[derive(Default)]
 struct Scene {
-    artifacts: QueryResultArtifacts,
+    artifacts: (Vec<String>, ResultCompleteness),
     state: ArtifactExportState,
     exports: Vec<String>,
     dark: bool,
 }
 
 impl Scene {
-    fn with(artifacts: QueryResultArtifacts) -> Self {
+    fn with(artifacts: (Vec<String>, ResultCompleteness)) -> Self {
         Self {
             artifacts,
             dark: true,
-            ..Self::default()
+            state: ArtifactExportState::default(),
+            exports: Vec::new(),
         }
     }
 }
@@ -45,7 +43,8 @@ impl Scene {
 fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
         QueryArtifactExport::<Scene>::new(
-            scene.artifacts.clone(),
+            &scene.artifacts.0,
+            scene.artifacts.1,
             |s: &Scene| &s.state,
             |s: &mut Scene| s.state.begin_export(),
         )
@@ -57,7 +56,8 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
 fn view_no_export(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
         QueryArtifactExport::<Scene>::new(
-            scene.artifacts.clone(),
+            &scene.artifacts.0,
+            scene.artifacts.1,
             |s: &Scene| &s.state,
             |s: &mut Scene| s.state.begin_export(),
         )
@@ -68,7 +68,8 @@ fn view_no_export(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
 fn view_custom_key(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
         QueryArtifactExport::<Scene>::new(
-            scene.artifacts.clone(),
+            &scene.artifacts.0,
+            scene.artifacts.1,
             |s: &Scene| &s.state,
             |s: &mut Scene| s.state.begin_export(),
         )
@@ -150,41 +151,25 @@ fn assert_no_horizontal_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str
     );
 }
 
-
 #[test]
 fn dedup_keeps_first_seen_order_and_drops_repeats() {
-    assert_eq!(
-        dedup_artifact_ids(&artifacts(
-            &["b", "a", "b", "c", "a"],
-            ResultCompleteness::Complete
-        )),
-        vec!["b".to_string(), "a".to_string(), "c".to_string()]
-    );
-    assert!(dedup_artifact_ids(&artifacts(&[], ResultCompleteness::Complete)).is_empty());
+    let artifacts = artifacts(&["b", "a", "b", "c", "a"], ResultCompleteness::Complete);
+    let ids = dedup_artifact_ids(&artifacts.0);
+    assert_eq!(ids, vec!["b", "a", "c"]);
+    assert_eq!(ids[0].as_ptr(), artifacts.0[0].as_ptr());
+    assert_eq!(ids[1].as_ptr(), artifacts.0[1].as_ptr());
+    assert_eq!(ids[2].as_ptr(), artifacts.0[3].as_ptr());
+    assert!(dedup_artifact_ids(&[]).is_empty());
 }
 
 #[test]
 fn should_render_is_false_while_pending_or_with_no_ids() {
-    assert!(!should_render(&artifacts(
-        &["artifact-1"],
-        ResultCompleteness::Pending
-    )));
-    assert!(!should_render(&artifacts(
-        &[],
-        ResultCompleteness::Complete
-    )));
-    assert!(!should_render(&artifacts(
-        &[],
-        ResultCompleteness::Truncated
-    )));
-    assert!(should_render(&artifacts(
-        &["artifact-1"],
-        ResultCompleteness::Complete
-    )));
-    assert!(should_render(&artifacts(
-        &["artifact-1"],
-        ResultCompleteness::Truncated
-    )));
+    let ids = vec!["artifact-1".to_owned()];
+    assert!(!should_render(&ids, ResultCompleteness::Pending));
+    assert!(!should_render(&[], ResultCompleteness::Complete));
+    assert!(!should_render(&[], ResultCompleteness::Truncated));
+    assert!(should_render(&ids, ResultCompleteness::Complete));
+    assert!(should_render(&ids, ResultCompleteness::Truncated));
 }
 
 #[test]
@@ -195,10 +180,17 @@ fn completeness_round_trips_its_wire_spelling() {
         (ResultCompleteness::Truncated, "truncated"),
     ] {
         assert_eq!(value.as_str(), spelling);
-        assert_eq!(ResultCompleteness::from_str(spelling), Some(value));
+        assert_eq!(
+            serde_json::from_value::<ResultCompleteness>(serde_json::json!(spelling)).unwrap(),
+            value
+        );
+        assert_eq!(
+            serde_json::to_value(value).unwrap(),
+            serde_json::json!(spelling)
+        );
     }
-    assert_eq!(ResultCompleteness::from_str("done"), None);
-    assert_eq!(ResultCompleteness::from_str(""), None);
+    assert!(serde_json::from_value::<ResultCompleteness>(serde_json::json!("done")).is_err());
+    assert!(serde_json::from_value::<ResultCompleteness>(serde_json::json!("")).is_err());
 }
 
 #[test]
@@ -232,7 +224,6 @@ fn every_artifact_export_key_resolves() {
         assert_ne!(t(key), key, "{key} echoes instead of translating");
     }
 }
-
 
 #[test]
 fn begin_export_guards_reentry_and_clears_the_previous_outcome() {
@@ -303,7 +294,6 @@ fn export_error_message_falls_back_when_the_failure_carries_none() {
         "a non-Error rejection shows the fallback key's text"
     );
 }
-
 
 #[test]
 fn pending_artifacts_render_nothing() {
