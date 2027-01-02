@@ -4,10 +4,13 @@
 //! changes one leaf within one SQLite transaction. Other preferences,
 //! unrelated sections, and opaque future values stay untouched.
 
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Deserialize;
 
-use super::{backend, default_shared_settings, now_string, ServerSettingsStore};
+use super::{
+    backend, default_shared_settings, stored_preferences, write_preference_leaf_sql,
+    ServerSettingsStore,
+};
 use datazen::settings::SettingsRepositoryError;
 
 #[derive(Deserialize)]
@@ -22,16 +25,7 @@ fn stored_language(
     connection: &Connection,
     organization: &str,
 ) -> Result<Option<String>, SettingsRepositoryError> {
-    let preferences: Option<String> = connection
-        .query_row(
-            "SELECT settings_json FROM server_settings
-             WHERE organization_id = ?1 AND section = 'preferences'",
-            [organization],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(backend)?;
-    preferences
+    stored_preferences(connection, organization)?
         .map(|raw| {
             if !raw.trim_start().starts_with('{') {
                 return Err(backend("Stored preferences are not an object."));
@@ -72,43 +66,28 @@ impl ServerSettingsStore {
             let default = stored
                 .is_none()
                 .then(|| default_shared_settings().preferences);
-            let current = stored
-                .as_deref()
-                .or_else(|| {
-                    default
-                        .as_ref()
-                        .map(|preferences| preferences.language.as_str())
-                })
-                .expect("stored or canonical default language");
-            if current != expected {
+            let current = stored.as_deref().or(default
+                .as_ref()
+                .map(|preferences| preferences.language.as_str()));
+            if current != Some(expected.as_str()) {
                 return Ok(None);
             }
-            if current == requested {
+            if current == Some(requested.as_str()) {
                 return Ok(Some(requested));
             }
-            let now = now_string();
-            if let Some(mut preferences) = default {
-                preferences.language.clone_from(&requested);
-                let raw = serde_json::to_string(&preferences).map_err(backend)?;
-                tx.execute(
-                    "INSERT INTO server_settings
-                        (organization_id, section, settings_json, created_at, updated_at)
-                     VALUES (?1, 'preferences', ?2, ?3, ?3)",
-                    params![this.organization_id, raw, now],
-                )
+            let defaults = default
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
                 .map_err(backend)?;
-            } else {
-                // SQLite's text-valued JSON mutation keeps unknown members
-                // and never touches another organization or section.
-                tx.execute(
-                    "UPDATE server_settings
-                     SET settings_json = json_set(settings_json, '$.language', ?2),
-                         updated_at = ?3
-                     WHERE organization_id = ?1 AND section = 'preferences'",
-                    params![this.organization_id, requested, now],
-                )
-                .map_err(backend)?;
-            }
+            let json = serde_json::to_string(&requested).map_err(backend)?;
+            write_preference_leaf_sql(
+                &tx,
+                &this.organization_id,
+                "$.language",
+                &json,
+                defaults.as_deref(),
+            )?;
             let confirmed = stored_language(&tx, &this.organization_id)?
                 .filter(|value| value == &requested)
                 .ok_or_else(|| backend("Language update was not confirmed."))?;

@@ -42,8 +42,14 @@ async fn first_read_and_noop_do_not_materialize_preference_rows() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(changed["language"], "zh-CN");
-    assert_eq!(f.sections(ORG).len(), 1);
-    assert_eq!(f.sections(ORG)[0].0, "preferences");
+    let sections = f.sections(ORG);
+    assert_eq!(sections.len(), 1);
+    assert_eq!(sections[0].0, "preferences");
+    // Exact old first-write encoding, not an object comparison via Value.
+    let mut original = crate::storage::default_shared_settings().preferences;
+    original.language = "zh-CN".into();
+    assert_eq!(sections[0].1, serde_json::to_string(&original).unwrap());
+    assert_eq!(sections[0].2, sections[0].3);
     let (status, full) = login
         .call(&f.app, "GET", "/api/v1/settings", Value::Null)
         .await;
@@ -174,8 +180,8 @@ async fn custom_and_forward_fields_survive_and_invalid_leaf_never_writes() {
     let mut preferences =
         serde_json::to_value(crate::storage::default_shared_settings().preferences).unwrap();
     preferences["language"] = json!("custom:fixture");
-    preferences["unknownFuture"] = json!({"nested":[true,{"μ":"opaque"}]});
-    let raw = serde_json::to_string(&preferences).unwrap();
+    preferences["unknownFuture"] = json!({"nested":[true,{"μ":"opaque"}], "max": i64::MAX, "min": i64::MIN});
+    let raw = format!(" \n{} \n", serde_json::to_string(&preferences).unwrap());
     f.store.lock_for_adapter().unwrap().execute(
         "INSERT INTO server_settings (organization_id, section, settings_json, created_at, updated_at)
          VALUES (?1, 'preferences', ?2, 'seed', 'seed')",
@@ -206,6 +212,13 @@ async fn custom_and_forward_fields_survive_and_invalid_leaf_never_writes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["language"], "en");
     let updated = f.sections(ORG);
+    // The former text-bound mutation's exact SQLite output bytes.
+    let legacy_raw: String = f.store.lock_for_adapter().unwrap().query_row(
+        "SELECT json_set(?1, '$.language', ?2)",
+        params![before[0].1, "en"],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(updated[0].1, legacy_raw);
     preferences["language"] = json!("en");
     assert_eq!(
         serde_json::from_str::<Value>(&updated[0].1).unwrap(),
@@ -236,4 +249,156 @@ async fn custom_and_forward_fields_survive_and_invalid_leaf_never_writes() {
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(f.sections(ORG), corrupt);
+}
+
+#[tokio::test]
+async fn ignored_and_aborted_leaf_writes_preserve_exact_errors_and_rollback() {
+    use datazen::settings::{
+        editor_preferences::EditorPreferenceChange, snippets::SnippetMutation,
+        SettingsRepositoryError, SqlSnippet,
+    };
+    use rusqlite::params;
+
+    for existing in [false, true] {
+        for (action, language_error, shared_error) in [
+            (
+                "IGNORE",
+                "Language update was not confirmed.",
+                "The preference write was not confirmed.",
+            ),
+            (
+                "ABORT, 'fixture leaf abort'",
+                "fixture leaf abort",
+                "fixture leaf abort",
+            ),
+        ] {
+            let f = Fixture::new();
+            let login = f.login(ORG, "first");
+            {
+                let conn = f.store.lock_for_adapter().unwrap();
+                if existing {
+                    let raw = serde_json::to_string(
+                        &crate::storage::default_shared_settings().preferences,
+                    )
+                    .unwrap();
+                    conn.execute(
+                        "INSERT INTO server_settings VALUES (?1, 'preferences', ?2, 'seed', 'seed')",
+                        params![ORG, raw],
+                    ).unwrap();
+                }
+                // Witness a real trigger side effect that must roll back too.
+                conn.execute_batch("CREATE TABLE leaf_attempts (marker TEXT NOT NULL);")
+                    .unwrap();
+                let operation = if existing { "UPDATE" } else { "INSERT" };
+                conn.execute_batch(&format!(
+                    "CREATE TRIGGER reject_leaf BEFORE {operation} ON server_settings
+                     WHEN NEW.organization_id = '{ORG}' AND NEW.section = 'preferences'
+                     BEGIN
+                       INSERT INTO leaf_attempts VALUES ('attempt');
+                       SELECT RAISE({action});
+                     END;"
+                ))
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO server_settings VALUES (?1, 'other-section', ' { \"opaque\": 1 } ', 'seed', 'seed')",
+                    [OTHER],
+                ).unwrap();
+            }
+            let before = f.sections(ORG);
+            let other_before = f.sections(OTHER);
+
+            let (status, body) = login
+                .call(&f.app, "PATCH", PATH, login.update("en", "zh-CN"))
+                .await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(
+                body,
+                serde_json::to_value(ApiError::new(
+                    ApiErrorCode::ServiceUnavailable,
+                    format!("backend unavailable: {language_error}"),
+                ))
+                .unwrap()
+            );
+
+            let store = ServerSettingsStore::scoped(ORG, f.store.clone());
+            let editor = store
+                .mutate_editor_preference(EditorPreferenceChange::FontSize {
+                    expected: 13,
+                    requested: 14,
+                })
+                .await;
+            let snippets = store
+                .mutate_sql_snippets(SnippetMutation::Add {
+                    snippet: SqlSnippet {
+                        id: "fixture".into(),
+                        prefix: "fixture".into(),
+                        description_key: "fixture".into(),
+                        template: "SELECT 1".into(),
+                    },
+                })
+                .await;
+            let expected = SettingsRepositoryError::BackendUnavailable(shared_error.into());
+            assert_eq!(editor.err().unwrap(), expected);
+            assert_eq!(snippets.err().unwrap(), expected);
+            assert_eq!(f.sections(ORG), before);
+            assert_eq!(f.sections(OTHER), other_before);
+            let attempts: usize = f
+                .store
+                .lock_for_adapter()
+                .unwrap()
+                .query_row("SELECT count(*) FROM leaf_attempts", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(attempts, 0);
+        }
+    }
+}
+
+#[tokio::test]
+async fn confirmed_language_with_zero_outer_affected_rows_keeps_legacy_readback() {
+    let f = Fixture::new();
+    let login = f.login(ORG, "first");
+    assert_eq!(
+        login
+            .call(&f.app, "PATCH", PATH, login.update("en", "zh-CN"))
+            .await
+            .0,
+        StatusCode::OK,
+    );
+    {
+        let conn = f.store.lock_for_adapter().unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER confirm_leaf BEFORE UPDATE ON server_settings
+             WHEN NEW.updated_at != 'confirmed-by-trigger'
+             BEGIN
+               UPDATE server_settings
+               SET settings_json = NEW.settings_json, updated_at = 'confirmed-by-trigger'
+               WHERE organization_id = OLD.organization_id AND section = OLD.section;
+               SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+    }
+    let before = f.sections(ORG);
+    let (status, body) = login
+        .call(&f.app, "PATCH", PATH, login.update("zh-CN", "en"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({"organizationId":ORG,"principalId":"first","language":"en"})
+    );
+    let after = f.sections(ORG);
+    let legacy_raw: String = f
+        .store
+        .lock_for_adapter()
+        .unwrap()
+        .query_row(
+            "SELECT json_set(?1, '$.language', ?2)",
+            rusqlite::params![before[0].1, "en"],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(after[0].1, legacy_raw);
+    assert_eq!(after[0].2, before[0].2);
+    assert_eq!(after[0].3, "confirmed-by-trigger");
 }

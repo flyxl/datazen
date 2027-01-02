@@ -127,27 +127,40 @@ fn write_preference_leaf(
     json: &str,
     existing: bool,
 ) -> Result<(), SettingsRepositoryError> {
+    let defaults = (!existing)
+        .then(|| serde_json::to_string(&default_shared_settings().preferences))
+        .transpose()
+        .map_err(|_| backend("Default preferences could not be encoded."))?;
+    let affected = write_preference_leaf_sql(tx, organization, path, json, defaults.as_deref())?;
+    if affected != 1 {
+        return Err(backend("The preference write was not confirmed."));
+    }
+    Ok(())
+}
+
+fn write_preference_leaf_sql(
+    tx: &rusqlite::Transaction<'_>,
+    organization: &str,
+    path: &'static str,
+    json: &str,
+    defaults: Option<&str>,
+) -> Result<usize, SettingsRepositoryError> {
     let now = now_string();
-    let affected = if existing {
+    if let Some(defaults) = defaults {
+        tx.execute(
+            "INSERT INTO server_settings(organization_id, section, settings_json, created_at, updated_at)
+             VALUES (?1, 'preferences', json_set(?2, ?3, json(?4)), ?5, ?5)",
+            params![organization, defaults, path, json, now],
+        )
+    } else {
         tx.execute(
             "UPDATE server_settings
              SET settings_json = json_set(settings_json, ?2, json(?3)), updated_at = ?4
              WHERE organization_id = ?1 AND section = 'preferences'",
             params![organization, path, json, now],
         )
-    } else {
-        let defaults = serde_json::to_string(&default_shared_settings().preferences)
-            .map_err(|_| backend("Default preferences could not be encoded."))?;
-        tx.execute(
-            "INSERT INTO server_settings(organization_id, section, settings_json, created_at, updated_at)
-             VALUES (?1, 'preferences', json_set(?2, ?3, json(?4)), ?5, ?5)",
-            params![organization, defaults, path, json, now],
-        )
-    }.map_err(backend)?;
-    if affected != 1 {
-        return Err(backend("The preference write was not confirmed."));
     }
-    Ok(())
+    .map_err(backend)
 }
 
 fn now_string() -> String {
