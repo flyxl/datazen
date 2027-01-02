@@ -356,10 +356,7 @@ impl ServerWorkflowHistoryStore {
                 "SELECT result_json FROM workflow_run_history
                  WHERE organization_id = ?1 AND id = ?2 AND workflow_id = ?3",
                 params![org, id, workflow],
-                |row| {
-                    serde_json::from_str::<WorkflowExecutionResult>(&row.get::<_, String>(0)?)
-                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-                },
+                |row| decode_history_json(row, 0),
             )
             .optional()
             .map_err(backend)
@@ -425,15 +422,24 @@ fn record_sync(conn: &Connection, org: &str, row: &RunRow) -> Result<(), Workflo
     Ok(())
 }
 
+fn decode_history_json<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<T> {
+    match row.get_ref(index)?.as_str() {
+        Ok(json) => serde_json::from_str(json),
+        Err(_) => serde_json::from_str(&row.get::<_, String>(index)?),
+    }
+    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
 fn list_runs_sync(
     conn: &Connection,
     org: &str,
     workflow_id: Option<&str>,
 ) -> Result<Vec<WorkflowRunListItem>, WorkflowStoreError> {
     let map_item = |row: &rusqlite::Row<'_>| -> rusqlite::Result<WorkflowRunListItem> {
-        let result_json: String = row.get(3)?;
-        let result: WorkflowExecutionResult = serde_json::from_str(&result_json)
-            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let result: WorkflowExecutionResult = decode_history_json(row, 3)?;
         Ok(WorkflowRunListItem {
             id: row.get(0)?,
             workflow_id: row.get(1)?,
@@ -489,12 +495,8 @@ fn get_run_sync(
          FROM workflow_run_history WHERE organization_id = ?1 AND id = ?2",
         params![org, history_id],
         |row| {
-            let result_json: String = row.get(4)?;
-            let result: WorkflowExecutionResult = serde_json::from_str(&result_json)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-            let variables_json: String = row.get(3)?;
-            let variables: serde_json::Value = serde_json::from_str(&variables_json)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+            let result = decode_history_json(row, 4)?;
+            let variables = decode_history_json(row, 3)?;
             Ok(WorkflowRunRecord {
                 id: row.get(0)?,
                 workflow_id: row.get(1)?,
@@ -507,4 +509,108 @@ fn get_run_sync(
     )
     .optional()
     .map_err(backend)
+}
+
+#[cfg(test)]
+mod borrowed_json_tests {
+    use super::*;
+    use serde::Serialize;
+
+    fn old_decode<T: serde::de::DeserializeOwned>(
+        row: &rusqlite::Row<'_>,
+        index: usize,
+    ) -> rusqlite::Result<T> {
+        serde_json::from_str(&row.get::<_, String>(index)?)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+    }
+
+    fn compare<T: serde::de::DeserializeOwned + Serialize>(
+        row: &rusqlite::Row<'_>,
+        index: usize,
+    ) -> rusqlite::Result<bool> {
+        match (
+            old_decode::<T>(row, index),
+            decode_history_json::<T>(row, index),
+        ) {
+            (Ok(old), Ok(new)) => {
+                assert_eq!(
+                    serde_json::to_vec(&old).unwrap(),
+                    serde_json::to_vec(&new).unwrap()
+                );
+                Ok(true)
+            }
+            (Err(old), Err(new)) => {
+                assert_eq!(format!("{old:?}"), format!("{new:?}"));
+                assert_eq!(old.to_string(), new.to_string());
+                Ok(false)
+            }
+            _ => panic!("old and borrowed history decode must agree"),
+        }
+    }
+
+    #[test]
+    fn history_json_borrows_valid_text_without_changing_sqlite_or_serde_errors() {
+        use rusqlite::types::Value;
+        let conn = Connection::open_in_memory().unwrap();
+        let report = serde_json::json!({
+            "success": true, "finalOutput": "中文\nβ", "totalTimeMs": 9007199254740993_u64,
+            "steps": [{"stepId":"q","stepType":"query","status":"success",
+                "executionTimeMs":5, "error":null, "result":{"rows":[[null,true,
+                9007199254740993_i64,["🧪",{"n":-7}]]]}, "sqlExecuted":"select 'β'"}]
+        });
+        let mut unknown_status = report.clone();
+        unknown_status["steps"][0]["status"] = serde_json::json!("unknown");
+        let mut missing_step = report.clone();
+        missing_step["steps"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("stepId");
+        let inputs = [
+            (Value::Text(report.to_string()), true),
+            (Value::Text(unknown_status.to_string()), false),
+            (Value::Text(missing_step.to_string()), false),
+            (Value::Text("{}".into()), false),
+            (Value::Text("[".into()), false),
+            (
+                Value::Text("{\"success\":true,\"success\":false}".into()),
+                false,
+            ),
+            (Value::Text("1e400".into()), false),
+            (Value::Null, false),
+            (Value::Integer(7), false),
+            (Value::Real(3.5), false),
+            (Value::Blob(report.to_string().into_bytes()), false),
+        ];
+        for (input, expected) in inputs {
+            let actual = conn
+                .query_row("SELECT ?1 AS result_json", [input], |row| {
+                    compare::<WorkflowExecutionResult>(row, 0)
+                })
+                .unwrap();
+            assert_eq!(actual, expected);
+        }
+        conn.query_row("SELECT CAST(X'7BFF7D' AS TEXT) AS result_json", [], |row| {
+            assert!(!compare::<WorkflowExecutionResult>(row, 0)?);
+            assert!(!compare::<WorkflowExecutionResult>(row, 1)?);
+            Ok(())
+        })
+        .unwrap();
+        for variables in [
+            "null",
+            "{\"value\":[9007199254740993, null, \"字符串\"]}",
+            "{\"x\":1,\"x\":2}",
+            "{\"n\":1e400}",
+            "{",
+        ] {
+            conn.query_row("SELECT ?1 AS variables_json", [variables], |row| {
+                let actual = compare::<serde_json::Value>(row, 0)?;
+                assert_eq!(
+                    actual,
+                    serde_json::from_str::<serde_json::Value>(variables).is_ok()
+                );
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
 }
