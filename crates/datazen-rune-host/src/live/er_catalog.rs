@@ -1,5 +1,5 @@
 use super::{navigator_objects, LiveSession};
-use datazen_ui_api::native_er_catalog::{Column, Error, ForeignKey, Identity, Request, Table};
+use datazen_ui_api::native_er_catalog::{Column, Error, Identity, Request, Table};
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
@@ -24,14 +24,6 @@ fn scope(live: &LiveSession, request: &Request) -> Option<Option<String>> {
     }
     live.table_targets
         .er_schema(&request.database, &request.display_schema, &request.tables)
-}
-
-fn identity(value: datazen_driver_api::ErRelationIdentity) -> Identity {
-    Identity {
-        database: value.database,
-        schema: value.schema,
-        table: value.table,
-    }
 }
 
 pub(super) fn table_targets(
@@ -144,18 +136,11 @@ pub(super) async fn read(
                             .iter()
                             .map(|col| (col.name.clone(), col.nullable))
                             .collect(),
-                        indexes: indexes
-                            .into_iter()
-                            .map(|i| datazen_ui_api::native_er_catalog::PredictionIndex {
-                                name: i.name,
-                                unique: i.unique,
-                                columns: i.columns,
-                            })
-                            .collect(),
+                        indexes,
                     }
                 }
             },
-            relation: identity(table.relation),
+            relation: table.relation,
             columns: table
                 .columns
                 .into_iter()
@@ -165,15 +150,7 @@ pub(super) async fn read(
                 })
                 .collect(),
             primary_keys: table.primary_keys,
-            foreign_keys: table
-                .foreign_keys
-                .into_iter()
-                .map(|fk| ForeignKey {
-                    target: identity(fk.target),
-                    columns: fk.columns,
-                    target_columns: fk.target_columns,
-                })
-                .collect(),
+            foreign_keys: table.foreign_keys,
         })
         .collect();
     {

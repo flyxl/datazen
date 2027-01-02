@@ -15,26 +15,10 @@ pub struct Column {
     pub sql_type: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Identity {
-    pub database: String,
-    pub schema: Option<String>,
-    pub table: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ForeignKey {
-    pub target: Identity,
-    pub columns: Vec<String>,
-    pub target_columns: Vec<Option<String>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PredictionIndex {
-    pub name: String,
-    pub unique: bool,
-    pub columns: Vec<String>,
-}
+pub use datazen_sql::er_catalog::{
+    ErForeignKeyMetadata as ForeignKey, ErPredictionIndex as PredictionIndex,
+    ErRelationIdentity as Identity,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PredictionMetadata {

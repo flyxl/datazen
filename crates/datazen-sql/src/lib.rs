@@ -1,6 +1,8 @@
 //! SQL text and schema contracts shared by clients and drivers.
 
 #[cfg(feature = "schema")]
+pub mod er_catalog;
+#[cfg(feature = "schema")]
 pub mod filters;
 #[cfg(feature = "schema")]
 pub mod recordset;
