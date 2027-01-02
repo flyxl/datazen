@@ -139,8 +139,7 @@ pub(super) fn frame<S: 'static>(
     let axis_targets = Rc::clone(&axis_layers);
     let dark = ctx.dark;
 
-    let chart = ChartView::<S>::new(&plot.result, &plot.pipeline, &config)
-        .renderer_factory(move |kind| renderers.renderer(kind))
+    let chart = ChartView::<S>::new(&plot.result, &plot.pipeline, &config, move |kind| renderers.renderer(kind))
         .show_export(false)
         .wrap_toolbar(true)
         .split_view(ui.split)

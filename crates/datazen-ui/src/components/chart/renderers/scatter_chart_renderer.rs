@@ -5,10 +5,7 @@ use std::rc::Rc;
 
 use rune::{el, Align, LineCap, Shape};
 
-use super::super::chart_canvas::{
-    ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
-    PlaceholderChartRenderer,
-};
+use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartValue, ChartRenderContext, ChartRenderer};
 pub use super::series::FormatSeams;
 use super::cartesian::{chart_frame, plot_frame, y_axis_labels, X_AXIS_H};
 use super::primitives::{
@@ -293,15 +290,6 @@ impl ScatterChartRenderer {
 impl Default for ScatterChartRenderer {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-pub fn renderer_factory<S: 'static>(
-    engine: ScatterChartRenderer,
-) -> impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> {
-    move |chart_type| match chart_type {
-        ChartType::Scatter => Box::new(engine.clone()),
-        other => Box::new(PlaceholderChartRenderer::new(other)),
     }
 }
 

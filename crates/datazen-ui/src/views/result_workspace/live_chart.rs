@@ -61,8 +61,7 @@ pub(crate) fn build(
     );
     let can_export =
         !config.y_axes.is_empty() && !chart.export.as_ref().is_some_and(ChartExportStatus::busy);
-    let mut view = ChartView::<AppState>::new(&result, &pipeline, &config)
-        .renderer_factory(move |kind| renderers.renderer(kind))
+    let mut view = ChartView::<AppState>::new(&result, &pipeline, &config, move |kind| renderers.renderer(kind))
         .show_export(can_export)
         .export_open(chart.export_open)
         .on_export_toggle(move |state| {

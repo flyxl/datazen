@@ -5,15 +5,15 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::chart::renderers::pie_chart_renderer::{
-    pie_chart_plan, renderer_factory, slice_at, wedge_polygon, PieChartRenderer,
+    pie_chart_plan, slice_at, wedge_polygon, PieChartRenderer,
     HIT_CELL_PREFIX, HIT_GRID, HIT_ZONE_KEY, LABEL_PREFIX, LABELS_KEY, LEGEND_ITEM_PREFIX,
     LEGEND_KEY, LEGEND_NAME_PREFIX, LEGEND_SWATCH_PREFIX, PIE_KEY, ROOT_KEY, TOOLTIP_KEY,
 };
 use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
-    PlaceholderChartRenderer,
+    ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderer, ChartType, ChartValue,
 };
 use datazen_ui::ui::kit::kit;
+use datazen_ui::components::chart::renderers::NativeChartRenderers;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -93,6 +93,7 @@ struct Scenario {
     compact: bool,
     height: Option<f32>,
     engine: PieChartRenderer,
+    renderers: NativeChartRenderers,
     seen: Option<Rc<RefCell<Vec<ChartType>>>>,
 }
 
@@ -105,6 +106,7 @@ impl Default for Scenario {
             compact: false,
             height: None,
             engine: PieChartRenderer::new(),
+            renderers: NativeChartRenderers::default(),
             seen: None,
         }
     }
@@ -119,24 +121,20 @@ struct ChartState {
 fn pie_view(s: &ChartState, _cx: &mut Cx<ChartState>) -> El {
     let sc = &s.scenario;
     let engine = sc.engine.clone();
-    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data)
+    let seen = sc.seen.clone();
+    let renderers = sc.renderers.clone();
+    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data, move |kind| -> Box<dyn ChartRenderer<ChartState>> {
+        if let Some(seen) = seen.as_ref() { seen.borrow_mut().push(kind); }
+        match kind {
+            ChartType::Pie => Box::new(engine.clone()),
+            other => renderers.renderer(other),
+        }
+    })
         .dark(sc.dark)
         .compact(sc.compact)
         .on_data_point_click(|st: &mut ChartState, i: usize| st.clicks.push(i));
     if let Some(h) = sc.height {
         canvas = canvas.height(h);
-    }
-    if let Some(seen) = &sc.seen {
-        let seen = seen.clone();
-        canvas = canvas.renderer_factory(move |t| {
-            seen.borrow_mut().push(t);
-            match t {
-                ChartType::Pie => Box::new(engine.clone()),
-                other => Box::new(PlaceholderChartRenderer::new(other)),
-            }
-        });
-    } else {
-        canvas = canvas.renderer_factory(renderer_factory(engine));
     }
     col().w_full().h_full().child(canvas.build())
 }
@@ -195,7 +193,7 @@ fn hover_key_center(rt: &mut Runtime<ChartState>, key: &str) {
 
 
 #[test]
-fn the_factory_routes_pie_to_the_engine_and_other_types_to_placeholders() {
+fn the_factory_routes_pie_to_the_engine_and_other_types_to_real_renderers() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut sc = pie_scenario(quarter_data());
     sc.seen = Some(seen.clone());
@@ -203,8 +201,8 @@ fn the_factory_routes_pie_to_the_engine_and_other_types_to_placeholders() {
 
     assert!(has_key(&rt, ROOT_KEY), "the engine's frame is mounted");
     assert!(
-        !has_key(&rt, renderer_note_key(ChartType::Pie)),
-        "the Pie placeholder note is gone"
+        !has_key(&rt, "chart-renderer-note-pie"),
+        "the Pie renderer is not a placeholder"
     );
     assert!(
         seen.borrow().iter().all(|t| *t == ChartType::Pie),
@@ -219,10 +217,13 @@ fn the_factory_routes_pie_to_the_engine_and_other_types_to_placeholders() {
     sc_line.seen = Some(seen_line.clone());
     let rt_line = runtime(sc_line, (960.0, 640.0));
     assert!(
-        has_key(&rt_line, renderer_note_key(ChartType::Line)),
-        "Line keeps its placeholder through the pie factory"
+        has_key(&rt_line, datazen_ui::components::chart::renderers::line_chart_renderer::ROOT_KEY),
+        "Line mounts the real renderer through the pie factory"
     );
     assert!(!has_key(&rt_line, ROOT_KEY), "no pie frame for Line");
+    assert!(!has_key(&rt_line, "chart-renderer-note-line"));
+    assert!(!seen_line.borrow().is_empty());
+    assert!(seen_line.borrow().iter().all(|kind| *kind == ChartType::Line));
 }
 
 

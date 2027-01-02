@@ -5,10 +5,7 @@ use std::rc::Rc;
 
 use rune::{el, Shape};
 
-use super::super::chart_canvas::{
-    ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
-    PlaceholderChartRenderer,
-};
+use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartValue, ChartRenderContext, ChartRenderer};
 use super::primitives::{
     grid_center, hit_raster, hit_target, layer, plain_tooltip_box, TOOLTIP_DX, TOOLTIP_DY,
 };
@@ -240,15 +237,6 @@ impl PieChartRenderer {
 impl Default for PieChartRenderer {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-pub fn renderer_factory<S: 'static>(
-    engine: PieChartRenderer,
-) -> impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> {
-    move |chart_type| match chart_type {
-        ChartType::Pie => Box::new(engine.clone()),
-        other => Box::new(PlaceholderChartRenderer::new(other)),
     }
 }
 

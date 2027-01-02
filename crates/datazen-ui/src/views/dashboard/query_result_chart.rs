@@ -99,9 +99,8 @@ fn mount_plot(
     let renderers = NativeChartRenderers::default()
         .with_local_clock()
         .with_named_palette(&config.color_scheme);
-    let canvas = ChartCanvas::<AppState>::new(&config, &plot.data)
-        .dark(dark)
-        .renderer_factory(move |kind| renderers.renderer(kind));
+    let canvas = ChartCanvas::<AppState>::new(&config, &plot.data, move |kind| renderers.renderer(kind))
+        .dark(dark);
     let canvas = match height {
         Some(height) => canvas.height(height),
         None => canvas,

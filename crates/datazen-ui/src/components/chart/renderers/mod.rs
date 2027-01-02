@@ -37,7 +37,7 @@ impl NamedPalette {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct NativeChartRenderers {
+pub struct NativeChartRenderers {
     area: area_chart_renderer::AreaChartRenderer,
     bar: bar_chart_renderer::BarChartRenderer,
     line: line_chart_renderer::LineChartRenderer,
@@ -79,7 +79,7 @@ impl NativeChartRenderers {
         self
     }
 
-    pub(crate) fn renderer<S: 'static>(&self, kind: ChartType) -> Box<dyn ChartRenderer<S>> {
+    pub fn renderer<S: 'static>(&self, kind: ChartType) -> Box<dyn ChartRenderer<S>> {
         match kind {
             ChartType::Area => Box::new(self.area.clone()),
             ChartType::Bar => Box::new(self.bar.clone()),

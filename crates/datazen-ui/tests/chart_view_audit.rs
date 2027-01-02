@@ -8,11 +8,12 @@ use datazen_ui::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartDataPoint, ChartField, ChartRenderContext, ChartRenderer,
     ChartType, ChartValue, InferredFieldType,
 };
+use datazen_ui::components::chart::{axis_configurator::AxisConfigurator, renderers::NativeChartRenderers};
 use datazen_ui::components::chart::chart_empty_state::{EMPTY_KEY, EMPTY_TEXT_KEY};
 use datazen_ui::components::chart::chart_toolbar::ExportFormat;
 use datazen_ui::components::chart::chart_view::{
     AxisSlot, AxisSlotFn, ChartPipeline, ChartRecommendation, ChartView, ColumnInfo, StatementCell,
-    StatementResult, TransformResult, AREA_KEY, AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, OVERLAY_KEY,
+    StatementResult, TransformResult, AREA_KEY, OVERLAY_KEY,
     OVERLAY_PNG_KEY, OVERLAY_SEP_KEY, OVERLAY_SVG_KEY, OVERLAY_TITLE_KEY, ROOT_KEY, SPLIT_GRID_KEY,
 };
 use datazen_ui::i18n::{has, t};
@@ -126,6 +127,10 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
 
 #[derive(Clone)]
 struct AuditProbe {
+    renderers: NativeChartRenderers,
+    axes_read_only: bool,
+    axes_collapsed: bool,
+    axis_open: std::collections::HashMap<String, bool>,
     result: StatementResult,
     pipeline: Rc<AuditPipeline>,
     config: ChartConfig,
@@ -241,6 +246,10 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> AuditProbe {
         export_open: false,
         wire_renderer: false,
         axis_slot: None,
+        renderers: NativeChartRenderers::default(),
+        axes_read_only: false,
+        axes_collapsed: false,
+        axis_open: Default::default(),
         axis_log,
         changes: Vec::new(),
         split_toggles: 0,
@@ -295,7 +304,13 @@ fn grouped_probe() -> AuditProbe {
 
 fn audit_probe_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
     let mut layer = Vec::new();
-    let mut view = ChartView::<AuditProbe>::new(&s.result, &*s.pipeline, &s.config)
+    let renderers = s.renderers.clone();
+    let pipeline = Rc::clone(&s.pipeline);
+    let wire_renderer = s.wire_renderer;
+    let mut view = ChartView::<AuditProbe>::new(&s.result, &*s.pipeline, &s.config, move |kind| -> Box<dyn ChartRenderer<AuditProbe>> {
+        if wire_renderer { Box::new(RecordingRenderer { pipeline: Rc::clone(&pipeline) }) }
+        else { renderers.renderer(kind) }
+    })
         .expanded(s.expanded)
         .split_view(s.split_view)
         .palette_epoch(s.palette_epoch)
@@ -326,18 +341,25 @@ fn audit_probe_view(s: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
         })
         .on_export(|s: &mut AuditProbe, f| s.exports.push(f))
         .on_data_point_click(|s: &mut AuditProbe, i| s.clicks.push(i));
+    let axis_layers = Rc::new(RefCell::new(Vec::new()));
     if let Some(slot) = s.axis_slot.clone() {
         view = view.axis_configurator(move |ctx: &AxisSlot<AuditProbe>| slot(ctx));
-    }
-    if s.wire_renderer {
-        let pipeline = Rc::clone(&s.pipeline);
-        view = view.renderer_factory(move |_t| {
-            Box::new(RecordingRenderer {
-                pipeline: Rc::clone(&pipeline),
-            })
+    } else if !s.axes_read_only {
+        let axis_targets = Rc::clone(&axis_layers);
+        let dark = s.dark;
+        let collapsed = s.axes_collapsed;
+        let open = s.axis_open.clone();
+        view = view.axis_configurator(move |slot| {
+            let mut panel = AxisConfigurator::<AuditProbe>::new(slot.fields, slot.config, slot.recommendation)
+                .collapsed(collapsed)
+                .on_collapsed(|state, value| state.axes_collapsed = value)
+                .select_open(open.clone(), |state, key| state.axis_open.entry(key.to_owned()).or_insert(false));
+            if let Some(change) = slot.on_change.clone() { panel = panel.on_change(move |state, config| change(state, config)); }
+            panel.build(dark, &mut axis_targets.borrow_mut())
         });
     }
     let page = view.build(s.dark, &mut layer);
+    layer.append(&mut axis_layers.borrow_mut());
     rune_kit::root(page, layer)
 }
 
@@ -661,20 +683,16 @@ fn the_tile_chip_is_the_11px_medium_muted_axis_label() {
 
 
 #[test]
-fn the_axis_slot_placeholder_paints_the_panel_surface() {
+fn the_actual_axis_owner_paints_the_real_panel_and_title() {
     let p = mounted_probe();
     let rt = chart_runtime(p, (960.0, 640.0));
     let k = kit(true);
-    assert_eq!(
-        element(&rt, AXIS_SLOT_KEY).fill,
-        k.c.layer_01,
-        "bg-surface-alt: the slot panel paints the alternate surface"
-    );
-    assert_eq!(
-        element(&rt, AXIS_SLOT_NOTE_KEY).text_color,
-        Some(k.c.text_muted),
-        "the honest note paints the muted foreground"
-    );
+    let panel = element(&rt, "chart-axis-configurator");
+    assert!((panel.rect[2] - 208.0).abs() <= 0.5, "real axis panel width: {:?}", panel.rect);
+    assert_eq!(element(&rt, "chart-axis-config-title").text.as_deref(), Some(t("chart.configPanel")));
+    assert_eq!(element(&rt, "chart-axis-config-title").text_color, Some(k.c.text_muted));
+    assert!(has_key(&rt, "chart-axis-config-collapse"));
+    assert!(!has_key(&rt, "chart-view-axis-slot-note"));
 }
 
 #[test]

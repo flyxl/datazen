@@ -5,17 +5,17 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
-    PlaceholderChartRenderer,
+    ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderer, ChartType, ChartValue,
 };
 use datazen_ui::components::chart::renderers::scatter_chart_renderer::{
-    dot_at, gon, renderer_factory, scatter_chart_plan, FormatSeams, ScatterChartPlan,
+    dot_at, gon, scatter_chart_plan, FormatSeams, ScatterChartPlan,
     ScatterChartRenderer, AXES_KEY, CURSOR_KEY, DOTS_KEY,
     DOT_GON_SIDES, DOT_RADIUS, GRID_KEY, HIT_CELL_PREFIX, HIT_GRID, HIT_RADIUS, HIT_ZONE_KEY,
     LEGEND_KEY, LEGEND_NAME_KEY, LEGEND_SWATCH_KEY, NUM_TICKS, PLOT_KEY, ROOT_KEY, TOOLTIP_KEY,
     X_AXIS_KEY, Y_AXIS_KEY,
 };
 use datazen_ui::ui::kit::kit;
+use datazen_ui::components::chart::renderers::NativeChartRenderers;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -133,6 +133,7 @@ struct Scenario {
     compact: bool,
     height: Option<f32>,
     engine: ScatterChartRenderer,
+    renderers: NativeChartRenderers,
     seen: Option<Rc<RefCell<Vec<ChartType>>>>,
 }
 
@@ -145,6 +146,7 @@ impl Default for Scenario {
             compact: false,
             height: None,
             engine: ScatterChartRenderer::new(),
+            renderers: NativeChartRenderers::default(),
             seen: None,
         }
     }
@@ -159,24 +161,20 @@ struct ChartState {
 fn scatter_view(s: &ChartState, _cx: &mut Cx<ChartState>) -> El {
     let sc = &s.scenario;
     let engine = sc.engine.clone();
-    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data)
+    let seen = sc.seen.clone();
+    let renderers = sc.renderers.clone();
+    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data, move |kind| -> Box<dyn ChartRenderer<ChartState>> {
+        if let Some(seen) = seen.as_ref() { seen.borrow_mut().push(kind); }
+        match kind {
+            ChartType::Scatter => Box::new(engine.clone()),
+            other => renderers.renderer(other),
+        }
+    })
         .dark(sc.dark)
         .compact(sc.compact)
         .on_data_point_click(|st: &mut ChartState, i: usize| st.clicks.push(i));
     if let Some(h) = sc.height {
         canvas = canvas.height(h);
-    }
-    if let Some(seen) = &sc.seen {
-        let seen = seen.clone();
-        canvas = canvas.renderer_factory(move |t| {
-            seen.borrow_mut().push(t);
-            match t {
-                ChartType::Scatter => Box::new(engine.clone()),
-                other => Box::new(PlaceholderChartRenderer::new(other)),
-            }
-        });
-    } else {
-        canvas = canvas.renderer_factory(renderer_factory(engine));
     }
     col().w_full().h_full().child(canvas.build())
 }
@@ -225,7 +223,7 @@ fn hover_key_center(rt: &mut Runtime<ChartState>, key: &str) {
 
 
 #[test]
-fn the_factory_routes_scatter_to_the_engine_and_other_types_to_placeholders() {
+fn the_factory_routes_scatter_to_the_engine_and_other_types_to_real_renderers() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut sc = scatter_scenario(grid_data());
     sc.seen = Some(seen.clone());
@@ -233,8 +231,8 @@ fn the_factory_routes_scatter_to_the_engine_and_other_types_to_placeholders() {
 
     assert!(has_key(&rt, ROOT_KEY), "the engine's frame is mounted");
     assert!(
-        !has_key(&rt, renderer_note_key(ChartType::Scatter)),
-        "the Scatter placeholder note is gone"
+        !has_key(&rt, "chart-renderer-note-scatter"),
+        "the Scatter renderer is not a placeholder"
     );
     assert!(
         seen.borrow().iter().all(|t| *t == ChartType::Scatter),
@@ -249,10 +247,13 @@ fn the_factory_routes_scatter_to_the_engine_and_other_types_to_placeholders() {
     sc_bar.seen = Some(seen_bar.clone());
     let rt_bar = runtime(sc_bar, (960.0, 640.0));
     assert!(
-        has_key(&rt_bar, renderer_note_key(ChartType::Bar)),
-        "Bar keeps its placeholder through the same factory"
+        has_key(&rt_bar, datazen_ui::components::chart::renderers::bar_chart_renderer::ROOT_KEY),
+        "Bar mounts the real renderer through the same factory"
     );
     assert!(!has_key(&rt_bar, ROOT_KEY), "no scatter frame for Bar");
+    assert!(!has_key(&rt_bar, "chart-renderer-note-bar"));
+    assert!(!seen_bar.borrow().is_empty());
+    assert!(seen_bar.borrow().iter().all(|kind| *kind == ChartType::Bar));
 }
 
 

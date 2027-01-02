@@ -3,9 +3,7 @@ use crate::ui::layout::Flexible;
 use rune::{el, row, text, Align, El, Shape};
 use std::collections::BTreeSet;
 
-use super::super::chart_canvas::{
-    ChartConfig, ChartDataPoint, ChartRenderer, ChartType, ChartValue, PlaceholderChartRenderer,
-};
+use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartValue};
 
 use super::cartesian::{frame_keys, FrameKeys, Series};
 use super::plot::{ChartPlan, PlanFn, PlotSeries, Renderer, XAxis};
@@ -119,15 +117,6 @@ fn series_shape(series: &BarSeriesPlan) -> Shape {
 }
 
 pub type BarChartRenderer = Renderer<BarSeriesPlan>;
-
-pub fn renderer_factory<S: 'static>(
-    engine: BarChartRenderer,
-) -> impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> {
-    move |chart_type| match chart_type {
-        ChartType::Bar => Box::new(engine.clone()),
-        other => Box::new(PlaceholderChartRenderer::new(other)),
-    }
-}
 
 fn values_overlay(plan: &BarChartPlan, k: &Kit) -> El {
     let mut overlay = row().key(VALUES_KEY).cover_parent();

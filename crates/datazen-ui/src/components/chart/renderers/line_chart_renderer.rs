@@ -3,9 +3,7 @@ use crate::ui::layout::Flexible;
 use rune::{col, el, row, text, Align, El, LineCap, Shape};
 use std::collections::BTreeSet;
 
-use super::super::chart_canvas::{
-    ChartConfig, ChartDataPoint, ChartRenderer, ChartType, ChartValue, PlaceholderChartRenderer,
-};
+use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartValue};
 
 use super::cartesian::{frame_keys, FrameKeys, Series};
 use super::plot::{layer, path_shape, paths};
@@ -167,15 +165,6 @@ fn active_dots_shape(plan: &LineChartPlan, index: usize) -> Shape {
 }
 
 pub type LineChartRenderer = Renderer<LineSeriesPlan>;
-
-pub fn renderer_factory<S: 'static>(
-    engine: LineChartRenderer,
-) -> impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> {
-    move |chart_type| match chart_type {
-        ChartType::Line => Box::new(engine.clone()),
-        other => Box::new(PlaceholderChartRenderer::new(other)),
-    }
-}
 
 fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
     let mut overlay = row().key(VALUES_KEY).cover_parent();

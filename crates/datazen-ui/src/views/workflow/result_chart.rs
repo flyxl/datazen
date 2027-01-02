@@ -117,8 +117,7 @@ pub(super) fn mount(
     let collapsed = state.workflow_chart_axes_collapsed;
     let open_axes = state.workflow_chart_axis_open.clone();
 
-    let mut view = ChartView::<AppState>::new(&plot.result, &plot.pipeline, &config)
-        .renderer_factory(move |kind| engines.renderer(kind))
+    let mut view = ChartView::<AppState>::new(&plot.result, &plot.pipeline, &config, move |kind| engines.renderer(kind))
         .modal_expansion(true)
         .expanded(expanded)
         .split_view(split)

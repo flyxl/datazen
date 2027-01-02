@@ -8,6 +8,7 @@ use datazen_ui::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartDataPoint, ChartField, ChartRenderContext, ChartRenderer,
     ChartType, InferredFieldType,
 };
+use datazen_ui::components::chart::{axis_configurator::AxisConfigurator, renderers::NativeChartRenderers};
 use datazen_ui::components::chart::chart_empty_state::{EMPTY_KEY, EMPTY_TEXT_KEY};
 use datazen_ui::components::chart::chart_toolbar::ExportFormat;
 use datazen_ui::components::chart::chart_view::{
@@ -15,7 +16,7 @@ use datazen_ui::components::chart::chart_view::{
     StatementResult, TransformResult, MAX_CHART_ROWS, ROOT_KEY,
 };
 use datazen_ui::components::chart::chart_view::{
-    AREA_KEY, AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, OVERLAY_AREA_KEY, OVERLAY_CLOSE_KEY, OVERLAY_KEY,
+    AREA_KEY, OVERLAY_AREA_KEY, OVERLAY_CLOSE_KEY, OVERLAY_KEY,
     OVERLAY_PNG_KEY, OVERLAY_SEP_KEY, OVERLAY_SVG_KEY, OVERLAY_TITLE_KEY, SPLIT_GRID_KEY,
 };
 use datazen_ui::i18n::{has, t};
@@ -164,6 +165,10 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
 
 #[derive(Clone)]
 struct ViewProbe {
+    renderers: NativeChartRenderers,
+    axes_read_only: bool,
+    axes_collapsed: bool,
+    axis_open: std::collections::HashMap<String, bool>,
     result: StatementResult,
     pipeline: Rc<FakePipeline>,
     config: ChartConfig,
@@ -258,6 +263,10 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> ViewProbe {
         export_open: false,
         wire_renderer: false,
         axis_slot: None,
+        renderers: NativeChartRenderers::default(),
+        axes_read_only: false,
+        axes_collapsed: false,
+        axis_open: Default::default(),
         axis_log,
         changes: Vec::new(),
         split_toggles: 0,
@@ -272,7 +281,13 @@ fn probe(result: StatementResult, fields: Vec<ChartField>) -> ViewProbe {
 
 fn chart_probe_view(s: &ViewProbe, _cx: &mut Cx<ViewProbe>) -> El {
     let mut layer = Vec::new();
-    let mut view = ChartView::<ViewProbe>::new(&s.result, &*s.pipeline, &s.config)
+    let renderers = s.renderers.clone();
+    let pipeline = Rc::clone(&s.pipeline);
+    let wire_renderer = s.wire_renderer;
+    let mut view = ChartView::<ViewProbe>::new(&s.result, &*s.pipeline, &s.config, move |kind| -> Box<dyn ChartRenderer<ViewProbe>> {
+        if wire_renderer { Box::new(RecordingRenderer { pipeline: Rc::clone(&pipeline) }) }
+        else { renderers.renderer(kind) }
+    })
         .expanded(s.expanded)
         .split_view(s.split_view)
         .palette_epoch(s.palette_epoch)
@@ -303,18 +318,25 @@ fn chart_probe_view(s: &ViewProbe, _cx: &mut Cx<ViewProbe>) -> El {
         })
         .on_export(|s: &mut ViewProbe, f| s.exports.push(f))
         .on_data_point_click(|s: &mut ViewProbe, i| s.clicks.push(i));
+    let axis_layers = Rc::new(RefCell::new(Vec::new()));
     if let Some(slot) = s.axis_slot.clone() {
         view = view.axis_configurator(move |ctx: &AxisSlot<ViewProbe>| slot(ctx));
-    }
-    if s.wire_renderer {
-        let pipeline = Rc::clone(&s.pipeline);
-        view = view.renderer_factory(move |_t| {
-            Box::new(RecordingRenderer {
-                pipeline: Rc::clone(&pipeline),
-            })
+    } else if !s.axes_read_only {
+        let axis_targets = Rc::clone(&axis_layers);
+        let dark = s.dark;
+        let collapsed = s.axes_collapsed;
+        let open = s.axis_open.clone();
+        view = view.axis_configurator(move |slot| {
+            let mut panel = AxisConfigurator::<ViewProbe>::new(slot.fields, slot.config, slot.recommendation)
+                .collapsed(collapsed)
+                .on_collapsed(|state, value| state.axes_collapsed = value)
+                .select_open(open.clone(), |state, key| state.axis_open.entry(key.to_owned()).or_insert(false));
+            if let Some(change) = slot.on_change.clone() { panel = panel.on_change(move |state, config| change(state, config)); }
+            panel.build(dark, &mut axis_targets.borrow_mut())
         });
     }
     let page = view.build(s.dark, &mut layer);
+    layer.append(&mut axis_layers.borrow_mut());
     rune_kit::root(page, layer)
 }
 
@@ -352,7 +374,7 @@ fn empty_rows_render_the_no_data_pane_and_nothing_else() {
         assert_eq!(t("chart.empty.noData"), "无数据可视化");
         assert!(!has_key(&rt, ROOT_KEY), "no root strip on early return");
         assert!(!has_key(&rt, "chart-toolbar"));
-        assert!(!has_key(&rt, AXIS_SLOT_KEY));
+        assert!(!has_key(&rt, "chart-axis-configurator"));
         assert!(!has_key(&rt, AREA_KEY));
         assert!(!has_key(&rt, OVERLAY_KEY));
         assert_in_window(&rt, 960.0, 640.0, "noData pane");
@@ -381,7 +403,7 @@ fn a_result_without_numeric_columns_renders_the_no_numeric_field_pane() {
         !has_key(&rt, "chart-toolbar"),
         "the early return has no toolbar"
     );
-    assert!(!has_key(&rt, AXIS_SLOT_KEY));
+    assert!(!has_key(&rt, "chart-axis-configurator"));
     assert!(!has_key(&rt, AREA_KEY));
 }
 
@@ -959,21 +981,16 @@ fn the_palette_epoch_flows_into_every_canvas_mount_key() {
 
 
 #[test]
-fn the_default_axis_slot_is_an_honest_placeholder() {
-    let p = mounted_probe();
+fn a_read_only_chart_has_no_fake_axis_controls_and_keeps_the_real_plot() {
+    let mut p = mounted_probe();
+    p.axes_read_only = true;
     let rt = chart_runtime(p, (960.0, 640.0));
-    let slot = element(&rt, AXIS_SLOT_KEY);
-    assert!(
-        (slot.rect[2] - 208.0).abs() <= 0.5,
-        "w-52: the slot reserves the React panel's 208pt: {:?}",
-        slot.rect
-    );
-    assert_eq!(
-        element(&rt, AXIS_SLOT_NOTE_KEY).text.as_deref(),
-        Some("AxisConfigurator not ported"),
-        "the slot says the configurator is unported, in the canvas family's voice"
-    );
+    assert!(!has_key(&rt, "chart-axis-configurator"));
+    assert!(!has_key(&rt, "chart-view-axis-slot-note"));
     assert!(!has_key(&rt, "probe-axis-slot"));
+    assert!(has_key(&rt, AREA_KEY));
+    assert!(has_key(&rt, "bar-chart"));
+    assert_in_window(&rt, 960.0, 640.0, "read-only real plot");
 }
 
 #[test]

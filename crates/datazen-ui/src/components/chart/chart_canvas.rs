@@ -16,26 +16,6 @@ pub use datazen_ui_api::{
 
 pub const ALL_CHART_TYPES: [ChartType; 5] = ChartType::ALL;
 
-fn chart_label(kind: ChartType) -> &'static str {
-    match kind {
-        ChartType::Bar => "Bar",
-        ChartType::Line => "Line",
-        ChartType::Pie => "Pie",
-        ChartType::Scatter => "Scatter",
-        ChartType::Area => "Area",
-    }
-}
-
-pub fn renderer_note_key(chart_type: ChartType) -> &'static str {
-    match chart_type {
-        ChartType::Bar => "chart-renderer-note-bar",
-        ChartType::Line => "chart-renderer-note-line",
-        ChartType::Pie => "chart-renderer-note-pie",
-        ChartType::Scatter => "chart-renderer-note-scatter",
-        ChartType::Area => "chart-renderer-note-area",
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 #[allow(dead_code)]
 pub struct ChartField {
@@ -119,43 +99,6 @@ pub trait ChartRenderer<S: 'static> {
 pub type RendererFactory<S> = dyn Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static;
 
 #[allow(dead_code)]
-pub struct PlaceholderChartRenderer {
-    chart_type: ChartType,
-}
-
-#[allow(dead_code)]
-impl PlaceholderChartRenderer {
-    pub fn new(chart_type: ChartType) -> Self {
-        Self { chart_type }
-    }
-}
-
-impl<S: 'static> ChartRenderer<S> for PlaceholderChartRenderer {
-    fn render(&self, ctx: &ChartRenderContext<'_, S>) -> El {
-        let k = kit(ctx.dark);
-        let note_key = renderer_note_key(self.chart_type);
-        layout::full_column(note_key)
-            .h_full()
-            .min_w(0.0)
-            .min_h(0.0)
-            .center()
-            .child(
-                crate::ui::typography::secondary(
-                    k,
-                    format!("{} renderer not ported", chart_label(self.chart_type)),
-                )
-                .key(format!("{note_key}-text"))
-                .wrap(),
-            )
-    }
-}
-
-pub fn placeholder_renderer<S: 'static>(chart_type: ChartType) -> Box<dyn ChartRenderer<S>> {
-    Box::new(PlaceholderChartRenderer::new(chart_type))
-}
-
-
-#[allow(dead_code)]
 pub struct ChartCanvas<'a, S: 'static> {
     config: &'a ChartConfig,
     data: &'a [ChartDataPoint],
@@ -164,12 +107,16 @@ pub struct ChartCanvas<'a, S: 'static> {
     height: Option<f32>,
     on_data_point_click: Option<Rc<dyn Fn(&mut S, usize) + 'static>>,
     on_measured: Option<Rc<dyn Fn(&mut S, [f32; 4]) + 'static>>,
-    factory: Option<Box<RendererFactory<S>>>,
+    factory: Box<RendererFactory<S>>,
 }
 
 #[allow(dead_code)]
 impl<'a, S: 'static> ChartCanvas<'a, S> {
-    pub fn new(config: &'a ChartConfig, data: &'a [ChartDataPoint]) -> Self {
+    pub fn new(
+        config: &'a ChartConfig,
+        data: &'a [ChartDataPoint],
+        factory: impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static,
+    ) -> Self {
         Self {
             config,
             data,
@@ -178,7 +125,7 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
             height: None,
             on_data_point_click: None,
             on_measured: None,
-            factory: None,
+            factory: Box::new(factory),
         }
     }
 
@@ -193,14 +140,6 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
         on_measured(&mut S, [f32; 4]);
     }
 
-    pub fn renderer_factory(
-        mut self,
-        f: impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static,
-    ) -> Self {
-        self.factory = Some(Box::new(f));
-        self
-    }
-
     pub fn build(self) -> El {
         let mut viewport = layout::flexible_column(CANVAS_CONTAINER_KEY).min_h(0.0);
         viewport = match self.height {
@@ -212,9 +151,7 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
                 .on_layout_tx(move |s: &mut S, r: [f32; 4], _tx: &mut Tx| on_measured(s, r));
         }
 
-        let default_factory: &RendererFactory<S> = &placeholder_renderer::<S>;
-        let factory = self.factory.as_deref().unwrap_or(default_factory);
-        let renderer = factory(self.config.chart_type);
+        let renderer = (self.factory)(self.config.chart_type);
         let ctx = ChartRenderContext {
             data: self.data,
             config: self.config,

@@ -1,3 +1,7 @@
+#[path="common/chart_renderer_contract.rs"]
+mod chart_renderer_contract;
+use chart_renderer_contract::renderer_root_key;
+use datazen_ui::components::chart::renderers::NativeChartRenderers;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -5,7 +9,7 @@ use std::rc::Rc;
 use rune::{col, text, Cx, El, Env, Runtime};
 
 use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer,
+    ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer,
     ChartType, ALL_CHART_TYPES, CANVAS_CONTAINER_KEY, CANVAS_KEY, PAD_COMPACT, PAD_FULL,
 };
 use datazen_ui::ui::kit::kit;
@@ -76,6 +80,7 @@ fn sample_data() -> Vec<ChartDataPoint> {
 
 #[derive(Clone, Default)]
 struct Scenario {
+    renderers: NativeChartRenderers,
     config: ChartConfig,
     data: Vec<ChartDataPoint>,
     dark: bool,
@@ -93,20 +98,20 @@ struct ChartState {
 
 fn canvas_view(s: &ChartState, _cx: &mut Cx<ChartState>) -> El {
     let sc = &s.scenario;
-    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data)
+    let renderers = sc.renderers.clone();
+    let seen = sc.seen.clone();
+    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data, move |kind| -> Box<dyn ChartRenderer<ChartState>> {
+        if let Some(seen) = &seen {
+            seen.borrow_mut().push(kind);
+            Box::new(InjectedRenderer)
+        } else { renderers.renderer(kind) }
+    })
         .dark(sc.dark)
         .compact(sc.compact)
         .on_measured(|st: &mut ChartState, r: [f32; 4]| st.measured = Some(r))
         .on_data_point_click(|st: &mut ChartState, idx: usize| st.clicks.push(idx));
     if let Some(h) = sc.height {
         canvas = canvas.height(h);
-    }
-    if let Some(seen) = &sc.seen {
-        let seen = seen.clone();
-        canvas = canvas.renderer_factory(move |t| {
-            seen.borrow_mut().push(t);
-            Box::new(InjectedRenderer)
-        });
     }
     col().w_full().h_full().child(canvas.build())
 }
@@ -148,6 +153,8 @@ fn runtime(sc: Scenario, size: (f32, f32)) -> Runtime<ChartState> {
 fn scenario(chart_type: ChartType, dark: bool) -> Scenario {
     let mut config = ChartConfig::default();
     config.chart_type = chart_type;
+    config.x_axis = Some(if chart_type == ChartType::Scatter { "value" } else { "label" }.into());
+    config.y_axes = vec!["value".into()];
     Scenario {
         config,
         data: sample_data(),
@@ -158,48 +165,17 @@ fn scenario(chart_type: ChartType, dark: bool) -> Scenario {
 
 
 #[test]
-fn each_chart_type_selects_its_own_placeholder_renderer() {
+fn each_chart_type_selects_its_own_retained_real_renderer() {
     for chart_type in ALL_CHART_TYPES {
         let rt = runtime(scenario(chart_type, true), (960.0, 640.0));
-        let own = renderer_note_key(chart_type);
+        let own = renderer_root_key(chart_type);
         assert!(has_key(&rt, own), "{chart_type:?} must select {own}");
-        assert!(
-            has_key(&rt, &format!("{own}-text")),
-            "{own} must carry a stable marker text key"
-        );
         for other in ALL_CHART_TYPES {
-            if other == chart_type {
-                continue;
-            }
-            assert!(
-                !has_key(&rt, renderer_note_key(other)),
-                "{chart_type:?} must not mount the renderer for {other:?}"
-            );
+            if other != chart_type { assert!(!has_key(&rt, renderer_root_key(other))); }
         }
-        let note = text_containing(&rt, "renderer not ported")
-            .unwrap_or_else(|| panic!("{chart_type:?} renders an honest note"));
-        assert!(
-            note.contains(&format!(
-                "{} renderer not ported",
-                chart_type_label(chart_type)
-            )),
-            "note must name the selected engine, got {note:?}"
-        );
-        assert!(has_key(&rt, CANVAS_KEY), "outer container present");
-        assert!(
-            has_key(&rt, CANVAS_CONTAINER_KEY),
-            "measured container present"
-        );
-    }
-}
-
-fn chart_type_label(t: ChartType) -> &'static str {
-    match t {
-        ChartType::Bar => "Bar",
-        ChartType::Line => "Line",
-        ChartType::Pie => "Pie",
-        ChartType::Scatter => "Scatter",
-        ChartType::Area => "Area",
+        assert!(text_containing(&rt, "not ported").is_none());
+        assert!(has_key(&rt, CANVAS_KEY));
+        assert!(has_key(&rt, CANVAS_CONTAINER_KEY));
     }
 }
 
@@ -207,17 +183,18 @@ fn chart_type_label(t: ChartType) -> &'static str {
 fn empty_data_still_dispatches_without_fake_graphics() {
     for chart_type in ALL_CHART_TYPES {
         let mut sc = scenario(chart_type, true);
-        sc.data = Vec::new();
-        sc.config.y_axes = Vec::new();
-        let rt = runtime(sc, (960.0, 640.0));
-        assert!(
-            has_key(&rt, renderer_note_key(chart_type)),
-            "note survives empty data"
-        );
-        assert!(
-            text_containing(&rt, "not ported").is_some(),
-            "no fabricated chart marks for empty data"
-        );
+        sc.data.clear();
+        sc.config.y_axes.clear();
+        assert!(chart_renderer_contract::empty_renderer_has_no_data_marks(&sc.config));
+        let mut rt = runtime(sc, (960.0, 640.0));
+        assert!(has_key(&rt, renderer_root_key(chart_type)));
+        assert!(text_containing(&rt, "not ported").is_none());
+        let r = element(&rt, renderer_root_key(chart_type)).rect;
+        let (x,y)=(r[0]+r[2]*0.5,r[1]+r[3]*0.5);
+        rt.pointer_down(x,y);
+        rt.pointer_up(x,y);
+        rt.frame(1.0/60.0);
+        assert!(rt.state.clicks.is_empty(), "empty chart must not fabricate a row");
         assert_in_window(&rt, 960.0, 640.0, "empty data, 960x640");
     }
 }
@@ -291,7 +268,7 @@ fn the_canvas_fits_both_window_sizes_in_both_themes() {
                 let rt = runtime(scenario(chart_type, dark), (w, h));
                 assert_in_window(&rt, w, h, &format!("{chart_type:?} dark={dark} {w}x{h}"));
                 assert!(
-                    has_key(&rt, renderer_note_key(chart_type)),
+                    has_key(&rt, renderer_root_key(chart_type)),
                     "renderer still selected in dark={dark}"
                 );
             }
@@ -300,7 +277,7 @@ fn the_canvas_fits_both_window_sizes_in_both_themes() {
 }
 
 #[test]
-fn a_renderer_factory_can_be_injected_later() {
+fn a_custom_renderer_factory_can_be_injected_at_construction() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut sc = scenario(ChartType::Area, true);
     sc.seen = Some(seen.clone());
@@ -311,8 +288,8 @@ fn a_renderer_factory_can_be_injected_later() {
         "injected renderer was mounted"
     );
     assert!(
-        !has_key(&rt, renderer_note_key(ChartType::Area)),
-        "placeholder replaced"
+        !has_key(&rt, renderer_root_key(ChartType::Area)),
+        "custom owner replaces the stock real renderer"
     );
     let seen = seen.borrow();
     assert!(

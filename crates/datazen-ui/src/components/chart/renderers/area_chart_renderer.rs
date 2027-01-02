@@ -2,9 +2,7 @@
 use rune::{El, Shape};
 use std::collections::BTreeSet;
 
-use super::super::chart_canvas::{
-    ChartConfig, ChartDataPoint, ChartRenderer, ChartType, PlaceholderChartRenderer,
-};
+use super::super::chart_canvas::{ChartConfig, ChartDataPoint};
 
 use super::cartesian::{frame_keys, FrameKeys, Series};
 use super::plot::{ChartPlan, PlanFn, PlotSeries, Renderer, XAxis};
@@ -60,15 +58,6 @@ fn dots_shape(plan: &AreaChartPlan, index: usize) -> Shape {
 }
 
 pub type AreaChartRenderer = Renderer<SeriesPlan>;
-
-pub fn renderer_factory<S: 'static>(
-    engine: AreaChartRenderer,
-) -> impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> {
-    move |chart_type| match chart_type {
-        ChartType::Area => Box::new(engine.clone()),
-        other => Box::new(PlaceholderChartRenderer::new(other)),
-    }
-}
 
 impl PlotSeries for SeriesPlan {
     const KEYS: FrameKeys = FRAME_KEYS;

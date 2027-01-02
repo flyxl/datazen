@@ -1,3 +1,7 @@
+#[path="common/chart_renderer_contract.rs"]
+mod chart_renderer_contract;
+use chart_renderer_contract::renderer_root_key;
+use datazen_ui::components::chart::renderers::NativeChartRenderers;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -5,7 +9,7 @@ use std::rc::Rc;
 use rune::{col, text, Cx, El, Env, Runtime};
 
 use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer,
+    ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer,
     ChartType, ALL_CHART_TYPES, CANVAS_CONTAINER_KEY, CANVAS_KEY, PAD_COMPACT, PAD_FULL,
 };
 
@@ -26,14 +30,6 @@ fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
-}
-
-fn note_text<S>(rt: &Runtime<S>, chart_type: ChartType) -> Option<String> {
-    let key = format!("{}-text", renderer_note_key(chart_type));
-    rt.elements()
-        .iter()
-        .find(|e| e.key.as_deref() == Some(key.as_str()))
-        .and_then(|e| e.text.clone())
 }
 
 fn keyed_set<S>(rt: &Runtime<S>) -> Vec<String> {
@@ -63,6 +59,7 @@ fn assert_no_overflow<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 
 #[derive(Clone, Default)]
 struct Scenario {
+    renderers: NativeChartRenderers,
     config: ChartConfig,
     dark: bool,
     compact: bool,
@@ -130,25 +127,22 @@ impl<S: 'static> ChartRenderer<S> for ClickRenderer {
 
 fn canvas_view(s: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     let sc = &s.scenario;
-    let mut canvas = ChartCanvas::<AuditState>::new(&sc.config, sc.config_data_slice())
+    let renderers = sc.renderers.clone();
+    let click = sc.use_click_renderer;
+    let inject = sc.inject.clone().zip(sc.ctx_log.clone());
+    let mut canvas = ChartCanvas::<AuditState>::new(&sc.config, sc.config_data_slice(), move |kind| -> Box<dyn ChartRenderer<AuditState>> {
+        if click { Box::new(ClickRenderer) }
+        else if let Some((seen, log)) = &inject {
+            seen.borrow_mut().push(kind);
+            Box::new(CapturingRenderer { log: log.clone() })
+        } else { renderers.renderer(kind) }
+    })
         .dark(sc.dark)
         .compact(sc.compact)
         .on_measured(|st: &mut AuditState, r: [f32; 4]| st.measured = Some(r))
         .on_data_point_click(|st: &mut AuditState, idx: usize| st.clicks.push(idx));
     if let Some(h) = sc.height {
         canvas = canvas.height(h);
-    }
-    if sc.use_click_renderer {
-        canvas = canvas.renderer_factory(|_t| Box::new(ClickRenderer));
-    } else if let (Some(seen), Some(log)) =
-        (sc.inject.clone(), sc.ctx_log.clone())
-    {
-        canvas = canvas.renderer_factory(move |t| {
-            seen.borrow_mut().push(t);
-            Box::new(CapturingRenderer {
-                log: log.clone(),
-            })
-        });
     }
     col().w_full().h_full().child(canvas.build())
 }
@@ -159,8 +153,8 @@ impl Scenario {
         static DATA: std::sync::OnceLock<Vec<ChartDataPoint>> = std::sync::OnceLock::new();
         DATA.get_or_init(|| {
             vec![
-                ChartDataPoint::new().with("label", ChartValue::Text("a".into())),
-                ChartDataPoint::new().with("value", ChartValue::Number(3.0)),
+                ChartDataPoint::new().with("label", ChartValue::Text("a".into())).with("value", ChartValue::Number(3.0)),
+                ChartDataPoint::new().with("label", ChartValue::Text("b".into())).with("value", ChartValue::Number(7.0)),
             ]
         })
         .as_slice()
@@ -186,6 +180,7 @@ fn runtime(sc: Scenario, size: (f32, f32)) -> Runtime<AuditState> {
 fn scenario(chart_type: ChartType, dark: bool) -> Scenario {
     let mut config = ChartConfig::default();
     config.chart_type = chart_type;
+    config.x_axis = Some(if chart_type == ChartType::Scatter { "value" } else { "label" }.into());
     config.y_axes = vec!["value".to_string()];
     Scenario {
         config,
@@ -203,58 +198,22 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 
 
 #[test]
-fn marker_keys_are_unique_stable_and_the_notes_are_honest() {
+fn real_renderer_keys_are_unique_stable_and_never_mount_placeholder_notes() {
     for chart_type in ALL_CHART_TYPES {
-        let rt = runtime(scenario(chart_type, true), (960.0, 640.0));
-        let own = renderer_note_key(chart_type);
-
+        let mut rt = runtime(scenario(chart_type, true), (960.0, 640.0));
+        let own = renderer_root_key(chart_type);
         assert!(has_key(&rt, own), "{chart_type:?} must mount {own}");
-        assert!(
-            has_key(&rt, &format!("{own}-text")),
-            "{own} must carry a stable text key"
-        );
         for other in ALL_CHART_TYPES {
-            if other != chart_type {
-                assert!(
-                    !has_key(&rt, renderer_note_key(other)),
-                    "{chart_type:?} mounted the note for {other:?}"
-                );
-            }
+            if other != chart_type { assert!(!has_key(&rt,renderer_root_key(other))); }
         }
-
-        let keys = keyed_set(&rt);
-        let unique: std::collections::BTreeSet<_> = keys.iter().cloned().collect();
-        assert_eq!(keys.len(), unique.len(), "duplicate keys: {keys:?}");
-
-        let expected = {
-            let mut v = vec![
-                CANVAS_KEY.to_string(),
-                CANVAS_CONTAINER_KEY.to_string(),
-                own.to_string(),
-                format!("{own}-text"),
-            ];
-            v.sort();
-            v
-        };
-        assert_eq!(
-            keys, expected,
-            "no fabricated chart graphics may be mounted: {keys:?}"
-        );
-
-        let note = note_text(&rt, chart_type)
-            .unwrap_or_else(|| panic!("{chart_type:?} renders a note"));
-        let label = match chart_type {
-            ChartType::Bar => "Bar",
-            ChartType::Line => "Line",
-            ChartType::Pie => "Pie",
-            ChartType::Scatter => "Scatter",
-            ChartType::Area => "Area",
-        };
-        assert_eq!(
-            note,
-            format!("{label} renderer not ported"),
-            "note must be honest and name the engine"
-        );
+        let before = keyed_set(&rt);
+        let unique: std::collections::BTreeSet<_> = before.iter().cloned().collect();
+        assert_eq!(before.len(), unique.len(), "duplicate keys: {before:?}");
+        assert!(has_key(&rt,CANVAS_KEY));
+        assert!(has_key(&rt,CANVAS_CONTAINER_KEY));
+        assert!(rt.elements().iter().all(|e| !e.text.as_deref().is_some_and(|t| t.contains("not ported"))));
+        rt.frame(1.0/60.0);
+        assert_eq!(keyed_set(&rt), before, "the retained engine keeps its keys");
     }
 }
 
@@ -273,7 +232,7 @@ fn chart_type_vm_maps_every_string_and_falls_back_to_bar() {
 }
 
 #[test]
-fn injection_replaces_the_placeholder_and_keeps_the_canvas_contract() {
+fn injection_replaces_the_stock_renderer_and_keeps_the_canvas_contract() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut sc = scenario(ChartType::Area, false);
@@ -285,8 +244,8 @@ fn injection_replaces_the_placeholder_and_keeps_the_canvas_contract() {
     assert!(has_key(&rt, "audit-injected"), "injected renderer mounted");
     for t in ALL_CHART_TYPES {
         assert!(
-            !has_key(&rt, renderer_note_key(t)),
-            "no placeholder for {t:?} survives injection"
+            !has_key(&rt, renderer_root_key(t)),
+            "no stock renderer for {t:?} survives injection"
         );
     }
 
@@ -334,7 +293,7 @@ fn injected_renderer_can_forward_a_data_point_click() {
     );
 
     assert!(has_key(&rt, "audit-click-target"));
-    assert!(!has_key(&rt, renderer_note_key(ChartType::Bar)));
+    assert!(!has_key(&rt, renderer_root_key(ChartType::Bar)));
 
     let mut rt = rt;
     click(&mut rt, "audit-click-target");

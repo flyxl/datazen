@@ -411,10 +411,9 @@ fn chart_card<S: 'static>(
     let points: Vec<_> = points.into_values().collect();
     let renderers = renderers.with_local_clock();
     panel.child(
-        ChartCanvas::<S>::new(&config, &points)
+        ChartCanvas::<S>::new(&config, &points, move |kind| renderers.renderer(kind))
             .dark(dark)
             .height(178.0)
-            .renderer_factory(move |kind| renderers.renderer(kind))
             .build()
             .key(format!("server-status-chart-canvas-{}", card.key)),
     )

@@ -6,18 +6,18 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::chart::chart_canvas::{
-    renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
-    PlaceholderChartRenderer,
+    ChartCanvas, ChartConfig, ChartDataPoint, ChartRenderer, ChartType, ChartValue,
 };
 use datazen_ui::components::chart::log_scale_tooltip::CONTENT_KEY;
 use datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint;
 use datazen_ui::components::chart::renderers::bar_chart_renderer::{
-    bar_chart_plan, renderer_factory, BarChartRenderer, FormatSeams, AXES_KEY, GRID_KEY,
+    bar_chart_plan, BarChartRenderer, FormatSeams, AXES_KEY, GRID_KEY,
     HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_KEY, LEGEND_LABEL_PREFIX,
     LEGEND_SWATCH_PREFIX, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY, VALUES_KEY,
     VALUE_PREFIX, X_AXIS_KEY, Y_AXIS_KEY,
 };
 use datazen_ui::ui::kit::kit;
+use datazen_ui::components::chart::renderers::NativeChartRenderers;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -121,6 +121,7 @@ struct Scenario {
     compact: bool,
     height: Option<f32>,
     engine: BarChartRenderer,
+    renderers: NativeChartRenderers,
     seams: Option<FormatSeams>,
     seen: Option<Rc<RefCell<Vec<ChartType>>>>,
 }
@@ -134,6 +135,7 @@ impl Default for Scenario {
             compact: false,
             height: None,
             engine: BarChartRenderer::new(),
+            renderers: NativeChartRenderers::default(),
             seams: None,
             seen: None,
         }
@@ -154,25 +156,20 @@ fn bar_view(s: &ChartState, _cx: &mut Cx<ChartState>) -> El {
             .format_compact(Rc::clone(&seams.format_compact))
             .format_axis_tick(Rc::clone(&seams.format_axis_tick));
     }
-    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data)
+    let seen = sc.seen.clone();
+    let renderers = sc.renderers.clone();
+    let mut canvas = ChartCanvas::<ChartState>::new(&sc.config, &sc.data, move |kind| -> Box<dyn ChartRenderer<ChartState>> {
+        if let Some(seen) = seen.as_ref() { seen.borrow_mut().push(kind); }
+        match kind {
+            ChartType::Bar => Box::new(engine.clone()),
+            other => renderers.renderer(other),
+        }
+    })
         .dark(sc.dark)
         .compact(sc.compact)
         .on_data_point_click(|st: &mut ChartState, i: usize| st.clicks.push(i));
     if let Some(h) = sc.height {
         canvas = canvas.height(h);
-    }
-    if let Some(seen) = &sc.seen {
-        let seen = seen.clone();
-        let engine_for_factory = engine.clone();
-        canvas = canvas.renderer_factory(move |t| {
-            seen.borrow_mut().push(t);
-            match t {
-                ChartType::Bar => Box::new(engine_for_factory.clone()),
-                other => Box::new(PlaceholderChartRenderer::new(other)),
-            }
-        });
-    } else {
-        canvas = canvas.renderer_factory(renderer_factory(engine));
     }
     col().w_full().h_full().child(canvas.build())
 }
@@ -229,7 +226,7 @@ fn hover_key_center(rt: &mut Runtime<ChartState>, key: &str) {
 
 
 #[test]
-fn the_factory_routes_bar_to_the_engine_and_other_types_to_placeholders() {
+fn the_factory_routes_bar_to_the_engine_and_other_types_to_real_renderers() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let mut sc = bar_scenario(log_spanning_data());
     sc.seen = Some(seen.clone());
@@ -237,8 +234,8 @@ fn the_factory_routes_bar_to_the_engine_and_other_types_to_placeholders() {
 
     assert!(has_key(&rt, ROOT_KEY), "the engine's frame is mounted");
     assert!(
-        !has_key(&rt, renderer_note_key(ChartType::Bar)),
-        "the Bar placeholder note is gone"
+        !has_key(&rt, "chart-renderer-note-bar"),
+        "the Bar renderer is not a placeholder"
     );
     assert!(
         seen.borrow().iter().all(|t| *t == ChartType::Bar),
@@ -253,10 +250,13 @@ fn the_factory_routes_bar_to_the_engine_and_other_types_to_placeholders() {
     sc_area.seen = Some(seen_area.clone());
     let rt_area = runtime(sc_area, (960.0, 640.0));
     assert!(
-        has_key(&rt_area, renderer_note_key(ChartType::Area)),
-        "Area keeps its placeholder through the same factory"
+        has_key(&rt_area, datazen_ui::components::chart::renderers::area_chart_renderer::ROOT_KEY),
+        "Area mounts the real renderer through the same factory"
     );
     assert!(!has_key(&rt_area, ROOT_KEY), "no bar frame for Area");
+    assert!(!has_key(&rt_area, "chart-renderer-note-area"));
+    assert!(!seen_area.borrow().is_empty());
+    assert!(seen_area.borrow().iter().all(|kind| *kind == ChartType::Area));
 }
 
 

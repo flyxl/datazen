@@ -15,8 +15,6 @@ use crate::icons::ICON_MINIMIZE_2;
 
 pub const ROOT_KEY: &str = "chart-view";
 pub const BODY_KEY: &str = "chart-view-body";
-pub const AXIS_SLOT_KEY: &str = "chart-view-axis-slot";
-pub const AXIS_SLOT_NOTE_KEY: &str = "chart-view-axis-slot-note";
 pub const AREA_KEY: &str = "chart-view-area";
 pub const SPLIT_GRID_KEY: &str = "chart-view-split-grid";
 pub const OVERLAY_KEY: &str = "chart-view-expand";
@@ -48,7 +46,6 @@ const TILE_H: f32 = 224.0;
 const TILE_MIN_H_BASE: f32 = 200.0;
 const CHIP_X: f32 = 8.0;
 const CHIP_Y: f32 = 4.0;
-const AXIS_SLOT_W: f32 = 208.0;
 
 pub const MAX_CHART_ROWS: usize = 1000;
 
@@ -193,7 +190,7 @@ pub struct ChartView<'a, S: 'static> {
     on_export: Option<ExportFn<S>>,
     on_data_point_click: Option<DataPointClickFn<S>>,
     axis_slot: Option<AxisSlotFn<S>>,
-    renderer_factory: Option<Rc<RendererFactory<S>>>,
+    renderer_factory: Rc<RendererFactory<S>>,
     callbacks: Callbacks<S>,
 }
 
@@ -213,6 +210,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
         result: &'a StatementResult,
         pipeline: &'a dyn ChartPipeline,
         config: &'a ChartConfig,
+        renderer_factory: impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static,
     ) -> Self {
         Self {
             result,
@@ -230,7 +228,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             on_export: None,
             on_data_point_click: None,
             axis_slot: None,
-            renderer_factory: None,
+            renderer_factory: Rc::new(renderer_factory),
         }
     }
 
@@ -266,14 +264,6 @@ impl<'a, S: 'static> ChartView<'a, S> {
         f: impl for<'b> Fn(&'b AxisSlot<'b, S>) -> El + 'static,
     ) -> Self {
         self.axis_slot = Some(Rc::new(f));
-        self
-    }
-
-    pub fn renderer_factory(
-        mut self,
-        f: impl Fn(ChartType) -> Box<dyn ChartRenderer<S> + 'static> + 'static,
-    ) -> Self {
-        self.renderer_factory = Some(Rc::new(f));
         self
     }
 
@@ -368,31 +358,17 @@ impl<'a, S: 'static> ChartView<'a, S> {
         row()
             .key(BODY_KEY)
             .flex_pane()
-            .child(self.axis_panel(k, d))
+            .children(self.axis_panel(d))
             .child(self.area(k, dark, d))
     }
 
-    fn axis_panel(&self, k: &Kit, d: &Derived) -> El {
-        if let Some(slot) = self.axis_slot.as_ref() {
-            let ctx = AxisSlot {
-                fields: &d.fields,
-                config: self.config,
-                recommendation: d.recommendation.as_ref(),
-                on_change: self.callbacks.on_change.clone(),
-            };
-            return slot(&ctx);
-        }
-        col()
-            .key(AXIS_SLOT_KEY)
-            .w(AXIS_SLOT_W)
-            .min_w(0.0)
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .fill(k.c.layer_01)
-            .child(
-                crate::ui::typography::secondary(k, "AxisConfigurator not ported")
-                    .key(AXIS_SLOT_NOTE_KEY)
-                    .wrap(),
-            )
+    fn axis_panel(&self, d: &Derived) -> Option<El> {
+        self.axis_slot.as_ref().map(|slot| slot(&AxisSlot {
+            fields: &d.fields,
+            config: self.config,
+            recommendation: d.recommendation.as_ref(),
+            on_change: self.callbacks.on_change.clone(),
+        }))
     }
 
     fn area(&self, k: &Kit, dark: bool, d: &Derived) -> El {
@@ -454,16 +430,14 @@ impl<'a, S: 'static> ChartView<'a, S> {
         mount_key: String,
         with_click: bool,
     ) -> El {
-        let mut canvas = ChartCanvas::<S>::new(config, data)
+        let factory = Rc::clone(&self.renderer_factory);
+        let mut canvas = ChartCanvas::<S>::new(config, data, move |kind| factory(kind))
             .dark(dark)
             .compact(compact);
         if with_click {
             if let Some(on_click) = self.on_data_point_click.clone() {
                 canvas = canvas.on_data_point_click(move |s: &mut S, i| on_click(s, i));
             }
-        }
-        if let Some(factory) = self.renderer_factory.clone() {
-            canvas = canvas.renderer_factory(move |t| factory(t));
         }
         crate::ui::layout::full_column(mount_key)
             .flex_pane()
@@ -517,7 +491,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
                 row()
                     .key(OVERLAY_CONTENT_KEY)
                     .flex_pane()
-                    .child(self.axis_panel(k, d))
+                    .children(self.axis_panel(d))
                     .child(
                         crate::ui::layout::split_column(OVERLAY_AREA_KEY)
                             .min_h(0.0)
