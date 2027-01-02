@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
 
+#[path = "support/viewport.rs"]
+mod viewport;
+
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -37,6 +40,17 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
     rt.settle_all();
+}
+
+fn press_visible_setting(rt: &mut Runtime<AppState>, key: &str) {
+    viewport::reveal(rt, key);
+    let (x, y) = rt.find(key).expect("setting survives scroll");
+    assert!(
+        rt.element_at(x, y)
+            .is_some_and(|hit| hit.path().contains(key)),
+        "{key} must be visible and clickable in the actual Settings viewport"
+    );
+    press(rt, key);
 }
 
 use datazen_ui_api::{native_ai_profiles::NativeAiProfileEdit, AiModelProfile};
@@ -86,7 +100,7 @@ fn mounted_model_add_cancel_and_encrypted_save() {
         let path = profile.path();
         let mut rt = mount(path, width);
         let encrypted = path.join("ai").join("profiles.enc");
-        press(&mut rt, "add-ai-model-button");
+        press_visible_setting(&mut rt, "add-ai-model-button");
         let panel = rt
             .elements()
             .into_iter()
@@ -100,7 +114,7 @@ fn mounted_model_add_cancel_and_encrypted_save() {
         press(&mut rt, "ai-profile-cancel");
         assert!(rt.find("model-profile-dialog").is_none());
         assert!(!encrypted.exists());
-        press(&mut rt, "add-ai-model-button");
+        press_visible_setting(&mut rt, "add-ai-model-button");
         field(&mut rt, "ai-profile-form-name", "Synthetic model");
         field(
             &mut rt,
@@ -163,7 +177,7 @@ fn risky_edit_cancel_then_confirm_never_calls_provider() {
         let before = fs::read(&encrypted).unwrap();
         drop(rt);
         let mut rt = mount(path, width);
-        press(&mut rt, &format!("model-profile-item-{id}-edit"));
+        press_visible_setting(&mut rt, &format!("model-profile-item-{id}-edit"));
         press(&mut rt, "ai-profile-save");
         let risk = rt
             .elements()
