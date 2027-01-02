@@ -346,6 +346,10 @@ impl LegacyResourceAdapter {
 
 #[async_trait]
 impl ResourceProvider for LegacyResourceAdapter {
+    fn committed_snapshot_export_port(&self) -> Option<&dyn crate::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         &self.driver_id
     }

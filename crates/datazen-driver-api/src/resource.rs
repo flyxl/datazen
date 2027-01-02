@@ -548,6 +548,33 @@ impl ResourceError {
     }
 }
 
+/// Explicit dedicated persistent-table read capability. All handles are owned, charged,
+/// and closed by the ResourceProvider that returned this port, never by a live SQL session.
+#[async_trait]
+pub trait CommittedSnapshotExportPort: Send + Sync {
+    async fn acquire_committed_export_resource(
+        &self,
+        request: &AcquireResourceRequest,
+        budget: &Arc<dyn BudgetPort>,
+    ) -> Result<ResourceHandle, ResourceError>;
+
+    async fn committed_export_schema(
+        &self,
+        handle: &ResourceHandle,
+        identity: &crate::verified_table_read::CommittedExportIdentity,
+        table: &str,
+        target: crate::SqlTarget<'_>,
+    ) -> Result<crate::verified_table_read::VerifiedSqlUpdateSource, ResourceError>;
+
+    async fn stream_committed_export(
+        &self,
+        handle: &ResourceHandle,
+        identity: &crate::verified_table_read::CommittedExportIdentity,
+        read: crate::verified_table_read::VerifiedTableRead<'_>,
+        callback: crate::QueryStreamCallback,
+    ) -> Result<(), ResourceError>;
+}
+
 /// The resource operations of `connection-management.md` §5.1.
 ///
 /// §5.1 lists **nine operation rows**; this trait spells them out as **11 async
@@ -556,12 +583,13 @@ impl ResourceError {
 /// [`ResourceProvider::close_handle`], which is not a §5.1 row at all — closing
 /// a session-scoped handle is a driver action on a handle the driver itself
 /// issued, and it has no resource-level counterpart. That makes **12 async
-/// methods plus 4 required accessors — 16 required methods** in total. The
+/// methods plus 5 required accessors — 17 required methods** in total, including
+/// an explicit optional committed snapshot capability accessor. The
 /// row/method gap is deliberate: §5.1 counts `begin/commit/rollback` as one row,
 /// while the trait needs three separately implemented methods so a driver can
 /// support a commit without inventing a rollback.
 ///
-/// All 16 methods are **required**, with no default bodies. A provider that
+/// All 17 methods are **required**, with no default bodies. A provider that
 /// cannot honour one must say so in its own code, where the failure is
 /// visible, instead of inheriting a body that quietly does nothing. This is
 /// what makes "新增能力缺失不会 no-op 成功" structural rather than a convention.
@@ -615,49 +643,7 @@ pub trait ResourceProvider: Send + Sync {
         budget: &Arc<dyn BudgetPort>,
     ) -> Result<ResourceHandle, ResourceError>;
 
-    fn supports_committed_snapshot_export(&self) -> bool {
-        false
-    }
-
-    async fn acquire_committed_export_resource(
-        &self,
-        _request: &AcquireResourceRequest,
-        _budget: &Arc<dyn BudgetPort>,
-    ) -> Result<ResourceHandle, ResourceError> {
-        Err(ResourceError::unsupported(
-            self.provider_id(),
-            "acquire_committed_export_resource",
-            "Committed persistent export is unavailable",
-        ))
-    }
-
-    async fn committed_export_schema(
-        &self,
-        _handle: &ResourceHandle,
-        _identity: &crate::verified_table_read::CommittedExportIdentity,
-        _table: &str,
-        _target: crate::SqlTarget<'_>,
-    ) -> Result<crate::verified_table_read::VerifiedSqlUpdateSource, ResourceError> {
-        Err(ResourceError::unsupported(
-            self.provider_id(),
-            "committed_export_schema",
-            "Committed persistent export is unavailable",
-        ))
-    }
-
-    async fn stream_committed_export(
-        &self,
-        _handle: &ResourceHandle,
-        _identity: &crate::verified_table_read::CommittedExportIdentity,
-        _read: crate::verified_table_read::VerifiedTableRead<'_>,
-        _callback: crate::QueryStreamCallback,
-    ) -> Result<(), ResourceError> {
-        Err(ResourceError::unsupported(
-            self.provider_id(),
-            "stream_committed_export",
-            "Committed persistent export is unavailable",
-        ))
-    }
+    fn committed_snapshot_export_port(&self) -> Option<&dyn CommittedSnapshotExportPort>;
 
     /// Execute one Command on *this* resource. The provider must not reach
     /// back into a pool for a different connection.

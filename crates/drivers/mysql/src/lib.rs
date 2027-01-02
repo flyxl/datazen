@@ -245,6 +245,11 @@ mod tests {
                 "{id}: resource_provider() must be memoized, a rebuilt provider rejects every handle issued by the previous one"
             );
             assert_eq!(first.provider_id(), id);
+            assert_eq!(
+                first.committed_snapshot_export_port().is_some(),
+                id == "mysql",
+                "only the genuine Oracle MySQL factory advertises the dedicated capability"
+            );
         }
     }
 

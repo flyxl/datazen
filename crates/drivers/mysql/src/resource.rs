@@ -548,64 +548,13 @@ fn limit_of(input: &serde_json::Value) -> Option<u32> {
 }
 
 #[async_trait::async_trait]
-impl ResourceProvider for MysqlResourceProvider {
-    fn provider_id(&self) -> &str {
-        &self.driver_id
-    }
-
-    fn capabilities(&self) -> &CapabilityRegistry {
-        &self.capabilities
-    }
-
-    fn namespace_shape(&self) -> &NamespaceShape {
-        &self.namespace_shape
-    }
-
-    fn connection_handle(
-        &self,
-        handle: &ResourceHandle,
-    ) -> Result<ConnectionHandle, ResourceError> {
-        self.connection_of(handle, "connection_handle")
-    }
-
-    async fn describe_resource(
-        &self,
-        request: &DescribeResourceRequest,
-    ) -> Result<ResourceDescriptor, ResourceError> {
-        self.validate_target(&request.target)?;
-        Ok(ResourceDescriptor {
-            provider_id: self.driver_id.clone(),
-            resource_key: request.connection_config.id.clone(),
-            namespace_shape: self.namespace_shape.clone(),
-            session_continuity: if fixed_purpose(request.purpose) {
-                SessionContinuity::Fixed
-            } else {
-                SessionContinuity::Leased
-            },
-            reuse_policy: ReusePolicy::Unknown,
-            initialization_requirements: Vec::<InitializationRequirement>::new(),
-            connection_cost_policy: resource_connection_cost(
-                &request.connection_config,
-                request.purpose,
-                false,
-            ),
-        })
-    }
-
-    async fn acquire_resource(
-        &self,
-        request: &AcquireResourceRequest,
-        budget: &Arc<dyn BudgetPort>,
-    ) -> Result<ResourceHandle, ResourceError> {
-        self.acquire_with_export_mode(request, budget, false).await
-    }
-
+impl datazen_driver_api::resource::CommittedSnapshotExportPort for MysqlResourceProvider {
     async fn acquire_committed_export_resource(
         &self,
         request: &AcquireResourceRequest,
         budget: &Arc<dyn BudgetPort>,
     ) -> Result<ResourceHandle, ResourceError> {
-        if !self.supports_committed_snapshot_export()
+        if self.committed_reader.is_none()
             || request.scope.purpose != ResourcePurpose::ExportJob
             || request.scope.max_physical_connections != 1
             || !request.scope.pin_for_streaming
@@ -624,10 +573,6 @@ impl ResourceProvider for MysqlResourceProvider {
             ));
         }
         self.acquire_with_export_mode(request, budget, true).await
-    }
-
-    fn supports_committed_snapshot_export(&self) -> bool {
-        self.committed_reader.is_some()
     }
 
     async fn committed_export_schema(
@@ -683,6 +628,67 @@ impl ResourceProvider for MysqlResourceProvider {
             .await;
         claim.succeeded = result.is_ok();
         result.map_err(ResourceError::Driver)
+    }
+}
+
+#[async_trait::async_trait]
+impl ResourceProvider for MysqlResourceProvider {
+    fn provider_id(&self) -> &str {
+        &self.driver_id
+    }
+
+    fn capabilities(&self) -> &CapabilityRegistry {
+        &self.capabilities
+    }
+
+    fn namespace_shape(&self) -> &NamespaceShape {
+        &self.namespace_shape
+    }
+
+    fn connection_handle(
+        &self,
+        handle: &ResourceHandle,
+    ) -> Result<ConnectionHandle, ResourceError> {
+        self.connection_of(handle, "connection_handle")
+    }
+
+    async fn describe_resource(
+        &self,
+        request: &DescribeResourceRequest,
+    ) -> Result<ResourceDescriptor, ResourceError> {
+        self.validate_target(&request.target)?;
+        Ok(ResourceDescriptor {
+            provider_id: self.driver_id.clone(),
+            resource_key: request.connection_config.id.clone(),
+            namespace_shape: self.namespace_shape.clone(),
+            session_continuity: if fixed_purpose(request.purpose) {
+                SessionContinuity::Fixed
+            } else {
+                SessionContinuity::Leased
+            },
+            reuse_policy: ReusePolicy::Unknown,
+            initialization_requirements: Vec::<InitializationRequirement>::new(),
+            connection_cost_policy: resource_connection_cost(
+                &request.connection_config,
+                request.purpose,
+                false,
+            ),
+        })
+    }
+
+    async fn acquire_resource(
+        &self,
+        request: &AcquireResourceRequest,
+        budget: &Arc<dyn BudgetPort>,
+    ) -> Result<ResourceHandle, ResourceError> {
+        self.acquire_with_export_mode(request, budget, false).await
+    }
+
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        self.committed_reader.as_ref()?;
+        Some(self)
     }
 
     async fn execute_on_resource(

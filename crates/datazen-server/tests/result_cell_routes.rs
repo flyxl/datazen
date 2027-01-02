@@ -251,6 +251,12 @@ impl TransactionalMockProvider {
 
 #[async_trait]
 impl datazen_driver_api::resource::ResourceProvider for TransactionalMockProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         self.inner.provider_id()
     }

@@ -2,9 +2,7 @@ use super::test_support::{budget_as_port, test_config, RecordingBudget};
 use super::*;
 use crate::resource_capabilities::mysql_capability_set;
 use datazen_driver_api::{
-    resource::IdentityScope,
-    verified_table_read::VerifiedTableRead,
-    QueryStreamEvent,
+    resource::IdentityScope, verified_table_read::VerifiedTableRead, QueryStreamEvent,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -81,7 +79,9 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
     let driver = Arc::new(MysqlDriver::new(false));
     let provider = MysqlResourceProvider::new(driver.clone(), "mysql", mysql_capability_set(true))
         .with_committed_reader(driver.clone());
-    assert!(provider.supports_committed_snapshot_export());
+    let committed = provider
+        .committed_snapshot_export_port()
+        .expect("actual dedicated capability explicitly advertised");
     let budget = RecordingBudget::new();
     let charged = budget_as_port(&budget);
     let namespace = NamespaceTarget::empty().with_database("datazen_e2e".to_owned());
@@ -149,7 +149,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
         ));
         let ordinary = provider.acquire_resource(&request, &charged).await.unwrap();
         assert!(provider.connection_handle(&ordinary).is_ok());
-        assert!(provider
+        assert!(committed
             .committed_export_schema(
                 &ordinary,
                 &identity,
@@ -164,11 +164,11 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
         ));
         let mut invalid = request.clone();
         invalid.scope.max_physical_connections = 2;
-        assert!(provider
+        assert!(committed
             .acquire_committed_export_resource(&invalid, &charged)
             .await
             .is_err());
-        let owned = provider
+        let owned = committed
             .acquire_committed_export_resource(&request, &charged)
             .await
             .expect("one charged fresh dedicated export resource");
@@ -181,7 +181,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
             "ordinary session interface unavailable"
         );
         let target = SqlTarget::new(Some("datazen_e2e"), None);
-        let schema = provider
+        let schema = committed
             .committed_export_schema(&owned, &identity, &table, target)
             .await
             .unwrap();
@@ -201,7 +201,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
                     "a committed full-table export cannot emit a filtered/limited/sorted stream"
                 );
             });
-            assert!(provider
+            assert!(committed
                 .stream_committed_export(
                     &owned,
                     &identity,
@@ -220,7 +220,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
         }
         let partial_columns = ["payload".into(), "item".into()];
         let partial_sql = format!("SELECT `payload`, `item` FROM {}", schema.relation_sql);
-        assert!(provider
+        assert!(committed
             .stream_committed_export(
                 &owned,
                 &identity,
@@ -236,7 +236,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
             )
             .await
             .is_err());
-        provider
+        committed
             .stream_committed_export(
                 &owned,
                 &identity,
@@ -315,7 +315,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
             let callback: datazen_driver_api::QueryStreamCallback =
                 Arc::new(|_| panic!("loaded committed source must refuse before events"));
             assert!(
-                provider
+                committed
                     .stream_committed_export(
                         &owned,
                         &identity,

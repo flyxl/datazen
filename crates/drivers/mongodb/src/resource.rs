@@ -259,6 +259,12 @@ fn database_of(input: &serde_json::Value) -> Option<String> {
 
 #[async_trait::async_trait]
 impl ResourceProvider for MongodbResourceProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         &self.driver_id
     }

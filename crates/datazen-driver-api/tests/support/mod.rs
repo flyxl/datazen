@@ -292,6 +292,12 @@ pub fn config() -> ConnectionConfig {
 
 #[datazen_driver_api::async_trait]
 impl ResourceProvider for FakeProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         "fake-provider"
     }

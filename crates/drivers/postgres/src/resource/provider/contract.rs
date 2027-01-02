@@ -71,6 +71,12 @@ pub(super) fn resource_connection_cost(
 
 #[async_trait]
 impl ResourceProvider for PostgresResourceProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         self.provider_id
     }

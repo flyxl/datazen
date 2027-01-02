@@ -65,6 +65,12 @@ fn no_transaction(revision: u64) -> TransactionObservation {
 
 #[async_trait]
 impl ResourceProvider for VectorResourceProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         VECTOR_PROVIDER_ID
     }

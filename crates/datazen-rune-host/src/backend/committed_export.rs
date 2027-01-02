@@ -42,9 +42,7 @@ impl Attachment {
             .resource_provider(&config.database_type)
             .await
             .ok()?;
-        if !provider.supports_committed_snapshot_export() {
-            return None;
-        }
+        provider.committed_snapshot_export_port()?;
         let digest = authority_digest(config)?;
         let identity = driver
             .observe_committed_export_identity(handle)
@@ -137,8 +135,11 @@ impl HostSessionBackend {
             identity_scope: IdentityScope::default(),
             baseline: Baseline::default(),
         };
-        let handle = attachment
+        let port = attachment
             .provider
+            .committed_snapshot_export_port()
+            .ok_or_else(|| invalid(UNAVAILABLE))?;
+        let handle = port
             .acquire_committed_export_resource(&request, &budget)
             .await
             .map_err(|_| invalid(UNAVAILABLE))?;

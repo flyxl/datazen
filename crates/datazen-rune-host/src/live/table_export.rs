@@ -212,8 +212,15 @@ impl ExportSource for Source {
         }
         #[cfg(unix)]
         if let Authority::Committed(lease) = &self.authority {
-            return lease
+            let port = lease
                 .provider
+                .committed_snapshot_export_port()
+                .ok_or_else(|| {
+                    ExportError::Validation(
+                        "Committed persistent table export is unavailable.".into(),
+                    )
+                })?;
+            return port
                 .committed_export_schema(&lease.handle, &lease.identity, &table.table_name, target)
                 .await
                 .map_err(|_| {
@@ -256,11 +263,13 @@ impl ExportSource for Source {
                 .await
                 .map_err(|_| ()),
             #[cfg(unix)]
-            Authority::Committed(lease) => lease
-                .provider
-                .stream_committed_export(&lease.handle, &lease.identity, read, callback)
-                .await
-                .map_err(|_| ()),
+            Authority::Committed(lease) => match lease.provider.committed_snapshot_export_port() {
+                Some(port) => port
+                    .stream_committed_export(&lease.handle, &lease.identity, read, callback)
+                    .await
+                    .map_err(|_| ()),
+                None => Err(()),
+            },
         };
         if self.cancel.is_cancelled() {
             return Err(ExportError::Cancelled);

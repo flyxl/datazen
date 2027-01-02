@@ -68,6 +68,12 @@ fn no_transaction(revision: u64) -> TransactionObservation {
 
 #[async_trait]
 impl ResourceProvider for HBaseResourceProvider {
+    fn committed_snapshot_export_port(
+        &self,
+    ) -> Option<&dyn datazen_driver_api::resource::CommittedSnapshotExportPort> {
+        None
+    }
+
     fn provider_id(&self) -> &str {
         HBASE_PROVIDER_ID
     }
