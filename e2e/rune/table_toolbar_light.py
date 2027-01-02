@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 from threading import Thread
+from time import sleep
 import unittest
 
 from ai_write_approval import fill
@@ -44,6 +45,10 @@ class Model(BaseHTTPRequestHandler):
         if "unavailable" in prompt:
             self.send_error(401)
             return
+        if "switch ownership" in prompt:
+            # Leave the provider reply outstanding while the user selects a
+            # different table. Only this isolated local fixture is delayed.
+            sleep(2)
         column = "missing_column" if "missing column" in prompt else "customer_id"
         answer = json.dumps([{"column": column, "operator": "eq", "value": 2}])
         payload = json.dumps({"id": "fixture", "model": "fixture", "choices": [
@@ -275,6 +280,14 @@ class ToolbarJourney(DatabaseViewJourney):
         configured = self.replay(profile, until=7.0)
         self.expect_rendered(configured, key="ai-models-list")
         self.assertNotIn(b"fixture-model-key", (self.root / "ai/profiles.enc").read_bytes())
+        with closing(sqlite3.connect(self.db)) as database:
+            original = list(database.iterdump())
+
+        def assert_no_database_write():
+            with closing(sqlite3.connect(self.db)) as database:
+                self.assertEqual(list(database.iterdump()), original)
+
+        self.addCleanup(assert_no_database_write)
         for size in ("960x640", "700x560"):
             with self.subTest(size=size):
                 expanded = [*OPEN, tap(4.65, "smart-filter-toggle")]
@@ -288,16 +301,55 @@ class ToolbarJourney(DatabaseViewJourney):
                 self.assertFalse(visible(applied, key="cell-1-1"))
                 self.assertFalse(visible(applied, key="commit-staged"))
                 self.expect_rendered(applied, key="filter-body")
+                self.expect_rendered(applied, key="nl-filter-input-parsed",
+                                     text="1 filter condition(s) parsed")
+                self.assertFalse(visible(applied, key="nl-filter-input-empty"))
                 failed = self.capture("smart-filter-error", [*request,
                     *fill(7.35, "nl-filter-input-field", "Model unavailable"), tap(8.1, "nl-filter-input-parse"),
                 ], size=size, until=9.4)
                 self.expect_rendered(failed, key="nl-filter-input-error")
                 self.expect_rendered(failed, text="fixture-lin", within="cell-0-1")
                 self.assertFalse(visible(failed, key="cell-1-1"))
+                self.assertFalse(visible(failed, key="nl-filter-input-parsed"))
+                self.assertFalse(visible(failed, key="nl-filter-input-empty"))
+
+                # The real Core normalizes a missing column to zero usable
+                # conditions. This must not erase the already-applied filter
+                # or leave the preceding parsed count visible.
+                invalid = self.capture("smart-filter-no-usable-conditions", [*request,
+                    *fill(7.35, "nl-filter-input-field", "missing column"),
+                    tap(8.1, "nl-filter-input-parse"),
+                ], size=size, until=9.4)
+                self.expect_rendered(invalid, key="nl-filter-input-error")
+                self.expect_rendered(invalid, text="The model did not return a usable filter.",
+                                     within="nl-filter-input-error")
+                self.expect_rendered(invalid, text="fixture-lin", within="cell-0-1")
+                self.assertFalse(visible(invalid, key="cell-1-1"))
+                self.assertFalse(visible(invalid, key="nl-filter-input-parsed"))
+                self.assertFalse(visible(invalid, key="nl-filter-input-empty"))
+
                 cleared = self.replay([*request, tap(7.4, "nl-filter-input-clear")], size=size, until=8.5)
                 self.expect_rendered(cleared, key="smart-filter-toggle")
                 self.expect_rendered(cleared, text="fixture-ada", within="cell-0-1")
                 self.expect_rendered(cleared, text="fixture-lin", within="cell-1-1")
+                self.assertFalse(visible(cleared, key="nl-filter-input-parsed"))
+                self.assertFalse(visible(cleared, key="nl-filter-input-error"))
+
+                # A late reply for the previous View must never populate a
+                # different table or apply its conditions there.
+                before = len(server.prompts)
+                switched = self.capture("smart-filter-owner-switched", [
+                    *expanded, *fill(5.25, "nl-filter-input-field", "switch ownership"),
+                    key(6.1, "Enter"), tap(6.8, "tree-table-customers"),
+                ], size=size, until=9.5)
+                self.assertEqual(len(server.prompts), before + 1)
+                self.expect_rendered(switched, key="smart-filter-toggle")
+                self.expect_rendered(switched, text="fixture-ada", within="cell-0-1")
+                self.expect_rendered(switched, text="fixture-lin", within="cell-1-1")
+                self.assertFalse(visible(switched, key="nl-filter-input-parsed"))
+                self.assertFalse(visible(switched, key="nl-filter-input-error"))
+                self.assertFalse(visible(switched, key="commit-staged"))
+                assert_no_database_write()
 
 
 if __name__ == "__main__":
