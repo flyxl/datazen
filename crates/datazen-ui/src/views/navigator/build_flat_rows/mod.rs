@@ -1,4 +1,5 @@
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::i18n::t;
@@ -19,8 +20,8 @@ use deps::locator::{connection_expand_key, rank_connections, PINNED_GROUP_KEY, R
 use deps::object_filter::get_object_filter;
 use deps::tree_rules::{effective_expanded, searched_row_levels};
 use inputs::{
-    ActiveEntrySnapshot, ConnectionSnapshot, DatabaseObject, DriverMeta, GroupedSection,
-    SchemaStateSnapshot, TableInfo, TableType, UsageStateSnapshot,
+    ActiveEntrySnapshot, DatabaseObject, DriverMeta, GroupedSection, SchemaStateSnapshot,
+    TableInfo, TableType,
 };
 
 #[derive(Clone, Default)]
@@ -44,7 +45,6 @@ pub struct BuildFlatRowsParams {
     pub open_dbs: HashMap<String, HashSet<String>>,
     pub query: String,
     pub db_registry: HashMap<String, DriverMeta>,
-    pub usage_state: Option<UsageStateSnapshot>,
 }
 
 pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorRow> {
@@ -58,44 +58,23 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
     };
     let is_open = |own: bool| -> bool { effective_expanded(own, searching) };
 
-    let mut unique_connections: Vec<ConnectionSnapshot> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    for section in &params.grouped {
-        for connection in &section.connections {
-            if seen.insert(connection.id.clone()) {
-                unique_connections.push(connection.clone());
-            }
-        }
-    }
-    let usage_state = params
-        .usage_state
-        .clone()
-        .unwrap_or_else(|| UsageStateSnapshot {
-            active_connections: params.active_connections.clone(),
-            schemas: params.schemas.clone(),
-            db_tables_map: params.db_tables_map.clone(),
-            db_objects_map: params.db_objects_map.clone(),
-        });
-    let locator_results = rank_connections(&unique_connections, query, &usage_state);
-    let matches_by_id: HashMap<String, deps::locator::ConnectionMatch> = locator_results
-        .iter()
-        .filter_map(|result| {
-            result
-                .match_payload
-                .clone()
-                .map(|m| (result.connection.id.clone(), m))
-        })
-        .collect();
-    let sections: Vec<GroupedSection> = if searching {
-        vec![GroupedSection {
+    let mut matches_by_id = HashMap::new();
+    let sections: Cow<'_, [GroupedSection]> = if searching {
+        let connections = rank_connections(params)
+            .into_iter()
+            .map(|result| {
+                if let Some(payload) = result.match_payload {
+                    matches_by_id.insert(result.connection.id.as_str(), payload);
+                }
+                (*result.connection).clone()
+            })
+            .collect();
+        Cow::Owned(vec![GroupedSection {
             group: String::new(),
-            connections: locator_results
-                .iter()
-                .map(|r| r.connection.clone())
-                .collect(),
-        }]
+            connections,
+        }])
     } else {
-        params.grouped.clone()
+        Cow::Borrowed(&params.grouped)
     };
 
     if sections.is_empty() {
@@ -103,7 +82,7 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
         return rows;
     }
 
-    for section in &sections {
+    for section in sections.iter() {
         let group_name = section.group.as_str();
         let filtered_conns = &section.connections;
         if searching && filtered_conns.is_empty() {
@@ -184,7 +163,7 @@ pub fn build_navigator_flat_rows(params: &BuildFlatRowsParams) -> Vec<NavigatorR
                 is_selected: params.active_connection_id.as_deref() == Some(conn.id.as_str()),
                 status: status.clone(),
                 expanded: is_open(is_expanded && (is_connected || is_connecting)),
-                match_payload: matches_by_id.get(&conn.id).cloned(),
+                match_payload: matches_by_id.remove(conn.id.as_str()),
             });
 
             if (!is_connected && !is_connecting) || (!is_expanded && !searching) {

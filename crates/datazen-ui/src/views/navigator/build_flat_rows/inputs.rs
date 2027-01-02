@@ -1,5 +1,5 @@
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::Value;
 
@@ -91,14 +91,6 @@ pub struct SchemaStateSnapshot {
     pub ensuring_count: usize,
     pub error: Option<String>,
     pub schema_epoch: u64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct UsageStateSnapshot {
-    pub active_connections: HashMap<String, ActiveEntrySnapshot>,
-    pub schemas: HashMap<String, SchemaStateSnapshot>,
-    pub db_tables_map: BTreeMap<String, Vec<TableInfo>>,
-    pub db_objects_map: BTreeMap<String, Vec<DatabaseObject>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

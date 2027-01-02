@@ -1,11 +1,10 @@
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 
-use super::super::inputs::{
-    ConnectionSnapshot, DatabaseObject, TableInfo, TableType, UsageStateSnapshot,
-};
+use super::super::inputs::{ConnectionSnapshot, DatabaseObject, TableInfo, TableType};
+use super::super::BuildFlatRowsParams;
 
 pub const PINNED_GROUP_KEY: &str = "__pinned__";
 pub const RECENT_GROUP_KEY: &str = "__recent__";
@@ -39,15 +38,9 @@ pub struct ConnectionMatch {
 }
 
 #[derive(Clone, Debug)]
-pub struct ConnectionLocatorResult {
-    pub connection: ConnectionSnapshot,
+pub struct ConnectionLocatorResult<'a> {
+    pub connection: &'a ConnectionSnapshot,
     pub match_payload: Option<ConnectionMatch>,
-}
-
-struct Candidate {
-    rank: i64,
-    reason: MatchReason,
-    context: String,
 }
 
 fn normalize(value: Option<&str>) -> String {
@@ -60,7 +53,7 @@ fn match_candidate(
     reason: MatchReason,
     context: Option<&str>,
     field_offset: i64,
-) -> Option<Candidate> {
+) -> Option<ConnectionMatch> {
     let normalized_value = normalize(value);
     if normalized_value.is_empty() || !normalized_value.contains(query) {
         return None;
@@ -72,7 +65,7 @@ fn match_candidate(
     } else {
         field_offset + 2
     };
-    Some(Candidate {
+    Some(ConnectionMatch {
         rank,
         reason,
         context: context.unwrap_or(value.unwrap_or_default()).to_owned(),
@@ -109,7 +102,7 @@ fn collect_namespace_candidates(
     tree: &super::sql_namespace::SqlNamespace,
     query: &str,
     parent_segments: &[String],
-    candidates: &mut Vec<Candidate>,
+    candidates: &mut Vec<ConnectionMatch>,
 ) {
     if tree.is_leaf() {
         return;
@@ -135,8 +128,8 @@ fn collect_namespace_candidates(
 fn connection_candidates(
     connection: &ConnectionSnapshot,
     query: &str,
-    usage: &UsageStateSnapshot,
-) -> Vec<Candidate> {
+    usage: &BuildFlatRowsParams,
+) -> Vec<ConnectionMatch> {
     let mut candidates = Vec::new();
     let mut namespace_candidates = Vec::new();
     let mut push =
@@ -279,7 +272,7 @@ fn connection_candidates(
     candidates
 }
 
-fn best_candidate(candidates: Vec<Candidate>) -> Option<ConnectionMatch> {
+fn best_candidate(candidates: Vec<ConnectionMatch>) -> Option<ConnectionMatch> {
     candidates
         .into_iter()
         .min_by(|a, b| {
@@ -287,11 +280,6 @@ fn best_candidate(candidates: Vec<Candidate>) -> Option<ConnectionMatch> {
                 .cmp(&b.rank)
                 .then_with(|| a.reason.as_str().cmp(b.reason.as_str()))
                 .then_with(|| a.context.cmp(&b.context))
-        })
-        .map(|candidate| ConnectionMatch {
-            rank: candidate.rank,
-            reason: candidate.reason,
-            context: candidate.context,
         })
 }
 
@@ -308,7 +296,7 @@ fn compare_strings_lower(a: Option<&str>, b: Option<&str>) -> std::cmp::Ordering
         .cmp(&b.unwrap_or_default().to_lowercase())
 }
 
-fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> std::cmp::Ordering {
+fn compare_results(a: &ConnectionLocatorResult<'_>, b: &ConnectionLocatorResult<'_>) -> std::cmp::Ordering {
     let a_rank = a.match_payload.as_ref().map_or(i64::MAX, |m| m.rank);
     let b_rank = b.match_payload.as_ref().map_or(i64::MAX, |m| m.rank);
     if a_rank != b_rank {
@@ -340,30 +328,23 @@ fn compare_results(a: &ConnectionLocatorResult, b: &ConnectionLocatorResult) -> 
     a.connection.id.cmp(&b.connection.id)
 }
 
-pub fn rank_connections(
-    connections: &[ConnectionSnapshot],
-    query: &str,
-    usage: &UsageStateSnapshot,
-) -> Vec<ConnectionLocatorResult> {
-    let normalized_query = normalize(Some(query));
-    let mut unique: HashMap<String, ()> = HashMap::new();
+pub fn rank_connections(params: &BuildFlatRowsParams) -> Vec<ConnectionLocatorResult<'_>> {
+    let normalized_query = normalize(Some(&params.query));
+    let mut unique = HashSet::new();
     let mut results = Vec::new();
-    for connection in connections {
-        if unique.contains_key(&connection.id) {
+    for connection in params.grouped.iter().flat_map(|section| &section.connections) {
+        if !unique.insert(connection.id.as_str()) {
             continue;
         }
-        unique.insert(connection.id.clone(), ());
         let match_payload = if normalized_query.is_empty() {
             None
         } else {
-            best_candidate(connection_candidates(connection, &normalized_query, usage))
+            best_candidate(connection_candidates(connection, &normalized_query, params))
         };
-        results.push(ConnectionLocatorResult {
-            connection: connection.clone(),
-            match_payload,
-        });
+        if normalized_query.is_empty() || match_payload.is_some() {
+            results.push(ConnectionLocatorResult { connection, match_payload });
+        }
     }
-    results.retain(|result| normalized_query.is_empty() || result.match_payload.is_some());
     results.sort_by(compare_results);
     results
 }

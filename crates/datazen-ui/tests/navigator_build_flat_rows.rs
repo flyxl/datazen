@@ -1763,3 +1763,6 @@ fn the_expand_key_is_scoped_per_section() {
     assert!(pinned_expanded);
     assert!(!plain_expanded);
 }
+
+#[path = "navigator_build_flat_rows/locator_borrow_audit.rs"]
+mod locator_borrow_audit;
