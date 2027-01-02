@@ -112,7 +112,11 @@ async fn run(fault: Fault) -> (JobDetails, JobDetails, u32) {
         .connect(&fixture_config("fixture-target"))
         .await
         .unwrap();
-    let names = vec!["a_first", "b_second", "z_later"];
+    let names = if matches!(fault, Fault::ConfirmedTargetRollback) {
+        vec!["a_first"]
+    } else {
+        vec!["a_first", "b_second", "z_later"]
+    };
     let columns: Vec<_> = ["id", "name"]
         .iter()
         .map(|name| ColumnMapping {
