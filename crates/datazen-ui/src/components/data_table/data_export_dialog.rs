@@ -186,12 +186,6 @@ impl DataExportVm {
     }
 
     pub fn settled_format(&self) -> DataFormat {
-        if self.format == DataFormat::SqlUpdate
-            && self.verified_sql_update_available
-            && !self.primary_key_columns.is_empty()
-        {
-            return self.format;
-        }
         if format_availability(
             self.format,
             self.settled_scope().is_streaming(),
@@ -260,7 +254,9 @@ impl DataExportVm {
             || (!scope.is_streaming() && self.rows_len == 0)
             || (scope == ExportScope::Selected && self.selected_rows_len == 0)
             || self.selected_column_indices().is_empty()
-            || (self.format == DataFormat::SqlUpdate && !self.valid_update_projection())
+            || (self.format == DataFormat::SqlUpdate
+                && (!self.valid_update_projection()
+                    || self.settled_format() != DataFormat::SqlUpdate))
     }
 }
 

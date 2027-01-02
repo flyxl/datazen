@@ -66,6 +66,17 @@ fn verified_update_requires_all_selected_key_columns_and_a_set_column() {
     };
     form.select_all_columns();
     assert!(!form.export_disabled());
+    form.is_desktop = false;
+    form.scope = ExportScope::EntireTable;
+    form.db_session_id = Some("fixture".into());
+    form.table_name = "fixture".into();
+    assert_eq!(form.settled_format(), DataFormat::Csv);
+    assert!(
+        form.export_disabled(),
+        "unavailable SQL UPDATE must never dispatch as CSV"
+    );
+    form.is_desktop = true;
+    form.scope = ExportScope::CurrentPage;
     form.toggle_column("seq".into());
     assert!(form.export_disabled());
     form.toggle_column("seq".into());
