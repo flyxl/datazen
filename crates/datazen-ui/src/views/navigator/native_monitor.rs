@@ -16,7 +16,7 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
 use crate::views::process_list_view::{
-    self, ProcessColumn, ProcessListAction, ProcessListViewVm, ProcessResult,
+    self, ProcessListAction, ProcessListViewVm, ProcessResult, PROCESS_COLUMN_NAMES,
 };
 use crate::views::server_status_view::{
     self, ServerStatusAction, ServerStatusVm, StatusValue, StatusVariableVm, TrendPointVm,
@@ -244,33 +244,34 @@ fn display(value: &Value) -> String {
     }
 }
 
-fn process_result(reply: &Value) -> Option<ProcessResult> {
-    let fields = [
-        ("pid", "BIGINT"),
-        ("user", "TEXT"),
-        ("database", "TEXT"),
-        ("client", "TEXT"),
-        ("state", "TEXT"),
-        ("query", "TEXT"),
-        ("durationMs", "BIGINT"),
-    ];
-    let rows = reply
-        .get("processes")?
-        .as_array()?
-        .iter()
+/// Move dynamic response strings directly into the one retained display row.
+/// Objects/numbers remain exact JSON text as before, missing/null cells empty.
+fn process_result(reply: Value) -> Option<ProcessResult> {
+    let Value::Object(mut envelope) = reply else {
+        return None;
+    };
+    let Value::Array(processes) = envelope.remove("processes")? else {
+        return None;
+    };
+    let rows = processes
+        .into_iter()
         .map(|process| {
-            fields
-                .iter()
-                .map(|(name, _)| display(&process[*name]))
+            let Value::Object(mut fields) = process else {
+                return vec![String::new(); PROCESS_COLUMN_NAMES.len()];
+            };
+            PROCESS_COLUMN_NAMES
+                .into_iter()
+                .map(|name| match fields.remove(name).unwrap_or(Value::Null) {
+                    Value::String(value) => value,
+                    Value::Null => String::new(),
+                    value => value.to_string(),
+                })
                 .collect()
         })
         .collect();
-    let columns = fields
+    let columns = PROCESS_COLUMN_NAMES
         .into_iter()
-        .map(|(name, data_type)| ProcessColumn {
-            name: name.to_owned(),
-            data_type: data_type.to_owned(),
-        })
+        .map(str::to_owned)
         .collect();
     Some(ProcessResult { rows, columns })
 }
@@ -375,7 +376,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                         with_language(language, || apply_status(status, data))
                     }
                     (PanelView::Processes(process), Ok(Reply::ProcessList(data))) => {
-                        match process_result(&data) {
+                        match process_result(data) {
                             Some(result) => {
                                 process.result = Some(result);
                                 process.loading = false;
@@ -599,3 +600,7 @@ pub(crate) fn tab_icon(state: &AppState, id: u32) -> Option<El> {
             .a11y_hidden(),
     )
 }
+
+#[cfg(test)]
+#[path = "native_monitor/tests.rs"]
+mod tests;

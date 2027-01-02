@@ -27,17 +27,22 @@ const ROOT: &str = "process-list-view";
 const TOOLBAR_HEIGHT: f32 = 36.0;
 const MIN_TABLE_WIDTH: f32 = 620.0;
 
-/// React `ProcessListCache.columns` / `ColumnInfo` projected into the view.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProcessColumn {
-    pub name: String,
-    pub data_type: String,
-}
+/// The actual process response has this stable display order. Empty results
+/// use the same fallback headings; no unused type-name mirror is retained.
+pub(crate) const PROCESS_COLUMN_NAMES: [&str; 7] = [
+    "pid",
+    "user",
+    "database",
+    "client",
+    "state",
+    "query",
+    "durationMs",
+];
 
-/// React `QueryResult` reduced to what the table paints.
+/// The process rows owned once by the selected live panel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProcessResult {
-    pub columns: Vec<ProcessColumn>,
+    pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
 }
 
@@ -60,54 +65,29 @@ pub fn pid_column_index(result: &ProcessResult) -> Option<usize> {
     result
         .columns
         .iter()
-        .position(|column| column.name.to_ascii_lowercase() == "pid")
+        .position(|name| name.eq_ignore_ascii_case("pid"))
 }
 
 impl ProcessResult {
     /// React `commandResultColumns(result.columns, t)` with the default set as
     /// fallback when the host supplied no columns.
     pub fn columns(&self) -> Vec<Column> {
-        let source: Vec<ProcessColumn> = if self.columns.is_empty() {
-            [
-                "pid",
-                "user",
-                "database",
-                "client",
-                "state",
-                "query",
-                "durationMs",
-            ]
-            .into_iter()
-            .map(|name| ProcessColumn {
-                name: name.to_owned(),
-                data_type: if name == "pid" || name == "durationMs" {
-                    "integer"
-                } else {
-                    "string"
-                }
-                .to_owned(),
-            })
-            .collect()
-        } else {
-            self.columns.clone()
+        let make_column = |name: &str| {
+            let title = column_label_key(name).map(t).unwrap_or(name).to_owned();
+            let col = Column::new(title);
+            if name == "pid" || name == "durationMs" {
+                col.width(72.0).end()
+            } else if name == "query" {
+                col
+            } else {
+                col.width(100.0)
+            }
         };
-        source
-            .iter()
-            .map(|column| {
-                let title = column_label_key(&column.name)
-                    .map(t)
-                    .unwrap_or(&column.name)
-                    .to_owned();
-                let col = Column::new(title);
-                if column.name == "pid" || column.name == "durationMs" {
-                    col.width(72.0).end()
-                } else if column.name == "query" {
-                    col
-                } else {
-                    col.width(100.0)
-                }
-            })
-            .collect()
+        if self.columns.is_empty() {
+            PROCESS_COLUMN_NAMES.into_iter().map(make_column).collect()
+        } else {
+            self.columns.iter().map(|name| make_column(name)).collect()
+        }
     }
 
     /// React `rows` as table cells; a null cell is shown as an em dash.
@@ -177,7 +157,11 @@ impl ProcessListViewVm {
         let result = self.result.as_ref()?;
         let column = self.pid_index()?;
         let rendered = self.highlighted_row?;
-        let base = rendered_order(result, self.sort).get(rendered).copied()?;
+        let base = if self.sort.is_none() {
+            rendered
+        } else {
+            rendered_order(result, self.sort).get(rendered).copied()?
+        };
         result.rows.get(base)?.get(column)?.trim().parse().ok()
     }
 }
@@ -252,7 +236,8 @@ fn build_panel<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let result = vm.result.clone().unwrap_or_default();
+    let empty = ProcessResult::default();
+    let result = vm.result.as_ref().unwrap_or(&empty);
     let columns = result.columns();
     let rows = result.table_rows();
 
@@ -265,38 +250,27 @@ fn build_panel<S: 'static>(
         ProcessListAction::Refresh,
         dark,
     );
-    let kill_target = [vm.connection_name.as_str()]
-        .into_iter()
-        .filter(|value| !value.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    let kill_target = match vm.highlighted_pid() {
-        Some(pid) => {
+    let kill_enabled = can_terminate && !vm.loading && vm.can_kill();
+    let kill_action = kill_enabled
+        .then(|| vm.highlighted_pid())
+        .flatten()
+        .map(|pid| {
             let part = format!("{}: {}", t("processList.colPid"), pid);
-            if kill_target.is_empty() {
+            let target = if vm.connection_name.is_empty() {
                 part
             } else {
-                format!("{kill_target} · {part}")
+                format!("{} · {part}", vm.connection_name)
+            };
+            ProcessListAction::KillRequest {
+                db_session_id: vm.db_session_id.clone(),
+                pid,
+                title: t("processList.killTitle").to_owned(),
+                message: format!(
+                    "{}\n{target}",
+                    t("processList.killConfirm").replace("{pid}", &pid.to_string()),
+                ),
+                confirm_label: t("processList.kill").to_owned(),
             }
-        }
-        None => kill_target,
-    };
-    let kill_message = match vm.highlighted_pid() {
-        Some(pid) => format!(
-            "{}\n{}",
-            t("processList.killConfirm").replace("{pid}", &pid.to_string()),
-            kill_target
-        ),
-        None => t("processList.killTitle").to_owned(),
-    };
-    let kill_action = vm
-        .highlighted_pid()
-        .map(|pid| ProcessListAction::KillRequest {
-            db_session_id: vm.db_session_id.clone(),
-            pid,
-            title: t("processList.killTitle").to_owned(),
-            message: kill_message,
-            confirm_label: t("processList.kill").to_owned(),
         });
     let mut kill = button::small(t("processList.kill"), ButtonVariant::Ghost)
         .icon(if vm.killing {
@@ -304,7 +278,7 @@ fn build_panel<S: 'static>(
         } else {
             &ICON_SKULL
         })
-        .disabled(!can_terminate || vm.loading || !vm.can_kill());
+        .disabled(!kill_enabled);
     if let (Some(callback), Some(action)) = (on_action.clone(), kill_action) {
         kill = kill.on_press(move |s: &mut S| callback(s, action.clone()));
     }

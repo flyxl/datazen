@@ -10,8 +10,7 @@ use rune_kit::SortDir;
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::process_list_view::{
-    build, column_label_key, pid_column_index, ProcessColumn, ProcessListAction, ProcessListViewVm,
-    ProcessResult,
+    build, column_label_key, pid_column_index, ProcessListAction, ProcessListViewVm, ProcessResult,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -19,20 +18,7 @@ const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 fn result() -> ProcessResult {
     ProcessResult {
-        columns: vec![
-            ProcessColumn {
-                name: "pid".to_owned(),
-                data_type: "integer".to_owned(),
-            },
-            ProcessColumn {
-                name: "user".to_owned(),
-                data_type: "string".to_owned(),
-            },
-            ProcessColumn {
-                name: "database".to_owned(),
-                data_type: "string".to_owned(),
-            },
-        ],
+        columns: vec!["pid".to_owned(), "user".to_owned(), "database".to_owned()],
         rows: vec![
             vec!["222".to_owned(), "bob".to_owned(), "app".to_owned()],
             vec!["111".to_owned(), "alice".to_owned(), "app".to_owned()],
@@ -148,7 +134,7 @@ fn process_column_labels_are_exact_keys_and_pid_is_found_case_insensitively() {
 
     let mut r = result();
     assert_eq!(pid_column_index(&r), Some(0));
-    r.columns[0].name = "PID".to_owned();
+    r.columns[0] = "PID".to_owned();
     assert_eq!(
         pid_column_index(&r),
         Some(0),
