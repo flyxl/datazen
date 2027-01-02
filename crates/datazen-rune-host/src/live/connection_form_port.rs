@@ -117,7 +117,7 @@ impl LiveAdapter {
         futures_executor::block_on(self.service.save(&scope, config))
             .map_err(|error| error.to_string())
     }
-    fn enqueue_connection_probe(
+    pub(super) fn enqueue_connection_probe(
         &self,
         request_id: u64,
         config: datazen_driver_api::ConnectionConfig,
