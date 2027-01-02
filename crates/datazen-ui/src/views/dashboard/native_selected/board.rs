@@ -2,6 +2,7 @@
 //! must check it before consulting the underlying report or workflow.
 use super::{t, AppState, NativeDashboardBoard, NativeDashboardWidgetIdentity, Selection};
 use datazen_ui_api::{NativeDashboardCatalogError, NativeDashboardReadback, NativeDashboardWidgetSource};
+use crate::types::Section;
 
 pub(in crate::views) enum DashboardRoute {
     Exact(Option<NativeDashboardReadback>),
@@ -148,6 +149,53 @@ impl AppState {
             .filter(matches);
         let widget = widgets.next()?;
         widgets.next().is_none().then_some(widget)
+    }
+}
+
+impl AppState {
+    pub(crate) fn select_exact_dashboard(&mut self, id: &str) {
+        self.retire_dashboard_sql_drawer();
+        if !self.native_dashboard_selection.rename.owns(id) {
+            self.retire_native_dashboard_rename();
+        }
+        self.retire_native_dashboard_delete();
+        self.retire_exact_dashboard_chart();
+        self.native_dashboard_selection.new_board_notice = None;
+        self.native_legacy_report_runs.retire();
+        self.native_dashboard_selection.board = Some(id.to_owned());
+        self.select(Section::Dashboards);
+    }
+
+    pub(super) fn activate_elected_dashboard_tab(&mut self, id: &str) {
+        if self.active != Section::Dashboards {
+            return;
+        }
+        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
+            return;
+        };
+        let mut matching = boards.iter().filter(|board| board.id == id);
+        if matching.next().is_some() && matching.next().is_none() {
+            self.select_exact_dashboard(id);
+        }
+    }
+
+    pub(in crate::views::dashboard) fn native_dashboard_rename_available(&self) -> bool {
+        let selection = &self.native_dashboard_selection;
+        self.active == Section::Dashboards
+            && !self.dashboard_report_open
+            && !selection.widget_edit.is_open()
+            && !selection.deletion.has_prompt()
+            && !selection.query_refresh.has_pending()
+            && selection.expanded.is_none()
+            && !self.widget_bars.values().any(|bars| bars.loading)
+            && !self.connection_dialog_open
+            && self.connection_rename.is_none()
+            && !self.import_dialog_open
+            && !self.install_wapp_open
+            && self.wapp_remove_request.is_none()
+            && self.workflow_confirm_request.is_none()
+            && !self.global_query_history_active()
+            && !super::super::native_attach::active(self)
     }
 }
 
