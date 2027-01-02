@@ -54,10 +54,10 @@ fn matches(state: &AppState, req: &Request) -> bool {
         .schema.er_schema
         .as_ref()
         .is_some_and(|(db, schema)| db == &req.database && schema == &req.display_schema)
-        && state.desktop_connection.as_ref() == Some(&req.attachment.connection)
-        && state.connect_loading.is_none()
+        && state.connection.desktop_connection.as_ref() == Some(&req.attachment.connection)
+        && state.connection.connect_loading.is_none()
         && state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .and_then(|catalog| catalog.databases.iter().find(|db| db.name == req.database))
             .and_then(|db| {
@@ -78,7 +78,7 @@ pub(crate) fn begin(state: &mut AppState, tables: &[String]) -> bool {
     if tables.is_empty() {
         return true;
     }
-    if state.desktop_connection.is_none() {
+    if state.connection.desktop_connection.is_none() {
         return false;
     }
     let Some(request) = state

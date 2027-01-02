@@ -48,9 +48,9 @@ enum Command {
 
 fn current(state: &AppState, owner: &QueryEditorViewport, epoch: u64) -> bool {
     owner.owns_current_query(state)
-        && state.query_editor_tabs.context_epoch == epoch
-        && state.query_editor_tabs.context_point.is_some()
-        && state.sql.composition().is_none()
+        && state.query.query_editor_tabs.context_epoch == epoch
+        && state.query.query_editor_tabs.context_point.is_some()
+        && state.query.active_editor.sql.composition().is_none()
 }
 
 fn activate(
@@ -63,32 +63,32 @@ fn activate(
     if !current(state, owner, epoch) {
         return;
     }
-    let favorite = state.query_editor_tabs.context_favorite.take();
+    let favorite = state.query.query_editor_tabs.context_favorite.take();
     state.close_query_document_context();
-    state.results.focused = false;
-    state.sql.focus();
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focus();
     tx.focus(QUERY_EDITOR, false);
     match cmd {
         Command::PasteIn(mode) => state.start_paste_in(mode, tx),
         Command::Edit('v') => {
             let owner = owner.clone();
-            let revision = state.sql.revision();
-            let selection = state.sql.selection().clone();
+            let revision = state.query.active_editor.sql.revision();
+            let selection = state.query.active_editor.sql.selection().clone();
             tx.read_clipboard(move |s: &mut AppState, content, tx| {
                 if owner.owns_current_query(s)
                     && s.owns_query_document_shortcut(tx)
-                    && s.sql.revision() == revision
-                    && s.sql.selection() == &selection
+                    && s.query.active_editor.sql.revision() == revision
+                    && s.query.active_editor.sql.selection() == &selection
                     && !content.text().is_empty()
                 {
-                    s.sql.insert(content.text());
-                    reveal_query_byte(s, tx, s.sql.main_head(), false);
+                    s.query.active_editor.sql.insert(content.text());
+                    reveal_query_byte(s, tx, s.query.active_editor.sql.main_head(), false);
                 }
             });
         }
         Command::Edit(c) => {
             crate::sql_editor::on_query_key(
-                &mut state.sql,
+                &mut state.query.active_editor.sql,
                 &KeyEvent {
                     key: Key::Command(c),
                     mods: Mods::default(),
@@ -96,13 +96,13 @@ fn activate(
                 tx,
             );
         }
-        Command::Sql(SqlAction::RunSelection) if state.sql.selected_text().trim().is_empty() => {}
+        Command::Sql(SqlAction::RunSelection) if state.query.active_editor.sql.selected_text().trim().is_empty() => {}
         Command::Sql(SqlAction::Run | SqlAction::RunSelection) => {
             state.request_query_run_ask(tx, crate::query_editor_tabs::execution_ask::Opener::Editor)
         }
         Command::Sql(SqlAction::Format) => state.format_query_from_context_menu(tx),
         Command::Sql(SqlAction::Comment) => {
-            state.sql.toggle_query_line_comments();
+            state.query.active_editor.sql.toggle_query_line_comments();
         }
         Command::Sql(SqlAction::AddFavorite) => {
             if let Some(draft) = favorite {
@@ -119,8 +119,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     else {
         return;
     };
-    let epoch = state.query_editor_tabs.context_epoch;
-    let Some(point) = state.query_editor_tabs.context_point else {
+    let epoch = state.query.query_editor_tabs.context_epoch;
+    let Some(point) = state.query.query_editor_tabs.context_point else {
         return;
     };
     let mut menu = menu::context_menu("query-document-context", rune::el(), Some(point));
@@ -130,8 +130,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .disabled(disabled)
             .on_select_tx(move |s, tx| activate(s, tx, &owner, epoch, cmd))
     };
-    let has_selection = !state.sql.selected_text().is_empty();
-    let has_sql = !state.sql.doc().trim().is_empty();
+    let has_selection = !state.query.active_editor.sql.selected_text().is_empty();
+    let has_sql = !state.query.active_editor.sql.doc().trim().is_empty();
     for (label, c, disabled) in [
         ("menu.cut", 'x', !has_selection),
         ("menu.copy", 'c', !has_selection),
@@ -140,7 +140,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     ] {
         menu = menu.item(item(label, Command::Edit(c), disabled));
     }
-    if state.query_editor_tabs.paste_in.menu_enabled {
+    if state.query.query_editor_tabs.paste_in.menu_enabled {
         if let Some(labels) = state.paste_in_labels() {
             use crate::native_editor_features::PasteInMode;
             let leaves = [
@@ -159,10 +159,10 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             menu = menu.item(
                 Item::new(labels.menu)
                     .shortcut(if cfg!(target_os = "macos") { "⌘+Shift+V" } else { "Ctrl+Shift+V" })
-                    .submenu(leaves, state.query_editor_tabs.paste_in.submenu_open)
+                    .submenu(leaves, state.query.query_editor_tabs.paste_in.submenu_open)
                     .on_submenu_change(move |s: &mut AppState, open| {
                         if current(s, &submenu_owner, epoch) {
-                            s.query_editor_tabs.paste_in.submenu_open = open;
+                            s.query.query_editor_tabs.paste_in.submenu_open = open;
                         }
                     }),
             );
@@ -192,12 +192,12 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         {
             shortcut = Some(format!("{modifier}+R"));
         }
-        let busy = state.query_loading.is_some() || state.native_query_selected();
+        let busy = state.query.query_loading.is_some() || state.native_query_selected();
         let unavailable = match cmd {
             SqlAction::Run | SqlAction::RunSelection => busy,
             SqlAction::Format => busy || state.desktop.native_sql_format_context().is_none(),
             SqlAction::AddFavorite => !state
-                .query_editor_tabs
+                .query.query_editor_tabs
                 .context_favorite
                 .as_ref()
                 .is_some_and(|draft| draft.still_current(state)),

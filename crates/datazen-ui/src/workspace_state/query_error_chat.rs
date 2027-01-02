@@ -50,19 +50,19 @@ mod tests {
             connection_id: "fixture-connection".into(),
             database: "datazen_e2e".into(),
         };
-        state.desktop_connection = Some(target.connection_id.clone());
-        state.desktop_connections = Some(vec![ConnectionProfile {
+        state.connection.desktop_connection = Some(target.connection_id.clone());
+        state.connection.desktop_connections = Some(vec![ConnectionProfile {
             id: target.connection_id.clone(),
             name: "Disposable PostgreSQL".into(),
             engine: "postgresql".into(),
             host: Some("127.0.0.1".into()),
         }]);
-        state.query_database_targets.insert(editor, target.clone());
+        state.query.query_database_targets.insert(editor, target.clone());
 
         let result = state.add_query_result_tab(None);
-        state.results.selected = Some(result);
+        state.query.active_editor.results.selected = Some(result);
         let tab = state
-            .results
+            .query.active_editor.results
             .tabs
             .iter_mut()
             .find(|tab| tab.id == result)
@@ -80,9 +80,9 @@ mod tests {
 
         assert!(state.has_query_error_chat_context(result));
         assert!(state.open_query_error_chat_draft(result));
-        assert!(state.ai_chat_open);
+        assert!(state.ai.ai_chat_open);
         let draft = state
-            .ai_pending_draft
+            .ai.ai_pending_draft
             .as_ref()
             .unwrap_or_else(|| panic!("draft is queued for the chat panel"));
         assert!(draft.content.contains("Database type: postgresql"));
@@ -97,10 +97,10 @@ mod tests {
         state.open_query_tab("Different query");
         assert!(!state.has_query_error_chat_context(result));
         assert!(!state.open_query_error_chat_draft(result));
-        assert!(state.ai_pending_draft.is_none());
+        assert!(state.ai.ai_pending_draft.is_none());
 
         let (mut state, editor, result) = failed_query();
-        state.query_database_targets.insert(
+        state.query.query_database_targets.insert(
             editor,
             NativeQueryDatabase {
                 connection_id: "fixture-connection".into(),
@@ -109,6 +109,6 @@ mod tests {
         );
         assert!(!state.has_query_error_chat_context(result));
         assert!(!state.open_query_error_chat_draft(result));
-        assert!(state.ai_pending_draft.is_none());
+        assert!(state.ai.ai_pending_draft.is_none());
     }
 }

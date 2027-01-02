@@ -166,11 +166,11 @@ fn supported_menus(
 }
 
 fn open(state: &mut AppState, id: &str) {
-    state.theme_toggle_open = false;
-    if state.titlebar_menu.open_menu.as_deref() != Some(id) {
-        state.titlebar_menu.open_submenu = None;
+    state.settings.theme_toggle_open = false;
+    if state.shell.titlebar_menu.open_menu.as_deref() != Some(id) {
+        state.shell.titlebar_menu.open_submenu = None;
     }
-    state.titlebar_menu.open_menu = Some(id.to_owned());
+    state.shell.titlebar_menu.open_menu = Some(id.to_owned());
 }
 
 pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (El, f32) {
@@ -181,23 +181,23 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
     let entries = menus(state);
     let width = MenuBar::<AppState>::trigger_strip_width(&entries, dark);
     let host = host.child(
-        MenuBar::new(&entries, state.titlebar_menu.open_menu.as_deref())
+        MenuBar::new(&entries, state.shell.titlebar_menu.open_menu.as_deref())
             .modal_scope("menu-dismiss-scope")
             .controlled_submenu(
-                state.titlebar_menu.open_submenu.as_deref(),
+                state.shell.titlebar_menu.open_submenu.as_deref(),
                 |state: &mut AppState, id, open| {
                     if open {
-                        state.titlebar_menu.open_submenu = Some(id.to_owned());
-                    } else if state.titlebar_menu.open_submenu.as_deref() == Some(id) {
-                        state.titlebar_menu.open_submenu = None;
+                        state.shell.titlebar_menu.open_submenu = Some(id.to_owned());
+                    } else if state.shell.titlebar_menu.open_submenu.as_deref() == Some(id) {
+                        state.shell.titlebar_menu.open_submenu = None;
                     }
                 },
             )
             .on_open(open)
             .on_hover(open)
             .on_close(|state: &mut AppState| {
-                state.titlebar_menu.open_menu = None;
-                state.titlebar_menu.open_submenu = None;
+                state.shell.titlebar_menu.open_menu = None;
+                state.shell.titlebar_menu.open_submenu = None;
             })
             .on_select_action(dispatch)
             .on_navigate(|state: &mut AppState, id, forward| {
@@ -212,18 +212,18 @@ pub(super) fn titlebar_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) -
 
 fn can_open_file_dialog(state: &AppState) -> bool {
     !crate::native_app_archive::active(state)
-        && state.connection_rename.is_none()
-        && !state.connection_dialog_open
+        && state.connection.connection_rename.is_none()
+        && !state.connection.connection_dialog_open
         && !super::navigator::connection_export_live::active(state)
         && !state.native_object_search_is_current()
 }
 
 fn can_open_connection_export(state: &AppState) -> bool {
     can_open_file_dialog(state)
-        && !state.install_wapp_open
-        && state.wapp_remove_request.is_none()
-        && state.workflow_confirm_request.is_none()
-        && state.sql_close_request.is_none()
+        && !state.wapp.install_wapp_open
+        && state.wapp.wapp_remove_request.is_none()
+        && state.workflow.workflow_confirm_request.is_none()
+        && state.query.sql_close_request.is_none()
         && !super::navigation::saved_delete::blocks_keys(state)
 }
 
@@ -353,11 +353,11 @@ fn native_tool(state: &mut AppState, tool: NativeTool) {
     if state.desktop.supports_rune_web_tool_tabs() {
         let message = crate::i18n::t("common.runeWebPopupBlocked");
         if state.desktop.open_rune_web_tool_tab(operation) {
-            if state.desktop_error.as_deref() == Some(message) {
-                state.desktop_error = None;
+            if state.connection.desktop_error.as_deref() == Some(message) {
+                state.connection.desktop_error = None;
             }
         } else {
-            state.desktop_error = Some(message.to_owned());
+            state.connection.desktop_error = Some(message.to_owned());
         }
         return;
     }
@@ -388,8 +388,8 @@ pub(crate) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
     if tx.key_repeat() {
         return true;
     }
-    state.titlebar_menu.open_menu = None;
-    state.theme_toggle_open = false;
+    state.shell.titlebar_menu.open_menu = None;
+    state.settings.theme_toggle_open = false;
     dispatch(state, id, tx);
     true
 }

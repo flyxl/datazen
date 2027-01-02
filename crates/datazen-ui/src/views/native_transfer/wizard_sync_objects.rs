@@ -349,7 +349,7 @@ fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
     };
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     if let Some(opener) = state
-        .native_sync_child_lifetime
+        .shell.native_sync_child_lifetime
         .as_ref()
         .and_then(|lifetime| lifetime.opener.clone())
     {

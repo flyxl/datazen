@@ -422,7 +422,7 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                                         .tools
                                         .delete_confirmation;
                                 }
-                                &mut s.detached_input
+                                &mut s.shell.detached_input
                             })
                             .build(dark),
                         )

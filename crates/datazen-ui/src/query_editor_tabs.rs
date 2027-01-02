@@ -88,8 +88,8 @@ pub(crate) struct QueryEditorViewport {
 impl QueryEditorViewport {
     pub(crate) fn owns_current_query(&self, state: &AppState) -> bool {
         state.active == Section::Workspace
-            && state.native_kv.is_none()
-            && state.connect_loading.is_none()
+            && state.connection.native_kv.is_none()
+            && state.connection.connect_loading.is_none()
             && state.query_editor_matches_connection()
             && state.tabs.selected().is_some_and(|tab| {
                 tab.kind == TabKind::Query && state.query.active_editor.owner == Some(tab.id)
@@ -344,8 +344,8 @@ impl AppState {
 
     pub(crate) fn can_context_close_query_tab(&self, id: u32) -> bool {
         self.active == Section::Workspace
-            && self.native_kv.is_none()
-            && self.connect_loading.is_none()
+            && self.connection.native_kv.is_none()
+            && self.connection.connect_loading.is_none()
             && (self.query_tab_draft_is_pristine(id)
                 || (self.query_has_saved_baseline(id) && !self.unsaved_query(id)))
     }
@@ -492,7 +492,7 @@ impl AppState {
 
     pub(crate) fn snippet_edit_owner(&self) -> Option<u32> {
         if self.active != Section::Workspace
-            || self.native_kv.is_some()
+            || self.connection.native_kv.is_some()
             || self.query.query_loading.is_some()
             || self.native_query_selected()
             || self.query.active_editor.sql.composition().is_some()
@@ -530,7 +530,7 @@ impl AppState {
         let draft = &self.query.active_editor;
         let mounted = draft
             .owner
-            .filter(|_| self.active == Section::Workspace && self.native_kv.is_none());
+            .filter(|_| self.active == Section::Workspace && self.connection.native_kv.is_none());
         if mounted == tabs.scroll_mount && tabs.scroll_restore_pending.is_none() {
             return false;
         }
@@ -556,8 +556,8 @@ impl AppState {
     }
 
     pub(crate) fn query_editor_current_connection(&self) -> Option<&str> {
-        self.desktop_connection.as_deref().or_else(|| {
-            if self.desktop_catalog.is_some() {
+        self.connection.desktop_connection.as_deref().or_else(|| {
+            if self.connection.desktop_catalog.is_some() {
                 return None;
             }
             self.workspace
@@ -594,7 +594,7 @@ impl AppState {
         crate::sql_editor::query_canvas_focused(tx)
             && self.query.active_editor.sql.focused()
             && !self.query.active_editor.results.focused
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.snippet_edit_owner().is_some()
             && self.query_editor_matches_connection()
     }
@@ -611,19 +611,19 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|grid| grid.has_selection())
             && self.effective_result_view() == crate::types::ResultView::Table
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.snippet_edit_owner().is_some()
             && self.query_editor_matches_connection()
     }
 
     pub(crate) fn owns_query_document_shortcut(&self, tx: &Tx) -> bool {
         self.active == Section::Workspace
-            && self.native_kv.is_none()
+            && self.connection.native_kv.is_none()
             && crate::sql_editor::query_canvas_focused(tx)
             && self.query.active_editor.sql.focused()
             && self.query.active_editor.sql.composition().is_none()
             && !self.query.active_editor.results.focused
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.tabs.selected().is_some_and(|tab| {
                 tab.kind == TabKind::Query && self.query.active_editor.owner == Some(tab.id)
             })
@@ -667,7 +667,7 @@ mod tests {
             state.query_editor_current_connection().unwrap(),
             demo_id
         ));
-        state.desktop_catalog = Some(datazen_ui_api::Catalog {
+        state.connection.desktop_catalog = Some(datazen_ui_api::Catalog {
             databases: Vec::new(),
         });
         assert_eq!(
@@ -675,19 +675,19 @@ mod tests {
             None,
             "live catalog without a profile cannot borrow demo owner"
         );
-        state.desktop_connection = Some("native-profile".into());
+        state.connection.desktop_connection = Some("native-profile".into());
         assert!(std::ptr::eq(
             state.query_editor_current_connection().unwrap(),
-            state.desktop_connection.as_deref().unwrap()
+            state.connection.desktop_connection.as_deref().unwrap()
         ));
         let tab = state.open_query_tab("Draft").unwrap();
         assert_eq!(state.query_tab_connection(tab), Some("native-profile"));
         assert!(state.query_editor_matches_connection());
-        state.desktop_connection = Some("other".into());
+        state.connection.desktop_connection = Some("other".into());
         assert!(!state.query_editor_matches_connection());
-        state.desktop_connection = None;
+        state.connection.desktop_connection = None;
         assert!(!state.query_editor_matches_connection());
-        state.desktop_connection = Some("native-profile".into());
+        state.connection.desktop_connection = Some("native-profile".into());
         assert!(
             state.query_editor_matches_connection(),
             "same profile can return without rebasing the draft"

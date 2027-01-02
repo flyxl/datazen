@@ -12,10 +12,10 @@ impl AppState {
         name: &str,
         scope: TableMatch,
     ) -> Option<datazen_ui_api::NativeStructureTarget> {
-        let (database, schema) = scope.locate(self.desktop_catalog.as_ref()?, name)?;
+        let (database, schema) = scope.locate(self.connection.desktop_catalog.as_ref()?, name)?;
         Some(datazen_ui_api::NativeStructureTarget {
-            connection: self.desktop_connection.clone()?,
-            session: self.navigator_value_search_session_generation?,
+            connection: self.connection.desktop_connection.clone()?,
+            session: self.connection.navigator_value_search_session_generation?,
             database: database.into(),
             schema: schema.into(),
             table: name.into(),
@@ -23,31 +23,31 @@ impl AppState {
     }
 
     pub fn next_structure_generation(&mut self) -> u32 {
-        self.table_ddl_context = None;
-        self.structure_generation += 1;
-        self.structure_generation
+        self.schema.table_ddl_context = None;
+        self.schema.structure_generation += 1;
+        self.schema.structure_generation
     }
 
     pub(crate) fn selected_bound_table(&self) -> Option<&datazen_ui_api::NativeStructureTarget> {
-        self.bound_table_tabs.get(&self.tabs.selected()?.id)
+        self.table.bound_table_tabs.get(&self.tabs.selected()?.id)
     }
 
     pub(crate) fn selected_bound_view(&self) -> bool {
         self.selected_bound_table()
-            .zip(self.desktop_catalog.as_ref())
+            .zip(self.connection.desktop_catalog.as_ref())
             .is_some_and(|(target, catalog)| target.is_view_in(catalog))
     }
 
     pub(crate) fn selected_bound_value_filter(
         &self,
     ) -> Option<&datazen_ui_api::native_navigator_objects::ValuePredicate> {
-        self.bound_value_filters.get(&self.tabs.selected()?.id)
+        self.table.bound_value_filters.get(&self.tabs.selected()?.id)
     }
 
     pub(crate) fn clear_bound_value_filter(&mut self) {
         if let Some(tab) = self.tabs.selected() {
-            self.bound_value_filters.remove(&tab.id);
-            self.table_page = 0;
+            self.table.bound_value_filters.remove(&tab.id);
+            self.table.active.table_page = 0;
             self.reload_table_page();
         }
     }
@@ -57,12 +57,12 @@ impl AppState {
         target: &datazen_ui_api::NativeStructureTarget,
     ) -> bool {
         self.active == Section::Workspace
-            && self.connect_loading.is_none()
-            && self.desktop_connection.as_deref() == Some(target.connection.as_str())
-            && self.navigator_value_search_session_generation == Some(target.session)
+            && self.connection.connect_loading.is_none()
+            && self.connection.desktop_connection.as_deref() == Some(target.connection.as_str())
+            && self.connection.navigator_value_search_session_generation == Some(target.session)
             && self.selected_bound_table() == Some(target)
             && self
-                .desktop_catalog
+                .connection.desktop_catalog
                 .as_ref()
                 .is_some_and(|catalog| target.is_present_in(catalog))
     }
@@ -79,7 +79,7 @@ impl AppState {
         let read_owner = self.table_page_size_owner(&target.table);
         let generation = self.next_read_generation();
         let sort = self.manual_sort_for_table(&target.table).cloned();
-        let filter = self.filter.clone();
+        let filter = self.table.active.filter.clone();
         let structured = self.effective_structured_filter();
         let value_search = self.selected_bound_value_filter().cloned();
         let preview =
@@ -105,11 +105,11 @@ impl AppState {
         }) {
             return false;
         }
-        self.table_read_error = None;
-        self.table_loading = Some(generation);
-        self.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
-        self.grid.set_editable(false);
-        self.bound_table = Some((generation, target, read));
+        self.table.table_read_error = None;
+        self.table.table_loading = Some(generation);
+        self.table.table_page_size_read = read_owner.map(|owner| (owner, generation, page_size));
+        self.table.active.grid.set_editable(false);
+        self.table.active.bound_table = Some((generation, target, read));
         true
     }
 
@@ -125,14 +125,14 @@ impl AppState {
             generation,
             target: target.clone(),
         }) {
-            self.bound_structure = Some((
+            self.schema.bound_structure = Some((
                 generation,
                 target,
                 Some(Err(crate::i18n::t("common.loadTableStructureFailed").into())),
             ));
             return false;
         }
-        self.bound_structure = Some((generation, target, None));
+        self.schema.bound_structure = Some((generation, target, None));
         true
     }
 
@@ -142,12 +142,12 @@ impl AppState {
         title: &str,
     ) -> Option<(datazen_ui_api::NativeForeignKeyActionsRequest, u32)> {
         if self.active != Section::Workspace
-            || self.table_view != crate::types::TableView::ForeignKeys
-            || self.connect_loading.is_some()
+            || self.table.table_view != crate::types::TableView::ForeignKeys
+            || self.connection.connect_loading.is_some()
             || self.selected_bound_table().is_some()
-            || self.table_read_error.is_some()
-            || !self.grid.has_page()
-            || self.grid.table_label() != title
+            || self.table.table_read_error.is_some()
+            || !self.table.active.grid.has_page()
+            || self.table.active.grid.table_label() != title
         {
             return None;
         }
@@ -156,8 +156,8 @@ impl AppState {
             .selected_table()
             .filter(|tab| tab.title == title)?;
         let attachment = self.desktop.native_navigator_objects_attachment()?;
-        if self.desktop_connection.as_deref() != Some(attachment.connection.as_str())
-            || self.navigator_value_search_session_generation != Some(attachment.generation)
+        if self.connection.desktop_connection.as_deref() != Some(attachment.connection.as_str())
+            || self.connection.navigator_value_search_session_generation != Some(attachment.generation)
         {
             return None;
         }
@@ -176,13 +176,13 @@ impl AppState {
         &self,
         title: &str,
     ) -> Option<&[datazen_ui_api::NativeForeignKeyActions]> {
-        let entry = self.structures.get(title)?;
+        let entry = self.schema.structures.get(title)?;
         if entry.loading || entry.error.is_some() {
             return None;
         }
         let (current, tab) = self.connected_fk_request(entry.generation, title)?;
         let accepted = self
-            .connected_fk_actions
+            .schema.connected_fk_actions
             .as_ref()
             .filter(|recent| recent.matches(&current, tab))?;
         let actions = accepted.rows.as_deref()?;
@@ -190,7 +190,7 @@ impl AppState {
     }
 
     pub fn begin_structure_read(&mut self, table: &str) {
-        self.connected_fk_actions = None;
+        self.schema.connected_fk_actions = None;
         if let Some(owner) = self.selected_bound_table().cloned() {
             if table == owner.table {
                 self.request_bound_structure(owner);
@@ -205,12 +205,12 @@ impl AppState {
         };
         let fk_request = self.connected_fk_request(generation, table);
         if self.desktop.begin_job(job) {
-            self.connected_fk_actions = fk_request.map(|(request, tab)| ConnectedFkActions {
+            self.schema.connected_fk_actions = fk_request.map(|(request, tab)| ConnectedFkActions {
                 request,
                 tab,
                 rows: None,
             });
-            self.structures.insert(
+            self.schema.structures.insert(
                 table.to_owned(),
                 StructureState {
                     generation,
@@ -222,8 +222,8 @@ impl AppState {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.desktop_connection.is_some() {
-            self.structures.insert(
+        if self.connection.desktop_connection.is_some() {
+            self.schema.structures.insert(
                 table.to_owned(),
                 StructureState {
                     generation,
@@ -242,7 +242,7 @@ impl AppState {
             foreign_keys: self.structure_foreign_keys(table).unwrap_or_default(),
             ..Default::default()
         };
-        self.structures.insert(
+        self.schema.structures.insert(
             table.to_owned(),
             StructureState {
                 generation,
@@ -254,15 +254,15 @@ impl AppState {
     }
 
     pub fn next_widget_bars_generation(&mut self) -> u32 {
-        self.widget_bars_generation += 1;
-        self.widget_bars_generation
+        self.dashboard.widget_bars_generation += 1;
+        self.dashboard.widget_bars_generation
     }
 
     pub fn begin_widget_bars_read(&mut self, id: u64) {
         let generation = self.next_widget_bars_generation();
         let job = AdapterJob::WidgetBars { generation, id };
         if self.desktop.begin_job(job) {
-            self.widget_bars.insert(
+            self.dashboard.widget_bars.insert(
                 id,
                 WidgetBarsState {
                     generation,
@@ -277,7 +277,7 @@ impl AppState {
             Ok(bars) => (Some(bars), None),
             Err(error) => (None, Some(error)),
         };
-        self.widget_bars.insert(
+        self.dashboard.widget_bars.insert(
             id,
             WidgetBarsState {
                 generation,
@@ -294,7 +294,7 @@ impl AppState {
             .desktop
             .begin_job(AdapterJob::RefreshNativeDashboardSql { generation, id })
         {
-            self.widget_bars.insert(
+            self.dashboard.widget_bars.insert(
                 id,
                 WidgetBarsState {
                     generation,

@@ -226,17 +226,17 @@ use rune::{icon, row, Tx};
 use rune_kit::ButtonVariant;
 
 fn may_prompt(state: &AppState) -> bool {
-    state.grid.dirty_cells() == 0
+    state.table.active.grid.dirty_cells() == 0
         && state.active_cell_preview().is_none()
         && state.connection.connect_loading.is_none()
-        && state.sql_close_request.is_none()
-        && state.running_close_request.is_none()
+        && state.query.sql_close_request.is_none()
+        && state.shell.running_close_request.is_none()
         && !state.connection.connection_dialog_open
         && state.connection.connection_rename.is_none()
         && !state.connection.import_dialog_open
-        && !state.install_wapp_open
-        && state.workflow_confirm_request.is_none()
-        && state.wapp_remove_request.is_none()
+        && !state.wapp.install_wapp_open
+        && state.workflow.workflow_confirm_request.is_none()
+        && state.wapp.wapp_remove_request.is_none()
         && !crate::views::navigator::folder_live::blocks_keys(state)
 }
 

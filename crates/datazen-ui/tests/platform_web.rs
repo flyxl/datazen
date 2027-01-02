@@ -18,11 +18,11 @@ fn unwired_platform_port_errors_instead_of_silent_empty_answer() {
     let mut state = AppState::default();
     state.sync_desktop_connections();
     assert!(
-        state.desktop_connections.is_none(),
+        state.connection.desktop_connections.is_none(),
         "no wired backend -> no connection list from the adapter"
     );
     assert_eq!(
-        state.desktop_error.as_deref(),
+        state.connection.desktop_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED),
         "the port must surface the fixed 'not implemented' error, not an empty answer"
     );

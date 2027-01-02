@@ -88,10 +88,10 @@ impl AppState {
         Some(Owner {
             tab: tab.id,
             connection: self
-                .desktop_connection
+                .connection.desktop_connection
                 .clone()
                 .or_else(|| self.workspace.session().map(|s| s.connection_id.clone())),
-            session: self.navigator_value_search_session_generation,
+            session: self.connection.navigator_value_search_session_generation,
             target: self.table.bound_table_tabs.get(&id).cloned(),
         })
     }

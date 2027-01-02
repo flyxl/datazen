@@ -7,18 +7,18 @@ fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
 
     let mut s = AppState::default();
     s.workspace.connect("local").unwrap();
-    s.desktop_connection = Some("history-owner".into());
+    s.connection.desktop_connection = Some("history-owner".into());
     s.open_query_tab("Query").unwrap();
     s.select_query_sidebar(QuerySidebarPanel::History);
     assert!(!s.uses_toolbar_history_search());
-    s.query_history.search.text = "older".into();
+    s.query.query_history.search.text = "older".into();
     let mut tx = rune::Tx::default();
     assert!(s.tick_toolbar_history_search(1.0, &mut tx));
-    assert!(s.query_history.toolbar.due.is_some());
-    assert!(!s.query_history.pending);
-    s.query_history.toolbar.due = None;
-    s.query_history.pending = true;
-    let generation = s.query_history.generation;
+    assert!(s.query.query_history.toolbar.due.is_some());
+    assert!(!s.query.query_history.pending);
+    s.query.query_history.toolbar.due = None;
+    s.query.query_history.pending = true;
+    let generation = s.query.query_history.generation;
     let result = || {
         Ok(ToolbarQueryHistorySearchPage {
             effective_scope: ToolbarQueryHistoryEffectiveScope::All,
@@ -29,43 +29,43 @@ fn toolbar_search_rejects_old_generation_and_old_live_text_before_poll() {
         })
     };
     s.deliver_toolbar_history_search(generation.wrapping_sub(1), result());
-    assert!(s.query_history.pending);
-    s.query_history.search.text = "newer".into();
+    assert!(s.query.query_history.pending);
+    s.query.query_history.search.text = "newer".into();
     s.deliver_toolbar_history_search(generation, result());
-    assert!(s.query_history.pending);
+    assert!(s.query.query_history.pending);
     assert!(s.current_toolbar_history_search().is_none());
     assert!(s.tick_toolbar_history_search(1.1, &mut tx));
-    assert_ne!(s.query_history.generation, generation);
-    s.query_history.toolbar.due = None;
-    s.query_history.pending = true;
-    s.deliver_toolbar_history_search(s.query_history.generation, result());
-    assert!(!s.query_history.pending);
+    assert_ne!(s.query.query_history.generation, generation);
+    s.query.query_history.toolbar.due = None;
+    s.query.query_history.pending = true;
+    s.deliver_toolbar_history_search(s.query.query_history.generation, result());
+    assert!(!s.query.query_history.pending);
     assert!(s.current_toolbar_history_search().is_some());
     let mut search = TextEdit::new("older than fifty");
     search.anchor = 10;
     search.focus = 3;
-    s.query_history.search = search;
-    let retired = s.query_history.generation;
+    s.query.query_history.search = search;
+    let retired = s.query.query_history.generation;
     s.close_query_sidebar();
     s.select_query_sidebar(QuerySidebarPanel::History);
     assert!(s.uses_toolbar_history_search());
     assert_eq!(
         (
-            &*s.query_history.search.text,
-            s.query_history.search.anchor,
-            s.query_history.search.focus
+            &*s.query.query_history.search.text,
+            s.query.query_history.search.anchor,
+            s.query.query_history.search.focus
         ),
         ("older than fifty", 10, 3)
     );
     assert!(s.tick_toolbar_history_search(2.0, &mut tx));
     s.deliver_toolbar_history_search(retired, result());
     assert!(s.current_toolbar_history_search().is_none());
-    s.query_history.search.clear();
+    s.query.query_history.search.clear();
     assert!(s.uses_toolbar_history_search());
     assert!(s.current_toolbar_history_search().is_none());
     s.close_query_sidebar();
     assert!(!s.uses_toolbar_history_search());
-    s.query_history.scope = HistoryScope::All;
+    s.query.query_history.scope = HistoryScope::All;
     s.select_query_sidebar(QuerySidebarPanel::History);
     s.close_query_sidebar();
     s.select_query_sidebar(QuerySidebarPanel::History);
@@ -79,12 +79,12 @@ fn toolbar_history_applies_one_undo_to_exact_live_draft() {
     let mut s = AppState::default();
     s.active = Section::Workspace;
     s.workspace.connect("local").unwrap();
-    s.desktop_connection = Some("history-owner".into());
+    s.connection.desktop_connection = Some("history-owner".into());
     let tab = s.open_query_tab("Query").unwrap();
     s.select_query_sidebar(QuerySidebarPanel::History);
-    s.query_history.pending = false;
+    s.query.query_history.pending = false;
     let saved = "  SELECT '历史';\n";
-    s.query_history.result = Some(Ok(QueryHistorySnapshot {
+    s.query.query_history.result = Some(Ok(QueryHistorySnapshot {
         current_database: None,
         total: 1,
         entries: vec![ToolbarQueryHistoryEntry {
@@ -101,11 +101,11 @@ fn toolbar_history_applies_one_undo_to_exact_live_draft() {
         }],
     }));
     let owner = s.query_editor_viewport().unwrap();
-    let generation = s.query_history.generation;
+    let generation = s.query.query_history.generation;
     let mut tx = rune::Tx::default();
-    s.sql = crate::sql_editor::SqlEditor::from_doc("original draft");
-    s.sql.set_main_selection(8, 1);
-    let before = s.sql.selection().clone();
+    s.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc("original draft");
+    s.query.active_editor.sql.set_main_selection(8, 1);
+    let before = s.query.active_editor.sql.selection().clone();
 
     assert!(!s.apply_toolbar_history(&owner, "other", generation, "real-id", &mut tx));
     assert!(!s.apply_toolbar_history(
@@ -116,24 +116,24 @@ fn toolbar_history_applies_one_undo_to_exact_live_draft() {
         &mut tx
     ));
     assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "not-real-id", &mut tx));
-    assert_eq!(s.sql.doc(), "original draft");
-    assert_eq!(s.sql.selection(), &before);
+    assert_eq!(s.query.active_editor.sql.doc(), "original draft");
+    assert_eq!(s.query.active_editor.sql.selection(), &before);
     assert!(s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
-    assert_eq!(s.sql.doc(), saved);
+    assert_eq!(s.query.active_editor.sql.doc(), saved);
     assert_eq!(s.tabs.selected().unwrap().id, tab);
     assert!(s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
-    assert!(s.sql.undo());
-    assert_eq!(s.sql.doc(), "original draft");
-    assert_eq!(s.sql.selection(), &before);
+    assert!(s.query.active_editor.sql.undo());
+    assert_eq!(s.query.active_editor.sql.doc(), "original draft");
+    assert_eq!(s.query.active_editor.sql.selection(), &before);
     assert!(
-        !s.sql.undo(),
+        !s.query.active_editor.sql.undo(),
         "same-text activation must not add an undo record"
     );
-    assert!(s.sql.redo());
-    assert_eq!(s.sql.doc(), saved);
+    assert!(s.query.active_editor.sql.redo());
+    assert_eq!(s.query.active_editor.sql.doc(), saved);
     s.open_query_tab("Other").unwrap();
     assert!(!s.apply_toolbar_history(&owner, "history-owner", generation, "real-id", &mut tx));
-    assert_eq!(s.sql.doc(), "");
+    assert_eq!(s.query.active_editor.sql.doc(), "");
 }
 
 #[test]
@@ -145,18 +145,18 @@ fn independent_docks_keep_live_history_across_favorites_and_retire_only_on_close
     let tab = state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(QuerySidebarPanel::History);
     assert!(
-        state.query_library_docks.is_none(),
+        state.query.query_library_docks.is_none(),
         "legacy callers have not opted in"
     );
-    state.query_history.scope = HistoryScope::All;
-    state.query_history.search = TextEdit::new("persistent search");
-    state.query_history.pending = true;
-    let read = state.query_history.generation;
+    state.query.query_history.scope = HistoryScope::All;
+    state.query.query_history.search = TextEdit::new("persistent search");
+    state.query.query_history.pending = true;
+    let read = state.query.query_history.generation;
     state.set_query_snippet_menu_owner(Some(tab));
 
     state.close_query_library_dock(Favorites);
     assert!(
-        state.query_library_docks.is_none(),
+        state.query.query_library_docks.is_none(),
         "inactive close has no effect"
     );
     state.open_query_library_dock(Favorites);
@@ -166,17 +166,17 @@ fn independent_docks_keep_live_history_across_favorites_and_retire_only_on_close
     state.toggle_query_library_dock(Favorites);
     assert!(!state.query_library_dock_is_open(Favorites));
     assert!(state.query_library_dock_is_open(History));
-    assert!(state.query_history.pending);
-    assert_eq!(state.query_history.generation, read);
-    assert_eq!(state.query_history.scope, HistoryScope::All);
-    assert_eq!(state.query_history.search.text, "persistent search");
+    assert!(state.query.query_history.pending);
+    assert_eq!(state.query.query_history.generation, read);
+    assert_eq!(state.query.query_history.scope, HistoryScope::All);
+    assert_eq!(state.query.query_history.search.text, "persistent search");
     assert_eq!(state.query_snippet_menu_owner(), Some(tab));
     state
-        .query_history
+        .query.query_history
         .deliver(read, Err("current response".into()));
     assert_eq!(
         state
-            .query_history
+            .query.query_history
             .result
             .as_ref()
             .unwrap()
@@ -189,17 +189,17 @@ fn independent_docks_keep_live_history_across_favorites_and_retire_only_on_close
     state.close_query_library_dock(History);
     assert!(state.query_library_dock_is_open(Favorites));
     assert!(!state.query_library_dock_is_open(History));
-    assert_ne!(state.query_history.generation, read);
-    let retired = state.query_history.generation;
+    assert_ne!(state.query.query_history.generation, read);
+    let retired = state.query.query_history.generation;
     state.close_query_library_dock(History);
-    assert_eq!(state.query_history.generation, retired);
+    assert_eq!(state.query.query_history.generation, retired);
     state
-        .query_history
+        .query.query_history
         .deliver(read, Err("late response".into()));
-    assert!(state.query_history.result.is_none());
+    assert!(state.query.query_history.result.is_none());
 
     state.select_query_sidebar(QuerySidebarPanel::Snippets);
-    assert!(state.query_library_docks.is_none());
+    assert!(state.query.query_library_docks.is_none());
     assert!(state.query_sidebar_shows(QuerySidebarPanel::Snippets));
     assert!(!state.query_library_dock_is_open(Favorites));
     assert_eq!(state.query_snippet_menu_owner(), Some(tab));
@@ -212,13 +212,13 @@ fn other_dock_and_navigator_reveal_preserve_loaded_history_row_anchor() {
     let mut state = AppState::default();
     state.active = Section::Workspace;
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("history-owner".into());
+    state.connection.desktop_connection = Some("history-owner".into());
     state.open_query_tab("Query").unwrap();
     state.open_query_library_dock(QueryLibraryDock::History);
     let owner = state.query_editor_viewport().unwrap();
-    let generation = state.query_history.generation;
-    state.query_history.pending = false;
-    state.query_history.result = Some(Ok(QueryHistorySnapshot {
+    let generation = state.query.query_history.generation;
+    state.query.query_history.pending = false;
+    state.query.query_history.result = Some(Ok(QueryHistorySnapshot {
         current_database: None,
         total: 1,
         entries: vec![ToolbarQueryHistoryEntry {
@@ -234,7 +234,7 @@ fn other_dock_and_navigator_reveal_preserve_loaded_history_row_anchor() {
             rows_affected: None,
         }],
     }));
-    state.query_history.row_menu = Some(HistoryMenu {
+    state.query.query_history.row_menu = Some(HistoryMenu {
         owner,
         connection: "history-owner".into(),
         generation,
@@ -250,7 +250,7 @@ fn other_dock_and_navigator_reveal_preserve_loaded_history_row_anchor() {
     state.close_query_library_dock(QueryLibraryDock::Favorites);
     assert_eq!(state.active_history_menu().unwrap().generation, generation);
     state.close_query_library_dock(QueryLibraryDock::History);
-    assert!(state.query_history.row_menu.is_none());
+    assert!(state.query.query_history.row_menu.is_none());
 }
 
 #[test]
@@ -260,28 +260,28 @@ fn closing_or_switching_the_visible_history_retires_its_pending_reply() {
     state.open_query_tab("History scope").unwrap();
     state.select_query_sidebar(QuerySidebarPanel::History);
     assert!(state.query_sidebar_shows(QuerySidebarPanel::History));
-    state.query_history.scope = HistoryScope::All;
-    state.query_history.search = TextEdit::new("known statement");
+    state.query.query_history.scope = HistoryScope::All;
+    state.query.query_history.search = TextEdit::new("known statement");
 
-    state.query_history.pending = true;
-    let closed = state.query_history.generation;
+    state.query.query_history.pending = true;
+    let closed = state.query.query_history.generation;
     state.close_query_sidebar();
-    assert!(!state.query_sidebar_open);
+    assert!(!state.query.query_sidebar_open);
     state
-        .query_history
+        .query.query_history
         .deliver(closed, Err("late close".into()));
-    assert!(state.query_history.result.is_none());
+    assert!(state.query.query_history.result.is_none());
 
     state.select_query_sidebar(QuerySidebarPanel::History);
-    assert_ne!(state.query_history.generation, closed);
-    assert_eq!(state.query_history.scope, HistoryScope::All);
-    assert_eq!(state.query_history.search.text, "known statement");
-    state.query_history.pending = true;
-    let switched = state.query_history.generation;
+    assert_ne!(state.query.query_history.generation, closed);
+    assert_eq!(state.query.query_history.scope, HistoryScope::All);
+    assert_eq!(state.query.query_history.search.text, "known statement");
+    state.query.query_history.pending = true;
+    let switched = state.query.query_history.generation;
     state.select_query_sidebar(QuerySidebarPanel::Snippets);
     assert!(state.query_sidebar_shows(QuerySidebarPanel::Snippets));
     state
-        .query_history
+        .query.query_history
         .deliver(switched, Err("late switch".into()));
-    assert!(state.query_history.result.is_none());
+    assert!(state.query.query_history.result.is_none());
 }

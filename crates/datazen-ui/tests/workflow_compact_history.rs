@@ -156,9 +156,9 @@ fn runtime(can_clear: bool, configured: bool) -> (Runtime<AppState>, Rc<RefCell<
         can_clear,
     })));
     state.active = Section::Workspace;
-    state.desktop_connection = Some("test-connection".into());
-    state.ai_chat_open = true;
-    state.ai_chat_panel.set_is_configured(configured);
+    state.connection.desktop_connection = Some("test-connection".into());
+    state.ai.ai_chat_open = true;
+    state.ai.ai_chat_panel.set_is_configured(configured);
     let mut rt = Runtime::new(
         state,
         datazen_ui::view,
@@ -258,7 +258,7 @@ fn compact_history_confirmation_expires_if_the_connection_changes() {
     activate(&mut rt, "workflow-history-tab-clear");
     assert!(rt.find("workflow-confirm-dialog").is_some());
 
-    rt.state.desktop_connection = Some("other-connection".into());
+    rt.state.connection.desktop_connection = Some("other-connection".into());
     rt.state.answer_workflow_confirm(true);
     rt.settle_all();
     rt.frame(0.0);
@@ -307,7 +307,7 @@ fn compact_workflow_delete_reuses_confirmation_and_mutates_only_the_reviewed_sav
 #[test]
 fn compact_selected_workflow_uses_one_scoped_job_and_drops_a_retired_reply() {
     let (mut rt, fixture) = runtime(true, true);
-    rt.state.navigator_value_search_session_generation = Some(9);
+    rt.state.connection.navigator_value_search_session_generation = Some(9);
     rt.poll = Some(datazen_ui::app_poll);
     click(&mut rt, "ai-tab-workflows");
     assert!(rt.find("ai-workflow-run-button").is_none());
@@ -371,7 +371,7 @@ fn compact_selected_workflow_uses_one_scoped_job_and_drops_a_retired_reply() {
             }),
         }),
     };
-    rt.state.navigator_value_search_session_generation = Some(10);
+    rt.state.connection.navigator_value_search_session_generation = Some(10);
     rt.frame(1.0);
     assert!(rt.find("ai-workflow-run-button").is_none());
     assert!(

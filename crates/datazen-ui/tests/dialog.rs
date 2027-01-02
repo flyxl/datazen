@@ -65,7 +65,7 @@ fn escape_closes_the_connection_dialog_and_unmounts_its_layer() {
     let mut runtime = runtime();
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");
-    assert!(runtime.state.connection_dialog_open, "the dialog opened");
+    assert!(runtime.state.connection.connection_dialog_open, "the dialog opened");
     for key in [
         "connection-dialog",
         "connection-dialog-layer",
@@ -78,7 +78,7 @@ fn escape_closes_the_connection_dialog_and_unmounts_its_layer() {
     escape(&mut runtime);
 
     assert!(
-        !runtime.state.connection_dialog_open,
+        !runtime.state.connection.connection_dialog_open,
         "escape closed the connection dialog"
     );
     let mounted = runtime.elements();
@@ -109,7 +109,7 @@ fn escape_hands_focus_back_to_the_trigger_that_opened_the_dialog() {
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
-        runtime.state.connection_dialog_open,
+        runtime.state.connection.connection_dialog_open,
         "space opened the dialog"
     );
     assert_ne!(
@@ -342,10 +342,10 @@ fn the_engine_sidebar_shares_the_panel_and_sets_the_engine() {
         option[1] >= panel[1] && option[1] + option[3] <= panel[1] + panel[3],
         "the engine option stays inside the panel"
     );
-    assert_eq!(runtime.state.connection_engine.text, "");
+    assert_eq!(runtime.state.connection.connection_engine.text, "");
     press(&mut runtime, "connection-engine-option-mysql");
     assert_eq!(
-        runtime.state.connection_engine.text, "mysql",
+        runtime.state.connection.connection_engine.text, "mysql",
         "a sidebar click writes the engine field"
     );
 }
@@ -455,7 +455,7 @@ fn two_dialog_flags_in_one_frame_mount_one_layer() {
     assert_eq!(scrims, 1, "exactly one scrim is mounted");
 
     escape(&mut runtime);
-    assert!(!runtime.state.import_dialog_open);
+    assert!(!runtime.state.connection.import_dialog_open);
     assert!(
         runtime.find("connection-dialog").is_some(),
         "the still-open connection flag surfaces once the import dialog closes"
@@ -726,24 +726,24 @@ fn typing_then_escape_then_reopening_resets_the_form() {
     press(&mut runtime, "connection-address-input");
     runtime.paste("127.0.0.1");
     runtime.frame(0.0);
-    assert_eq!(runtime.state.connection_name.text, "probe-conn");
-    assert_eq!(runtime.state.connection_address.text, "127.0.0.1");
+    assert_eq!(runtime.state.connection.connection_name.text, "probe-conn");
+    assert_eq!(runtime.state.connection.connection_address.text, "127.0.0.1");
 
     escape(&mut runtime);
     assert!(
-        !runtime.state.connection_dialog_open,
+        !runtime.state.connection.connection_dialog_open,
         "escape closed the dialog"
     );
     press(&mut runtime, "connection-new");
     assert!(
-        runtime.state.connection_dialog_open,
+        runtime.state.connection.connection_dialog_open,
         "the trigger reopened it"
     );
     assert_eq!(
-        runtime.state.connection_name.text, "",
+        runtime.state.connection.connection_name.text, "",
         "reopening resets the name (the React dialog unmounts and re-seeds)"
     );
-    assert_eq!(runtime.state.connection_address.text, "");
+    assert_eq!(runtime.state.connection.connection_address.text, "");
 }
 
 fn long_title_view(_state: &FiveState, _cx: &mut rune::Cx<FiveState>) -> rune::El {
@@ -800,7 +800,7 @@ fn navigator_new_connection_opens_with_enter_and_escape_returns_focus() {
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
-        runtime.state.connection_dialog_open,
+        runtime.state.connection.connection_dialog_open,
         "Enter opens the dialog from the Navigator toolbar"
     );
     assert!(runtime.find("connection-dialog-layer").is_some());
@@ -874,11 +874,11 @@ fn reopening_a_dialog_bumps_its_generation() {
     let mut runtime = runtime();
     runtime.frame(0.0);
     press(&mut runtime, "connection-new");
-    let connection = runtime.state.connection_dialog_epoch;
+    let connection = runtime.state.connection.connection_dialog_epoch;
     escape(&mut runtime);
     press(&mut runtime, "connection-new");
     assert_eq!(
-        runtime.state.connection_dialog_epoch,
+        runtime.state.connection.connection_dialog_epoch,
         connection.wrapping_add(1),
         "reopening the connection dialog bumps its generation"
     );
@@ -1000,7 +1000,7 @@ fn twenty_opens_do_not_accumulate_dialog_elements() {
         );
     }
     assert_eq!(
-        runtime.state.connection_dialog_epoch, 20,
+        runtime.state.connection.connection_dialog_epoch, 20,
         "every open bumped the generation"
     );
     let content_keys: Vec<String> = runtime
@@ -1087,16 +1087,16 @@ fn an_open_dialog_keeps_typed_fields_across_an_epoch_rebuild() {
     runtime.frame(0.0);
     runtime.paste("epoch-kept");
     runtime.frame(0.0);
-    assert_eq!(runtime.state.connection_name.text, "epoch-kept");
+    assert_eq!(runtime.state.connection.connection_name.text, "epoch-kept");
 
     runtime.update(|state, _| {
-        state.connection_dialog_epoch = state.connection_dialog_epoch.wrapping_add(1);
+        state.connection.connection_dialog_epoch = state.connection.connection_dialog_epoch.wrapping_add(1);
     });
     runtime.frame(0.0);
     runtime.frame(0.0);
-    assert!(runtime.state.connection_dialog_open);
+    assert!(runtime.state.connection.connection_dialog_open);
     assert_eq!(
-        runtime.state.connection_name.text, "epoch-kept",
+        runtime.state.connection.connection_name.text, "epoch-kept",
         "the field value lives in AppState, not in the body wrapper"
     );
 }

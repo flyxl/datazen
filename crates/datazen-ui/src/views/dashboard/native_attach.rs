@@ -40,10 +40,10 @@ impl QueryAttachment {
                 .tabs
                 .selected()
                 .is_some_and(|pane| pane.id == self.pane_id)
-            && state.results.selected == Some(self.result_id)
+            && state.query.active_editor.results.selected == Some(self.result_id)
             && state.effective_result_view() == ResultView::Chart
-            && state.query_loading.is_none()
-            && state.results.tabs.iter().any(|tab| {
+            && state.query.query_loading.is_none()
+            && state.query.active_editor.results.tabs.iter().any(|tab| {
                 tab.id == self.result_id && tab.artifact.as_ref() == Some(&self.artifact)
             })
             && state
@@ -223,8 +223,8 @@ pub(crate) fn query_trigger(
     dark: bool,
 ) -> Option<El> {
     let pane = state.tabs.selected()?;
-    let result_id = state.results.selected?;
-    let result = state.results.tabs.iter().find(|tab| tab.id == result_id)?;
+    let result_id = state.query.active_editor.results.selected?;
+    let result = state.query.active_editor.results.tabs.iter().find(|tab| tab.id == result_id)?;
     let source = QueryAttachment {
         pane_id: pane.id,
         result_id,

@@ -34,7 +34,7 @@ fn apply_snapshot(
     section.resync_from_settings();
     section.all_tools = vec![QUERY_TOOL.to_owned()];
     section.connections = state
-        .desktop_connections
+        .connection.desktop_connections
         .as_deref()
         .unwrap_or_default()
         .iter()
@@ -417,7 +417,7 @@ mod tests {
     ) -> Runtime<AppState> {
         let mut state = AppState::default();
         state.desktop = Box::new(Fixture(shared, system_dark, None));
-        state.desktop_connections = Some(if with_connection {
+        state.connection.desktop_connections = Some(if with_connection {
             vec![ConnectionProfile {
                 id: "conn-a".to_owned(),
                 name: "Isolated fixture".to_owned(),
@@ -689,7 +689,7 @@ mod tests {
             let shared = Rc::new(RefCell::new(snapshot()));
             let mut rt = runtime(shared, system_dark, (width, height), false);
             rt.frame(0.0);
-            assert_eq!(rt.state.system_dark.get(), system_dark);
+            assert_eq!(rt.state.shell.system_dark.get(), system_dark);
             assert!(rt.find("datazen-root").is_some());
             let pixels = rt
                 .capture_subtree_pixels("datazen-root")

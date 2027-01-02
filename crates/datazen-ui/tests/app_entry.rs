@@ -25,9 +25,9 @@ fn app_with_adapter_builds_without_a_window() {
 fn init_state_consults_adapter_before_first_frame() {
     let state = datazen_ui::app::init_state();
     assert_eq!(state.active, Section::Connections);
-    assert_eq!(state.desktop_error, None);
+    assert_eq!(state.connection.desktop_error, None);
     let connections = state
-        .desktop_connections
+        .connection.desktop_connections
         .expect("init_state lists the adapter's connections before the first frame");
     let ids: Vec<&str> = connections.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["local", "replica"]);

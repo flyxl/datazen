@@ -87,7 +87,7 @@ impl Owner {
 
     fn owns_preview(&self, state: &AppState, width: u32) -> bool {
         state
-            .splitter_preview
+            .shell.splitter_preview
             .as_ref()
             .is_some_and(|(key, _)| key == &self.preview_key(width))
     }
@@ -105,7 +105,7 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
     let bounds = Bounds::inside(width);
     let owner = Owner::of(vm).filter(|owner| owner.still_mounted(app));
     let preview = app
-        .splitter_preview
+        .shell.splitter_preview
         .as_ref()
         .and_then(|(key, preview_width)| {
             owner
@@ -131,7 +131,7 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
             .on_drag(move |state: &mut AppState, drag: &mut Drag, _: &mut Tx| {
                 if !drag_owner.still_mounted(state) {
                     if drag_owner.owns_preview(state, width) {
-                        state.splitter_preview = None;
+                        state.shell.splitter_preview = None;
                     }
                     return;
                 }
@@ -139,14 +139,14 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
                 match drag.phase {
                     Phase::Down => {
                         drag.data = rendered as f32;
-                        state.splitter_preview = Some((drag_owner.preview_key(width), rendered));
+                        state.shell.splitter_preview = Some((drag_owner.preview_key(width), rendered));
                     }
                     Phase::Move if drag_owner.owns_preview(state, width) => {
                         let next = size_after_drag(drag.dx, start, bounds.min, bounds.max);
-                        state.splitter_preview = Some((drag_owner.preview_key(width), next));
+                        state.shell.splitter_preview = Some((drag_owner.preview_key(width), next));
                     }
                     Phase::Up if drag_owner.owns_preview(state, width) => {
-                        state.splitter_preview = None;
+                        state.shell.splitter_preview = None;
                         if let Some(next) =
                             drag_commit(drag.cancelled(), drag.dx, start, bounds.min, bounds.max)
                         {
@@ -183,7 +183,7 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
         .on_layout_tx(
             move |state: &mut AppState, [_, _, measured, _], tx: &mut Tx| {
                 let redis_drag = state
-                    .splitter_preview
+                    .shell.splitter_preview
                     .as_ref()
                     .is_some_and(|(key, _)| key.starts_with(PREVIEW_PREFIX));
                 let width = measured.floor() as u32;
@@ -192,7 +192,7 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
                         owner.still_mounted(state) && owner.owns_preview(state, width)
                     })
                 {
-                    state.splitter_preview = None;
+                    state.shell.splitter_preview = None;
                 } else {
                     tx.live_only();
                 }
@@ -242,7 +242,7 @@ mod tests {
             Some(313)
         );
         let mut app = AppState::default();
-        app.splitter_preview = Some((owner.preview_key(narrow), start));
+        app.shell.splitter_preview = Some((owner.preview_key(narrow), start));
         assert!(owner.owns_preview(&app, narrow));
         assert!(!owner.owns_preview(&app, wide));
         assert_eq!(app.layout_size(KEY), None);

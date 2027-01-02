@@ -40,8 +40,8 @@ fn rt_at(size: (f32, f32), dark: bool, n: usize) -> Runtime<AppState> {
         },
     );
     rt.state.write_ui_setting(Setting::Theme { dark }).ok();
-    rt.state.desktop_connections = Some(conns(n));
-    rt.state.desktop_catalog = Some(cat());
+    rt.state.connection.desktop_connections = Some(conns(n));
+    rt.state.connection.desktop_catalog = Some(cat());
     for _ in 0..4 {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
@@ -160,7 +160,7 @@ fn audit_left_right_keys_toggle_groups_independently() {
 fn audit_active_descendant_never_points_at_an_unmounted_row() {
     let mut rt = rt_at((1440.0, 816.0), true, 6);
 
-    rt.state.desktop_connection = Some("c00".into());
+    rt.state.connection.desktop_connection = Some("c00".into());
     rt.pointer_leave();
     for _ in 0..6 {
         rt.invalidate();
@@ -196,7 +196,7 @@ fn audit_active_descendant_never_points_at_an_unmounted_row() {
 fn audit_filter_trims_and_is_case_insensitive() {
     let mut rt = rt_at((1440.0, 816.0), true, 3);
 
-    rt.state.navigator_filter = rune::TextEdit::new("  LOCAL 01  ".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("  LOCAL 01  ".to_owned());
     for _ in 0..4 {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
@@ -208,7 +208,7 @@ fn audit_filter_trims_and_is_case_insensitive() {
     assert!(!mounted(&rt, "nav-conn-c00"));
     assert!(!mounted(&rt, "nav-conn-c02"));
 
-    rt.state.navigator_filter = rune::TextEdit::new("SQLITE".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("SQLITE".to_owned());
     for _ in 0..4 {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
@@ -259,7 +259,7 @@ fn audit_reveal_stays_stable_over_24_frames() {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
     }
-    rt.state.desktop_connection = Some("c40".into());
+    rt.state.connection.desktop_connection = Some("c40".into());
     for _ in 0..6 {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
@@ -334,7 +334,7 @@ fn a_new_selection_reveals_once_and_respects_manual_scrolling() {
             y >= top - 1.0 && y + h <= top + height + 1.0
         };
         let select = |rt: &mut Runtime<AppState>, id: &str| {
-            rt.state.desktop_connection = Some(id.to_owned());
+            rt.state.connection.desktop_connection = Some(id.to_owned());
             rt.invalidate();
             for _ in 0..8 {
                 rt.frame(1.0 / 60.0);
@@ -351,12 +351,12 @@ fn a_new_selection_reveals_once_and_respects_manual_scrolling() {
         assert!(!visible(&rt, "nav-conn-c65"));
         select(&mut rt, "c01");
         select(&mut rt, "c65");
-        rt.state.desktop_connection = None;
+        rt.state.connection.desktop_connection = None;
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         select(&mut rt, "c01");
         for id in ["c69", "c02", "c67"] {
-            rt.state.desktop_connection = Some(id.into());
+            rt.state.connection.desktop_connection = Some(id.into());
             rt.invalidate();
             rt.frame(1.0 / 60.0);
         }
@@ -372,7 +372,7 @@ fn settled_tree_keeps_no_reveal_animation_or_mount_hook() {
     let mut rt = rt_at((960.0, 640.0), true, 72);
     rt.pointer_leave();
     for id in [Some("c62"), None, Some("c00"), Some("c65")] {
-        rt.state.desktop_connection = id.map(str::to_owned);
+        rt.state.connection.desktop_connection = id.map(str::to_owned);
         rt.invalidate();
         for _ in 0..8 {
             rt.frame(1.0 / 60.0);

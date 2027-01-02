@@ -13,10 +13,10 @@ pub fn value_search_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El 
 
 fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let control = |key: &str| crate::ui::toolbar::compact_action(key, theme);
-    let field = TextField::standard("value-search-input", &state.value_search_value)
+    let field = TextField::standard("value-search-input", &state.connection.value_search_value)
         .height(24.0)
         .width(220.0)
-        .on_edit(|state: &mut AppState| &mut state.value_search_value);
+        .on_edit(|state: &mut AppState| &mut state.connection.value_search_value);
     let form = layout::full_row("value-search-form")
         .min_h(28.0)
         .gap(8.0)
@@ -45,7 +45,7 @@ fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .on_press(AppState::cancel_value_search),
         );
     let mut section = col().w_full().gap(8.0).child(form);
-    section.push_if(state.value_search_loading.is_some(), || {
+    section.push_if(state.connection.value_search_loading.is_some(), || {
         layout::full_row("value-search-loading")
             .h(20.0)
             .center_y()
@@ -54,14 +54,14 @@ fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 t("valueSearch.status.running"),
             ))
     });
-    section.push_some(state.value_search_error.as_ref(), |error| {
+    section.push_some(state.connection.value_search_error.as_ref(), |error| {
         control("value-search-error")
             .w_full()
             .child(typography::secondary_label(theme, error.clone()))
     });
-    if !state.value_search_hits.is_empty() {
+    if !state.connection.value_search_hits.is_empty() {
         let mut list = layout::stack("value-search-hits", 4.0);
-        for (index, hit) in state.value_search_hits.iter().enumerate() {
+        for (index, hit) in state.connection.value_search_hits.iter().enumerate() {
             list = list.child(
                 control(&format!("value-hit-{index}"))
                     .w_full()
@@ -80,7 +80,7 @@ fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             );
         }
         section = section.child(list);
-    } else if state.value_search_loading.is_none() && state.value_search_error.is_none() {
+    } else if state.connection.value_search_loading.is_none() && state.connection.value_search_error.is_none() {
         section = section.child(
             control("value-search-empty")
                 .w_full()

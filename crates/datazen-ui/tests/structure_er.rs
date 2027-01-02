@@ -135,7 +135,7 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
     runtime.frame(0.0);
 
     assert_eq!(
-        runtime.state.er_positions.get("customers"),
+        runtime.state.schema.er_positions.get("customers"),
         Some(&(
             before[0] - query_origin[0] + 80.0,
             before[1] - query_origin[1] + 50.0
@@ -158,7 +158,7 @@ fn er_boxes_drag_and_the_position_survives_rerenders() {
         "kept {kept:?}"
     );
     assert!(
-        !runtime.state.er_graph_interaction.gesture_active(),
+        !runtime.state.schema.er_graph_interaction.gesture_active(),
         "the gesture ended"
     );
 }
@@ -181,8 +181,8 @@ fn column_drafts_stay_separate_from_the_official_columns() {
         "8 official columns only"
     );
 
-    runtime.state.draft_name = rune::TextEdit::new("score");
-    runtime.state.draft_type = rune::TextEdit::new("int");
+    runtime.state.schema.draft_name = rune::TextEdit::new("score");
+    runtime.state.schema.draft_type = rune::TextEdit::new("int");
     let (x, y) = runtime.find("draft-add").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -204,8 +204,8 @@ fn column_drafts_stay_separate_from_the_official_columns() {
         "the port's columns are unchanged"
     );
 
-    runtime.state.draft_name = rune::TextEdit::new("name");
-    runtime.state.draft_type = rune::TextEdit::new("varchar(80)");
+    runtime.state.schema.draft_name = rune::TextEdit::new("name");
+    runtime.state.schema.draft_type = rune::TextEdit::new("varchar(80)");
     let (x, y) = runtime.find("draft-retype").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -230,15 +230,15 @@ fn the_drafts_preview_as_sql_without_executing() {
     runtime.frame(1.0);
     assert!(runtime.find("draft-sql").is_none(), "no drafts, no preview");
 
-    runtime.state.draft_name = rune::TextEdit::new("name");
-    runtime.state.draft_type = rune::TextEdit::new("varchar(80)");
+    runtime.state.schema.draft_name = rune::TextEdit::new("name");
+    runtime.state.schema.draft_type = rune::TextEdit::new("varchar(80)");
     let (x, y) = runtime.find("draft-retype").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
     assert!(runtime.find("draft-sql").is_some(), "the preview appears");
-    let drafts = runtime.state.column_drafts.get("customers").unwrap();
+    let drafts = runtime.state.schema.column_drafts.get("customers").unwrap();
     assert_eq!(
         drafts[0].sql("customers"),
         "ALTER TABLE customers ALTER COLUMN name TYPE varchar(80);",
@@ -269,8 +269,8 @@ fn applying_the_drafts_lands_and_a_failure_keeps_them() {
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
 
-    runtime.state.draft_name = rune::TextEdit::new("score");
-    runtime.state.draft_type = rune::TextEdit::new("int");
+    runtime.state.schema.draft_name = rune::TextEdit::new("score");
+    runtime.state.schema.draft_type = rune::TextEdit::new("int");
     let (x, y) = runtime.find("draft-add").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -299,8 +299,8 @@ fn applying_the_drafts_lands_and_a_failure_keeps_them() {
     runtime.state.open_table_tab("orders").unwrap();
     runtime.settle_all();
     runtime.frame(1.0);
-    runtime.state.draft_name = rune::TextEdit::new("x");
-    runtime.state.draft_type = rune::TextEdit::new("int");
+    runtime.state.schema.draft_name = rune::TextEdit::new("x");
+    runtime.state.schema.draft_type = rune::TextEdit::new("int");
     assert!(
         runtime.find("draft-add").is_none(),
         "read-only UI blocks new drafts"
@@ -308,7 +308,7 @@ fn applying_the_drafts_lands_and_a_failure_keeps_them() {
     runtime.state.add_column_draft();
     runtime.state.apply_column_drafts();
     assert_eq!(
-        runtime.state.column_drafts["orders"].len(),
+        runtime.state.schema.column_drafts["orders"].len(),
         1,
         "failed apply keeps drafts"
     );
@@ -396,13 +396,13 @@ fn the_page_size_setting_drives_the_grid_paging() {
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.page_size(), 25, "the default");
+    assert_eq!(runtime.state.table.active.grid.page_size(), 25, "the default");
 
     click_settings_regression(&mut runtime, "rail-settings");
     click_settings_regression(&mut runtime, "settings-nav-dataBrowsing");
     click_settings_regression(&mut runtime, "settings-page-size-preset-trigger");
     click_settings_regression(&mut runtime, "option5");
-    runtime.update(|state, _| state.page_size_input = rune::TextEdit::new("10"));
+    runtime.update(|state, _| state.settings.page_size_input = rune::TextEdit::new("10"));
     runtime.frame(0.0);
     click_settings_regression(&mut runtime, "settings-page-size-set");
     let page_size = Setting::TablePageSize { rows: 10 };
@@ -415,16 +415,16 @@ fn the_page_size_setting_drives_the_grid_paging() {
     assert_eq!(runtime.state.active, Section::Workspace);
     runtime.update(|state, _| state.next_table_page());
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.page(), 1);
-    assert_eq!(runtime.state.grid.rows, 10, "the second page has 10 rows");
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-10");
-    assert_eq!(runtime.state.grid.cell(9, 1), "customer-19");
+    assert_eq!(runtime.state.table.active.grid.page(), 1);
+    assert_eq!(runtime.state.table.active.grid.rows, 10, "the second page has 10 rows");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-10");
+    assert_eq!(runtime.state.table.active.grid.cell(9, 1), "customer-19");
 
     click_settings_regression(&mut runtime, "rail-settings");
     click_settings_regression(&mut runtime, "settings-nav-dataBrowsing");
     click_settings_regression(&mut runtime, "settings-page-size-preset-trigger");
     click_settings_regression(&mut runtime, "option5");
-    runtime.update(|state, _| state.page_size_input = rune::TextEdit::new("0"));
+    runtime.update(|state, _| state.settings.page_size_input = rune::TextEdit::new("0"));
     runtime.frame(0.0);
     click_settings_regression(&mut runtime, "settings-page-size-set");
     assert!(
@@ -475,9 +475,9 @@ fn a_connection_form_save_needs_an_address() {
         "dialog stays open on refusal"
     );
 
-    runtime.state.connection_name = rune::TextEdit::new("Remote Postgres");
-    runtime.state.connection_engine = rune::TextEdit::new("postgres");
-    runtime.state.connection_address = rune::TextEdit::new("db.example.com:5432");
+    runtime.state.connection.connection_name = rune::TextEdit::new("Remote Postgres");
+    runtime.state.connection.connection_engine = rune::TextEdit::new("postgres");
+    runtime.state.connection.connection_address = rune::TextEdit::new("db.example.com:5432");
     runtime.state.save_connection_form();
     runtime.frame(0.0);
     assert!(
@@ -489,9 +489,9 @@ fn a_connection_form_save_needs_an_address() {
             .any(|c| c.id == "remote-postgres"),
         "the saved connection joins the list"
     );
-    assert!(runtime.state.connection_error.is_none(), "the error clears");
+    assert!(runtime.state.connection.connection_error.is_none(), "the error clears");
     assert!(
-        !runtime.state.connection_dialog_open,
+        !runtime.state.connection.connection_dialog_open,
         "dialog closes on successful save"
     );
 }
@@ -547,7 +547,7 @@ fn connection_dialog_renders_grouped_sections() {
 
     runtime.state.close_connection_dialog();
     runtime.frame(0.0);
-    assert!(!runtime.state.connection_dialog_open, "dialog closes");
+    assert!(!runtime.state.connection.connection_dialog_open, "dialog closes");
     assert!(
         runtime.find("connection-new").is_some(),
         "new connection action remains available"
@@ -760,20 +760,20 @@ fn an_export_without_a_range_gets_no_job() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     answer_save_dialog(&mut runtime, Some("/picked/exports/albums.csv"));
-    assert!(runtime.state.export_job.is_none(), "no range, no job");
+    assert!(runtime.state.tools.export_job.is_none(), "no range, no job");
     assert!(
         runtime.find("export-error").is_some(),
         "the refusal is visible"
     );
     assert!(runtime.find("export-job").is_none());
 
-    runtime.state.export_range = rune::TextEdit::new("customers");
+    runtime.state.tools.export_range = rune::TextEdit::new("customers");
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     answer_save_dialog(&mut runtime, Some("/picked/exports/customers.csv"));
     assert_eq!(
-        runtime.state.export_job,
+        runtime.state.tools.export_job,
         Some(1),
         "the port handed out a job id"
     );
@@ -801,7 +801,7 @@ fn an_export_uses_the_picked_save_path() {
     runtime.state.set_settings_section("dataBrowsing");
     runtime.settle_all();
     runtime.frame(0.0);
-    runtime.state.export_range = rune::TextEdit::new("customers");
+    runtime.state.tools.export_range = rune::TextEdit::new("customers");
 
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
@@ -819,8 +819,8 @@ fn an_export_uses_the_picked_save_path() {
         .as_slice(),
         "the picked path reaches the host with the request"
     );
-    assert_eq!(runtime.state.export_job, Some(7));
-    assert!(runtime.state.export_error.is_none());
+    assert_eq!(runtime.state.tools.export_job, Some(7));
+    assert!(runtime.state.tools.export_error.is_none());
 }
 
 #[test]
@@ -836,7 +836,7 @@ fn a_cancelled_save_dialog_starts_no_export() {
     runtime.state.set_settings_section("dataBrowsing");
     runtime.settle_all();
     runtime.frame(0.0);
-    runtime.state.export_range = rune::TextEdit::new("customers");
+    runtime.state.tools.export_range = rune::TextEdit::new("customers");
 
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
@@ -844,15 +844,15 @@ fn a_cancelled_save_dialog_starts_no_export() {
     answer_save_dialog(&mut runtime, None);
 
     assert!(exports.borrow().is_empty(), "a cancel reaches no adapter");
-    assert_eq!(runtime.state.export_job, None);
+    assert_eq!(runtime.state.tools.export_job, None);
     assert!(
         runtime
             .state
-            .export_error
+            .tools.export_error
             .as_deref()
             .unwrap()
             .contains("cancelled"),
         "the cancellation is honest: {:?}",
-        runtime.state.export_error
+        runtime.state.tools.export_error
     );
 }

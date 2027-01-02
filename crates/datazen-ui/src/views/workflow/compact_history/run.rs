@@ -21,19 +21,19 @@ pub(super) struct CompactRun {
 impl AppState {
     fn compact_scope_is_mounted(&self, scope: &NativeWorkflowRunScope) -> bool {
         is_mounted(self)
-            && self.connect_loading.is_none()
-            && self.desktop_connection.as_deref() == Some(scope.target.connection_id.as_str())
-            && self.navigator_value_search_session_generation == Some(scope.session_generation)
+            && self.connection.connect_loading.is_none()
+            && self.connection.desktop_connection.as_deref() == Some(scope.target.connection_id.as_str())
+            && self.connection.navigator_value_search_session_generation == Some(scope.session_generation)
     }
 
     pub(super) fn select_compact_workflow(&mut self, id: &str) {
-        if !is_mounted(self) || self.ai_workflow_history.show_history {
+        if !is_mounted(self) || self.ai.ai_workflow_history.show_history {
             return;
         }
         let Some(target) = self.desktop.native_from_catalog_target() else {
             return;
         };
-        let Some(session_generation) = self.navigator_value_search_session_generation else {
+        let Some(session_generation) = self.connection.navigator_value_search_session_generation else {
             return;
         };
         let scope = NativeWorkflowRunScope {
@@ -59,24 +59,24 @@ impl AppState {
             detail: None,
         };
         self.retire_compact_workflow();
-        self.ai_workflow_history.error = None;
-        self.ai_workflow_history.run = Some(selected);
+        self.ai.ai_workflow_history.error = None;
+        self.ai.ai_workflow_history.run = Some(selected);
     }
 
     pub(super) fn retire_compact_workflow(&mut self) {
-        if let Some(run) = self.ai_workflow_history.run.take() {
+        if let Some(run) = self.ai.ai_workflow_history.run.take() {
             self.workflow.workflow_runs.retire_compact(&run.owner);
         }
     }
 
     pub(crate) fn compact_run_is_selected(&self, owner: &Rc<NativeWorkflowRunScope>) -> bool {
-        !self.ai_workflow_history.show_history && self.matches_compact_run(owner)
+        !self.ai.ai_workflow_history.show_history && self.matches_compact_run(owner)
     }
 
     fn matches_compact_run(&self, owner: &Rc<NativeWorkflowRunScope>) -> bool {
         self.compact_scope_is_mounted(owner)
             && self
-                .ai_workflow_history
+                .ai.ai_workflow_history
                 .run
                 .as_ref()
                 .is_some_and(|run| Rc::ptr_eq(&run.owner, owner))
@@ -88,7 +88,7 @@ impl AppState {
         name: &str,
     ) -> &mut TextEdit {
         if self.compact_run_is_selected(owner) && !self.workflow_run_is_pending() {
-            if let Some(edit) = self.ai_workflow_history.run.as_mut().and_then(|run| {
+            if let Some(edit) = self.ai.ai_workflow_history.run.as_mut().and_then(|run| {
                 run.variables
                     .iter_mut()
                     .find(|(field, _)| field.name == name)
@@ -97,7 +97,7 @@ impl AppState {
                 return edit;
             }
         }
-        &mut self.detached_input
+        &mut self.shell.detached_input
     }
 
     pub(crate) fn compact_variable_select(
@@ -107,7 +107,7 @@ impl AppState {
         if !self.compact_run_is_selected(owner) {
             return None;
         }
-        self.ai_workflow_history
+        self.ai.ai_workflow_history
             .run
             .as_ref()?
             .open_select
@@ -120,7 +120,7 @@ impl AppState {
         name: Option<String>,
     ) {
         if self.compact_run_is_selected(owner) && !self.workflow_run_is_pending() {
-            if let Some(run) = self.ai_workflow_history.run.as_mut() {
+            if let Some(run) = self.ai.ai_workflow_history.run.as_mut() {
                 run.open_select = name;
             }
         }
@@ -137,7 +137,7 @@ impl AppState {
             );
             return;
         }
-        let Some(run) = self.ai_workflow_history.run.as_mut() else {
+        let Some(run) = self.ai.ai_workflow_history.run.as_mut() else {
             return;
         };
         let variables = match workflow_run_variables(&run.variables) {
@@ -150,12 +150,12 @@ impl AppState {
         let workflow_id = run.workflow_id.clone();
         run.detail = None;
         run.open_select = None;
-        self.ai_workflow_history.error = None;
+        self.ai.ai_workflow_history.error = None;
         self.start_compact_workflow_run(Rc::clone(owner), workflow_id, variables);
     }
 
     pub(crate) fn compact_workflow_error(&mut self, error: String) {
-        self.ai_workflow_history.error = Some(error);
+        self.ai.ai_workflow_history.error = Some(error);
     }
 
     pub(crate) fn finish_compact_workflow_run(
@@ -171,7 +171,7 @@ impl AppState {
             self.retire_compact_workflow();
             return;
         }
-        let Some(run) = self.ai_workflow_history.run.as_mut() else {
+        let Some(run) = self.ai.ai_workflow_history.run.as_mut() else {
             return;
         };
         if run.workflow_id != id {
@@ -195,7 +195,7 @@ pub(super) fn mount_runs(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let panel = &state.ai_workflow_history;
+    let panel = &state.ai.ai_workflow_history;
     for workflow in state.workflow.workflow_list.iter() {
         let label = text(workflow.name.as_str())
             .font(k.ty.text_small)
@@ -308,7 +308,7 @@ pub(super) fn mount_runs(
         let slots = StepUiSlots {
             read: |state: &AppState, index| {
                 state
-                    .ai_workflow_history
+                    .ai.ai_workflow_history
                     .run
                     .as_ref()?
                     .detail
@@ -319,7 +319,7 @@ pub(super) fn mount_runs(
             change: Rc::new(move |state: &mut AppState, index, action| {
                 state.compact_run_is_selected(&owner)
                     && state
-                        .ai_workflow_history
+                        .ai.ai_workflow_history
                         .run
                         .as_mut()
                         .and_then(|run| run.detail.as_mut())

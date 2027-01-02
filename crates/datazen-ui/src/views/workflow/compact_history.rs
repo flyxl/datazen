@@ -26,8 +26,8 @@ impl HistorySurface {
             }
             Self::AiCompact { connection } => {
                 is_mounted(state)
-                    && state.ai_workflow_history.show_history
-                    && state.desktop_connection.as_ref() == Some(connection)
+                    && state.ai.ai_workflow_history.show_history
+                    && state.connection.desktop_connection.as_ref() == Some(connection)
                     && state.desktop.supports_native_workflow_history_clear()
             }
         }
@@ -45,8 +45,8 @@ impl HistorySurface {
                 Some("workflow-side-tab-history")
             }
             Self::AiCompact { .. }
-                if state.ai_workflow_history.error.is_none()
-                    && state.ai_workflow_history.items.is_empty() =>
+                if state.ai.ai_workflow_history.error.is_none()
+                    && state.ai.ai_workflow_history.items.is_empty() =>
             {
                 Some(HISTORY_TAB)
             }
@@ -57,7 +57,7 @@ impl HistorySurface {
     pub(crate) fn set_error(&self, state: &mut AppState, error: Option<String>) {
         match self {
             Self::Standalone => state.workflow.workflow_operation_notice = error.map(WorkflowOperationNotice::Operation),
-            Self::AiCompact { .. } => state.ai_workflow_history.error = error,
+            Self::AiCompact { .. } => state.ai.ai_workflow_history.error = error,
         }
     }
 }
@@ -111,16 +111,16 @@ impl CompactHistory {
 
 fn is_mounted(state: &AppState) -> bool {
     state.active == Section::Workspace
-        && state.ai_chat_open
+        && state.ai.ai_chat_open
         && state.compact_workflow_available()
-        && state.ai_chat_panel.header().tab() == AiChatTab::Workflows
-        && state.desktop_connection.is_some()
+        && state.ai.ai_chat_panel.header().tab() == AiChatTab::Workflows
+        && state.connection.desktop_connection.is_some()
 }
 
 fn owns_workflow_list(state: &AppState, connection: &str) -> bool {
     is_mounted(state)
-        && !state.ai_workflow_history.show_history
-        && state.desktop_connection.as_deref() == Some(connection)
+        && !state.ai.ai_workflow_history.show_history
+        && state.connection.desktop_connection.as_deref() == Some(connection)
 }
 
 impl AppState {
@@ -139,21 +139,21 @@ impl AppState {
             self.workflow.workflow_confirm_request = None;
         }
         let connection = is_mounted(self)
-            .then(|| self.desktop_connection.clone())
+            .then(|| self.connection.desktop_connection.clone())
             .flatten();
         let session_generation = connection
             .as_ref()
-            .and(self.navigator_value_search_session_generation);
-        if self.ai_workflow_history.connection == connection
-            && self.ai_workflow_history.session_generation == session_generation
+            .and(self.connection.navigator_value_search_session_generation);
+        if self.ai.ai_workflow_history.connection == connection
+            && self.ai.ai_workflow_history.session_generation == session_generation
         {
             return retired;
         }
         self.retire_compact_workflow();
-        self.ai_workflow_history = CompactHistory::default();
+        self.ai.ai_workflow_history = CompactHistory::default();
         if let Some(connection) = connection {
-            self.ai_workflow_history.connection = Some(connection);
-            self.ai_workflow_history.session_generation = session_generation;
+            self.ai.ai_workflow_history.connection = Some(connection);
+            self.ai.ai_workflow_history.session_generation = session_generation;
             self.reload_compact_workflows();
         }
         true
@@ -164,13 +164,13 @@ impl AppState {
             return;
         }
         self.sync_compact_workflow_history();
-        let panel = &mut self.ai_workflow_history;
+        let panel = &mut self.ai.ai_workflow_history;
         panel.show_history = history;
         panel.close_detail();
         panel.error = None;
         if history {
             let rows = self
-                .desktop_connection
+                .connection.desktop_connection
                 .as_deref()
                 .ok_or_else(|| t("workflows.history.empty").to_owned())
                 .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
@@ -198,11 +198,11 @@ impl AppState {
                 .map(WorkflowListItem::from_workflow)
                 .collect(),
             Err(error) => {
-                self.ai_workflow_history.error = Some(error);
+                self.ai.ai_workflow_history.error = Some(error);
                 Default::default()
             }
         };
-        if self.ai_workflow_history.run.as_ref().is_some_and(|run| {
+        if self.ai.ai_workflow_history.run.as_ref().is_some_and(|run| {
             !self.workflow.workflow_list.iter().any(|row| row.saved_id.as_deref() == Some(run.workflow_id.as_str()))
         }) {
             self.retire_compact_workflow();
@@ -227,19 +227,19 @@ impl AppState {
         if self.workflow.workflow_confirm_request.is_some() {
             return;
         }
-        let Some(connection) = self.ai_workflow_history.connection.clone() else {
+        let Some(connection) = self.ai.ai_workflow_history.connection.clone() else {
             return;
         };
         match self.check_compact_delete(&connection, id, name) {
             Ok(()) => {
-                self.ai_workflow_history.error = None;
+                self.ai.ai_workflow_history.error = None;
                 self.ask_workflow_delete_kind(WorkflowConfirmKind::DeleteCompactWorkflow {
                     connection,
                     saved_id: id.to_owned(),
                     name: name.to_owned(),
                 });
             }
-            Err(error) => self.ai_workflow_history.error = Some(error),
+            Err(error) => self.ai.ai_workflow_history.error = Some(error),
         }
     }
 
@@ -250,27 +250,27 @@ impl AppState {
         let result = self
             .check_compact_delete(connection, id, name)
             .and_then(|()| self.desktop.delete_visible_workflow_by_id(id));
-        self.ai_workflow_history.error = result.err();
-        if self.ai_workflow_history.error.is_none() {
+        self.ai.ai_workflow_history.error = result.err();
+        if self.ai.ai_workflow_history.error.is_none() {
             self.workflow_deleted(id);
             self.reload_compact_workflows();
         }
     }
 
     fn ask_compact_workflow_history_clear(&mut self) {
-        if let Some(connection) = self.ai_workflow_history.connection.clone() {
+        if let Some(connection) = self.ai.ai_workflow_history.connection.clone() {
             self.ask_workflow_history_clear_from(HistorySurface::AiCompact { connection });
         }
     }
 
     fn open_compact_workflow_history_detail(&mut self, id: String) {
-        if !is_mounted(self) || !self.ai_workflow_history.show_history {
+        if !is_mounted(self) || !self.ai.ai_workflow_history.show_history {
             return;
         }
-        let panel = &mut self.ai_workflow_history;
+        let panel = &mut self.ai.ai_workflow_history;
         panel.close_detail();
         let record = self
-            .desktop_connection
+            .connection.desktop_connection
             .as_deref()
             .ok_or_else(|| t("workflows.history.empty").to_owned())
             .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
@@ -290,7 +290,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     if !is_mounted(state) {
         return None;
     }
-    let panel = &state.ai_workflow_history;
+    let panel = &state.ai.ai_workflow_history;
     let k = kit(dark);
     let tab = |history: bool, key: &'static str, label: &str| {
         let mut button = crate::ui::button::small(
@@ -355,17 +355,17 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     let detail = panel.detail.as_ref().map(|detail| {
         let lease = Rc::clone(&detail.lease);
         let slots = StepUiSlots {
-            read: |state: &AppState, index| state.ai_workflow_history.detail.as_ref()?.steps.get(&index),
+            read: |state: &AppState, index| state.ai.ai_workflow_history.detail.as_ref()?.steps.get(&index),
             change: Rc::new(move |state: &mut AppState, index, action| {
-                let panel = &state.ai_workflow_history;
+                let panel = &state.ai.ai_workflow_history;
                 if !is_mounted(state)
                     || !panel.show_history
-                    || panel.connection != state.desktop_connection
+                    || panel.connection != state.connection.desktop_connection
                 {
                     return false;
                 }
                 state
-                    .ai_workflow_history
+                    .ai.ai_workflow_history
                     .detail
                     .as_mut()
                     .is_some_and(|detail| detail.change(&lease, index, action))
@@ -380,7 +380,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
             HistoryTabSlots {
                 view: AppState::open_compact_workflow_history_detail,
                 clear: AppState::ask_compact_workflow_history_clear,
-                close_detail: |state| state.ai_workflow_history.close_detail(),
+                close_detail: |state| state.ai.ai_workflow_history.close_detail(),
             },
         )
         .show_clear(state.desktop.supports_native_workflow_history_clear())

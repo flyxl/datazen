@@ -57,7 +57,7 @@ impl AppState {
                 .ok()?
                 .entries
         } else {
-            &self.query_history.result.as_ref()?.as_ref().ok()?.entries
+            &self.query.query_history.result.as_ref()?.as_ref().ok()?.entries
         };
         let mut rows = entries
             .iter()
@@ -85,16 +85,16 @@ impl AppState {
     ) -> bool {
         owner.owns_current_query(self)
             && self.query_sidebar_shows(QuerySidebarPanel::History)
-            && !self.query_history.pending
-            && self.query_history.generation == generation
-            && self.desktop_connection.as_deref() == Some(connection)
+            && !self.query.query_history.pending
+            && self.query.query_history.generation == generation
+            && self.connection.desktop_connection.as_deref() == Some(connection)
             && self.history_record_sql(id).is_some()
     }
 
     pub(crate) fn can_apply_toolbar_history(&self) -> bool {
-        self.sql.composition().is_none()
+        self.query.active_editor.sql.composition().is_none()
             && !self.native_query_selected()
-            && self.query_loading.is_none()
+            && self.query.query_loading.is_none()
     }
 
     pub(crate) fn apply_toolbar_history(
@@ -114,20 +114,20 @@ impl AppState {
         let Some(sql) = self.history_record_sql(id).map(str::to_owned) else {
             return false;
         };
-        if self.sql.doc() != sql {
-            let end = self.sql.doc().len();
-            self.sql.push_history();
-            self.sql.replace_range(0, end, &sql);
-            self.sql.set_main_caret(sql.len());
+        if self.query.active_editor.sql.doc() != sql {
+            let end = self.query.active_editor.sql.doc().len();
+            self.query.active_editor.sql.push_history();
+            self.query.active_editor.sql.replace_range(0, end, &sql);
+            self.query.active_editor.sql.set_main_caret(sql.len());
         }
-        self.results.focused = false;
-        self.sql.focus();
+        self.query.active_editor.results.focused = false;
+        self.query.active_editor.sql.focus();
         tx.focus("sql-editor-scroll", false);
         true
     }
 
     pub(crate) fn active_history_menu(&self) -> Option<&HistoryMenu> {
-        self.query_history
+        self.query.query_history
             .row_menu
             .as_ref()
             .filter(|request| self.owns_history_row(request))
@@ -216,10 +216,10 @@ impl AppState {
     }
 
     pub(crate) fn query_sidebar_shows(&self, panel: QuerySidebarPanel) -> bool {
-        if let Some(docks) = self.query_library_docks {
+        if let Some(docks) = self.query.query_library_docks {
             return QueryLibraryDock::from_sidebar(panel).is_some_and(|dock| docks.is_open(dock));
         }
-        self.query_sidebar_open && self.query_sidebar_panel == panel
+        self.query.query_sidebar_open && self.query.query_sidebar_panel == panel
     }
 
     pub(crate) fn query_sidebar_has_splitter(&self) -> bool {
@@ -230,12 +230,12 @@ impl AppState {
     }
 
     fn invalidate_query_sidebar_drag(&mut self) {
-        self.query_sidebar_drag_epoch = self.query_sidebar_drag_epoch.wrapping_add(1);
-        if self.splitter_preview.as_ref().is_some_and(|(key, _)| {
+        self.query.query_sidebar_drag_epoch = self.query.query_sidebar_drag_epoch.wrapping_add(1);
+        if self.shell.splitter_preview.as_ref().is_some_and(|(key, _)| {
             key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY
                 || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY
         }) {
-            self.splitter_preview = None;
+            self.shell.splitter_preview = None;
         }
     }
 
@@ -244,13 +244,13 @@ impl AppState {
     }
 
     fn adopt_query_library_docks(&mut self) -> &mut QueryLibraryDocks {
-        if self.query_library_docks.is_none() {
+        if self.query.query_library_docks.is_none() {
             let favorites = self.query_library_dock_is_open(QueryLibraryDock::Favorites);
             let history = self.query_library_dock_is_open(QueryLibraryDock::History);
-            self.query_library_docks = Some(QueryLibraryDocks { favorites, history });
-            self.query_sidebar_open = false;
+            self.query.query_library_docks = Some(QueryLibraryDocks { favorites, history });
+            self.query.query_sidebar_open = false;
         }
-        self.query_library_docks
+        self.query.query_library_docks
             .as_mut()
             .expect("docks were just adopted")
     }
@@ -293,13 +293,13 @@ impl AppState {
             }
             QueryLibraryDock::History => {
                 self.retire_toolbar_history_clear();
-                self.query_history.reset();
+                self.query.query_history.reset();
             }
         }
     }
 
     fn retire_query_library_docks(&mut self) {
-        let Some(docks) = self.query_library_docks.take() else {
+        let Some(docks) = self.query.query_library_docks.take() else {
             return;
         };
         for dock in [QueryLibraryDock::Favorites, QueryLibraryDock::History] {
@@ -311,22 +311,22 @@ impl AppState {
 
     pub(crate) fn close_query_sidebar(&mut self) {
         if !self.current_query_accepts_library_action()
-            || (!self.query_sidebar_open && self.query_library_docks.is_none())
+            || (!self.query.query_sidebar_open && self.query.query_library_docks.is_none())
         {
             return;
         }
-        if self.query_library_docks.is_none()
+        if self.query.query_library_docks.is_none()
             && self.query_sidebar_shows(QuerySidebarPanel::History)
         {
             self.retire_query_library_dock(QueryLibraryDock::History);
         }
-        if self.query_library_docks.is_none()
+        if self.query.query_library_docks.is_none()
             && self.query_sidebar_shows(QuerySidebarPanel::Favorites)
         {
             crate::views::workspace::query_favorite_ui::retire_dock(self);
         }
         self.retire_query_library_docks();
-        self.query_sidebar_open = false;
+        self.query.query_sidebar_open = false;
         self.invalidate_query_sidebar_drag();
     }
 
@@ -334,19 +334,19 @@ impl AppState {
         if !self.current_query_accepts_library_action() {
             return;
         }
-        if self.query_library_docks.is_some() {
+        if self.query.query_library_docks.is_some() {
             if let Some(dock) = QueryLibraryDock::from_sidebar(panel) {
                 self.open_query_library_dock(dock);
                 return;
             }
         }
-        if self.query_library_docks.is_none()
+        if self.query.query_library_docks.is_none()
             && self.query_sidebar_shows(QuerySidebarPanel::History)
             && panel != QuerySidebarPanel::History
         {
             self.retire_query_library_dock(QueryLibraryDock::History);
         }
-        if self.query_library_docks.is_none()
+        if self.query.query_library_docks.is_none()
             && self.query_sidebar_shows(QuerySidebarPanel::Favorites)
             && panel != QuerySidebarPanel::Favorites
         {
@@ -356,8 +356,8 @@ impl AppState {
             self.invalidate_query_sidebar_drag();
         }
         self.retire_query_library_docks();
-        self.query_sidebar_open = true;
-        self.query_sidebar_panel = panel;
+        self.query.query_sidebar_open = true;
+        self.query.query_sidebar_panel = panel;
         self.refresh_query_history_if_open();
     }
 
@@ -366,20 +366,20 @@ impl AppState {
             return;
         }
         let use_search = self.uses_toolbar_history_search();
-        self.query_history.invalidate_projection();
+        self.query.query_history.invalidate_projection();
         if use_search {
-            self.query_history.toolbar.opted_in = true;
+            self.query.query_history.toolbar.opted_in = true;
             return;
         }
-        let Some(connection_id) = self.desktop_connection.clone() else {
+        let Some(connection_id) = self.connection.desktop_connection.clone() else {
             return;
         };
-        self.query_history.pending = self.desktop.begin_job(AdapterJob::ReadQueryHistory {
-            generation: self.query_history.generation,
+        self.query.query_history.pending = self.desktop.begin_job(AdapterJob::ReadQueryHistory {
+            generation: self.query.query_history.generation,
             connection_id,
         });
-        if !self.query_history.pending {
-            self.query_history.result =
+        if !self.query.query_history.pending {
+            self.query.query_history.result =
                 Some(Err("Query history is unavailable in this host.".into()));
         }
     }
@@ -390,7 +390,7 @@ impl AppState {
         if !cfg!(target_os = "linux") {
             return false;
         }
-        let h = &self.query_history;
+        let h = &self.query.query_history;
         h.toolbar.opted_in
             || h.scope == HistoryScope::All
             || !h.search.text.trim().is_empty()
@@ -401,7 +401,7 @@ impl AppState {
 
     fn should_verify_truncated_current_history(&self) -> bool {
         let Some(snapshot) = self
-            .query_history
+            .query.query_history
             .result
             .as_ref()
             .and_then(|result| result.as_ref().ok())
@@ -444,7 +444,7 @@ impl AppState {
         let editor = self
             .query_editor_viewport()
             .filter(|editor| editor.owns_current_query(self))?;
-        let connection_id = self.desktop_connection.clone()?;
+        let connection_id = self.connection.desktop_connection.clone()?;
         let attachment = self
             .desktop
             .native_navigator_objects_attachment()
@@ -455,7 +455,7 @@ impl AppState {
                 (context.current.connection_id == connection_id).then_some(context.current.database)
             })
             .or_else(|| attachment.as_ref().and_then(|a| a.default_database.clone()));
-        let scope = match self.query_history.scope {
+        let scope = match self.query.query_history.scope {
             HistoryScope::Current => ToolbarQueryHistoryScope::Current,
             HistoryScope::All => ToolbarQueryHistoryScope::All,
         };
@@ -464,13 +464,13 @@ impl AppState {
             session: attachment
                 .as_ref()
                 .map(|a| a.generation)
-                .or(self.navigator_value_search_session_generation),
+                .or(self.connection.navigator_value_search_session_generation),
             attachment: attachment.map(|a| a.attachment_token),
             request: ToolbarQueryHistorySearchRequest {
                 connection_id,
                 scope,
                 selected_database,
-                search: self.query_history.search.text.clone(),
+                search: self.query.query_history.search.text.clone(),
             },
         })
     }
@@ -483,7 +483,7 @@ impl AppState {
     }
 
     pub(crate) fn current_toolbar_history_search(&self) -> Option<&SearchResult> {
-        let toolbar = &self.query_history.toolbar;
+        let toolbar = &self.query.query_history.toolbar;
         let saved = toolbar.lease.as_ref()?;
         let live = self.live_toolbar_history_lease()?;
         self.matches_toolbar_history_lease(saved, &live)
@@ -497,7 +497,7 @@ impl AppState {
             return false;
         }
         let Some(live) = self.live_toolbar_history_lease() else {
-            let h = &mut self.query_history;
+            let h = &mut self.query.query_history;
             if h.toolbar.lease.is_some() {
                 h.invalidate_projection();
                 return true;
@@ -505,12 +505,12 @@ impl AppState {
             return false;
         };
         let same = self
-            .query_history
+            .query.query_history
             .toolbar
             .lease
             .as_ref()
             .is_some_and(|saved| self.matches_toolbar_history_lease(saved, &live));
-        let h = &mut self.query_history;
+        let h = &mut self.query.query_history;
         let dirty = !same;
         if !same {
             h.invalidate_projection();
@@ -566,18 +566,18 @@ impl AppState {
         let lease = self
             .live_toolbar_history_lease()
             .expect("test owns a live toolbar");
-        self.query_history.invalidate_projection();
-        self.query_history.toolbar.opted_in = true;
-        self.query_history.toolbar.lease = Some(lease);
-        self.query_history.pending = true;
-        self.deliver_toolbar_history_search(self.query_history.generation, result);
+        self.query.query_history.invalidate_projection();
+        self.query.query_history.toolbar.opted_in = true;
+        self.query.query_history.toolbar.lease = Some(lease);
+        self.query.query_history.pending = true;
+        self.deliver_toolbar_history_search(self.query.query_history.generation, result);
     }
 
     pub(crate) fn deliver_toolbar_history_search(&mut self, generation: u32, result: SearchResult) {
         let Some(live) = self.live_toolbar_history_lease() else {
             return;
         };
-        let h = &self.query_history;
+        let h = &self.query.query_history;
         if !h.pending
             || h.generation != generation
             || !h
@@ -588,8 +588,8 @@ impl AppState {
         {
             return;
         }
-        self.query_history.pending = false;
-        self.query_history.toolbar.response = Some(result);
+        self.query.query_history.pending = false;
+        self.query.query_history.toolbar.response = Some(result);
     }
 }
 

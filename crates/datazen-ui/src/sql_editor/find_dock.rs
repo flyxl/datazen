@@ -34,47 +34,47 @@ fn direction(event: &KeyEvent) -> Option<bool> {
 }
 
 pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
-    if state.sql.composition().is_some() {
+    if state.query.active_editor.sql.composition().is_some() {
         return;
     }
     tx.instant();
-    state.results.focused = false;
-    state.sql.completion_close();
-    if !state.sql.find_input.focused {
-        let main = state.sql.selection().main();
-        let selected = &state.sql.doc()[main.from()..main.to()];
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.completion_close();
+    if !state.query.active_editor.sql.find_input.focused {
+        let main = state.query.active_editor.sql.selection().main();
+        let selected = &state.query.active_editor.sql.doc()[main.from()..main.to()];
         if !selected.is_empty() && selected.encode_utf16().count() <= 100 {
             let query = selected.replace('\n', "\\n");
-            if state.sql.find_input.text != query {
-                state.sql.find_input = rune::TextEdit::new(query);
-                state.sql.find_unsafe_range = false;
+            if state.query.active_editor.sql.find_input.text != query {
+                state.query.active_editor.sql.find_input = rune::TextEdit::new(query);
+                state.query.active_editor.sql.find_unsafe_range = false;
             }
         }
     }
-    state.sql.find_open = true;
-    state.sql.focused = false;
-    state.sql.find_input.anchor = 0;
-    state.sql.find_input.focus = state.sql.find_input.text.len();
+    state.query.active_editor.sql.find_open = true;
+    state.query.active_editor.sql.focused = false;
+    state.query.active_editor.sql.find_input.anchor = 0;
+    state.query.active_editor.sql.find_input.focus = state.query.active_editor.sql.find_input.text.len();
     tx.focus(FIND_INPUT, tx.by_keys());
 }
 
 fn close(state: &mut AppState, tx: &mut Tx) {
     tx.instant();
     state.cancel_query_regex();
-    state.sql.dismiss_find();
-    state.results.focused = false;
-    state.sql.focus();
+    state.query.active_editor.sql.dismiss_find();
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focus();
     tx.focus(super::QUERY_EDITOR, false);
 }
 
 pub(super) fn reveal_selection(state: &AppState, tx: &mut Tx) {
-    let main = state.sql.selection().main();
+    let main = state.query.active_editor.sql.selection().main();
     super::reveal_query_byte(state, tx, main.from(), false);
 }
 
 fn navigate(state: &mut AppState, tx: &mut Tx, next: bool) {
-    if state.sql.find_regex {
-        if !state.sql.find_open {
+    if state.query.active_editor.sql.find_regex {
+        if !state.query.active_editor.sql.find_open {
             open(state, tx);
             return;
         }
@@ -89,9 +89,9 @@ fn navigate(state: &mut AppState, tx: &mut Tx, next: bool) {
         return;
     }
     let found = if next {
-        state.sql.find_from_bar()
+        state.query.active_editor.sql.find_from_bar()
     } else {
-        state.sql.find_previous_from_bar()
+        state.query.active_editor.sql.find_previous_from_bar()
     };
     if found {
         reveal_selection(state, tx);
@@ -99,18 +99,18 @@ fn navigate(state: &mut AppState, tx: &mut Tx, next: bool) {
 }
 
 pub(crate) fn canvas_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if state.sql.composition().is_some() {
+    if state.query.active_editor.sql.composition().is_some() {
         return false;
     }
     if command(event, 'f') && !event.mods.shift {
         open(state, tx);
     } else if let Some(next) = direction(event) {
-        if state.sql.find_input.text.is_empty() {
+        if state.query.active_editor.sql.find_input.text.is_empty() {
             open(state, tx);
         } else {
             navigate(state, tx, next);
         }
-    } else if state.sql.find_open && event.key == Key::Escape && event.mods == Mods::default() {
+    } else if state.query.active_editor.sql.find_open && event.key == Key::Escape && event.mods == Mods::default() {
         close(state, tx);
     } else {
         return false;
@@ -119,7 +119,7 @@ pub(crate) fn canvas_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) ->
 }
 
 fn panel_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if state.sql.find_open {
+    if state.query.active_editor.sql.find_open {
         (event.key == Key::Enter && event.mods.cmd) || canvas_key(state, event, tx)
     } else {
         false
@@ -149,9 +149,9 @@ fn replace_key(state: &mut AppState, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn replace_next(state: &mut AppState, tx: &mut Tx) {
-    if state.sql.find_regex {
+    if state.query.active_editor.sql.find_regex {
         state.begin_query_regex(Operation::ReplaceNext, tx);
-    } else if state.sql.replace_current_from_bar() {
+    } else if state.query.active_editor.sql.replace_current_from_bar() {
         reveal_selection(state, tx);
     }
 }
@@ -197,11 +197,11 @@ pub(super) fn panel(
         .label(label)
         .help(label)
         .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
-            if state.sql.find_open && owner.owns_current_query(state) {
-                if state.sql.find_regex {
+            if state.query.active_editor.sql.find_open && owner.owns_current_query(state) {
+                if state.query.active_editor.sql.find_regex {
                     state.begin_query_regex(Operation::SelectAll, tx);
                 } else {
-                    state.sql.select_all_literal_matches_from_bar();
+                    state.query.active_editor.sql.select_all_literal_matches_from_bar();
                 }
             }
         })
@@ -211,11 +211,11 @@ pub(super) fn panel(
         Checkbox::new("sql-find-regex", editor.find_regex)
             .label(t("query.nativeFind.regex"))
             .on_toggle(move |state: &mut AppState| {
-                if owner.owns_current_query(state) && state.sql.find_open {
+                if owner.owns_current_query(state) && state.query.active_editor.sql.find_open {
                     state.cancel_query_regex();
                     state.cancel_regex_marks();
-                    state.sql.find_regex = !state.sql.find_regex;
-                    state.sql.find_unsafe_range = false;
+                    state.query.active_editor.sql.find_regex = !state.query.active_editor.sql.find_regex;
+                    state.query.active_editor.sql.find_unsafe_range = false;
                 }
             })
             .build(k)
@@ -231,7 +231,7 @@ pub(super) fn panel(
         });
     let owns = |owner: Option<crate::query_editor_tabs::QueryEditorViewport>| {
         move |s: &AppState| {
-            s.sql.find_open && owner.as_ref().is_none_or(|o| o.owns_current_query(s))
+            s.query.active_editor.sql.find_open && owner.as_ref().is_none_or(|o| o.owns_current_query(s))
         }
     };
     let next = owns(owner.clone());
@@ -257,7 +257,7 @@ pub(super) fn panel(
         .hover(k.c.surface_raised)
         .child(styled_text("×", rune::tok::type_::LABEL, ink).a11y_hidden())
         .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
-            if state.sql.find_open
+            if state.query.active_editor.sql.find_open
                 && owner
                     .as_ref()
                     .is_none_or(|owner| owner.owns_current_query(state))
@@ -287,10 +287,10 @@ pub(super) fn panel(
                     .scroll_x()
                     .child(
                         field(FIND_INPUT, &editor.find_input, t("query.nativeFind.find"))
-                            .on_edit(|state: &mut AppState| &mut state.sql.find_input)
+                            .on_edit(|state: &mut AppState| &mut state.query.active_editor.sql.find_input)
                             .on_change(|state: &mut AppState, _| {
                                 state.cancel_query_regex();
-                                state.sql.find_unsafe_range = false;
+                                state.query.active_editor.sql.find_unsafe_range = false;
                             })
                             .on_key(find_key)
                             .build(dark),
@@ -318,8 +318,8 @@ pub(super) fn panel(
                             .label(t("query.nativeFind.matchCase"))
                             .on_toggle(|state: &mut AppState| {
                                 state.cancel_query_regex();
-                                state.sql.find_match_case = !state.sql.find_match_case;
-                                state.sql.find_unsafe_range = false;
+                                state.query.active_editor.sql.find_match_case = !state.query.active_editor.sql.find_match_case;
+                                state.query.active_editor.sql.find_unsafe_range = false;
                             })
                             .build(k)
                             .h(22.0),
@@ -330,8 +330,8 @@ pub(super) fn panel(
                             .label(t("query.nativeFind.wholeWord"))
                             .on_toggle(|state: &mut AppState| {
                                 state.cancel_query_regex();
-                                state.sql.find_whole_word = !state.sql.find_whole_word;
-                                state.sql.find_unsafe_range = false;
+                                state.query.active_editor.sql.find_whole_word = !state.query.active_editor.sql.find_whole_word;
+                                state.query.active_editor.sql.find_unsafe_range = false;
                             })
                             .build(k)
                             .h(22.0),
@@ -353,7 +353,7 @@ pub(super) fn panel(
                         &editor.replace_input,
                         t("resultFind.replacementPlaceholder"),
                     )
-                    .on_edit(|state: &mut AppState| &mut state.sql.replace_input)
+                    .on_edit(|state: &mut AppState| &mut state.query.active_editor.sql.replace_input)
                     .on_change(|state: &mut AppState, _| state.cancel_query_regex())
                     .on_key(replace_key)
                     .build(dark),
@@ -385,17 +385,17 @@ pub(super) fn panel(
                             if !replace_all(state) {
                                 return;
                             }
-                            if state.sql.find_regex {
+                            if state.query.active_editor.sql.find_regex {
                                 state.begin_query_regex(Operation::ReplaceAll, tx);
                             } else {
-                                state.sql.replace_all_from_bar();
+                                state.query.active_editor.sql.replace_all_from_bar();
                             }
                         },
                     ),
                 )
                 .child(
                     button("sql-add-cursor", t("query.nativeFind.addCursor"), ink, dark)
-                        .on_press(|state: &mut AppState| state.sql.add_cursor_at_end()),
+                        .on_press(|state: &mut AppState| state.query.active_editor.sql.add_cursor_at_end()),
                 ),
         )
         .child(close_button)

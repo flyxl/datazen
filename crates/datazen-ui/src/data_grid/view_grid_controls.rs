@@ -41,7 +41,7 @@ pub(super) fn column_resize(
 }
 
 pub(super) fn ai_setup(state: &AppState, dark: bool) -> Option<El> {
-    if state.native_ai_profiles.configured() {
+    if state.ai.native_ai_profiles.configured() {
         return None;
     }
     let key = "nl-filter-not-configured";

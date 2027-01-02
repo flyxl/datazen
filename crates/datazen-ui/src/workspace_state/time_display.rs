@@ -153,7 +153,7 @@ impl AppState {
     ) -> bool {
         self.active == Section::Workspace
             && self.table.table_view == TableView::Data
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.table.commit_loading.is_none()
             && !self.database_row_er_foreground()
             && self.table.active.table_page == 0

@@ -236,9 +236,9 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         || state.connection.navigator_objects.current(state) != Some(&pending.owner)
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(&pending.owner)
         || state.tabs.selected().map(|tab| tab.id) != pending.source_tab
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.sql.composition().is_some()
+        || state.table.active.grid.is_editing()
+        || state.table.active.grid.dirty_cells() != 0
+        || state.query.active_editor.sql.composition().is_some()
     {
         state.connection.navigator_relation_action = None;
         return false;
@@ -317,10 +317,10 @@ pub(crate) fn open_sql_draft(
         return;
     };
     if let Some(database) = database {
-        state.query_database_targets.insert(tab, database);
+        state.query.query_database_targets.insert(tab, database);
     }
     state.set_navigator_search_database(database_name);
-    state.sql = crate::sql_editor::SqlEditor::from_doc(sql);
-    state.sql.focus();
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(sql);
+    state.query.active_editor.sql.focus();
     tx.focus("sql-editor-scroll", by_keys);
 }

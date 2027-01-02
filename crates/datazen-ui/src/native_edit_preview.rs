@@ -59,7 +59,7 @@ impl AppState {
             && self.tabs.selected().map(|tab| tab.id) == request.tab
             && self.selected_table().as_deref() == Some(request.batch.table.as_str())
             && self.table.table_loading.is_none()
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.table.active.grid.read_only_reason().is_none()
     }
 
@@ -198,7 +198,7 @@ impl AppState {
     fn start_cell_preview(&mut self, opener: &'static str, ring: bool) {
         if self.table.commit_loading.is_some()
             || self.table.table_loading.is_some()
-            || self.connect_loading.is_some()
+            || self.connection.connect_loading.is_some()
             || self.table.active.grid.is_editing()
             || self.table.active.grid.read_only_reason().is_some()
             || !self.desktop.supports_native_cell_preview()

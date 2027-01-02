@@ -43,7 +43,7 @@ impl GlobalQueryHistoryState {
 
 impl AppState {
     pub(crate) fn next_sql_export_id(&mut self) -> Option<u64> {
-        let serial = &mut self.global_query_history.export_serial;
+        let serial = &mut self.query.global_query_history.export_serial;
         *serial = serial.checked_add(1)?;
         Some(*serial)
     }
@@ -52,7 +52,7 @@ impl AppState {
         if !self.history_epoch_active(epoch) || !self.desktop.supports_history_sql_export() {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if h.export_serial != serial
             || h.picking.is_some()
             || h.saving.is_some()
@@ -67,7 +67,7 @@ impl AppState {
         let Some(id) = self.next_sql_export_id() else {
             return;
         };
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         h.picking = Some(id);
         h.vm.notice = None;
         h.vm.notice_key = None;
@@ -79,10 +79,10 @@ impl AppState {
         }
         .filter("SQL", &["sql"]);
         tx.save_file(options, move |s: &mut AppState, answer, _| {
-            if !s.history_epoch_active(epoch) || s.global_query_history.picking != Some(id) {
+            if !s.history_epoch_active(epoch) || s.query.global_query_history.picking != Some(id) {
                 return;
             }
-            let h = &mut s.global_query_history;
+            let h = &mut s.query.global_query_history;
             h.picking = None;
             match answer {
                 Ok(Some(destination)) => {
@@ -106,7 +106,7 @@ impl AppState {
         if !self.global_query_history_active() {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         let Some((saving_id, count)) = h.saving else {
             return;
         };

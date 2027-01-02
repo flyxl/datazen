@@ -39,7 +39,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> El {
         pack_id: state.theme_pack_id(),
     };
     let mut overlays = Vec::new();
-    let section = AppearanceSection::new(&preference, &state.wapps)
+    let section = AppearanceSection::new(&preference, &state.wapp.wapps)
         .supported_modes(&ThemeMode::MODES)
         .show_theme_packs(state.desktop.supports_native_theme_packs())
         .error(state.settings.appearance_error.as_deref())
@@ -236,7 +236,7 @@ mod tests {
         });
         state.active = Section::Settings;
         state.set_settings_section("appearance");
-        state.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
+        state.wapp.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
             id: "acme.theme-test".into(),
             name: "Theme Test".into(),
             version: "1.0.0".into(),
@@ -348,7 +348,7 @@ mod tests {
         });
         state.active = Section::Settings;
         state.set_settings_section("appearance");
-        state.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
+        state.wapp.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
             id: "acme.theme-test".into(),
             name: "Theme Test".into(),
             version: "1.0.0".into(),

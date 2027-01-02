@@ -64,7 +64,7 @@ impl<'a> Owner<'a> {
 
     pub(super) fn loaded(state: &'a AppState) -> Option<Self> {
         if state.selected_bound_table().is_some()
-            || state.native_kv.is_some()
+            || state.connection.native_kv.is_some()
             || state.schema.er_schema.is_some()
             || state.table.table_read_error.is_some()
             || !state.table.active.grid.has_page()
@@ -75,14 +75,14 @@ impl<'a> Owner<'a> {
         if state.table.active.grid.table_label() != tab.title.as_str() {
             return None;
         }
-        let connection = state.desktop_connection.as_deref()?;
+        let connection = state.connection.desktop_connection.as_deref()?;
         if !state.has_file_table_profile() {
             return None;
         }
-        TableMatch::OneTable.locate(state.desktop_catalog.as_ref()?, &tab.title)?;
+        TableMatch::OneTable.locate(state.connection.desktop_catalog.as_ref()?, &tab.title)?;
         Some(Self {
             tab: tab.id,
-            session: state.navigator_value_search_session_generation?,
+            session: state.connection.navigator_value_search_session_generation?,
             connection,
             table: &tab.title,
         })
@@ -199,7 +199,7 @@ pub(super) fn table_data_resize_lease(state: &AppState) -> Option<HeaderLease> {
 }
 
 pub(super) fn make_header_lease(state: &AppState, owner: Owner<'_>) -> Option<HeaderLease> {
-    if state.connect_loading.is_some()
+    if state.connection.connect_loading.is_some()
         || state.table.table_loading.is_some()
         || state.table.commit_loading.is_some()
         || state.table.active.grid.is_editing()

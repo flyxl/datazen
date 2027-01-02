@@ -24,13 +24,13 @@ fn live_catalog_is_the_same_borrow_even_when_empty() {
         },
         Catalog { databases: vec![] },
     ] {
-        state.desktop_catalog = Some(catalog);
+        state.connection.desktop_catalog = Some(catalog);
         let Cow::Borrowed(result) = state.catalog_view() else {
             panic!("a live catalog must never be cloned or replaced");
         };
         assert!(std::ptr::eq(
             result,
-            state.desktop_catalog.as_ref().unwrap()
+            state.connection.desktop_catalog.as_ref().unwrap()
         ));
     }
 }
@@ -38,7 +38,7 @@ fn live_catalog_is_the_same_borrow_even_when_empty() {
 #[test]
 fn missing_live_catalog_preserves_owned_demo_fallback() {
     let mut state = AppState::default();
-    state.desktop_catalog = None;
+    state.connection.desktop_catalog = None;
     state.workspace = MemoryWorkspace::new();
     state.workspace.connect("local").unwrap();
     let expected = state.catalog();

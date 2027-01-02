@@ -219,16 +219,16 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
             .tabs
             .open(TabKind::Table, "sample")
             .expect("sample table tab");
-        state.table_view = TableView::Data;
-        state.grid.load_page(&page);
+        state.table.table_view = TableView::Data;
+        state.table.active.grid.load_page(&page);
     });
     settled(&mut rt);
     assert!(rt.find("head-rownum").is_some() && rt.find("rownum-0").is_some());
     let first_before = find(&rt, "cell-0-0").rect;
     let second_before = find(&rt, "cell-0-1").rect;
     press(&mut rt, "rownum-1");
-    assert_eq!(rt.state.grid.selected_row(), Some(1));
-    assert_eq!(rt.state.grid.copy_tsv(), "2\tBob");
+    assert_eq!(rt.state.table.active.grid.selected_row(), Some(1));
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), "2\tBob");
 
     rt.update(|state, _| state.active = Section::Settings);
     settled(&mut rt);
@@ -265,18 +265,18 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     assert_eq!(second_before[0] - second_after[0], 40.0);
     assert_eq!(first_before[2..], first_after[2..]);
     assert_eq!(
-        rt.state.grid.selected_row(),
+        rt.state.table.active.grid.selected_row(),
         Some(1),
         "appearance does not clear selection"
     );
-    assert_eq!(rt.state.grid.copy_tsv(), "2\tBob");
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), "2\tBob");
 
     press(&mut rt, "grid-row-background-0");
-    assert_eq!(rt.state.grid.selected_row(), Some(0));
-    assert_eq!(rt.state.grid.copy_tsv(), "1\tAda");
+    assert_eq!(rt.state.table.active.grid.selected_row(), Some(0));
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), "1\tAda");
     press(&mut rt, "cell-0-0");
-    assert_eq!(rt.state.grid.selected_row(), None);
-    assert_eq!(rt.state.grid.focus(), (0, 0));
+    assert_eq!(rt.state.table.active.grid.selected_row(), None);
+    assert_eq!(rt.state.table.active.grid.focus(), (0, 0));
     let (x, y) = rt.find("cell-0-0").unwrap();
     let (end_x, end_y) = rt.find("cell-1-1").unwrap();
     rt.pointer_move(x, y);
@@ -286,8 +286,8 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     rt.frame(1.0 / 60.0);
     rt.pointer_up(end_x, end_y);
     settled(&mut rt);
-    assert_eq!(rt.state.grid.rect(), (0, 1, 0, 1));
-    assert_eq!(rt.state.grid.copy_tsv(), "1\tAda\n2\tBob");
+    assert_eq!(rt.state.table.active.grid.rect(), (0, 1, 0, 1));
+    assert_eq!(rt.state.table.active.grid.copy_tsv(), "1\tAda\n2\tBob");
     assert_eq!(
         copy_by_key(&mut rt, &clipboard).as_deref(),
         Some("1\tAda\n2\tBob")
@@ -298,7 +298,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     wide_page.rows = (0..2)
         .map(|row| (0..20).map(|col| format!("{row}:{col}")).collect())
         .collect();
-    rt.update(|state, _| state.grid.load_page(&wide_page));
+    rt.update(|state, _| state.table.active.grid.load_page(&wide_page));
     settled(&mut rt);
     assert!(
         rt.find("grid-row-background-0").is_none(),
@@ -324,7 +324,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
             .tabs
             .open(TabKind::Query, "Result")
             .expect("result tab");
-        state.desktop_connection = Some("mounted-saved-query".into());
+        state.connection.desktop_connection = Some("mounted-saved-query".into());
         let generation = state.next_query_generation();
         state.deliver_query_result(generation, page.clone());
     });
@@ -337,7 +337,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
         .layout_size(datazen_ui::constants::QUERY_EDITOR_HEIGHT_KEY)
         .is_none());
     press(&mut rt, "result-cell-1-1");
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
     assert_eq!(copy_by_key(&mut rt, &clipboard).as_deref(), Some("Bob"));
     rt.update(|state, _| {
         state
@@ -348,7 +348,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     let pinned_cell = find(&rt, "result-cell-1-1");
     assert_eq!(pinned_cell.path, original_cell.path);
     assert_ne!(pinned_cell.rect[1], original_cell.rect[1]);
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
     assert_eq!(copy_by_key(&mut rt, &clipboard).as_deref(), Some("Bob"));
 
     drop(rt);

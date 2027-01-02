@@ -29,7 +29,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                 .wrap(),
         )
     };
-    if state.query_nl2sql.visible {
+    if state.query.query_nl2sql.visible {
         crate::ui::layout::full_column("query-toolbar-and-nl2sql")
             .min_h(0.0)
             .shrink()
@@ -93,7 +93,7 @@ fn build_query_database_picker(
     use rune_kit::Select;
 
     let (tab, context) = state.query_database_selection()?;
-    if state.native_query.is_some() || state.query_loading.is_some() {
+    if state.query.native_query.is_some() || state.query.query_loading.is_some() {
         return Some(toolbar_button(
             "query-context-database-current",
             &context.current.database,
@@ -103,12 +103,12 @@ fn build_query_database_picker(
     let select = Select::new("query-context-database", &context.choices)
         .current(Some(context.current.database.as_str()))
         .width(158.0)
-        .open(state.query_database_picker_tab == Some(tab))
+        .open(state.query.query_database_picker_tab == Some(tab))
         .on_toggle(move |state: &mut AppState| {
-            state.query_database_picker_tab =
-                (state.query_database_picker_tab != Some(tab)).then_some(tab);
+            state.query.query_database_picker_tab =
+                (state.query.query_database_picker_tab != Some(tab)).then_some(tab);
         })
-        .on_close(|state: &mut AppState| state.query_database_picker_tab = None)
+        .on_close(|state: &mut AppState| state.query.query_database_picker_tab = None)
         .on_choose(move |state: &mut AppState, value: &str, _tx: &mut Tx| {
             state.choose_query_database(tab, value, _tx);
         });
@@ -119,10 +119,10 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
     const KEY: &str = "sql-format";
 
     fn ready(state: &AppState) -> bool {
-        state.query_loading.is_none()
+        state.query.query_loading.is_none()
             && !state.native_query_selected()
-            && state.sql.composition().is_none()
-            && !state.sql.doc().trim().is_empty()
+            && state.query.active_editor.sql.composition().is_none()
+            && !state.query.active_editor.sql.doc().trim().is_empty()
     }
 
     let label = t("query.format");
@@ -231,8 +231,8 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     use crate::query_editor_tabs::execution_ask::{Opener, RUN_KEY, STRATEGY_KEY};
     let ordinary_run =
         |s: &mut AppState, tx: &mut rune::Tx| s.request_query_run_ask(tx, Opener::Toolbar);
-    let run_disabled = state.native_query.is_some()
-        || state.connect_loading.is_some()
+    let run_disabled = state.query.native_query.is_some()
+        || state.connection.connect_loading.is_some()
         || !state.query_editor_matches_connection();
     let running = state.query_loading_for_editor() || state.native_query_selected();
     let icon = query_toolbar_icon(
@@ -293,7 +293,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         };
         let button = render(command(STRATEGY_KEY, label, &icons::ICON_FILTER))
             .help(format!("{}: {label}", t("query.executionStrategy.title")));
-        if state.query_loading.is_none() && state.native_query.is_none() {
+        if state.query.query_loading.is_none() && state.query.native_query.is_none() {
             let toggle = |s: &mut AppState, _: &mut rune::Tx| s.toggle_query_ask();
             bar = bar.child(crate::ui::dialog::on_activate(
                 button
@@ -306,11 +306,11 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             bar = bar.child(button);
         }
     }
-    let save_disabled = state.native_query.is_some()
-        || state.query_loading.is_some()
+    let save_disabled = state.query.native_query.is_some()
+        || state.query.query_loading.is_some()
         || !state.has_query_shortcut_context()
-        || state.sql.doc().trim().is_empty()
-        || state.sql.composition().is_some();
+        || state.query.active_editor.sql.doc().trim().is_empty()
+        || state.query.active_editor.sql.composition().is_some();
     const SAVE: &str = "editor-save-button";
     let save =
         render(command(SAVE, t("query.close.saveFile"), &icons::ICON_SAVE).disabled(save_disabled));
@@ -335,7 +335,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         t("nl2sql.title"),
         &icons::ICON_SPARKLES,
     );
-    if state.query_nl2sql.visible {
+    if state.query.query_nl2sql.visible {
         nl2sql = nl2sql.variant(ToolbarButtonVariant::Secondary);
     }
     bar = bar
@@ -363,14 +363,14 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .on_press(|s: &mut AppState| {
                 s.explain_query();
                 if native_explain::selected_owner(s).is_some() {
-                    s.results.focused = false;
+                    s.query.active_editor.results.focused = false;
                 }
             }),
         )
         .child(query_snippets_menu::trigger(state, dark))
         .child(
             refresh_completion_button::build(
-                &state.query_completion_refresh,
+                &state.query.query_completion_refresh,
                 state.query_completion_refresh_connection(),
                 true,
                 AppState::request_query_completion_refresh,
@@ -379,7 +379,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .size(28.0, 28.0),
         );
     if state.desktop.supports_native_query_script() {
-        let script_disabled = run_disabled || state.query_loading.is_some();
+        let script_disabled = run_disabled || state.query.query_loading.is_some();
         bar = bar.child(render(
             command(
                 "sql-run-script",

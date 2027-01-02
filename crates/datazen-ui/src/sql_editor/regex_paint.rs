@@ -114,7 +114,7 @@ pub(super) fn mounted(
         .pin(Some(0.0), Some(0.0), None, None)
         .size(0.0, 0.0)
         .on_layout_tx(move |s: &mut AppState, _rect: [f32; 4], tx: &mut Tx| {
-            if owner.owns_current_query(s) && key.active(&s.sql) {
+            if owner.owns_current_query(s) && key.active(&s.query.active_editor.sql) {
                 s.stage_regex_marks(owner.clone(), key.clone(), tx);
             }
         });
@@ -123,36 +123,36 @@ pub(super) fn mounted(
 
 impl AppState {
     pub(crate) fn cancel_regex_marks(&mut self) {
-        if let Some(p) = self.query_regex.paints.pending.take() {
+        if let Some(p) = self.query.query_regex.paints.pending.take() {
             if p.sent {
                 self.desktop.cancel_native_regex_marks(p.id);
             }
         }
-        self.sql.regex_marks = None;
+        self.query.active_editor.sql.regex_marks = None;
     }
     fn stage_regex_marks(&mut self, owner: QueryEditorViewport, key: Rc<Stamp>, tx: &mut Tx) {
         if self
-            .sql
+            .query.active_editor.sql
             .regex_marks
             .as_ref()
-            .is_some_and(|c| c.key.window == key.window && c.key.active(&self.sql))
+            .is_some_and(|c| c.key.window == key.window && c.key.active(&self.query.active_editor.sql))
         {
             return;
         }
         self.cancel_regex_marks();
-        let Some(id) = self.query_regex.paints.last_id.checked_add(1) else {
+        let Some(id) = self.query.query_regex.paints.last_id.checked_add(1) else {
             return;
         };
-        self.query_regex.paints.last_id = id;
-        self.sql.regex_marks = Some(Cached {
+        self.query.query_regex.paints.last_id = id;
+        self.query.active_editor.sql.regex_marks = Some(Cached {
             key: key.clone(),
             marks: Vec::new(),
         });
-        self.query_regex.paints.pending = Some(Pending {
+        self.query.query_regex.paints.pending = Some(Pending {
             id,
             key,
             owner,
-            session: self.navigator_value_search_session_generation,
+            session: self.connection.navigator_value_search_session_generation,
             not_before: tx.clock() + 0.06,
             deadline: tx.clock() + 2.0,
             sent: false,
@@ -160,27 +160,27 @@ impl AppState {
         tx.wake_after(Duration::from_millis(60));
     }
     pub(crate) fn poll_regex_marks(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let Some(p) = self.query_regex.paints.pending.as_ref() else {
+        let Some(p) = self.query.query_regex.paints.pending.as_ref() else {
             return false;
         };
         if !p.owner.owns_current_query(self)
-            || !p.key.active(&self.sql)
+            || !p.key.active(&self.query.active_editor.sql)
             || self
-                .sql
+                .query.active_editor.sql
                 .regex_marks
                 .as_ref()
                 .is_none_or(|c| !Rc::ptr_eq(&c.key, &p.key))
-            || p.session != self.navigator_value_search_session_generation
+            || p.session != self.connection.navigator_value_search_session_generation
         {
             self.cancel_regex_marks();
             return true;
         }
-        let p = self.query_regex.paints.pending.as_mut().unwrap();
+        let p = self.query.query_regex.paints.pending.as_mut().unwrap();
         if now >= p.deadline {
             if p.sent {
                 self.desktop.cancel_native_regex_marks(p.id);
             }
-            self.query_regex.paints.pending = None;
+            self.query.query_regex.paints.pending = None;
             return false;
         }
         if now < p.not_before {
@@ -193,7 +193,7 @@ impl AppState {
                 .request(p.id)
                 .and_then(|r| self.desktop.begin_native_regex_marks(r));
             if sent.is_err() {
-                self.query_regex.paints.pending = None;
+                self.query.query_regex.paints.pending = None;
                 return false;
             }
             p.sent = true;
@@ -204,11 +204,11 @@ impl AppState {
             .filter(|d| d.id == p.id)
         {
             let marks = d.result.and_then(|r| p.key.map(r)).unwrap_or_default();
-            self.sql.regex_marks = Some(Cached {
+            self.query.active_editor.sql.regex_marks = Some(Cached {
                 key: p.key.clone(),
                 marks,
             });
-            self.query_regex.paints.pending = None;
+            self.query.query_regex.paints.pending = None;
             true
         } else {
             tx.wake_after(Duration::from_millis(20));

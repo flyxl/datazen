@@ -387,12 +387,12 @@ mod tests {
             });
             vm.edit_notice = Some("Unsaved changes".into());
             let mut state = AppState::default();
-            state.system_dark.set(dark);
+            state.shell.system_dark.set(dark);
             state.connection.native_kv = Some(vm);
             let mut rt = Runtime::new(
                 state,
                 |s, _| {
-                    let dark = s.system_dark.get();
+                    let dark = s.shell.system_dark.get();
                     detail(s.connection.native_kv.as_ref().unwrap(), app_theme(dark), dark)
                 },
                 (720.0, 560.0),

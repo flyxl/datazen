@@ -18,7 +18,7 @@ fn shell_preferences_without_projection_keep_distinct_legacy_fallbacks() {
             mode: "light".into(),
         })
         .unwrap();
-    state.system_dark.set(true);
+    state.shell.system_dark.set(true);
     assert_eq!(state.builtin_language(), BuiltinLanguage::English);
     assert_eq!(state.theme_mode(), ThemeMode::System);
     assert!(state.dark_theme());
@@ -238,7 +238,7 @@ fn actual_column_width_application_uses_one_key_read_per_column_and_distinct_fal
     let reads = Rc::new(Cell::new((0, 0)));
     let mut state = AppState::default();
     let labels = (0..200).map(|i| format!("c{i}")).collect::<Vec<_>>();
-    state.grid.load_page(&TablePage {
+    state.table.active.grid.load_page(&TablePage {
         table: "wide_fixture".into(),
         columns: labels.clone(),
         rows: vec![vec!["value".into(); labels.len()]],
@@ -269,7 +269,7 @@ fn actual_column_width_application_uses_one_key_read_per_column_and_distinct_fal
     state.apply_table_column_widths();
     assert_eq!(reads.replace((0, 0)), (200, 0));
     for i in 0..200 {
-        assert_eq!(state.grid.col_w(i), (100 + i) as f32);
+        assert_eq!(state.table.active.grid.col_w(i), (100 + i) as f32);
     }
     assert_eq!(
         state.layout_size("navigator-width"),

@@ -23,7 +23,7 @@ fn copied_flag_reverts_at_the_real_table_deadline() {
     rt.use_clipboard(&clip);
     rt.frame(0.0);
     click(&mut rt, "table-ddl-copy");
-    let deadline = rt.state.home_copied_until.expect("table copy deadline");
+    let deadline = rt.state.connection.home_copied_until.expect("table copy deadline");
     assert_eq!(
         element(&rt, "table-ddl-copy").label.as_deref(),
         Some(t("common.copied"))

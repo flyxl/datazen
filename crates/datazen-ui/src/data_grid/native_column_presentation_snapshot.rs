@@ -29,7 +29,7 @@ pub(super) fn build(
     let persisted = build_value_presentation_snapshot(
         stored,
         &environment,
-        &state.value_presentation_registry,
+        &state.settings.value_presentation_registry,
         revision,
     );
     session.apply_session_column_overrides(persisted)
@@ -68,7 +68,7 @@ mod tests {
     fn native_dialog_snapshot_keeps_column_override_and_global_timestamp_config() {
         let mut state = AppState::default();
         crate::support::value_presentation::register_bundled_contributions::register_bundled_value_presentation_contributions(
-            &mut state.value_presentation_registry,
+            &mut state.settings.value_presentation_registry,
         );
         let stored =
             crate::support::value_presentation::settings::parse_stored_value_presentation_settings(

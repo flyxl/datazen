@@ -89,15 +89,15 @@ impl AppState {
             || !self.session_open()
             || !self.query_sidebar_shows(QuerySidebarPanel::History)
             || self.database_row_er_foreground()
-            || !self.query_history.search.text.is_empty()
-            || self.query_history.search.is_composing()
-            || self.sql.composition().is_some()
+            || !self.query.query_history.search.text.is_empty()
+            || self.query.query_history.search.is_composing()
+            || self.query.active_editor.sql.composition().is_some()
             || crate::app::workspace_fallback_keys_blocked_except_history_header(self)
-            || self.connection_dialog_open
-            || self.import_dialog_open
-            || self.running_close_request.is_some()
-            || self.titlebar_menu.open_menu.is_some()
-            || self.theme_toggle_open
+            || self.connection.connection_dialog_open
+            || self.connection.import_dialog_open
+            || self.shell.running_close_request.is_some()
+            || self.shell.titlebar_menu.open_menu.is_some()
+            || self.settings.theme_toggle_open
         {
             return None;
         }
@@ -106,7 +106,7 @@ impl AppState {
             .filter(|editor| editor.owns_current_query(self))?;
         let tab = self.tabs.selected()?.id;
         let attachment = self.desktop.native_navigator_objects_attachment()?;
-        if self.desktop_connection.as_deref() != Some(attachment.connection.as_str())
+        if self.connection.desktop_connection.as_deref() != Some(attachment.connection.as_str())
             || attachment.attachment_token.len() != 64
             || !attachment
                 .attachment_token
@@ -122,7 +122,7 @@ impl AppState {
                     .then_some(context.current.database)
             })
             .or_else(|| attachment.default_database.clone());
-        let scope = match self.query_history.scope {
+        let scope = match self.query.query_history.scope {
             HistoryScope::Current => {
                 let database = selected_db.as_ref().filter(|db| safe_database(db))?;
                 if attachment.default_database.as_ref() != Some(database) {
@@ -160,37 +160,37 @@ impl AppState {
     }
 
     pub(crate) fn open_toolbar_history_clear_header_menu(&mut self, point: rune::PointerPress) {
-        if self.toolbar_history_clear.pending.is_some() {
+        if self.query.toolbar_history_clear.pending.is_some() {
             return;
         }
-        let Some(epoch) = self.toolbar_history_clear.epoch.checked_add(1) else {
+        let Some(epoch) = self.query.toolbar_history_clear.epoch.checked_add(1) else {
             return;
         };
         let Some(origin) = self.toolbar_history_clear_origin(epoch) else {
             return;
         };
         self.dismiss_query_point_menus();
-        self.toolbar_history_clear.epoch = epoch;
-        self.toolbar_history_clear.header_menu = Some(HeaderMenu { origin, point });
+        self.query.toolbar_history_clear.epoch = epoch;
+        self.query.toolbar_history_clear.header_menu = Some(HeaderMenu { origin, point });
     }
 
     pub(crate) fn toolbar_history_clear_header_menu(&self) -> Option<(u64, rune::PointerPress)> {
-        let menu = self.toolbar_history_clear.header_menu.as_ref()?;
-        (self.toolbar_history_clear.pending.is_none()
+        let menu = self.query.toolbar_history_clear.header_menu.as_ref()?;
+        (self.query.toolbar_history_clear.pending.is_none()
             && self.toolbar_history_clear_is_current(&menu.origin))
                 .then_some((menu.origin.owner.epoch, menu.point))
     }
 
     pub(crate) fn retire_toolbar_history_clear_header_menu(&mut self) {
-        self.toolbar_history_clear.header_menu = None;
+        self.query.toolbar_history_clear.header_menu = None;
     }
 
     pub(crate) fn dismiss_toolbar_history_clear_header_menu(&mut self, epoch: u64) {
-        let _ = self.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch);
+        let _ = self.query.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch);
     }
 
     pub(crate) fn select_toolbar_history_clear_header_menu(&mut self, epoch: u64) {
-        let Some(menu) = self.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch) else {
+        let Some(menu) = self.query.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch) else {
             return;
         };
         if self.toolbar_history_clear_is_current(&menu.origin) {
@@ -199,12 +199,12 @@ impl AppState {
     }
 
     pub(crate) fn can_review_toolbar_history_clear(&self) -> bool {
-        self.toolbar_history_clear.pending.is_none()
+        self.query.toolbar_history_clear.pending.is_none()
             && self.toolbar_history_clear_origin(1).is_some()
     }
 
     fn current_clear(&self) -> Option<&Pending> {
-        self.toolbar_history_clear
+        self.query.toolbar_history_clear
             .pending
             .as_ref()
             .filter(|p| self.toolbar_history_clear_is_current(&p.origin))
@@ -221,7 +221,7 @@ impl AppState {
     }
 
     pub(crate) fn toolbar_history_clear_notice(&self) -> Option<Notice> {
-        let (origin, notice) = self.toolbar_history_clear.notice.as_ref()?;
+        let (origin, notice) = self.query.toolbar_history_clear.notice.as_ref()?;
         self.toolbar_history_clear_is_current(origin)
             .then_some(*notice)
     }
@@ -238,24 +238,24 @@ impl AppState {
     }
 
     pub(crate) fn review_toolbar_history_clear(&mut self) {
-        if self.toolbar_history_clear.pending.is_some()
+        if self.query.toolbar_history_clear.pending.is_some()
             || crate::app::workspace_fallback_keys_blocked(self)
-            || self.connection_dialog_open
-            || self.import_dialog_open
-            || self.running_close_request.is_some()
+            || self.connection.connection_dialog_open
+            || self.connection.import_dialog_open
+            || self.shell.running_close_request.is_some()
             || self.native_query_favorite_active()
         {
             return;
         }
-        let Some(epoch) = self.toolbar_history_clear.epoch.checked_add(1) else {
+        let Some(epoch) = self.query.toolbar_history_clear.epoch.checked_add(1) else {
             return;
         };
         let Some(origin) = self.toolbar_history_clear_origin(epoch) else {
             return;
         };
-        self.toolbar_history_clear.epoch = epoch;
-        self.toolbar_history_clear.notice = None;
-        self.toolbar_history_clear.focus = None;
+        self.query.toolbar_history_clear.epoch = epoch;
+        self.query.toolbar_history_clear.notice = None;
+        self.query.toolbar_history_clear.focus = None;
         self.dismiss_query_point_menus();
         let submitted = self
             .desktop
@@ -264,7 +264,7 @@ impl AppState {
                 scope: origin.scope.clone(),
             });
         if submitted {
-            self.toolbar_history_clear.pending = Some(Pending {
+            self.query.toolbar_history_clear.pending = Some(Pending {
                 origin,
                 phase: Phase::Reviewing,
             });
@@ -276,7 +276,7 @@ impl AppState {
     pub(crate) fn retire_toolbar_history_clear(&mut self) {
         self.retire_toolbar_history_clear_header_menu();
         if let Some(epoch) = self
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .as_ref()
             .filter(|pending| !matches!(&pending.phase, Phase::Committing))
@@ -284,12 +284,12 @@ impl AppState {
         {
             self.dismiss_toolbar_history_clear(epoch, false);
         }
-        self.toolbar_history_clear.focus = None;
+        self.query.toolbar_history_clear.focus = None;
     }
 
     pub(crate) fn dismiss_toolbar_history_clear(&mut self, epoch: u64, return_focus: bool) {
         let Some(Pending { origin, phase }) = self
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .take_if(|p| p.origin.owner.epoch == epoch && !matches!(p.phase, Phase::Committing))
         else {
@@ -305,7 +305,7 @@ impl AppState {
                 owner: origin.owner.clone(),
                 ticket,
             });
-        self.toolbar_history_clear.focus =
+        self.query.toolbar_history_clear.focus =
             if return_focus && self.toolbar_history_clear_is_current(&origin) {
                 Some((origin, TRIGGER))
             } else {
@@ -324,11 +324,11 @@ impl AppState {
         let Some(Pending {
             origin,
             phase: Phase::Ready { ticket, .. },
-        }) = self.toolbar_history_clear.pending.take()
+        }) = self.query.toolbar_history_clear.pending.take()
         else {
             return;
         };
-        self.toolbar_history_clear.focus = None;
+        self.query.toolbar_history_clear.focus = None;
         if self
             .desktop
             .begin_job(AdapterJob::ConfirmToolbarHistoryClear {
@@ -336,7 +336,7 @@ impl AppState {
                 ticket: ticket.clone(),
             })
         {
-            self.toolbar_history_clear.pending = Some(Pending {
+            self.query.toolbar_history_clear.pending = Some(Pending {
                 origin,
                 phase: Phase::Committing,
             });
@@ -354,9 +354,9 @@ impl AppState {
     fn finish_toolbar_history_clear(&mut self, origin: Origin, notice: Notice, restore: bool) {
         if self.toolbar_history_clear_is_current(&origin) {
             if restore {
-                self.toolbar_history_clear.focus = Some((origin.clone(), TRIGGER));
+                self.query.toolbar_history_clear.focus = Some((origin.clone(), TRIGGER));
             }
-            self.toolbar_history_clear.notice = Some((origin, notice));
+            self.query.toolbar_history_clear.notice = Some((origin, notice));
         }
     }
 
@@ -365,7 +365,7 @@ impl AppState {
         epoch: u64,
         result: Result<Outcome, Error>,
     ) {
-        let Some(pending) = self.toolbar_history_clear.pending.as_ref() else {
+        let Some(pending) = self.query.toolbar_history_clear.pending.as_ref() else {
             return;
         };
         if pending.origin.owner.epoch != epoch || !pending.phase.accepts(&result) {
@@ -377,14 +377,14 @@ impl AppState {
             self.dismiss_toolbar_history_clear(epoch, false);
             return;
         }
-        let Some(pending) = self.toolbar_history_clear.pending.take() else {
+        let Some(pending) = self.query.toolbar_history_clear.pending.take() else {
             return;
         };
         match result {
             Ok(Outcome::Reviewed { count, ticket }) => {
                 if let Some((count, ticket)) = ticket_for_review(count, ticket) {
-                    self.toolbar_history_clear.focus = Some((pending.origin.clone(), CANCEL));
-                    self.toolbar_history_clear.pending = Some(Pending {
+                    self.query.toolbar_history_clear.focus = Some((pending.origin.clone(), CANCEL));
+                    self.query.toolbar_history_clear.pending = Some(Pending {
                         origin: pending.origin,
                         phase: Phase::Ready {
                             count,
@@ -425,7 +425,7 @@ impl AppState {
 
     pub(crate) fn poll_toolbar_history_clear(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
         let stale = self
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .as_ref()
             .and_then(|pending| {
@@ -436,14 +436,14 @@ impl AppState {
         if let Some(epoch) = stale {
             self.dismiss_toolbar_history_clear(epoch, false);
         }
-        let stale_menu = self.toolbar_history_clear.header_menu.is_some()
+        let stale_menu = self.query.toolbar_history_clear.header_menu.is_some()
             && self.toolbar_history_clear_header_menu().is_none();
         if stale_menu {
             self.retire_toolbar_history_clear_header_menu();
         }
         let mut changed = stale.is_some() || stale_menu;
         let expired = self
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .as_mut()
             .and_then(|pending| {
@@ -462,14 +462,14 @@ impl AppState {
             self.finish_toolbar_history_clear(origin, Notice::Changed, true);
             changed = true;
         }
-        if let Some((origin, key)) = self.toolbar_history_clear.focus.take() {
+        if let Some((origin, key)) = self.query.toolbar_history_clear.focus.take() {
             if self.toolbar_history_clear_is_current(&origin) {
                 tx.focus(key, true);
                 changed = true;
             }
         }
         if self
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .as_ref()
             .is_some_and(|p| !matches!(&p.phase, Phase::Ready { .. }))

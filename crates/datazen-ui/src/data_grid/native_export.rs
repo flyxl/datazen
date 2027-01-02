@@ -53,15 +53,15 @@ struct Review {
 pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
     if state.table.table_loading.is_some()
         || state.table.table_read_error.is_some()
-        || state.connect_loading.is_some()
+        || state.connection.connect_loading.is_some()
         || !state.table.active.grid.has_page()
     {
         return None;
     }
     Some((
         Page {
-            connection: state.desktop_connection.clone()?,
-            session: state.navigator_value_search_session_generation?,
+            connection: state.connection.desktop_connection.clone()?,
+            session: state.connection.navigator_value_search_session_generation?,
             generation: state.table.read_generation,
             table: state.selected_table()?,
             bound: state.selected_bound_table().cloned(),

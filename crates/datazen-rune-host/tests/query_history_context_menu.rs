@@ -86,7 +86,7 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     frame(&mut rt);
     let tab = rt.state.tabs.selected().unwrap().id;
     let tab_count = rt.state.tabs.tabs().len();
-    assert_eq!(rt.state.sql.doc(), "SELECT 'scratch'");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'scratch'");
     let before_db = fs::read(&db).unwrap();
     press(&mut rt, "query-library-history-toggle", false);
     wait(&mut rt, "query-history-entry-1");
@@ -112,16 +112,16 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
         clipboard.text().as_deref().map(String::as_str),
         Some(chosen)
     );
-    assert_eq!(rt.state.sql.doc(), "SELECT 'scratch'");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'scratch'");
     press(&mut rt, &chosen_card, true);
     press(&mut rt, "history-context-menu-item0", false);
-    assert_eq!(rt.state.sql.doc(), chosen);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), chosen);
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count);
-    assert!(rt.state.results.grid.is_none());
+    assert!(rt.state.query.active_editor.results.grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
     press(&mut rt, &decoy, false);
-    assert_eq!(rt.state.sql.doc(), other);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), other);
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count);
     rt.key(KeyEvent {
@@ -134,7 +134,7 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
         },
     });
     frame(&mut rt);
-    assert_eq!(rt.state.sql.doc(), chosen);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), chosen);
     press(&mut rt, "conn-toolbar-new-query", false);
     assert_ne!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count + 1);
@@ -144,8 +144,8 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     wait(&mut rt, "query-history-entry-1");
     let other_card = card(&rt, other);
     press(&mut rt, &other_card, false);
-    assert_eq!(rt.state.sql.doc(), other);
-    assert!(rt.state.results.grid.is_none());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), other);
+    assert!(rt.state.query.active_editor.results.grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
     assert_eq!(fs::read(&history).unwrap(), before);
     assert_eq!(fs::read(&db).unwrap(), before_db);

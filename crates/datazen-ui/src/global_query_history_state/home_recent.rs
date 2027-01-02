@@ -118,14 +118,14 @@ impl GlobalQueryHistoryState {
 impl AppState {
     pub(crate) fn tick_home_recent_queries(&mut self, tx: &mut Tx) -> bool {
         let current = crate::views::connected_home_recent_owner(self);
-        let had_recent = self.global_query_history.home_recent.is_some();
+        let had_recent = self.query.global_query_history.home_recent.is_some();
         let owner_absent = current.is_none();
-        let next = self.global_query_history.observe_home(current);
+        let next = self.query.global_query_history.observe_home(current);
         let requested = next.is_some();
         if let Some((epoch, request)) = next {
             let owner = crate::views::connected_home_recent_owner(self);
             let current = self
-                .global_query_history
+                .query.global_query_history
                 .home_recent
                 .as_ref()
                 .is_some_and(|recent| owner.as_ref() == Some(&recent.owner));
@@ -134,12 +134,12 @@ impl AppState {
                     .desktop
                     .begin_job(AdapterJob::ReadGlobalQueryHistory { epoch, request })
             {
-                self.global_query_history
+                self.query.global_query_history
                     .deliver_home(owner.as_ref(), epoch, Err(String::new()));
             }
         }
         if self
-            .global_query_history
+            .query.global_query_history
             .home_recent
             .as_ref()
             .is_some_and(|recent| matches!(recent.rows, HomeRecentRows::Pending))
@@ -151,6 +151,6 @@ impl AppState {
 
     pub(crate) fn rendered_home_recent_queries(&self) -> Option<&HomeRecentRows> {
         let owner = crate::views::connected_home_recent_owner(self)?;
-        self.global_query_history.visible_home_rows(&owner)
+        self.query.global_query_history.visible_home_rows(&owner)
     }
 }

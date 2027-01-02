@@ -265,7 +265,7 @@ fn open_for_column(
     let stored_json = match state.desktop.read_native_value_presentation_settings() {
         Ok(stored) => stored,
         Err(error) => {
-            state.desktop_error = Some(error);
+            state.connection.desktop_error = Some(error);
             return false;
         }
     };
@@ -319,7 +319,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     ColumnPresentationDialog::new(&state.table.column_presentation.dialog)
         .snapshot(&state.table.column_presentation.snapshot)
-        .registry(&state.value_presentation_registry)
+        .registry(&state.settings.value_presentation_registry)
         .presenter(super::native_column_presentation_snapshot::timestamp_presenter())
         .is_known_time_zone(Rc::new(
             super::native_column_presentation_snapshot::is_known_time_zone,

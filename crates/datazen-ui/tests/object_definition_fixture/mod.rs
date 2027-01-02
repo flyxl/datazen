@@ -64,7 +64,7 @@ pub fn table_rt(
     state.workspace.connect("local").unwrap();
     state.open_table_tab("customers").unwrap();
     state.set_table_view(TableView::Ddl);
-    let structure = state.structures.get_mut("customers").unwrap();
+    let structure = state.schema.structures.get_mut("customers").unwrap();
     structure.loading = loading;
     structure.error = error.map(str::to_owned);
     if error.is_some() {

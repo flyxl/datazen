@@ -30,16 +30,16 @@ const ITEMS: [(TabMenuItem, &str); 5] = [
 ];
 
 pub(super) fn trigger(tab: El, state: &AppState, id: u32) -> El {
-    let session = state.query_editor_tabs.tab_session.clone();
+    let session = state.query.query_editor_tabs.tab_session.clone();
     tab.on_secondary_press(move |state: &mut AppState, point, _| {
-        if Rc::ptr_eq(&session, &state.query_editor_tabs.tab_session)
+        if Rc::ptr_eq(&session, &state.query.query_editor_tabs.tab_session)
             && state.active == Section::Workspace
-            && state.native_kv.is_none()
+            && state.connection.native_kv.is_none()
             && state.tabs.get(id).is_some()
         {
             state.dismiss_query_point_menus();
             state.set_query_snippet_menu_owner(None);
-            state.query_editor_tabs.tab_close_menu = Some(TabCloseMenu {
+            state.query.query_editor_tabs.tab_close_menu = Some(TabCloseMenu {
                 id,
                 point,
                 lease: Rc::new(()),
@@ -69,8 +69,8 @@ fn close_targets(state: &AppState, id: u32, action: TabMenuItem) -> Vec<u32> {
 fn can_close_targets(state: &AppState, targets: &[u32]) -> bool {
     if targets.is_empty()
         || state.active != Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
+        || state.connection.native_kv.is_some()
+        || state.connection.connect_loading.is_some()
     {
         return false;
     }
@@ -80,14 +80,14 @@ fn can_close_targets(state: &AppState, targets: &[u32]) -> bool {
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(menu) = state.query_editor_tabs.tab_close_menu.as_ref() else {
+    let Some(menu) = state.query.query_editor_tabs.tab_close_menu.as_ref() else {
         return;
     };
     let id = menu.id;
     let lease = menu.lease.clone();
     let is_current = move |state: &AppState| {
         state
-            .query_editor_tabs
+            .query.query_editor_tabs
             .tab_close_menu
             .as_ref()
             .is_some_and(|current| current.id == id && Rc::ptr_eq(&current.lease, &lease))
@@ -100,7 +100,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     )
     .on_close(move |state| {
         if close(state) {
-            state.query_editor_tabs.tab_close_menu = None;
+            state.query.query_editor_tabs.tab_close_menu = None;
         }
     })
     .close_on_select(false);
@@ -115,7 +115,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     if !current(state) {
                         return;
                     }
-                    state.query_editor_tabs.tab_close_menu = None;
+                    state.query.query_editor_tabs.tab_close_menu = None;
                     if close_targets(state, id, action) != targets
                         || !can_close_targets(state, &targets)
                     {
@@ -152,7 +152,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         context = context.item(Item::new(t("hub.rename")).on_select_tx(
             move |s: &mut AppState, tx| {
                 if is_current(s) {
-                    s.query_editor_tabs.tab_close_menu = None;
+                    s.query.query_editor_tabs.tab_close_menu = None;
                     s.begin_tab_rename(id);
                     tx.focus("hub-name", true);
                 }

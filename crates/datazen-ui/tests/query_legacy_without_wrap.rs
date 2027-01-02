@@ -20,8 +20,8 @@ fn check_unsupported_wrap() {
             let mut state = AppState::default();
             state.workspace.connect("local").unwrap();
             state.open_query_tab("Legacy native Query").unwrap();
-            state.sql = SqlEditor::from_doc(&draft);
-            state.sql.set_main_selection(7, 0);
+            state.query.active_editor.sql = SqlEditor::from_doc(&draft);
+            state.query.active_editor.sql.set_main_selection(7, 0);
             state
         })
         .headless_runtime(
@@ -58,13 +58,13 @@ fn check_unsupported_wrap() {
     assert!(rt.presented("settings-editor-soft-wrap-switch").is_none());
     click(&mut rt, "settings-back");
     assert!(rt.presented("query-code-editor").is_some());
-    assert_eq!(rt.state.sql.doc(), doc);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), doc);
     assert_eq!(
         (
-            rt.state.sql.selection().main().anchor,
-            rt.state.sql.main_head()
+            rt.state.query.active_editor.sql.selection().main().anchor,
+            rt.state.query.active_editor.sql.main_head()
         ),
         (7, 0)
     );
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }

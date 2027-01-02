@@ -61,7 +61,7 @@ pub(super) fn table_text_matches(ancestor_matches: bool, table: &str, filter: &s
 }
 
 pub(super) fn branch_is_collapsed(state: &AppState, path: &str, filter: &str) -> bool {
-    filter.is_empty() && state.collapsed.contains(path)
+    filter.is_empty() && state.shell.collapsed.contains(path)
 }
 
 fn relation_category(
@@ -115,19 +115,19 @@ fn navigator_busy(state: &AppState) -> bool {
     state.active != Section::Workspace
         || state.connection.native_kv.is_some()
         || state.connection.connect_loading.is_some()
-        || state.sql_close_request.is_some()
-        || state.running_close_request.is_some()
-        || state.sql.composition().is_some()
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.edit_preview.blocks_session_close()
+        || state.query.sql_close_request.is_some()
+        || state.shell.running_close_request.is_some()
+        || state.query.active_editor.sql.composition().is_some()
+        || state.table.active.grid.is_editing()
+        || state.table.active.grid.dirty_cells() != 0
+        || state.table.edit_preview.blocks_session_close()
 }
 
 fn catalog_write_blocked(state: &AppState) -> bool {
     navigator_busy(state)
-        || state.native_query.is_some()
-        || state.query_loading.is_some()
-        || state.commit_loading.is_some()
+        || state.query.native_query.is_some()
+        || state.query.query_loading.is_some()
+        || state.table.commit_loading.is_some()
 }
 
 fn target(
@@ -139,7 +139,7 @@ fn target(
     if !table_row_visible(state, database, schema, table)
         || !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
         || navigator_busy(state)
-        || state.commit_loading.is_some()
+        || state.table.commit_loading.is_some()
     {
         return None;
     }
@@ -194,11 +194,11 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
             .is_some_and(|prefs| !datazen_ui_api::should_show_database(database, prefs))
         || !state.connection.navigator_filter.text.trim().is_empty()
         || state.connection.native_kv.is_some() || state.connection.connect_loading.is_some()
-        || state.sql_close_request.is_some() || super::saved_delete::in_flight(state)
+        || state.query.sql_close_request.is_some() || super::saved_delete::in_flight(state)
         || state.connection.connection_dialog_open || state.connection.import_dialog_open
-        || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
+        || state.shell.running_close_request.is_some() || state.query.query_database_picker_tab.is_some()
         || state.native_object_search_is_current() || state.navigator_value_search_is_current()
-        || state.active_cell_preview().is_some() || state.sql.composition().is_some()
+        || state.active_cell_preview().is_some() || state.query.active_editor.sql.composition().is_some()
         || state.desktop.native_query_database_context().is_some()
     {
         return None;
@@ -418,7 +418,7 @@ fn open(state: &mut AppState, target: NativeStructureTarget, view: TableView) {
     let database = target.database.clone();
     if state.open_bound_table_tab(target).is_some() {
         state.set_navigator_search_database(&database);
-        state.table_view = view;
+        state.table.table_view = view;
     }
 }
 
@@ -455,8 +455,8 @@ fn open_table_draft(state: &mut AppState, request: Request, tx: &mut Tx) {
         return;
     };
     if state.open_query_tab("Query").is_some() {
-        state.sql = crate::sql_editor::SqlEditor::from_doc(sql);
-        state.sql.focus();
+        state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(sql);
+        state.query.active_editor.sql.focus();
         tx.focus("sql-editor-scroll", tx.by_keys());
     }
 }

@@ -158,7 +158,7 @@ fn input(
             .as_mut()
             .filter(|d| d.lease == lease)
             .map(field)
-            .unwrap_or(&mut s.detached_input)
+            .unwrap_or(&mut s.shell.detached_input)
     }
 }
 

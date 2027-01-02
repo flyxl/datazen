@@ -33,22 +33,22 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
     rt.frame(0.0);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item3");
-    assert_eq!(rt.state.sql.selected_text(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), sql);
     menu(&mut rt);
     assert_eq!(
-        rt.state.sql.selected_text(),
+        rt.state.query.active_editor.sql.selected_text(),
         sql,
         "right-click must preserve the selection"
     );
     click(&mut rt, "query-document-context-item8");
-    assert_eq!(rt.state.sql.doc(), "-- SELECT 1;\n-- SELECT 2;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "-- SELECT 1;\n-- SELECT 2;");
     assert!(rt.find("query-document-context-menu").is_none());
     rt.key(KeyEvent {
         key: Key::Command('z'),
         mods: Mods::default(),
     });
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), sql, "a single undo restores both lines");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql, "a single undo restores both lines");
     menu(&mut rt);
     rt.key(KeyEvent {
         key: Key::Text("oops".into()),
@@ -56,7 +56,7 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
     });
     rt.frame(0.0);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         sql,
         "open menu must not leak typing to the query"
     );
@@ -67,16 +67,16 @@ fn actual_secondary_press_edits_only_the_current_query_and_dismisses_without_wri
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("query-document-context-menu").is_none());
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
     menu(&mut rt);
     let b = rt.state.open_query_tab("Query").unwrap();
     assert_ne!(a, b);
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("query-document-context-menu").is_none());
-    assert!(rt.state.sql.doc().is_empty());
+    assert!(rt.state.query.active_editor.sql.doc().is_empty());
     assert!(rt.state.close_tab(b));
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
 }
 
 #[test]
@@ -93,19 +93,19 @@ fn selection_action_runs_only_the_selected_statement() {
         mods: Mods::default(),
     });
     rt.frame(0.0);
-    rt.state.sql.set_main_selection(0, "SELECT 1".len());
+    rt.state.query.active_editor.sql.set_main_selection(0, "SELECT 1".len());
     menu(&mut rt);
     click(&mut rt, "query-document-context-item6");
     assert_eq!(
         rt.state
-            .results
+            .query.active_editor.results
             .grid
             .as_ref()
             .expect("actual query result")
             .cell(0, 0),
         "1"
     );
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
     state.desktop = Box::new(Host(calls.clone()));
-    state.desktop_connection = Some("local".into());
+    state.connection.desktop_connection = Some("local".into());
     state.open_query_tab("Query").unwrap();
     let mut rt = Runtime::new(
         state,
@@ -247,7 +247,7 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     click(&mut rt, "execution-strategy-ask-modal-close");
     assert!(calls.borrow().is_empty(), "cancel must not dispatch");
 
-    rt.state.sql.set_main_selection(9, 10);
+    rt.state.query.active_editor.sql.set_main_selection(9, 10);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item5");
     assert!(rt.find("execution-strategy-ask-modal-close").is_some());
@@ -257,12 +257,12 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
     );
     click(&mut rt, "execution-strategy-ask-modal-close");
 
-    rt.state.sql.set_main_selection(10, 18);
+    rt.state.query.active_editor.sql.set_main_selection(10, 18);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item6");
     assert!(rt.find("execution-strategy-ask-modal-close").is_none());
     assert_eq!(&*calls.borrow(), &["SELECT 2"]);
-    assert_eq!(rt.state.sql.doc(), SQL);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), SQL);
 }
 
 #[test]
@@ -280,17 +280,17 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     });
     rt.frame(0.0);
     let start = sql.find('\n').unwrap();
-    rt.state.sql.set_main_selection(start, start + 3);
+    rt.state.query.active_editor.sql.set_main_selection(start, start + 3);
     menu(&mut rt);
     click(&mut rt, "query-document-context-item5");
     assert_eq!(
         rt.state
-            .results
+            .query.active_editor.results
             .grid
             .as_ref()
             .expect("actual query result")
             .cell(0, 0),
         "1"
     );
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
 }

@@ -15,7 +15,7 @@ pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut V
             .key("migration-host-unavailable")
             .wrap(),
     );
-    if state.desktop_catalog.is_some() && state.desktop_connection.is_some() {
+    if state.connection.desktop_catalog.is_some() && state.connection.desktop_connection.is_some() {
         page = page.child(super::tools_ops::value_search_tool(state, theme, dark));
     }
     page

@@ -5,7 +5,7 @@ use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, TablePage, Wor
 fn delayed_dismiss_cannot_take_the_new_menu_and_wrong_route_is_retired() {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("fixture".into());
+    state.connection.desktop_connection = Some("fixture".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(QuerySidebarPanel::Favorites);
     let make = || {
@@ -23,25 +23,25 @@ fn delayed_dismiss_cannot_take_the_new_menu_and_wrong_route_is_retired() {
     };
     let first = make();
     let second = make();
-    state.query_favorite_menu.current = Some(second.clone());
+    state.query.query_favorite_menu.current = Some(second.clone());
     dismiss(&mut state, &first);
-    assert!(state.query_favorite_menu.matches(&second));
-    assert!(state.query_favorite_menu.restore.is_none());
+    assert!(state.query.query_favorite_menu.matches(&second));
+    assert!(state.query.query_favorite_menu.restore.is_none());
     assert!(active(&state));
     state.close_query_sidebar();
     assert!(!active(&state));
-    assert!(state.query_favorite_menu.current.is_none());
-    assert!(state.query_favorite_menu.restore.is_none());
+    assert!(state.query.query_favorite_menu.current.is_none());
+    assert!(state.query.query_favorite_menu.restore.is_none());
     assert!(!poll(&mut state, &mut Tx::default()));
 
     state.select_query_sidebar(QuerySidebarPanel::Favorites);
-    state.query_favorite_menu.current = Some(second.clone());
+    state.query.query_favorite_menu.current = Some(second.clone());
     assert!(active(&state));
     state.active = crate::types::Section::Settings;
     assert!(!active(&state));
     assert!(poll(&mut state, &mut Tx::default()));
-    assert!(!state.query_favorite_menu.matches(&second));
-    assert!(state.query_favorite_menu.restore.is_none());
+    assert!(!state.query.query_favorite_menu.matches(&second));
+    assert!(state.query.query_favorite_menu.restore.is_none());
 }
 
 struct Probe {
@@ -103,7 +103,7 @@ impl datazen_ui_api::DesktopAdapter for Probe {
 fn scoped_rows_fail_closed_on_owner_or_generation_change_without_touching_history() {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("fixture".into());
+    state.connection.desktop_connection = Some("fixture".into());
     state.active = crate::types::Section::Workspace;
     state.open_query_tab("Query").unwrap();
     let owner = ToolbarFavoritesOwner {

@@ -441,7 +441,7 @@ impl AppState {
             .as_mut()
             .and_then(|vm| vm.draft.as_mut())
             .map(|draft| &mut draft.value)
-            .unwrap_or(&mut self.detached_input)
+            .unwrap_or(&mut self.shell.detached_input)
     }
 
     pub(super) fn kv_save(&mut self) {

@@ -45,8 +45,8 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     let saved = "SELECT '${1:literal} 中文';";
     rt.state.workspace.save_snippet("query.run", saved).unwrap();
     let previous = "old β";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(previous);
-    rt.state.sql.set_main_selection(0, previous.len());
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(previous);
+    rt.state.query.active_editor.sql.set_main_selection(0, previous.len());
     rt.frame(0.0);
     click(&mut rt, "query-library-history-toggle");
     let canvas = rt.presented(EDITOR).unwrap().0;
@@ -90,9 +90,9 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     rt.ime(rune::Ime::Commit("未提交".to_owned()));
     rt.paste("never pasted at this menu");
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), previous);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), previous);
     assert!(rt.find(POPUP).is_some());
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find(POPUP).is_none());
     assert!(focused(&rt, TRIGGER));
@@ -105,8 +105,8 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     key(&mut rt, Key::Down, Mods::default());
     assert!(focused(&rt, "snippet-select-columns"));
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.doc(), "SELECT columns\nFROM table_name;");
-    assert_eq!(rt.state.sql.selected_text(), "table_name");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT columns\nFROM table_name;");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "table_name");
     assert!(query_editor_has_focus(&rt));
     key(
         &mut rt,
@@ -116,16 +116,16 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), previous);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), previous);
     assert_eq!(
-        rt.state.sql.selected_text(),
+        rt.state.query.active_editor.sql.selected_text(),
         previous,
         "one undo restores the original selection"
     );
 
     click(&mut rt, TRIGGER);
     click(&mut rt, "snippet-saved-0");
-    assert_eq!(rt.state.sql.doc(), saved);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), saved);
     assert!(query_editor_has_focus(&rt));
     key(
         &mut rt,
@@ -135,10 +135,10 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), previous);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), previous);
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(owner));
     assert_eq!(rt.state.host_snippets()[0].sql, saved);
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -156,6 +156,6 @@ fn tab_expands_an_exact_saved_name_as_literal_sql() {
     click(&mut rt, EDITOR);
     key(&mut rt, Key::Text("report.total".into()), Mods::default());
     key(&mut rt, Key::Tab, Mods::default());
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }

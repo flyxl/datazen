@@ -148,7 +148,7 @@ fn the_import_dialog_is_a_modal_over_the_page() {
     });
     runtime.frame(0.0);
     assert!(
-        !runtime.state.import_dialog_open,
+        !runtime.state.connection.import_dialog_open,
         "escape dismissed the dialog"
     );
     assert!(
@@ -171,7 +171,7 @@ fn the_import_dialog_is_a_modal_over_the_page() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        !runtime.state.import_dialog_open,
+        !runtime.state.connection.import_dialog_open,
         "cancel dismissed the dialog"
     );
 }
@@ -224,7 +224,7 @@ fn the_connection_dialog_is_a_modal_over_the_page() {
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
-        !runtime.state.connection_dialog_open,
+        !runtime.state.connection.connection_dialog_open,
         "escape dismissed the dialog"
     );
     let (rail_x, rail_y) = runtime.find("rail-workspace").expect("the rail item");

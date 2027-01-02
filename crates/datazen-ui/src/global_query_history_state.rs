@@ -149,16 +149,16 @@ impl AppState {
         if self.active != Section::Workspace
             || self.tabs.selected().is_some()
             || self.visible_er_schema().is_some()
-            || self.native_kv.is_some()
-            || self.ai_chat_open
-            || self.connect_loading.is_some()
-            || self.desktop_catalog.is_none()
+            || self.connection.native_kv.is_some()
+            || self.ai.ai_chat_open
+            || self.connection.connect_loading.is_some()
+            || self.connection.desktop_catalog.is_none()
             || !self.desktop.supports_global_query_history()
         {
             return None;
         }
         let owner = self.desktop.native_navigator_objects_attachment()?;
-        (self.desktop_connection.as_deref() == Some(owner.connection.as_str())).then_some(owner)
+        (self.connection.desktop_connection.as_deref() == Some(owner.connection.as_str())).then_some(owner)
     }
 
     fn global_history_origin_current(&self, owner: Option<&Attachment>) -> bool {
@@ -169,9 +169,9 @@ impl AppState {
     }
 
     pub(crate) fn global_query_history_active(&self) -> bool {
-        self.global_query_history.vm.open
+        self.query.global_query_history.vm.open
             && self
-                .global_history_origin_current(self.global_query_history.connected_owner.as_ref())
+                .global_history_origin_current(self.query.global_query_history.connected_owner.as_ref())
     }
 
     pub(crate) fn open_global_query_history(&mut self) {
@@ -185,7 +185,7 @@ impl AppState {
     fn open_global_query_history_for(&mut self, owner: Option<Attachment>) {
         if !self.global_history_origin_current(owner.as_ref())
             || !self.desktop.supports_global_query_history()
-            || self.global_query_history.vm.open
+            || self.query.global_query_history.vm.open
         {
             return;
         }
@@ -202,7 +202,7 @@ impl AppState {
         } else {
             String::new()
         };
-        let history = &mut self.global_query_history;
+        let history = &mut self.query.global_query_history;
         let open_epoch = history.invalidate().0;
         history.vm = GlobalHistoryVm {
             open: true,
@@ -221,7 +221,7 @@ impl AppState {
 
     fn close_global_query_history(&mut self) {
         self.cancel_global_history_clear();
-        let history = &mut self.global_query_history;
+        let history = &mut self.query.global_query_history;
         history.invalidate();
         history.vm = GlobalHistoryVm::default();
         history.connected_owner = None;
@@ -234,14 +234,14 @@ impl AppState {
 
     fn close_global_query_history_for(&mut self, open_epoch: u64) {
         if self.global_query_history_active()
-            && self.global_query_history.vm.open_epoch == open_epoch
+            && self.query.global_query_history.vm.open_epoch == open_epoch
         {
             self.close_global_query_history();
         }
     }
 
     fn read_global_query_history(&mut self) {
-        let history = &mut self.global_query_history;
+        let history = &mut self.query.global_query_history;
         let epoch = history.invalidate();
         let query = &history.vm.query;
         let optional = |text: &str| {
@@ -281,7 +281,7 @@ impl AppState {
         if !self.global_query_history_active() {
             return;
         }
-        let history = &mut self.global_query_history;
+        let history = &mut self.query.global_query_history;
         if history.search.text != query.search {
             history.search = TextEdit::new(query.search.clone());
         }
@@ -291,29 +291,29 @@ impl AppState {
     }
 
     fn history_epoch_active(&self, epoch: u64) -> bool {
-        self.global_query_history_active() && self.global_query_history.vm.open_epoch == epoch
+        self.global_query_history_active() && self.query.global_query_history.vm.open_epoch == epoch
     }
 
     pub(crate) fn tick_global_query_history(&mut self, now: f64) -> bool {
         let mut changed = self.poll_global_history_clear();
         if self
-            .global_query_history
+            .query.global_query_history
             .copied_until
             .is_some_and(|until| now >= until)
         {
-            self.global_query_history.copied_until = None;
-            self.global_query_history.vm.copied_id = None;
+            self.query.global_query_history.copied_until = None;
+            self.query.global_query_history.vm.copied_id = None;
             changed = true;
         }
-        if !self.global_query_history.vm.open {
+        if !self.query.global_query_history.vm.open {
             return changed;
         }
         if !self.global_query_history_active() {
             self.close_global_query_history();
-        } else if self.global_query_history.vm.query.search != self.global_query_history.search.text
+        } else if self.query.global_query_history.vm.query.search != self.query.global_query_history.search.text
         {
-            self.global_query_history.vm.query.search =
-                self.global_query_history.search.text.clone();
+            self.query.global_query_history.vm.query.search =
+                self.query.global_query_history.search.text.clone();
             self.read_global_query_history();
         } else {
             return changed;
@@ -328,13 +328,13 @@ impl AppState {
     ) {
         let owner = crate::views::connected_home_recent_owner(self);
         let modal = self.global_query_history_active();
-        self.global_query_history
+        self.query.global_query_history
             .deliver_history(owner.as_ref(), modal, epoch, result);
     }
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let history = &state.global_query_history;
+    let history = &state.query.global_query_history;
     let open_epoch = history.vm.open_epoch;
     let mut dialog = GlobalQueryHistoryDialog::<AppState>::new(
         "global-query-history",
@@ -347,27 +347,27 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     .on_close(move |s| s.close_global_query_history_for(open_epoch))
     .on_query(AppState::update_global_query_history)
     .on_filter_open(|s, open| {
-        let current = &mut s.global_query_history.vm.filter_open;
+        let current = &mut s.query.global_query_history.vm.filter_open;
         *current = if *current == open {
             HistoryFilterOpen::None
         } else {
             open
         };
     })
-    .on_search_edit(|s| &mut s.global_query_history.search);
+    .on_search_edit(|s| &mut s.query.global_query_history.search);
     if state.desktop.supports_history_sql_export() {
         let serial = history.export_serial;
         let picker_title = crate::i18n::t("query.historyExport").to_owned();
         dialog = dialog
             .on_copy(move |s, id, tx| {
                 if s.history_epoch_active(open_epoch) {
-                    let h = &s.global_query_history;
+                    let h = &s.query.global_query_history;
                     let Some(row) = visible_entries(&h.vm).find(|r| r.record.id == id) else {
                         return;
                     };
                     tx.copy(row.record.sql.clone());
-                    s.global_query_history.vm.copied_id = Some(id);
-                    s.global_query_history.copied_until = Some(tx.clock() + 2.0);
+                    s.query.global_query_history.vm.copied_id = Some(id);
+                    s.query.global_query_history.copied_until = Some(tx.clock() + 2.0);
                     tx.wake_after(std::time::Duration::from_secs(2));
                 }
             })
@@ -382,12 +382,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             })
             .on_toggle_select(move |s, id| {
                 if s.history_epoch_active(open_epoch) {
-                    s.global_query_history.toggle_visible(Some(id));
+                    s.query.global_query_history.toggle_visible(Some(id));
                 }
             })
             .on_toggle_all(move |s| {
                 if s.history_epoch_active(open_epoch) {
-                    s.global_query_history.toggle_visible(None);
+                    s.query.global_query_history.toggle_visible(None);
                 }
             })
             .on_export_tx(
@@ -396,9 +396,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             )
             .on_dismiss_notice(move |s| {
                 if s.history_epoch_active(open_epoch) {
-                    s.global_query_history.vm.exported_count = None;
-                    s.global_query_history.vm.notice = None;
-                    s.global_query_history.vm.notice_key = None;
+                    s.query.global_query_history.vm.exported_count = None;
+                    s.query.global_query_history.vm.notice = None;
+                    s.query.global_query_history.vm.notice_key = None;
                 }
             });
     }

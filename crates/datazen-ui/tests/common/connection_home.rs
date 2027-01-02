@@ -33,7 +33,7 @@ pub(super) fn runtime(
     profiles: Vec<ConnectionProfile>,
 ) -> Runtime<AppState> {
     let mut state = AppState::default();
-    state.desktop_connections = Some(profiles);
+    state.connection.desktop_connections = Some(profiles);
     let view: fn(&AppState, &mut Cx<AppState>) -> El =
         if dark { view::<true> } else { view::<false> };
     let mut rt = Runtime::new(

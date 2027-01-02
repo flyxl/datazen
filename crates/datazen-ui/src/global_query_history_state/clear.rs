@@ -27,14 +27,14 @@ impl AppState {
     pub(super) fn start_global_history_clear(&mut self, painted_epoch: u64, painted_serial: u64) {
         if !self.global_query_history_active()
             || !self.desktop.supports_global_query_history_clear()
-            || self.global_query_history.clear.is_some()
+            || self.query.global_query_history.clear.is_some()
             || !self
-                .global_query_history
+                .query.global_query_history
                 .matches_clear_opener(painted_epoch, painted_serial)
         {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         h.picking = None;
         h.clear_serial = h.clear_serial.wrapping_add(1);
         let owner = Owner {
@@ -67,7 +67,7 @@ impl AppState {
         if !self.global_query_history_active() {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if !h.matches_clear_review(owner, painted_nonce) {
             return;
         }
@@ -94,7 +94,7 @@ impl AppState {
 
     pub(super) fn cancel_painted_global_history_clear(&mut self, owner: Owner, nonce: &Nonce, tx: &mut Tx) {
         if self.global_query_history_active()
-            && self.global_query_history.matches_clear_review(owner, nonce)
+            && self.query.global_query_history.matches_clear_review(owner, nonce)
         {
             self.cancel_global_history_clear();
             tx.focus("history-filter-bar-search-field", tx.by_keys());
@@ -102,7 +102,7 @@ impl AppState {
     }
 
     pub(super) fn cancel_global_history_clear(&mut self) {
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         h.vm.confirm_clear = false;
         let Some(f) = h.clear.as_mut() else {
             return;
@@ -124,7 +124,7 @@ impl AppState {
 
     pub(super) fn poll_global_history_clear(&mut self) -> bool {
         if self
-            .global_query_history
+            .query.global_query_history
             .clear
             .as_ref()
             .is_some_and(|f| f.abandoned && matches!(f.stage, ClearStage::Reviewed(_)))
@@ -138,7 +138,7 @@ impl AppState {
             return false;
         };
         let active = self.global_query_history_active();
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if !h.clear.as_ref().is_some_and(|f| f.owner == delivery.owner) {
             return false;
         }

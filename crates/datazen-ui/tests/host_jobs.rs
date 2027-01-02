@@ -61,17 +61,17 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
     state.desktop = Box::new(FormHost {
         saved: std::rc::Rc::clone(&saved),
     });
-    state.connection_name = rune::TextEdit::new("Warehouse");
-    state.connection_engine = rune::TextEdit::new("postgresql");
-    state.connection_address = rune::TextEdit::new("db.example.com:5432");
-    state.connection_username = rune::TextEdit::new("app");
-    state.connection_password = rune::TextEdit::new("s3cret");
-    state.connection_database = rune::TextEdit::new("analytics");
+    state.connection.connection_name = rune::TextEdit::new("Warehouse");
+    state.connection.connection_engine = rune::TextEdit::new("postgresql");
+    state.connection.connection_address = rune::TextEdit::new("db.example.com:5432");
+    state.connection.connection_username = rune::TextEdit::new("app");
+    state.connection.connection_password = rune::TextEdit::new("s3cret");
+    state.connection.connection_database = rune::TextEdit::new("analytics");
     state.save_connection_form();
     assert!(
-        state.connection_error.is_none(),
+        state.connection.connection_error.is_none(),
         "{:?}",
-        state.connection_error
+        state.connection.connection_error
     );
     assert_eq!(saved.borrow().len(), 1, "the draft reached the host");
     let draft = saved.borrow()[0].clone();
@@ -80,14 +80,14 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
     assert_eq!(draft.username, "app");
     assert_eq!(draft.password, "s3cret");
     assert_eq!(draft.database, "analytics");
-    assert_eq!(state.connection_name.text, "", "the form cleared");
+    assert_eq!(state.connection.connection_name.text, "", "the form cleared");
 
-    state.connection_engine = rune::TextEdit::new("oracle");
-    state.connection_address = rune::TextEdit::new("db.example.com");
+    state.connection.connection_engine = rune::TextEdit::new("oracle");
+    state.connection.connection_address = rune::TextEdit::new("db.example.com");
     state.save_connection_form();
     assert_eq!(saved.borrow().len(), 1, "nothing more reached the host");
     let error = state
-        .connection_error
+        .connection.connection_error
         .as_deref()
         .expect("the refusal shows");
     assert!(
@@ -95,9 +95,9 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
         "the sentence names it: {error}"
     );
 
-    state.connection_error = None;
-    state.connection_engine = rune::TextEdit::new("  ");
-    state.connection_address = rune::TextEdit::new("db.example.com");
+    state.connection.connection_error = None;
+    state.connection.connection_engine = rune::TextEdit::new("  ");
+    state.connection.connection_address = rune::TextEdit::new("db.example.com");
     state.save_connection_form();
     assert_eq!(
         saved.borrow().len(),
@@ -105,7 +105,7 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
         "still nothing more reached the host"
     );
     let error = state
-        .connection_error
+        .connection.connection_error
         .as_deref()
         .expect("the empty engine asks");
     assert!(
@@ -190,13 +190,13 @@ fn connection_form_refreshes_only_after_desktop_save_and_never_connects() {
             list_error,
         });
         if save_error != Some(DESKTOP_NOT_IMPLEMENTED) {
-            state.desktop_connections = Some(vec![old.clone()]);
+            state.connection.desktop_connections = Some(vec![old.clone()]);
         }
         state.open_connection_dialog();
-        state.connection_name = rune::TextEdit::new("Saved fixture");
-        state.connection_engine = rune::TextEdit::new("sqlite");
-        state.connection_address = rune::TextEdit::new("fixture");
-        state.connection_database = rune::TextEdit::new("fixture.sqlite");
+        state.connection.connection_name = rune::TextEdit::new("Saved fixture");
+        state.connection.connection_engine = rune::TextEdit::new("sqlite");
+        state.connection.connection_address = rune::TextEdit::new("fixture");
+        state.connection.connection_database = rune::TextEdit::new("fixture.sqlite");
         state.save_connection_form();
         assert!(!state.session_open());
         assert_eq!(state.active, Section::Connections);
@@ -204,34 +204,34 @@ fn connection_form_refreshes_only_after_desktop_save_and_never_connects() {
             (None, None) => {
                 assert_eq!(operations.borrow().as_slice(), ["save", "list"]);
                 assert_eq!(state.visible_connections()[0].id, "actual-host-id");
-                assert!(!state.connection_dialog_open);
-                assert!(state.connection_error.is_none());
-                assert!(state.connections_load_error.is_none());
+                assert!(!state.connection.connection_dialog_open);
+                assert!(state.connection.connection_error.is_none());
+                assert!(state.connection.connections_load_error.is_none());
             }
             (None, Some(error)) => {
                 assert_eq!(operations.borrow().as_slice(), ["save", "list"]);
-                assert!(!state.connection_dialog_open);
-                assert_eq!(state.connection_name.text, "");
-                assert!(state.connection_error.is_none());
-                assert_eq!(state.connections_load_error.as_deref(), Some(error));
+                assert!(!state.connection.connection_dialog_open);
+                assert_eq!(state.connection.connection_name.text, "");
+                assert!(state.connection.connection_error.is_none());
+                assert_eq!(state.connection.connections_load_error.as_deref(), Some(error));
                 assert_eq!(state.visible_connections(), vec![old.clone()]);
             }
             (Some(DESKTOP_NOT_IMPLEMENTED), None) => {
                 assert_eq!(operations.borrow().as_slice(), ["save"]);
-                assert!(state.desktop_connections.is_none());
+                assert!(state.connection.desktop_connections.is_none());
                 assert!(state
                     .visible_connections()
                     .iter()
                     .any(|p| p.name == "Saved fixture"));
-                assert!(!state.connection_dialog_open);
-                assert!(state.connection_error.is_none());
+                assert!(!state.connection.connection_dialog_open);
+                assert!(state.connection.connection_error.is_none());
             }
             (Some(error), None) => {
                 assert_eq!(operations.borrow().as_slice(), ["save"]);
-                assert!(state.connection_dialog_open);
-                assert_eq!(state.connection_name.text, "Saved fixture");
-                assert_eq!(state.connection_error.as_deref(), Some(error));
-                assert!(state.connections_load_error.is_none());
+                assert!(state.connection.connection_dialog_open);
+                assert_eq!(state.connection.connection_name.text, "Saved fixture");
+                assert_eq!(state.connection.connection_error.as_deref(), Some(error));
+                assert!(state.connection.connections_load_error.is_none());
                 assert_eq!(state.visible_connections(), vec![old.clone()]);
             }
             _ => unreachable!(),
@@ -253,28 +253,28 @@ fn a_stale_read_delivery_is_dropped() {
 
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.reload_table_page();
-    let stale = runtime.state.read_generation;
+    let stale = runtime.state.table.read_generation;
     runtime.state.reload_table_page();
-    let current = runtime.state.read_generation;
+    let current = runtime.state.table.read_generation;
     assert_ne!(stale, current, "the second read started its own generation");
 
     runtime.frame(0.0);
     assert!(
-        runtime.state.table_loading.is_some(),
+        runtime.state.table.table_loading.is_some(),
         "the newer read is in flight"
     );
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.cell(0, 0),
+        runtime.state.table.active.grid.cell(0, 0),
         format!("read-{current}"),
         "only the current generation's page lands"
     );
     assert_ne!(
-        runtime.state.grid.cell(0, 0),
+        runtime.state.table.active.grid.cell(0, 0),
         format!("read-{stale}"),
         "the superseded read does not overwrite it"
     );
-    assert!(runtime.state.table_loading.is_none());
+    assert!(runtime.state.table.table_loading.is_none());
 }
 
 #[test]
@@ -286,19 +286,19 @@ fn an_accepted_query_job_lands_in_the_result_grid_when_it_delivers() {
     runtime.poll = Some(app_poll);
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_query_tab("Query").unwrap();
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.settle_all();
     runtime.frame(0.0);
 
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.run_query();
-    let generation = runtime.state.query_generation;
+    let generation = runtime.state.query.query_generation;
     assert!(
-        runtime.state.query_loading.is_some(),
+        runtime.state.query.query_loading.is_some(),
         "the query job is in flight"
     );
     assert!(
-        runtime.state.results.grid.is_none(),
+        runtime.state.query.active_editor.results.grid.is_none(),
         "no result before the delivery"
     );
     runtime.settle_all();
@@ -310,12 +310,12 @@ fn an_accepted_query_job_lands_in_the_result_grid_when_it_delivers() {
 
     runtime.frame(0.0);
     assert!(
-        runtime.state.query_loading.is_none(),
+        runtime.state.query.query_loading.is_none(),
         "the marker leaves with the delivery"
     );
     let grid = runtime
         .state
-        .results
+        .query.active_editor.results
         .grid
         .as_ref()
         .expect("the delivery landed");
@@ -333,20 +333,20 @@ fn an_accepted_commit_job_keeps_the_dirty_marks_until_the_delivery() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor.insert("-edited");
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor.insert("-edited");
     runtime.state.commit_grid_edit();
-    assert_eq!(runtime.state.grid.dirty_cells(), 1, "one staged edit");
+    assert_eq!(runtime.state.table.active.grid.dirty_cells(), 1, "one staged edit");
 
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.commit_staged_edits();
     assert!(
-        runtime.state.commit_loading.is_some(),
+        runtime.state.table.commit_loading.is_some(),
         "the commit job is in flight"
     );
     assert_eq!(
-        runtime.state.grid.dirty_cells(),
+        runtime.state.table.active.grid.dirty_cells(),
         1,
         "the dirty marks stay while it runs"
     );
@@ -359,18 +359,18 @@ fn an_accepted_commit_job_keeps_the_dirty_marks_until_the_delivery() {
 
     runtime.frame(0.0);
     assert!(
-        runtime.state.commit_loading.is_none(),
+        runtime.state.table.commit_loading.is_none(),
         "the commit marker leaves"
     );
     assert!(
-        runtime.state.table_loading.is_some(),
+        runtime.state.table.table_loading.is_some(),
         "the reload after the commit is a read job"
     );
     runtime.frame(0.0);
     runtime.frame(0.0);
-    assert!(runtime.state.table_loading.is_none());
+    assert!(runtime.state.table.table_loading.is_none());
     assert_eq!(
-        runtime.state.grid.dirty_cells(),
+        runtime.state.table.active.grid.dirty_cells(),
         0,
         "the reloaded page carries no staged edits"
     );
@@ -387,11 +387,11 @@ fn a_failed_commit_delivery_keeps_the_dirty_marks() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor.insert("-edited");
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor.insert("-edited");
     runtime.state.commit_grid_edit();
-    let before = runtime.state.grid.cell(0, 1).to_owned();
+    let before = runtime.state.table.active.grid.cell(0, 1).to_owned();
 
     runtime.state.desktop = Box::new(JobAdapter::failing_commit());
     runtime.state.commit_staged_edits();
@@ -399,21 +399,21 @@ fn a_failed_commit_delivery_keeps_the_dirty_marks() {
     runtime.frame(0.0);
 
     assert!(
-        runtime.state.commit_loading.is_none(),
+        runtime.state.table.commit_loading.is_none(),
         "the marker leaves with the failure"
     );
     assert_eq!(
-        runtime.state.grid.dirty_cells(),
+        runtime.state.table.active.grid.dirty_cells(),
         1,
         "a real failure keeps the dirty marks"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 1),
+        runtime.state.table.active.grid.cell(0, 1),
         before,
         "no reload happened, the staged value is untouched"
     );
     assert!(
-        runtime.state.table_loading.is_none(),
+        runtime.state.table.table_loading.is_none(),
         "a failed commit does not reload"
     );
 }
@@ -432,7 +432,7 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.connect_loading.is_some(),
+        runtime.state.connection.connect_loading.is_some(),
         "the open job is in flight"
     );
     assert_eq!(
@@ -447,13 +447,13 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
 
     runtime.frame(0.0);
     assert!(
-        runtime.state.connect_loading.is_none(),
+        runtime.state.connection.connect_loading.is_none(),
         "the marker leaves with the delivery"
     );
     assert_eq!(runtime.state.active, Section::Workspace);
-    assert_eq!(runtime.state.desktop_connection.as_deref(), Some("local"));
+    assert_eq!(runtime.state.connection.desktop_connection.as_deref(), Some("local"));
     assert!(
-        runtime.state.table_loading.is_some(),
+        runtime.state.table.table_loading.is_some(),
         "the first table's read is a job too"
     );
     runtime.settle_all();
@@ -473,7 +473,7 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
         "the memory port's demo tables are not the live tree"
     );
 
-    runtime.state.desktop_connections = Some(runtime.state.visible_connections());
+    runtime.state.connection.desktop_connections = Some(runtime.state.visible_connections());
     runtime.invalidate();
     runtime.frame(0.0);
     runtime.settle_all();
@@ -491,10 +491,10 @@ fn an_accepted_open_job_fills_the_tree_with_the_live_catalog() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.desktop_catalog.is_none(),
+        runtime.state.connection.desktop_catalog.is_none(),
         "the live catalog left with the session"
     );
-    assert!(runtime.state.desktop_connection.is_none());
+    assert!(runtime.state.connection.desktop_connection.is_none());
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(
@@ -517,13 +517,13 @@ fn a_failed_open_keeps_the_connections_page_and_shows_the_sentence() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.connect_loading.is_some(),
+        runtime.state.connection.connect_loading.is_some(),
         "the open job is in flight"
     );
     runtime.frame(0.0);
 
     assert!(
-        runtime.state.connect_loading.is_none(),
+        runtime.state.connection.connect_loading.is_none(),
         "the marker leaves with the failure"
     );
     assert_eq!(
@@ -532,7 +532,7 @@ fn a_failed_open_keeps_the_connections_page_and_shows_the_sentence() {
         "a failed open never leaves the connections page"
     );
     assert_eq!(
-        runtime.state.desktop_error.as_deref(),
+        runtime.state.connection.desktop_error.as_deref(),
         Some("cannot open 'local'"),
         "the sentence lands in the adapter's notice"
     );
@@ -871,7 +871,7 @@ fn the_rail_renders_sections_toggles_collapse_and_persists() {
 #[test]
 fn the_navigator_panel_holds_the_tree_and_persists_width() {
     let mut rt = runtime();
-    rt.state.desktop_catalog = Some(datazen_ui_api::Catalog {
+    rt.state.connection.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: Vec::new(),
     });
     rt.frame(0.0);
@@ -926,7 +926,7 @@ fn navigator_filter_filters_object_tree_nodes() {
         "navigator filter input present"
     );
 
-    rt.state.desktop_catalog = Some(datazen_ui_api::Catalog {
+    rt.state.connection.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: vec![datazen_ui_api::DatabaseNode {
             name: "app".into(),
             schemas: vec![datazen_ui_api::SchemaNode {
@@ -947,7 +947,7 @@ fn navigator_filter_filters_object_tree_nodes() {
         .iter()
         .any(|e| e.key.as_deref() == Some("tree-table-orders")));
 
-    rt.state.navigator_filter = rune::TextEdit::new("users".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("users".to_owned());
     rt.invalidate();
     rt.frame(0.0);
     assert!(rt
@@ -961,7 +961,7 @@ fn navigator_filter_filters_object_tree_nodes() {
         "non-matching table filtered out"
     );
 
-    rt.state.navigator_filter = rune::TextEdit::new("zzznomatch".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("zzznomatch".to_owned());
     rt.invalidate();
     rt.frame(0.0);
     assert!(
@@ -1000,7 +1000,7 @@ fn navigator_connections_tree_shows_recent_and_all_groups_and_filters() {
 
     rt.state.open_connection(&first.id);
     assert_eq!(
-        rt.state.recent_connection_ids.first().map(String::as_str),
+        rt.state.connection.recent_connection_ids.first().map(String::as_str),
         Some(first.id.as_str()),
         "recent connection recorded"
     );
@@ -1013,7 +1013,7 @@ fn navigator_connections_tree_shows_recent_and_all_groups_and_filters() {
         "recent entry rendered: {keys:?}"
     );
 
-    rt.state.navigator_filter = rune::TextEdit::new("zzznomatch-conn".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("zzznomatch-conn".to_owned());
     rt.invalidate();
     rt.frame(0.0);
     let keys: Vec<String> = rt
@@ -1038,7 +1038,7 @@ fn nonexact_native_table_delivery_keeps_offset_stride_and_generation() {
     let state = &mut runtime.state;
     state.workspace.connect("local").unwrap();
     state.open_table_tab("customers").unwrap();
-    let generation = state.read_generation;
+    let generation = state.table.read_generation;
     let size = state.table_page_size();
     let native = |generation, page, rows, row_count| AdapterDelivery::NativeTablePage {
         generation,
@@ -1070,17 +1070,17 @@ fn nonexact_native_table_delivery_keeps_offset_stride_and_generation() {
         1,
         Count::Estimated(99),
     ));
-    assert_eq!(state.grid.row_count(), Count::Unknown);
-    assert_eq!(state.grid.rows, size);
+    assert_eq!(state.table.active.grid.row_count(), Count::Unknown);
+    assert_eq!(state.table.active.grid.rows, size);
 
     state.desktop = Box::new(JobAdapter::new());
     state.next_table_page();
-    let next_generation = state.read_generation;
+    let next_generation = state.table.read_generation;
     assert_ne!(next_generation, generation);
-    assert_eq!(state.table_loading, Some(next_generation));
+    assert_eq!(state.table.table_loading, Some(next_generation));
     state.next_table_page();
     assert_eq!(
-        state.read_generation, next_generation,
+        state.table.read_generation, next_generation,
         "do not skip an in-flight page"
     );
 
@@ -1099,13 +1099,13 @@ fn nonexact_native_table_delivery_keeps_offset_stride_and_generation() {
     state.deliver_host_job(native(next_generation, 1, 1, Count::Unknown));
     state.next_table_page();
     assert_eq!(
-        state.read_generation, next_generation,
+        state.table.read_generation, next_generation,
         "a short page ends the walk"
     );
-    assert_eq!(state.grid.page(), 1);
+    assert_eq!(state.table.active.grid.page(), 1);
     state.prev_table_page();
     assert_ne!(
-        state.read_generation, next_generation,
+        state.table.read_generation, next_generation,
         "Prev stays available"
     );
     assert!(

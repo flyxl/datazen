@@ -72,12 +72,12 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     let mut state = AppState::default();
     state.desktop = Box::new(Worker(jobs.clone()));
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("qa-current".into());
+    state.connection.desktop_connection = Some("qa-current".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(QuerySidebarPanel::History);
-    state.sql.insert("synthetic draft, not SQL");
-    state.sql.set_main_selection(12, 1);
-    let selection = state.sql.selection().clone();
+    state.query.active_editor.sql.insert("synthetic draft, not SQL");
+    state.query.active_editor.sql.set_main_selection(12, 1);
+    let selection = state.query.active_editor.sql.selection().clone();
     jobs.borrow_mut().clear();
 
     let point = rune::PointerPress { x: 10.0, y: 20.0 };
@@ -85,10 +85,10 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     let old_menu = state.toolbar_history_clear_header_menu().unwrap().0;
     assert!(crate::app::workspace_fallback_keys_blocked(&state));
     assert!(jobs.borrow().is_empty());
-    state.query_history.scope = HistoryScope::All;
+    state.query.query_history.scope = HistoryScope::All;
     state.select_toolbar_history_clear_header_menu(old_menu);
     assert!(jobs.borrow().is_empty());
-    state.query_history.scope = HistoryScope::Current;
+    state.query.query_history.scope = HistoryScope::Current;
     state.open_toolbar_history_clear_header_menu(point);
     let menu_epoch = state.toolbar_history_clear_header_menu().unwrap().0;
     assert_ne!(menu_epoch, old_menu);
@@ -100,7 +100,7 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     assert!(matches!(&jobs.borrow()[0], AdapterJob::ReviewToolbarHistoryClear {
         owner, scope: Scope::CurrentExactDb { database }
     } if owner.epoch != menu_epoch && database == "main"));
-    let menu_review = state.toolbar_history_clear.epoch;
+    let menu_review = state.query.toolbar_history_clear.epoch;
     state.deliver_toolbar_history_clear(menu_review, Ok(Outcome::Reviewed {
         count: 2,
         ticket: Some(Ticket::from_host_bytes([6; 16])),
@@ -117,7 +117,7 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
             scope: Scope::CurrentExactDb { database }, ..
         } if database == "main")
     );
-    let first = state.toolbar_history_clear.epoch;
+    let first = state.query.toolbar_history_clear.epoch;
     let reviewed = || {
         Ok(Outcome::Reviewed {
             count: 2,
@@ -139,9 +139,9 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     );
 
     state.review_toolbar_history_clear();
-    let second = state.toolbar_history_clear.epoch;
+    let second = state.query.toolbar_history_clear.epoch;
     state.deliver_toolbar_history_clear(second, reviewed());
-    state.query_history.scope = HistoryScope::All;
+    state.query.query_history.scope = HistoryScope::All;
     state.confirm_toolbar_history_clear(second);
     state.poll_toolbar_history_clear(0.0, &mut rune::Tx::default());
     assert!(state.toolbar_history_clear_dialog().is_none());
@@ -154,7 +154,7 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     );
 
     state.review_toolbar_history_clear();
-    let retired = state.toolbar_history_clear.epoch;
+    let retired = state.query.toolbar_history_clear.epoch;
     state.deliver_toolbar_history_clear(retired, reviewed());
     state.close_query_sidebar();
     state.select_query_sidebar(QuerySidebarPanel::History);
@@ -168,7 +168,7 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     use crate::query_history_state::QueryLibraryDock::{Favorites, History};
     state.open_query_library_dock(Favorites);
     state.review_toolbar_history_clear();
-    let retired_pending = state.toolbar_history_clear.epoch;
+    let retired_pending = state.query.toolbar_history_clear.epoch;
     state.close_query_library_dock(History);
     state.open_query_library_dock(History);
     state.deliver_toolbar_history_clear(retired_pending, reviewed());
@@ -187,7 +187,7 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     );
 
     state.review_toolbar_history_clear();
-    let third = state.toolbar_history_clear.epoch;
+    let third = state.query.toolbar_history_clear.epoch;
     state.deliver_toolbar_history_clear(third, Ok(Outcome::Committed { count: 2 }));
     state.deliver_toolbar_history_clear(third, Ok(Outcome::Canceled));
     assert_eq!(state.toolbar_history_clear_awaiting_review(), Some(third));
@@ -220,14 +220,14 @@ fn fake_worker_sees_only_explicit_confirm_once_and_never_a_stale_scope() {
     );
     assert!(matches!(
         state
-            .toolbar_history_clear
+            .query.toolbar_history_clear
             .pending
             .as_ref()
             .map(|p| &p.phase),
         Some(Phase::Committing)
     ));
-    assert_eq!(state.sql.doc(), "synthetic draft, not SQL");
-    assert_eq!(state.sql.selection(), &selection);
+    assert_eq!(state.query.active_editor.sql.doc(), "synthetic draft, not SQL");
+    assert_eq!(state.query.active_editor.sql.selection(), &selection);
 }
 
 #[test]

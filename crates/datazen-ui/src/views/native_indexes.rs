@@ -42,7 +42,7 @@ pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
     if state.active != Section::Workspace
         || state.table.table_view != TableView::Indexes
         || tab.title != title
-        || state.connect_loading.is_some()
+        || state.connection.connect_loading.is_some()
         || state.table.active.grid.dirty_cells() != 0
         || state.table.active.grid.editing
     {
@@ -356,7 +356,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut rune::Tx) -> bool {
             state.schema.native_index_dialog = Default::default();
             if current {
                 state.begin_structure_read(&expected.target.table);
-            } else if state.navigator_value_search_session_generation
+            } else if state.connection.navigator_value_search_session_generation
                 == Some(expected.target.session)
             {
                 state.schema.structures.remove(&expected.target.table);

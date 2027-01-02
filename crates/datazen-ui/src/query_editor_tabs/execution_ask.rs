@@ -66,13 +66,13 @@ impl Pending {
     fn owns(&self, s: &AppState) -> bool {
         self.same_focus_owner(s)
             && s.query_ask_enabled()
-            && s.query_loading.is_none()
-            && s.native_query.is_none()
-            && s.sql.composition().is_none()
-            && s.query_generation == self.generation
+            && s.query.query_loading.is_none()
+            && s.query.native_query.is_none()
+            && s.query.active_editor.sql.composition().is_none()
+            && s.query.query_generation == self.generation
             && s.query_supports_ask_ranges()
-            && s.sql.doc() == self.doc.as_str()
-            && s.sql.selection() == &self.selection
+            && s.query.active_editor.sql.doc() == self.doc.as_str()
+            && s.query.active_editor.sql.selection() == &self.selection
     }
 
     fn current_preview(&self) -> Option<StatementTarget<'_>> {
@@ -88,12 +88,12 @@ impl Pending {
 
 impl AppState {
     pub(crate) fn query_ask_owner(&self) -> Option<AskOwner> {
-        if self.connect_loading.is_some() || !self.query_editor_matches_connection() {
+        if self.connection.connect_loading.is_some() || !self.query_editor_matches_connection() {
             return None;
         }
         let attachment = self.desktop.native_navigator_objects_attachment()?;
         let default = self.desktop.native_from_catalog_target()?;
-        if self.desktop_connection.as_deref() != Some(default.connection_id.as_str())
+        if self.connection.desktop_connection.as_deref() != Some(default.connection_id.as_str())
             || attachment.connection != default.connection_id
             || attachment.default_database.as_ref() != Some(&default.database)
         {
@@ -113,25 +113,25 @@ impl AppState {
     }
 
     pub(crate) fn query_ask_enabled(&self) -> bool {
-        self.query_editor_tabs.execution_ask.enabled
+        self.query.query_editor_tabs.execution_ask.enabled
     }
 
     pub(crate) fn toggle_query_ask(&mut self) {
         if (self.query_ask_enabled() || self.query_ask_available())
-            && self.query_loading.is_none()
-            && self.native_query.is_none()
+            && self.query.query_loading.is_none()
+            && self.query.native_query.is_none()
             && self
                 .query_editor_viewport()
                 .is_some_and(|o| o.owns_current_query(self))
         {
             let next = !self.query_ask_enabled();
-            self.query_editor_tabs.execution_ask.enabled = next;
-            self.query_editor_tabs.execution_ask.clear();
+            self.query.query_editor_tabs.execution_ask.enabled = next;
+            self.query.query_editor_tabs.execution_ask.clear();
         }
     }
 
     pub(crate) fn retire_stale_query_ask(&mut self, tx: &mut Tx) -> bool {
-        let Some((_, old)) = self.query_editor_tabs.execution_ask.pending.current() else {
+        let Some((_, old)) = self.query.query_editor_tabs.execution_ask.pending.current() else {
             return false;
         };
         if old.owns(self) {
@@ -139,7 +139,7 @@ impl AppState {
         }
         let restore = old.same_focus_owner(self) && ask_controls_focused(tx);
         let opener = old.opener;
-        self.query_editor_tabs.execution_ask.clear();
+        self.query.query_editor_tabs.execution_ask.clear();
         if restore {
             self.restore_ask_opener(tx, opener);
         }
@@ -150,7 +150,7 @@ impl AppState {
         if self.query_review_pending()
             || self.retire_stale_query_ask(tx)
             || self
-                .query_editor_tabs
+                .query.query_editor_tabs
                 .execution_ask
                 .pending
                 .current()
@@ -165,9 +165,9 @@ impl AppState {
         let ready = draft.is_some()
             && owner.is_some()
             && self.query_supports_ask_ranges()
-            && self.query_loading.is_none()
-            && self.native_query.is_none()
-            && self.sql.composition().is_none()
+            && self.query.query_loading.is_none()
+            && self.query.native_query.is_none()
+            && self.query.active_editor.sql.composition().is_none()
             && !self.database_row_er_foreground();
         match entry(self.query_ask_enabled(), ready) {
             Entry::Current => {
@@ -180,12 +180,12 @@ impl AppState {
         let (Some(draft), Some(owner)) = (draft, owner) else {
             return;
         };
-        if self.sql.has_query_execution_selection() {
+        if self.query.active_editor.sql.has_query_execution_selection() {
             self.run_query_ask_canonical(owner, tx, opener);
             return;
         }
-        let doc = self.sql.doc().to_owned();
-        let selection = self.sql.selection().clone();
+        let doc = self.query.active_editor.sql.doc().to_owned();
+        let selection = self.query.active_editor.sql.selection().clone();
         let ranges = match canonical_ranges(&doc, self.desktop.editor_statement_ranges(&doc)) {
             Ok(ranges) => ranges,
             Err(error) => {
@@ -204,7 +204,7 @@ impl AppState {
         let pending = Pending {
             draft,
             owner,
-            generation: self.query_generation,
+            generation: self.query.query_generation,
             doc,
             selection,
             current,
@@ -214,12 +214,12 @@ impl AppState {
         if !pending.owns(self) {
             return;
         }
-        self.query_editor_tabs.execution_ask.pending.arm(pending);
+        self.query.query_editor_tabs.execution_ask.pending.arm(pending);
         tx.focus(CLOSE_KEY, false);
     }
 
     fn finish_query_ask(&mut self, tx: &mut Tx, token: &Rc<()>, action: ExecutionStrategyAction) {
-        let Some(p) = self.query_editor_tabs.execution_ask.pending.take(token) else {
+        let Some(p) = self.query.query_editor_tabs.execution_ask.pending.take(token) else {
             return;
         };
         if !p.owns(self) {
@@ -236,7 +236,7 @@ impl AppState {
                     return;
                 };
                 let expected = p.doc[r].trim();
-                let current = self.sql.query_execution_text(|doc| {
+                let current = self.query.active_editor.sql.query_execution_text(|doc| {
                     Some(canonical_ranges(
                         doc,
                         self.desktop.editor_statement_ranges(doc),
@@ -256,15 +256,15 @@ impl AppState {
                 tx.focus(RUN_KEY, false);
             }
             Opener::Results(id) => {
-                if self.results.selected == Some(id)
-                    && self.results.grid.is_some()
+                if self.query.active_editor.results.selected == Some(id)
+                    && self.query.active_editor.results.grid.is_some()
                     && self.effective_result_view() == crate::types::ResultView::Table
                 {
                     tx.focus("result-data-grid-scroll", false);
                 }
             }
             Opener::Editor => {
-                self.sql.focus();
+                self.query.active_editor.sql.focus();
                 tx.focus("sql-editor-scroll", false);
             }
         }
@@ -279,7 +279,7 @@ fn ask_controls_focused(tx: &Tx) -> bool {
 }
 
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some((token, p)) = s.query_editor_tabs.execution_ask.pending.current() else {
+    let Some((token, p)) = s.query.query_editor_tabs.execution_ask.pending.current() else {
         return;
     };
     if !p.owns(s) {

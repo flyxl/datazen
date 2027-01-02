@@ -323,7 +323,7 @@ fn locate(state: &mut AppState, intent: LocateIntent) {
         .find(|tab| {
             tab.kind == TabKind::Table
                 && state
-                    .bound_table_tabs
+                    .table.bound_table_tabs
                     .get(&tab.id)
                     .map_or(unique && tab.title == target.table, |bound| {
                         bound == &target

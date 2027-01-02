@@ -28,11 +28,11 @@ impl Owner {
 }
 
 fn owner(state: &AppState) -> Option<Owner> {
-    if !state.query_detail_open || state.results.detail.epoch == u64::MAX || !applicable(state) {
+    if !state.query.query_detail_open || state.query.active_editor.results.detail.epoch == u64::MAX || !applicable(state) {
         return None;
     }
     let editor = state.tabs.selected_query()?.id;
-    let result = state.results.selected();
+    let result = state.query.active_editor.results.selected();
     if result
         .and_then(|tab| tab.owner_editor_tab)
         .is_some_and(|id| id != editor)
@@ -42,7 +42,7 @@ fn owner(state: &AppState) -> Option<Owner> {
     Some(Owner {
         editor,
         result: result.map(|tab| (tab.id, tab.generation)),
-        epoch: state.results.detail.epoch,
+        epoch: state.query.active_editor.results.detail.epoch,
     })
 }
 
@@ -50,16 +50,16 @@ pub(crate) fn toggle(state: &mut AppState, tx: &mut Tx) {
     if !applicable(state) {
         return;
     }
-    state.query_detail_open = !state.query_detail_open;
-    state.results.detail.reset();
-    if !state.query_detail_open && tx.focus_within("content-view-drawers") {
+    state.query.query_detail_open = !state.query.query_detail_open;
+    state.query.active_editor.results.detail.reset();
+    if !state.query.query_detail_open && tx.focus_within("content-view-drawers") {
         tx.focus("content-toolbar-detail-toggle", tx.by_keys());
     }
 }
 
 fn clear_search(state: &mut AppState, current: Owner, tx: &mut Tx) {
     if owner(state) == Some(current) {
-        state.results.detail.panel.query = rune::TextEdit::new(String::new());
+        state.query.active_editor.results.detail.panel.query = rune::TextEdit::new(String::new());
         tx.focus(
             format!("query-detail-search-input-{}", current.search_scope()),
             tx.by_keys(),
@@ -69,10 +69,10 @@ fn clear_search(state: &mut AppState, current: Owner, tx: &mut Tx) {
 
 fn panel_input(state: &mut AppState, current: Owner) -> &mut DetailPanelState {
     if owner(state) == Some(current) {
-        &mut state.results.detail.panel
+        &mut state.query.active_editor.results.detail.panel
     } else {
-        state.results.detail.detached_input = DetailPanelState::default();
-        &mut state.results.detail.detached_input
+        state.query.active_editor.results.detail.detached_input = DetailPanelState::default();
+        &mut state.query.active_editor.results.detail.detached_input
     }
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 
 fn selected_row(state: &AppState, current: Owner) -> Option<(&super::DataGrid, usize)> {
     current.result?;
-    let grid = state.results.grid.as_ref()?;
+    let grid = state.query.active_editor.results.grid.as_ref()?;
     let (row, _) = grid.detail_row_owner()?;
     matches!(
         state.effective_result_view(),
@@ -165,11 +165,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 tx.focus("content-toolbar-detail-toggle", tx.by_keys());
             }
         });
-    let mut panel = DetailPanel::<AppState>::new(&state.results.detail.panel)
+    let mut panel = DetailPanel::<AppState>::new(&state.query.active_editor.results.detail.panel)
         .open(true)
         .header_action(Some(close))
         .above_header(reason_notice(state, dark))
-        .owned_read_only(fields.as_deref(), state.results.detail.epoch);
+        .owned_read_only(fields.as_deref(), state.query.active_editor.results.detail.epoch);
     if let Some(current) = current {
         panel = panel
             .query_search_scope(current.search_scope())

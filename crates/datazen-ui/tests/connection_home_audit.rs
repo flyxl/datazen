@@ -26,7 +26,7 @@ fn card_and_action_open_their_own_connection() {
             .starts_with(&element(&rt, target).path));
         click(&mut rt, target);
         assert_eq!(
-            rt.state.recent_connection_ids.first().map(String::as_str),
+            rt.state.connection.recent_connection_ids.first().map(String::as_str),
             Some(id)
         );
         assert!(rt.state.connection_is_open(id));
@@ -70,7 +70,7 @@ fn connection_card_is_one_action_in_both_states() {
     let mut rt = runtime(true, (1440.0, 816.0), fixtures());
     assert!(texts(&rt).iter().any(|x| x == "PostgreSQL"));
     for id in [None, Some("conn-1".to_owned())] {
-        rt.state.desktop_connection = id;
+        rt.state.connection.desktop_connection = id;
         refresh(&mut rt);
         assert!(!has(&rt, "conn-status-conn-1"));
         assert!(element(&rt, "connection-conn-1").focusable);
@@ -94,12 +94,12 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     }
     assert!(settled, "unrelated app owners settle before the copy test");
     refresh(&mut rt);
-    assert!(rt.state.home_copied_id.is_none());
-    assert!(rt.state.home_copied_until.is_none());
+    assert!(rt.state.connection.home_copied_id.is_none());
+    assert!(rt.state.connection.home_copied_until.is_none());
     assert!(rt.wake_deadline().is_none());
 
     click(&mut rt, "home-mcp-copy-button");
-    let until = rt.state.home_copied_until.expect("deadline recorded");
+    let until = rt.state.connection.home_copied_until.expect("deadline recorded");
     let wake = rt.wake_deadline().expect("real wake armed");
     assert!((wake - until).abs() <= 0.01, "wake pinned to the deadline");
 
@@ -110,8 +110,8 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         &mut Tx::default()
     ));
     refresh(&mut rt);
-    assert_eq!(rt.state.home_copied_until, Some(until));
-    assert_eq!(rt.state.home_copied_id.as_deref(), Some("__mcp__"));
+    assert_eq!(rt.state.connection.home_copied_until, Some(until));
+    assert_eq!(rt.state.connection.home_copied_id.as_deref(), Some("__mcp__"));
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copied"))
@@ -121,7 +121,7 @@ fn copy_marker_holds_before_deadline_and_retargets() {
     click(&mut rt, "home-mcp-copy-button");
     let until2 = rt
         .state
-        .home_copied_until
+        .connection.home_copied_until
         .expect("second deadline recorded");
     assert!(
         (until2 - until - 1.0).abs() <= 0.05,
@@ -140,8 +140,8 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         &mut Tx::default()
     ));
     refresh(&mut rt);
-    assert_eq!(rt.state.home_copied_until, Some(until2));
-    assert_eq!(rt.state.home_copied_id.as_deref(), Some("__mcp__"));
+    assert_eq!(rt.state.connection.home_copied_until, Some(until2));
+    assert_eq!(rt.state.connection.home_copied_id.as_deref(), Some("__mcp__"));
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copied"))
@@ -153,8 +153,8 @@ fn copy_marker_holds_before_deadline_and_retargets() {
         &mut Tx::default()
     ));
     refresh(&mut rt);
-    assert!(rt.state.home_copied_until.is_none());
-    assert!(rt.state.home_copied_id.is_none());
+    assert!(rt.state.connection.home_copied_until.is_none());
+    assert!(rt.state.connection.home_copied_id.is_none());
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copy"))

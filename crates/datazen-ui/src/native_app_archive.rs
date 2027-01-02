@@ -43,15 +43,15 @@ pub(crate) struct ArchiveDialog {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    !matches!(state.app_archive.phase, Phase::Idle)
+    !matches!(state.shell.app_archive.phase, Phase::Idle)
 }
 
 pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
     if active(state)
         || state.app_approval_active()
         || crate::native_result_message::active(state)
-        || state.running_close_request.is_some()
-        || state.sql_close_request.is_some()
+        || state.shell.running_close_request.is_some()
+        || state.query.sql_close_request.is_some()
         || !state.desktop.supports_native_app_archive()
     {
         return;
@@ -65,16 +65,16 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
     } else {
         options.filter("ZIP", &["zip"])
     };
-    state.app_archive.phase = Phase::Picking;
-    state.app_archive.picker_epoch = state.app_archive.picker_epoch.wrapping_add(1);
-    let epoch = state.app_archive.picker_epoch;
+    state.shell.app_archive.phase = Phase::Picking;
+    state.shell.app_archive.picker_epoch = state.shell.app_archive.picker_epoch.wrapping_add(1);
+    let epoch = state.shell.app_archive.picker_epoch;
     let answer = move |state: &mut AppState, result: rune::FileDialogResult, _: &mut Tx| {
-        if state.app_archive.picker_epoch != epoch
-            || !matches!(state.app_archive.phase, Phase::Picking)
+        if state.shell.app_archive.picker_epoch != epoch
+            || !matches!(state.shell.app_archive.phase, Phase::Picking)
         {
             return;
         }
-        state.app_archive.phase = Phase::Idle;
+        state.shell.app_archive.phase = Phase::Idle;
         match result {
             Ok(None) if intent == Intent::BackupKey => {
                 state.desktop.discard_native_app_archive_key_backup()
@@ -86,7 +86,7 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
             Ok(Some(destination)) if intent == Intent::Export => {
                 start(state, intent, Request::Export { destination });
             }
-            Ok(Some(source)) => state.app_archive.phase = Phase::Confirming(source),
+            Ok(Some(source)) => state.shell.app_archive.phase = Phase::Confirming(source),
             Err(_) => {
                 if intent == Intent::BackupKey {
                     state.desktop.discard_native_app_archive_key_backup();
@@ -110,7 +110,7 @@ pub(crate) fn choose(state: &mut AppState, intent: Intent, tx: &mut Tx) {
 
 fn start(state: &mut AppState, intent: Intent, request: Request) {
     match state.desktop.begin_native_app_archive(request) {
-        Ok(()) => state.app_archive.phase = Phase::Working(intent),
+        Ok(()) => state.shell.app_archive.phase = Phase::Working(intent),
         Err(error) => show_failure(state, intent, error),
     }
 }
@@ -141,30 +141,30 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if matches!(state.app_archive.phase, Phase::AfterExport)
+    if matches!(state.shell.app_archive.phase, Phase::AfterExport)
         && !crate::native_result_message::active(state)
     {
-        state.app_archive.phase = Phase::ConfirmBackupKey;
+        state.shell.app_archive.phase = Phase::ConfirmBackupKey;
         return true;
     }
-    let Phase::Working(intent) = state.app_archive.phase else {
+    let Phase::Working(intent) = state.shell.app_archive.phase else {
         return false;
     };
     let Some(result) = state.desktop.poll_native_app_archive() else {
         tx.wake_after(Duration::from_millis(40));
         return false;
     };
-    state.app_archive.phase = Phase::Idle;
+    state.shell.app_archive.phase = Phase::Idle;
     match result {
         Ok(Outcome::Exported { key_available }) => {
             show_success(state, "appData.exportSuccess");
             if key_available {
-                state.app_archive.phase = Phase::AfterExport;
+                state.shell.app_archive.phase = Phase::AfterExport;
             }
         }
         Ok(Outcome::KeySaved) => show_success(state, "appData.backupKeySaved"),
         Ok(Outcome::RestoreQueued) => {
-            state.app_archive.phase = Phase::Restarting;
+            state.shell.app_archive.phase = Phase::Restarting;
             tx.relaunch();
         }
         Err(error) => show_failure(state, intent, error),
@@ -173,7 +173,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    match &state.app_archive.phase {
+    match &state.shell.app_archive.phase {
         Phase::Confirming(_) => ConfirmDialog::new(
             "app-data-restore-confirm",
             t("common.importAppData"),
@@ -181,16 +181,16 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         )
         .desktop_warning_style()
         .on_confirm(|state: &mut AppState| {
-            if !matches!(state.app_archive.phase, Phase::Confirming(_)) {
+            if !matches!(state.shell.app_archive.phase, Phase::Confirming(_)) {
                 return;
             }
-            if let Phase::Confirming(source) = std::mem::take(&mut state.app_archive.phase) {
+            if let Phase::Confirming(source) = std::mem::take(&mut state.shell.app_archive.phase) {
                 start(state, Intent::Import, Request::RestoreOnRestart { source });
             }
         })
         .on_cancel(|state: &mut AppState| {
-            if matches!(state.app_archive.phase, Phase::Confirming(_)) {
-                state.app_archive.phase = Phase::Idle;
+            if matches!(state.shell.app_archive.phase, Phase::Confirming(_)) {
+                state.shell.app_archive.phase = Phase::Idle;
             }
         })
         .build(dark, layer),
@@ -203,20 +203,20 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .confirm_label(t("common.save"))
         .desktop_layout()
         .on_confirm_tx(|state: &mut AppState, tx| {
-            if matches!(state.app_archive.phase, Phase::ConfirmBackupKey) {
-                state.app_archive.phase = Phase::Idle;
+            if matches!(state.shell.app_archive.phase, Phase::ConfirmBackupKey) {
+                state.shell.app_archive.phase = Phase::Idle;
                 choose(state, Intent::BackupKey, tx);
             }
         })
         .on_cancel(|state: &mut AppState| {
-            if matches!(state.app_archive.phase, Phase::ConfirmBackupKey) {
-                state.app_archive.phase = Phase::Idle;
+            if matches!(state.shell.app_archive.phase, Phase::ConfirmBackupKey) {
+                state.shell.app_archive.phase = Phase::Idle;
                 state.desktop.discard_native_app_archive_key_backup();
             }
         })
         .build(dark, layer),
         Phase::Working(_) | Phase::Restarting => {
-            let (intent, status) = match &state.app_archive.phase {
+            let (intent, status) = match &state.shell.app_archive.phase {
                 Phase::Working(intent) => (*intent, "common.loading"),
                 _ => (Intent::Import, "appData.nativeRestarting"),
             };

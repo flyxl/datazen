@@ -93,7 +93,7 @@ fn workflow_sidebar_drag_commits_to_file_and_remounts_at_the_saved_width() {
     app.frame(1.0 / 60.0);
     assert_eq!(width(&app), 356.0, "no snap-back on release");
     assert_eq!(
-        app.state.splitter_preview, None,
+        app.state.shell.splitter_preview, None,
         "no preview is propping up the width"
     );
     assert_eq!(
@@ -108,7 +108,7 @@ fn workflow_sidebar_drag_commits_to_file_and_remounts_at_the_saved_width() {
 
     drop(app);
     let reopened = mount_workflow(dir.path());
-    assert_eq!(reopened.state.splitter_preview, None);
+    assert_eq!(reopened.state.shell.splitter_preview, None);
     assert_eq!(
         width(&reopened),
         356.0,

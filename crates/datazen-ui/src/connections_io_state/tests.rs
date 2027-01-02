@@ -139,7 +139,7 @@ fn hosted_export_without_capability_never_picks_or_starts_a_synthetic_job() {
                 empty_catalog: true,
                 ..Default::default()
             });
-            state.export_range = TextEdit::new("customers");
+            state.tools.export_range = TextEdit::new("customers");
             assert!(!state.settings_table_export_available());
             let mut runtime = rune::Runtime::new(
                 state,
@@ -160,10 +160,10 @@ fn hosted_export_without_capability_never_picks_or_starts_a_synthetic_job() {
                 "customers".into(),
                 Ok(Some("/picked/exports/customers.csv".into())),
             );
-            assert!(runtime.state.export_job.is_none());
-            assert!(runtime.state.export_snapshot.is_none());
+            assert!(runtime.state.tools.export_job.is_none());
+            assert!(runtime.state.tools.export_snapshot.is_none());
             assert_eq!(
-                runtime.state.export_error.as_deref(),
+                runtime.state.tools.export_error.as_deref(),
                 Some(SETTINGS_EXPORT_UNAVAILABLE)
             );
             assert!(runtime.state.workspace.job_progress(1).is_none());
@@ -193,9 +193,9 @@ fn hosted_export_refusal_and_missing_progress_do_not_fall_back_to_memory() {
         "customers".into(),
         Ok(Some("/picked/exports/customers.csv".into())),
     );
-    assert!(state.export_job.is_none());
+    assert!(state.tools.export_job.is_none());
     assert_eq!(
-        state.export_error.as_deref(),
+        state.tools.export_error.as_deref(),
         Some(SETTINGS_EXPORT_UNAVAILABLE)
     );
     assert!(state.workspace.job_progress(1).is_none());
@@ -214,8 +214,8 @@ fn explicit_demo_export_keeps_its_actual_memory_job() {
         Ok(Some("/picked/exports/customers.csv".into())),
     );
     let job = state
-        .export_job
+        .tools.export_job
         .expect("explicit demo receives its memory job");
-    assert!(state.export_error.is_none());
+    assert!(state.tools.export_error.is_none());
     assert_eq!(state.job_progress(job).unwrap().job, job);
 }

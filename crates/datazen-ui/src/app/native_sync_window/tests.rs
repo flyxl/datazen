@@ -63,11 +63,11 @@ fn detached_sync_mounts_the_current_preview_and_keeps_embedded_fallback() {
     let mut state = AppState::default();
     state.desktop = Box::new(EmbeddedOnly);
     assert!(!open_or_focus(&mut state, &mut Tx::default()));
-    assert!(state.native_sync_window.is_none());
+    assert!(state.shell.native_sync_window.is_none());
     crate::views::shell_menu::open_embedded_data_sync(&mut state);
     assert_eq!(state.active, Section::Tools);
     assert!(matches!(
-        state.native_transfer.tool,
+        state.tools.native_transfer.tool,
         NativeTool::SyncPreview
     ));
 
@@ -100,9 +100,9 @@ fn detached_schema_uses_its_own_slot_and_mounts_the_current_comparison() {
     let mut state = AppState::default();
     state.desktop = Box::new(EmbeddedOnly);
     assert!(!open_schema_or_focus(&mut state, &mut Tx::default()));
-    assert!(state.native_sync_window.is_none() && state.native_schema_window.is_none());
+    assert!(state.shell.native_sync_window.is_none() && state.shell.native_schema_window.is_none());
     crate::views::shell_menu::open_embedded_schema_diff(&mut state);
-    assert!(matches!(state.native_transfer.tool, NativeTool::SchemaDiff));
+    assert!(matches!(state.tools.native_transfer.tool, NativeTool::SchemaDiff));
     let (key, _, wide, minimum) = Tool::Schema.config();
     assert_eq!(key, "schema-diff-singleton");
     assert_ne!(key, Tool::Sync.config().0);
@@ -136,9 +136,9 @@ fn detached_transfer_mounts_the_production_transfer_surface_and_history_when_res
     let mut state = AppState::default();
     state.desktop = Box::new(EmbeddedOnly);
     assert!(!open_transfer_or_focus(&mut state, &mut Tx::default()));
-    assert!(state.native_transfer_window.is_none());
+    assert!(state.shell.native_transfer_window.is_none());
     crate::views::shell_menu::open_embedded_data_transfer(&mut state);
-    assert!(matches!(state.native_transfer.tool, NativeTool::Transfer));
+    assert!(matches!(state.tools.native_transfer.tool, NativeTool::Transfer));
     let (key, _, wide, minimum) = Tool::Transfer.config();
     assert_eq!(key, "data-transfer-singleton");
     assert_ne!(key, Tool::Sync.config().0);

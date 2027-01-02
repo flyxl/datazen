@@ -35,14 +35,14 @@ fn tab_order(rt: &Runtime<AppState>) -> Vec<String> {
 fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
     let mut rt = connected();
     let table = rt.state.open_table_tab("customers").unwrap();
-    rt.state.grid.select(0, 1);
-    rt.state.grid.begin_edit();
-    rt.state.grid.editor = TextEdit::new("draft value");
+    rt.state.table.active.grid.select(0, 1);
+    rt.state.table.active.grid.begin_edit();
+    rt.state.table.active.grid.editor = TextEdit::new("draft value");
     rt.state.commit_grid_edit();
     let a = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("SELECT 1");
+    rt.state.query.active_editor.sql.insert("SELECT 1");
     let b = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("UPDATE notes SET n=1");
+    rt.state.query.active_editor.sql.insert("UPDATE notes SET n=1");
     rt.state.select_tab(a);
     settle(&mut rt);
     for id in [a, b, table] {
@@ -64,7 +64,7 @@ fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
         [table, a, b].map(|id| format!("hub-tab-{id}"))
     );
     click(&mut rt, &format!("hub-tab-{table}"));
-    assert_eq!(rt.state.grid.cell(0, 1), "draft value");
+    assert_eq!(rt.state.table.active.grid.cell(0, 1), "draft value");
     click(&mut rt, "sql-search");
     assert!(rt.find("sql-editor-scroll").is_none());
     click(&mut rt, "library-drafts");
@@ -77,8 +77,8 @@ fn home_and_library_resume_the_exact_live_tab_in_visit_order() {
     settle(&mut rt);
     assert_eq!(tab_order(&rt), [format!("hub-tab-{b}")]);
     click(&mut rt, &format!("hub-tab-{b}"));
-    assert_eq!(rt.state.sql.doc(), "UPDATE notes SET n=1");
-    assert_eq!(rt.state.grid.dirty_cells(), 0);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "UPDATE notes SET n=1");
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 0);
     click(&mut rt, "rail-connections");
     click(&mut rt, "home-recent");
     assert_eq!(
@@ -92,7 +92,7 @@ fn closed_tables_reopen_and_discarded_queries_stay_discarded() {
     let mut rt = connected();
     let table = rt.state.open_table_tab("customers").unwrap();
     let sql = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("SELECT 'not retained'");
+    rt.state.query.active_editor.sql.insert("SELECT 'not retained'");
     click(&mut rt, &format!("tab-close-{table}"));
     click(&mut rt, &format!("tab-close-{sql}"));
     click(&mut rt, "unsaved-query-discard");
@@ -100,16 +100,16 @@ fn closed_tables_reopen_and_discarded_queries_stay_discarded() {
     click(&mut rt, "home-closed");
     assert!(rt.find(&format!("hub-reopen-{sql}")).is_none());
     click(&mut rt, &format!("hub-reopen-{table}"));
-    assert_eq!(rt.state.grid.table_label(), "customers");
+    assert_eq!(rt.state.table.active.grid.table_label(), "customers");
     assert_ne!(rt.state.tabs.selected().unwrap().id, table);
-    assert!(rt.state.sql.doc().is_empty());
+    assert!(rt.state.query.active_editor.sql.doc().is_empty());
 }
 
 #[test]
 fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     let mut rt = connected();
     let tab = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("SELECT 'file test';");
+    rt.state.query.active_editor.sql.insert("SELECT 'file test';");
     click(&mut rt, "sql-editor-scroll");
     rt.key(KeyEvent {
         key: Key::Command('s'),
@@ -130,10 +130,10 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     let path = dir.join("test.sql");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
     settle(&mut rt);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), rt.state.sql.doc());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), rt.state.query.active_editor.sql.doc());
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert!(rt.find(&format!("tab-dirty-{tab}")).is_none());
-    assert_eq!(rt.state.results.notice.as_deref(), Some("SQL 文件已保存"));
+    assert_eq!(rt.state.query.active_editor.results.notice.as_deref(), Some("SQL 文件已保存"));
     click(&mut rt, "sql-files");
     assert_eq!(tab_order(&rt), [format!("hub-tab-{tab}")]);
     click(&mut rt, &format!("hub-tab-{tab}"));
@@ -144,13 +144,13 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
     settle(&mut rt);
     wait_for_file(&mut rt);
-    assert_eq!(rt.state.sql.doc(), "SELECT 'file test';");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'file test';");
     assert!(rt.state.close_tab(rt.state.tabs.selected().unwrap().id));
     std::fs::write(&path, "SELECT 99;").unwrap();
     click(&mut rt, "sql-files");
     click(&mut rt, "hub-file-0");
     wait_for_file(&mut rt);
-    assert_eq!(rt.state.sql.doc(), "SELECT 99;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 99;");
     assert!(rt.state.close_tab(rt.state.tabs.selected().unwrap().id));
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
@@ -197,7 +197,7 @@ fn wait_for_file(rt: &mut Runtime<AppState>) {
 fn rename_is_shared_across_tabs_home_and_library_without_editing_sql() {
     let mut rt = connected();
     let id = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("SELECT 'secret input'");
+    rt.state.query.active_editor.sql.insert("SELECT 'secret input'");
     settle(&mut rt);
     assert!(rt.find(&format!("tab-source-{id}")).is_some());
     let [x, y, _, h] = rt.presented(&format!("tab-{id}")).unwrap().0;
@@ -228,7 +228,7 @@ fn rename_is_shared_across_tabs_home_and_library_without_editing_sql() {
         );
     }
     click(&mut rt, &format!("hub-tab-{id}"));
-    assert_eq!(rt.state.sql.doc(), "SELECT 'secret input'");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'secret input'");
     assert!(rt.find(&format!("tab-dirty-{id}")).is_some());
 }
 
@@ -236,11 +236,11 @@ fn rename_is_shared_across_tabs_home_and_library_without_editing_sql() {
 fn database_landing_filters_connections_and_resumes_an_open_connection() {
     let mut rt = connected();
     rt.state.record_recent_connection("local");
-    rt.state.connection_search = TextEdit::new("no connection matches");
+    rt.state.connection.connection_search = TextEdit::new("no connection matches");
     let id = rt.state.open_table_tab("customers").unwrap();
-    rt.state.grid.select(0, 1);
-    rt.state.grid.begin_edit();
-    rt.state.grid.editor = TextEdit::new("keep pending");
+    rt.state.table.active.grid.select(0, 1);
+    rt.state.table.active.grid.begin_edit();
+    rt.state.table.active.grid.editor = TextEdit::new("keep pending");
     rt.state.commit_grid_edit();
     click(&mut rt, "rail-connections");
     assert!(rt.find("home-connections-filter").is_some());
@@ -250,13 +250,13 @@ fn database_landing_filters_connections_and_resumes_an_open_connection() {
     click(&mut rt, "conn-open-local");
     assert_eq!(rt.state.active, Section::Workspace);
     assert_eq!(rt.state.tabs.selected().unwrap().id, id);
-    assert_eq!(rt.state.grid.cell(0, 1), "keep pending");
-    assert_eq!(rt.state.grid.dirty_cells(), 1);
+    assert_eq!(rt.state.table.active.grid.cell(0, 1), "keep pending");
+    assert_eq!(rt.state.table.active.grid.dirty_cells(), 1);
     click(&mut rt, "sql-search");
     assert!(rt.find("hub-current-target").is_some());
     click(&mut rt, "hub-new-query");
     assert!(rt.find("sql-editor-scroll").is_some());
-    assert!(rt.state.sql.doc().is_empty());
+    assert!(rt.state.query.active_editor.sql.doc().is_empty());
     assert!(rt.find(&format!("tab-dirty-{id}")).is_some());
 }
 
@@ -265,7 +265,7 @@ fn same_named_queries_show_their_own_database_in_tabs_and_search() {
     let mut rt = connected();
     let ids = ["reporting", "staging"].map(|db| {
         let id = rt.state.open_query_tab("orders").unwrap();
-        rt.state.query_database_targets.insert(
+        rt.state.query.query_database_targets.insert(
             id,
             datazen_ui_api::NativeQueryDatabase {
                 connection_id: "local".into(),
@@ -291,14 +291,14 @@ fn same_named_queries_show_their_own_database_in_tabs_and_search() {
 #[test]
 fn connection_change_retires_bare_tables_and_parks_the_original_sql() {
     let mut rt = connected();
-    rt.state.desktop_connections = Some(rt.state.workspace.connections().to_vec());
-    rt.state.desktop_connection = Some("local".into());
+    rt.state.connection.desktop_connections = Some(rt.state.workspace.connections().to_vec());
+    rt.state.connection.desktop_connection = Some("local".into());
     let table = rt.state.open_table_tab("customers").unwrap();
     let query = rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql.insert("SELECT 42");
+    rt.state.query.active_editor.sql.insert("SELECT 42");
     let next = rt
         .state
-        .desktop_connections
+        .connection.desktop_connections
         .as_ref()
         .unwrap()
         .iter()
@@ -308,7 +308,7 @@ fn connection_change_retires_bare_tables_and_parks_the_original_sql() {
         .clone();
     rt.state
         .deliver_host_job(AdapterDelivery::ConnectionOpened {
-            generation: rt.state.read_generation,
+            generation: rt.state.table.read_generation,
             id: next,
             catalog: Ok(Catalog { databases: vec![] }),
         });
@@ -317,7 +317,7 @@ fn connection_change_retires_bare_tables_and_parks_the_original_sql() {
     assert!(rt.state.tabs.tabs().iter().all(|tab| tab.id != table));
     assert!(rt.state.select_tab(query));
     settle(&mut rt);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42");
     assert!(rt.find("query-inactive-owner").is_some());
     assert!(rt.find(&format!("tab-dirty-{query}")).is_some());
 }
@@ -325,11 +325,11 @@ fn connection_change_retires_bare_tables_and_parks_the_original_sql() {
 #[test]
 fn connection_change_is_blocked_when_another_tab_holds_staged_cells() {
     let mut rt = connected();
-    rt.state.desktop_connection = Some("local".into());
+    rt.state.connection.desktop_connection = Some("local".into());
     let table = rt.state.open_table_tab("customers").unwrap();
-    rt.state.grid.select(0, 1);
-    rt.state.grid.begin_edit();
-    rt.state.grid.editor = TextEdit::new("pending");
+    rt.state.table.active.grid.select(0, 1);
+    rt.state.table.active.grid.begin_edit();
+    rt.state.table.active.grid.editor = TextEdit::new("pending");
     rt.state.commit_grid_edit();
     rt.state.open_query_tab("Query").unwrap();
     rt.state.open_connection("replica");
@@ -340,7 +340,7 @@ fn connection_change_is_blocked_when_another_tab_holds_staged_cells() {
         .any(|node| !node.exiting && node.role == "dialog"));
     assert_eq!(rt.state.workspace.session().unwrap().connection_id, "local");
     assert!(rt.state.select_tab(table));
-    assert_eq!(rt.state.grid.cell(0, 1), "pending");
+    assert_eq!(rt.state.table.active.grid.cell(0, 1), "pending");
 }
 
 #[test]
@@ -370,12 +370,12 @@ fn navigator_inserts_favorites_and_snippets_without_replacing_the_draft() {
             sql: "42".into(),
         }],
     });
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT ");
-    rt.state.sql.set_main_caret(7);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT ");
+    rt.state.query.active_editor.sql.set_main_caret(7);
     click(&mut rt, "sql-favorites");
     assert!(rt.find("sql-editor-scroll").is_some());
     click(&mut rt, "hub-favorite-0");
-    assert_eq!(rt.state.sql.doc(), "SELECT 42");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42");
     rt.state
         .workspace
         .save_snippet("suffix", " AS result;")
@@ -383,17 +383,17 @@ fn navigator_inserts_favorites_and_snippets_without_replacing_the_draft() {
     click(&mut rt, "sql-search");
     click(&mut rt, "library-snippets");
     click(&mut rt, "snippet-insert-0");
-    assert_eq!(rt.state.sql.doc(), "SELECT 42 AS result;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42 AS result;");
     assert_eq!(rt.state.tabs.selected().unwrap().id, id);
     assert_eq!(rt.state.tabs.tabs().len(), 1);
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
 fn search_shortcut_keeps_editor_and_escape_restores_tree() {
     let mut rt = connected();
     rt.state.open_query_tab("Draft").unwrap();
-    rt.state.sql.insert("SELECT 123");
+    rt.state.query.active_editor.sql.insert("SELECT 123");
     settle(&mut rt);
     rt.key(KeyEvent {
         key: Key::Command('f'),
@@ -421,5 +421,5 @@ fn search_shortcut_keeps_editor_and_escape_restores_tree() {
     settle(&mut rt);
     assert!(rt.find("hub-search").is_none());
     assert!(rt.find("object-tree").is_some());
-    assert_eq!(rt.state.sql.doc(), "SELECT 123");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 123");
 }

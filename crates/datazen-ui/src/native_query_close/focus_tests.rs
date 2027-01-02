@@ -64,8 +64,8 @@ fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping(
     for (system_dark, size) in [(false, (1440.0, 900.0)), (true, (960.0, 640.0))] {
         let mut s = AppState::default();
         s.active = Section::Workspace;
-        s.desktop_connection = Some("fixture".into());
-        s.desktop_connections = Some(vec![ConnectionProfile {
+        s.connection.desktop_connection = Some("fixture".into());
+        s.connection.desktop_connections = Some(vec![ConnectionProfile {
             id: "fixture".into(),
             name: "Fixture".into(),
             engine: "sqlite".into(),
@@ -75,8 +75,8 @@ fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping(
         let running = s.tabs.open(TabKind::Query, "Running").unwrap();
         s.desktop = Box::new(NeverStop);
         let generation = 4;
-        s.query_loading = Some(generation);
-        s.native_query = Some(NativeQuery::new(generation, running, "SELECT 1".into()));
+        s.query.query_loading = Some(generation);
+        s.query.native_query = Some(NativeQuery::new(generation, running, "SELECT 1".into()));
         let mut rt = Runtime::new(
             s,
             crate::view,
@@ -92,7 +92,7 @@ fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping(
         for dismiss in ["escape", "footer", "header"] {
             assert!(rt.find("running-close-dialog").is_some());
             assert_eq!(
-                rt.state.running_close_request.as_ref().unwrap().pane_id,
+                rt.state.shell.running_close_request.as_ref().unwrap().pane_id,
                 "4"
             );
             match dismiss {
@@ -109,16 +109,16 @@ fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping(
                 }
                 _ => click(&mut rt, "running-close-dialog-close"),
             }
-            assert!(rt.state.running_close_request.is_none());
+            assert!(rt.state.shell.running_close_request.is_none());
             assert!(
                 focused(&rt, &opener),
                 "{dismiss} must return to the invoking close button"
             );
             assert!(rt.state.tabs.tabs().iter().any(|tab| tab.id == sibling));
             assert!(rt.state.tabs.tabs().iter().any(|tab| tab.id == running));
-            assert_eq!(rt.state.query_loading, Some(generation));
+            assert_eq!(rt.state.query.query_loading, Some(generation));
             assert_eq!(
-                rt.state.native_query.as_ref().unwrap().generation,
+                rt.state.query.native_query.as_ref().unwrap().generation,
                 generation
             );
             if dismiss != "header" {

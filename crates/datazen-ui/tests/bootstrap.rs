@@ -20,13 +20,13 @@ fn bootstrap_registers_the_bundled_contribution() {
     let state = start_shared_app_state(None);
     assert!(
         state
-            .value_presentation_registry
+            .settings.value_presentation_registry
             .get(TIMESTAMP_CONTRIBUTION_ID)
             .is_some(),
         "the timestamp contribution must be active after the shared chain"
     );
-    assert_eq!(state.value_presentation_registry.list().len(), 1);
-    assert!(state.value_presentation_registry.revision() >= 1);
+    assert_eq!(state.settings.value_presentation_registry.list().len(), 1);
+    assert!(state.settings.value_presentation_registry.revision() >= 1);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -39,21 +39,21 @@ fn bootstrap_installs_the_host_adapter_and_syncs_connections() {
     assert!(state.workspace.workflows().is_empty());
     assert!(state.host_widgets().is_empty());
     assert!(
-        state.desktop_connections.is_some(),
+        state.connection.desktop_connections.is_some(),
         "the host's connection list must be on the state already"
     );
-    assert!(state.desktop_error.is_none());
+    assert!(state.connection.desktop_error.is_none());
 }
 
 #[test]
 fn bootstrap_without_adapter_keeps_the_unwired_fallback() {
     let state = start_shared_app_state(None);
     assert!(
-        state.desktop_connections.is_none(),
+        state.connection.desktop_connections.is_none(),
         "no connections without a host"
     );
     assert!(
-        state.desktop_error.is_some(),
+        state.connection.desktop_error.is_some(),
         "the unimplemented adapter's fixed error must be recorded by the sync"
     );
     assert_eq!(state.visible_connections().len(), 2);
@@ -63,8 +63,8 @@ fn bootstrap_without_adapter_keeps_the_unwired_fallback() {
 #[test]
 fn default_state_registry_starts_empty() {
     let state = AppState::default();
-    assert!(state.value_presentation_registry.list().is_empty());
-    assert_eq!(state.value_presentation_registry.revision(), 0);
+    assert!(state.settings.value_presentation_registry.list().is_empty());
+    assert_eq!(state.settings.value_presentation_registry.revision(), 0);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,8 +73,8 @@ fn demo_entry_state_matches_the_shared_chain() {
     let chain = start_shared_app_state(Some(demo_adapter()));
     let entry = datazen_ui::app::init_state();
     assert_eq!(
-        chain.value_presentation_registry.list().len(),
-        entry.value_presentation_registry.list().len()
+        chain.settings.value_presentation_registry.list().len(),
+        entry.settings.value_presentation_registry.list().len()
     );
     assert_eq!(chain.visible_connections(), entry.visible_connections());
     assert!(chain.host_workflows().is_err());
@@ -134,7 +134,7 @@ fn profile() -> ConnectionProfile {
 fn a_host_without_an_inventory_gets_defaults_but_no_demo_business_data() {
     let mut state = start_shared_app_state(Some(Box::new(UnimplementedAdapter)));
     assert_eq!(
-        state.desktop_error.as_deref(),
+        state.connection.desktop_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED)
     );
     assert!(state.visible_connections().is_empty());
@@ -177,14 +177,14 @@ fn hosted_pending_denial_and_recovery_never_render_demo_profiles() {
     });
     rt.frame(0.1);
     assert!(rt.find("main-load-retry").is_some());
-    assert_eq!(rt.state.connections_load_error.as_deref(), Some(denied));
+    assert_eq!(rt.state.connection.connections_load_error.as_deref(), Some(denied));
     assert!(rt.state.visible_connections().is_empty());
 
     rt.update(|state, _| {
         state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile()])))
     });
     rt.frame(0.2);
-    assert!(rt.state.connections_load_error.is_none());
+    assert!(rt.state.connection.connections_load_error.is_none());
     assert_eq!(rt.state.visible_connections(), vec![profile()]);
     assert!(rt.state.workspace.connections().is_empty());
 
@@ -206,9 +206,9 @@ fn mounted_save_cannot_write_a_demo_profile_for_a_real_host() {
     let attempt = |adapter: Option<Box<dyn DesktopAdapter>>, engine: &str| {
         let mut state = start_shared_app_state(adapter);
         state.open_connection_dialog();
-        state.connection_name = rune::TextEdit::new("fixture-profile");
-        state.connection_engine = rune::TextEdit::new(engine);
-        state.connection_address = rune::TextEdit::new("127.0.0.1:6543");
+        state.connection.connection_name = rune::TextEdit::new("fixture-profile");
+        state.connection.connection_engine = rune::TextEdit::new(engine);
+        state.connection.connection_address = rune::TextEdit::new("127.0.0.1:6543");
         let mut rt = Runtime::new(
             state,
             view,
@@ -228,26 +228,26 @@ fn mounted_save_cannot_write_a_demo_profile_for_a_real_host() {
     };
 
     let hosted = attempt(Some(Box::new(UnimplementedAdapter)), "postgres");
-    assert!(hosted.state.connection_dialog_open);
+    assert!(hosted.state.connection.connection_dialog_open);
     assert!(hosted.find("connection-form-error").is_some());
     assert_eq!(
-        hosted.state.connection_error.as_deref(),
+        hosted.state.connection.connection_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED),
     );
-    assert_eq!(hosted.state.connection_name.text, "fixture-profile");
+    assert_eq!(hosted.state.connection.connection_name.text, "fixture-profile");
     assert!(hosted.state.workspace.connections().is_empty());
     assert!(hosted.state.visible_connections().is_empty());
 
     let undiscovered = attempt(Some(Box::new(UnimplementedAdapter)), "");
-    assert!(undiscovered.state.connection_dialog_open);
+    assert!(undiscovered.state.connection.connection_dialog_open);
     assert_eq!(
-        undiscovered.state.connection_error.as_deref(),
+        undiscovered.state.connection.connection_error.as_deref(),
         Some("an engine is required")
     );
     assert!(undiscovered.state.workspace.connections().is_empty());
 
     let demo = attempt(None, "");
-    assert!(!demo.state.connection_dialog_open);
+    assert!(!demo.state.connection.connection_dialog_open);
     assert_eq!(demo.state.visible_connections().len(), 3);
     assert!(
         demo.state

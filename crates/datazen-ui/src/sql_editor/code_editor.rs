@@ -134,11 +134,11 @@ fn changed_range(before: &str, after: &str) -> (usize, usize, usize) {
 }
 
 fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if state.sql.composition().is_some() {
+    if state.query.active_editor.sql.composition().is_some() {
         return ev.key == Key::Tab || matches!(&ev.key, Key::Text(s) if s == " ");
     }
     if matches!(ev.key, Key::Up | Key::Down)
-        && !state.sql.has_completion()
+        && !state.query.active_editor.sql.has_completion()
         && state.native_editor_soft_wrap_policy() == Some(true)
         && !ev.mods.alt
         && !ev.mods.ctrl
@@ -150,13 +150,13 @@ fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let handled =
         super::view::focused_query_canvas_key(state, ev, tx) || crate::app_key(state, ev, tx);
     if handled {
-        state.sql.bound_document();
+        state.query.active_editor.sql.bound_document();
     }
     handled
 }
 
 pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El {
-    let editor = &state.sql;
+    let editor = &state.query.active_editor.sql;
     let preferences = state.editor_preferences();
     let size = preferences.font_size as f32;
     let style = TextStyle::new(size, 400.0)
@@ -213,48 +213,48 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .auto_indent(false)
         .indent_with_tab(false)
         .reveal_caret_on_focus(true)
-        .on_edit(|s: &mut AppState| s.sql.bound_document())
+        .on_edit(|s: &mut AppState| s.query.active_editor.sql.bound_document())
         .on_key(key)
         .on_input_selection(|s: &mut AppState, _| {
             s.cancel_paste_in();
-            let main = s.sql.selection.main();
-            if (main.anchor, main.head) != (s.sql.document.anchor, s.sql.document.focus) {
-                s.sql.completion_close();
+            let main = s.query.active_editor.sql.selection.main();
+            if (main.anchor, main.head) != (s.query.active_editor.sql.document.anchor, s.query.active_editor.sql.document.focus) {
+                s.query.active_editor.sql.completion_close();
             }
-            s.sql.field_selection();
+            s.query.active_editor.sql.field_selection();
             s.cancel_query_regex();
         })
         .on_change(|s: &mut AppState, _| {
             s.cancel_paste_in();
-            s.sql.field_changed();
+            s.query.active_editor.sql.field_changed();
         })
         .on_input_paste(move |s: &mut AppState, content, tx| {
             s.cancel_paste_in();
-            if s.sql.composition().is_some() {
+            if s.query.active_editor.sql.composition().is_some() {
                 if let Some(viewport) = s.query_editor_viewport() {
                     viewport.restore(tx, wrap);
                 }
                 return true;
             }
-            s.sql.insert(content.text());
-            s.sql.bound_document();
+            s.query.active_editor.sql.insert(content.text());
+            s.query.active_editor.sql.bound_document();
             true
         })
         .on_focus_change(move |s: &mut AppState, focused, _| {
-            if !std::rc::Rc::ptr_eq(&focus_identity, &s.sql.identity) {
+            if !std::rc::Rc::ptr_eq(&focus_identity, &s.query.active_editor.sql.identity) {
                 return;
             }
-            s.sql.focused = focused;
+            s.query.active_editor.sql.focused = focused;
             if !focused { s.cancel_paste_in(); }
             if focused {
-                s.results.focused = false;
+                s.query.active_editor.results.focused = false;
             }
         })
         .on_secondary_press(move |s: &mut AppState, point, _| {
             if context_owner
                 .as_ref()
                 .is_some_and(|v| v.owns_current_query(s))
-                && s.sql.composition().is_none()
+                && s.query.active_editor.sql.composition().is_none()
             {
                 s.open_query_document_context(point);
             }
@@ -288,8 +288,8 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .w_full()
         .flex_height()
         .on_background_press(|s: &mut AppState, tx: &mut rune::Tx| {
-            s.results.focused = false;
-            s.sql.focus();
+            s.query.active_editor.results.focused = false;
+            s.query.active_editor.sql.focus();
             tx.focus(super::QUERY_EDITOR, false);
         })
         .child(scroller);
@@ -335,7 +335,7 @@ pub(crate) fn completion_overlay(
     ink: rune::Color,
     dark: bool,
 ) -> Option<El> {
-    if !state.catalog_completion_current() || !state.sql.has_completion() {
+    if !state.catalog_completion_current() || !state.query.active_editor.sql.has_completion() {
         return None;
     }
     let [x, y, _, caret_height] = cx.caret(super::QUERY_EDITOR)?;
@@ -344,19 +344,19 @@ pub(crate) fn completion_overlay(
         return None;
     }
     let size = state.editor_font_size() as f32;
-    let height = state.sql.completion_items().len() as f32 * size * 1.4;
+    let height = state.query.active_editor.sql.completion_items().len() as f32 * size * 1.4;
     let top = if y + caret_height + height <= vy + vh {
         y + caret_height
     } else {
         (y - height).max(vy)
     };
-    let wide = state.sql.completion_scope().is_some()
-        || (0..state.sql.completion_items().len())
-            .any(|i| state.sql.completion_detail(i).is_some());
+    let wide = state.query.active_editor.sql.completion_scope().is_some()
+        || (0..state.query.active_editor.sql.completion_items().len())
+            .any(|i| state.query.active_editor.sql.completion_detail(i).is_some());
     let width = if wide { 360.0 } else { 170.0 };
     let left = x.clamp(vx, (vx + vw - width).max(vx));
     Some(
-        super::view::completion_list(&state.sql, ink, dark, size, size * 1.4).pin(
+        super::view::completion_list(&state.query.active_editor.sql, ink, dark, size, size * 1.4).pin(
             Some(left),
             Some(top),
             None,

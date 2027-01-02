@@ -15,9 +15,9 @@ fn host_adapter_list_is_what_the_first_frame_shows() {
     state.sync_desktop_connections();
 
     assert_eq!(state.active, Section::Connections);
-    assert_eq!(state.desktop_error, None);
+    assert_eq!(state.connection.desktop_error, None);
     let connections = state
-        .desktop_connections
+        .connection.desktop_connections
         .expect("a wired host adapter's list is recorded before the first frame");
     let ids: Vec<&str> = connections.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["audit-one"]);
@@ -28,9 +28,9 @@ fn unwired_adapter_records_its_error_not_a_list() {
     let mut state = AppState::default();
     state.sync_desktop_connections();
 
-    assert_eq!(state.desktop_connections, None);
+    assert_eq!(state.connection.desktop_connections, None);
     assert_eq!(
-        state.desktop_error.as_deref(),
+        state.connection.desktop_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED)
     );
 }

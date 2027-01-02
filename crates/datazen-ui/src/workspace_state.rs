@@ -43,19 +43,19 @@ pub(crate) struct TableNextProbe {
 
 impl TableNextProbe {
     fn still_scoped(&self, state: &AppState) -> bool {
-        self.generation == state.read_generation
-            && self.connection == state.desktop_connection
-            && state.connect_loading.is_none()
-            && state.grid.has_page()
-            && state.grid.table_label() == self.table
-            && state.grid.page() == self.from
-            && state.grid.page_size() == self.page_size
+        self.generation == state.table.read_generation
+            && self.connection == state.connection.desktop_connection
+            && state.connection.connect_loading.is_none()
+            && state.table.active.grid.has_page()
+            && state.table.active.grid.table_label() == self.table
+            && state.table.active.grid.page() == self.from
+            && state.table.active.grid.page_size() == self.page_size
             && state.effective_table_page_size(&self.table) == self.page_size
             && state.tabs.selected().is_some_and(|tab| {
                 tab.kind == TabKind::Table && tab.id == self.tab_id && tab.title == self.table
             })
             && state.manual_sort_for_table(&self.table) == self.sort.as_ref()
-            && state.filter == self.filter
+            && state.table.active.filter == self.filter
     }
 }
 
@@ -109,63 +109,63 @@ impl AppState {
 
     fn start_table_read_generation(&mut self, generation: u32) {
         self.clear_time_display_read();
-        self.table_page_size_picker = None;
-        self.table_page_size_read = None;
-        self.table_page_size_retry = None;
-        self.table_page_size_offer = None;
-        self.table_detail.dismiss();
-        self.table_freeze.dismiss();
-        self.table_field_filter.dismiss();
-        self.table_next_probe = None;
-        self.read_generation = generation;
+        self.table.table_page_size_picker = None;
+        self.table.table_page_size_read = None;
+        self.table.table_page_size_retry = None;
+        self.table.table_page_size_offer = None;
+        self.table.table_detail.dismiss();
+        self.table.table_freeze.dismiss();
+        self.table.table_field_filter.dismiss();
+        self.table.table_next_probe = None;
+        self.table.read_generation = generation;
     }
 
     pub fn sync_grid_to_selected_tab(&mut self) {
         self.hub.visit(self.tabs.selected().map(|tab| tab.id));
         self.park_table_draft();
         self.retire_table_time_display_route();
-        self.table_page_size_picker = None;
-        self.table_page_size_retry = None;
-        if let Some((owner, read, _)) = self.table_page_size_read.as_ref() {
+        self.table.table_page_size_picker = None;
+        self.table.table_page_size_retry = None;
+        if let Some((owner, read, _)) = self.table.table_page_size_read.as_ref() {
             if self.tabs.selected().map(|selected| selected.id) != Some(owner.tab) {
                 let read = *read;
                 self.next_read_generation();
-                if self.table_loading == Some(read) {
-                    self.table_loading = None;
+                if self.table.table_loading == Some(read) {
+                    self.table.table_loading = None;
                 }
             }
         }
-        self.connected_fk_actions = None;
-        self.bound_structure = None;
-        self.bound_table = None;
+        self.schema.connected_fk_actions = None;
+        self.schema.bound_structure = None;
+        self.table.active.bound_table = None;
         if self.selected_bound_table().is_some()
             && !self
-                .table_view
+                .table.table_view
                 .supported_by_bound_table(self.selected_bound_view())
         {
-            self.table_view = crate::types::TableView::Data;
+            self.table.table_view = crate::types::TableView::Data;
         }
-        if self.table_loading.take().is_some() {
+        if self.table.table_loading.take().is_some() {
             self.next_read_generation();
         }
-        self.table_read_error = None;
-        self.grid = DataGrid::new();
-        self.grid.set_editable(false);
-        self.table_detail.dismiss();
-        self.table_freeze.dismiss();
-        self.table_field_filter.dismiss();
-        if self.results.find.owner.is_some() && !self.native_result_find_open() {
-            self.results.reset_find();
+        self.table.table_read_error = None;
+        self.table.active.grid = DataGrid::new();
+        self.table.active.grid.set_editable(false);
+        self.table.table_detail.dismiss();
+        self.table.table_freeze.dismiss();
+        self.table.table_field_filter.dismiss();
+        if self.query.active_editor.results.find.owner.is_some() && !self.native_result_find_open() {
+            self.query.active_editor.results.reset_find();
         }
         self.sync_query_editor_to_selected_tab();
-        self.sql.clear_catalog_completion();
+        self.query.active_editor.sql.clear_catalog_completion();
         self.active = Section::Workspace;
         self.sync_er_to_selected_tab();
-        self.table_page = 0;
-        self.filter = None;
+        self.table.active.table_page = 0;
+        self.table.active.filter = None;
         self.clear_structured_filters();
-        self.filter_column = 0;
-        self.filter_editor = TextEdit::new(String::new());
+        self.table.active.filter_column = 0;
+        self.table.active.filter_editor = TextEdit::new(String::new());
         let selected = self
             .tabs
             .selected()
@@ -208,28 +208,28 @@ impl AppState {
         if !self.tabs.close(id) {
             return false;
         }
-        if self.create_table.tab == Some(id) {
-            self.create_table = Default::default();
+        if self.connection.create_table.tab == Some(id) {
+            self.connection.create_table = Default::default();
         }
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
         self.table.forget_tab(id);
         self.schema.er_open_menu.forget_tab(id);
         self.discard_query_editor_tab(id);
-        self.query_database_targets.remove(&id);
+        self.query.query_database_targets.remove(&id);
         if was_query {
             self.query_tool_destroyed_tab(id);
         }
         self.desktop.retire_native_query_transaction(id);
         if self
-            .query_plan
+            .query.query_plan
             .as_ref()
             .is_some_and(|plan| plan.tab_id == id)
         {
-            self.query_plan = None;
+            self.query.query_plan = None;
         }
-        if self.query_database_picker_tab == Some(id) {
-            self.query_database_picker_tab = None;
+        if self.query.query_database_picker_tab == Some(id) {
+            self.query.query_database_picker_tab = None;
         }
         if self.tabs.selected().map(|tab| tab.id) != previous {
             self.sync_grid_to_selected_tab();
@@ -250,26 +250,26 @@ mod bound_structure_tests {
         let mut state = AppState::default();
         state.workspace.connect("local").unwrap();
         let table = state.open_table_tab("customers").unwrap();
-        assert!(state.grid.has_page());
-        let old_read = state.read_generation;
+        assert!(state.table.active.grid.has_page());
+        let old_read = state.table.read_generation;
 
-        state.table_loading = Some(old_read);
-        state.table_read_error = Some("Old table error".into());
+        state.table.table_loading = Some(old_read);
+        state.table.table_read_error = Some("Old table error".into());
         state.open_query_tab("Independent query").unwrap();
-        assert!(state.table_loading.is_none());
-        assert!(state.table_read_error.is_none());
-        assert!(!state.grid.has_page());
+        assert!(state.table.table_loading.is_none());
+        assert!(state.table.table_read_error.is_none());
+        assert!(!state.table.active.grid.has_page());
 
         state.deliver_host_job(AdapterDelivery::TablePage {
             generation: old_read,
             page: Err("Late table failure".into()),
         });
-        assert!(state.table_read_error.is_none());
-        assert!(!state.grid.has_page());
+        assert!(state.table.table_read_error.is_none());
+        assert!(!state.table.active.grid.has_page());
 
         assert!(state.select_tab(table));
-        assert!(state.grid.has_page());
-        assert_eq!(state.grid.table_label(), "customers");
+        assert!(state.table.active.grid.has_page());
+        assert_eq!(state.table.active.grid.table_label(), "customers");
     }
 
     #[test]
@@ -324,9 +324,9 @@ mod bound_structure_tests {
         let capture = Rc::new(RefCell::new(Vec::new()));
         state.desktop = Box::new(Capture(capture.clone()));
         state.active = Section::Workspace;
-        state.desktop_connection = Some("real".into());
-        state.navigator_value_search_session_generation = Some(11);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_connection = Some("real".into());
+        state.connection.navigator_value_search_session_generation = Some(11);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "fixture".into(),
                 schemas: vec![SchemaNode {
@@ -345,8 +345,8 @@ mod bound_structure_tests {
         };
         let id = state.open_bound_table_tab(target.clone()).unwrap();
         assert_eq!(state.tabs.selected().unwrap().id, id);
-        state.table_page = 2;
-        state.filter = Some(ColumnFilter {
+        state.table.active.table_page = 2;
+        state.table.active.filter = Some(ColumnFilter {
             column: "note".into(),
             contains: "synthetic".into(),
         });
@@ -363,20 +363,20 @@ mod bound_structure_tests {
             if owner == &target && filter.contains == "synthetic")
         );
         drop(jobs);
-        state.navigator_value_search_session_generation = Some(12);
+        state.connection.navigator_value_search_session_generation = Some(12);
         state.reload_table_page();
         assert_eq!(capture.borrow().len(), 3);
-        assert!(!state.grid.is_editable());
-        assert!(state.table_read_error.is_some());
+        assert!(!state.table.active.grid.is_editable());
+        assert!(state.table.table_read_error.is_some());
     }
 
     #[test]
     fn bound_delivery_keeps_only_the_latest_selected_session() {
         let mut state = AppState::default();
         state.active = Section::Workspace;
-        state.desktop_connection = Some("second".into());
-        state.navigator_value_search_session_generation = Some(2);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_connection = Some("second".into());
+        state.connection.navigator_value_search_session_generation = Some(2);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "fixture".into(),
                 schemas: vec![SchemaNode {
@@ -399,8 +399,8 @@ mod bound_structure_tests {
             session: 1,
             ..target.clone()
         };
-        state.bound_table_tabs.insert(tab, target.clone());
-        state.bound_structure = Some((8, target.clone(), None));
+        state.table.bound_table_tabs.insert(tab, target.clone());
+        state.schema.bound_structure = Some((8, target.clone(), None));
         let delivery = |generation, target, sql: &str| AdapterDelivery::BoundStructure {
             generation,
             target,
@@ -411,14 +411,14 @@ mod bound_structure_tests {
         };
         state.deliver_host_job(delivery(8, old, "wrong connection"));
         state.deliver_host_job(delivery(7, target.clone(), "wrong generation"));
-        assert!(state.bound_structure.as_ref().unwrap().2.is_none());
+        assert!(state.schema.bound_structure.as_ref().unwrap().2.is_none());
         state.deliver_host_job(delivery(8, target.clone(), "exact"));
         state.deliver_host_job(delivery(8, target, "duplicate"));
         assert_eq!(
-            state.bound_structure.unwrap().2.unwrap().unwrap().ddl,
+            state.schema.bound_structure.unwrap().2.unwrap().unwrap().ddl,
             "exact"
         );
-        assert!(state.structures.is_empty());
+        assert!(state.schema.structures.is_empty());
     }
 }
 
@@ -470,9 +470,9 @@ mod ordinary_data_page_size_tests {
         let jobs = Rc::new(RefCell::new(Vec::new()));
         state.desktop = Box::new(Capture(jobs.clone()));
         state.active = Section::Workspace;
-        state.desktop_connection = Some("test".into());
-        state.navigator_value_search_session_generation = Some(7);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_connection = Some("test".into());
+        state.connection.navigator_value_search_session_generation = Some(7);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "main".into(),
                 schemas: vec![SchemaNode {
@@ -483,11 +483,11 @@ mod ordinary_data_page_size_tests {
             }],
         });
         let a = state.tabs.open(TabKind::Table, "a").unwrap();
-        state.table_view = TableView::Data;
+        state.table.table_view = TableView::Data;
         let default = state.table_page_size();
         let size = if default == 50 { 100 } else { 50 };
-        state.table_page = 1;
-        state.grid.load_page(&TablePage {
+        state.table.active.table_page = 1;
+        state.table.active.grid.load_page(&TablePage {
             table: "a".into(),
             columns: vec!["id".into()],
             rows: vec![vec!["42".into()]],
@@ -499,27 +499,27 @@ mod ordinary_data_page_size_tests {
             primary_key: vec![],
             read_only: Some("fixture".into()),
         });
-        state.filter = Some(ColumnFilter {
+        state.table.active.filter = Some(ColumnFilter {
             column: "id".into(),
             contains: "4".into(),
         });
-        let read = state.read_generation;
+        let read = state.table.read_generation;
         state.choose_table_page_size(a, 6, read, size);
         assert!(jobs.borrow().is_empty());
         state.choose_table_page_size(a, 7, read, size);
-        let old = state.read_generation;
-        assert_eq!(state.table_page, 0);
+        let old = state.table.read_generation;
+        assert_eq!(state.table.active.table_page, 0);
         assert_eq!(state.table_page_size(), default);
         assert!(
             matches!(&jobs.borrow()[0], AdapterJob::ReadTable { table, page: 0, page_size,
             filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4")
         );
-        assert!(!state.grid.is_editable());
+        assert!(!state.table.active.grid.is_editable());
         assert!(state.table_page_size_retry_owner().is_none());
         state.deliver_table_page(old, Err("temporary fixture read failure".into()));
         let (retry, retry_read) = state.table_page_size_retry_owner().unwrap();
         state.retry_table_page_size(&retry, retry_read);
-        let retry_in_flight = state.read_generation;
+        let retry_in_flight = state.table.read_generation;
         assert!(
             matches!(&jobs.borrow()[1], AdapterJob::ReadTable { table, page: 0, page_size,
             filter: Some(filter), .. } if table == "a" && *page_size == size && filter.contains == "4")
@@ -530,13 +530,13 @@ mod ordinary_data_page_size_tests {
             AdapterJob::ReadTable { table, page_size, .. } if table == "b" && *page_size == default));
         state.deliver_table_page(retry_in_flight, Err("late a".into()));
         state.retry_table_page_size(&retry, retry_read);
-        assert!(state.table_read_error.is_none());
+        assert!(state.table.table_read_error.is_none());
         assert!(state.select_tab(a));
         assert_eq!(state.effective_table_page_size("a"), size);
-        state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "renamed".into();
+        state.connection.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "renamed".into();
         assert_eq!(state.effective_table_page_size("a"), default);
-        state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "main".into();
-        state.navigator_value_search_session_generation = Some(8);
+        state.connection.desktop_catalog.as_mut().unwrap().databases[0].schemas[0].name = "main".into();
+        state.connection.navigator_value_search_session_generation = Some(8);
         assert_eq!(state.effective_table_page_size("a"), default);
     }
 }
@@ -635,10 +635,10 @@ mod connected_fk_actions_tests {
             receipt: receipt.clone(),
         });
         state.active = Section::Workspace;
-        state.table_view = crate::types::TableView::ForeignKeys;
-        state.desktop_connection = Some("fixture".into());
-        state.navigator_value_search_session_generation = Some(4);
-        state.desktop_catalog = Some(Catalog {
+        state.table.table_view = crate::types::TableView::ForeignKeys;
+        state.connection.desktop_connection = Some("fixture".into());
+        state.connection.navigator_value_search_session_generation = Some(4);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "main".into(),
                 schemas: vec![SchemaNode {
@@ -649,7 +649,7 @@ mod connected_fk_actions_tests {
             }],
         });
         state.tabs.open(TabKind::Table, "child").unwrap();
-        state.grid.load_page(&TablePage {
+        state.table.active.grid.load_page(&TablePage {
             table: "child".into(),
             columns: vec!["foo".into()],
             rows: vec![],
@@ -683,9 +683,9 @@ mod connected_fk_actions_tests {
             })
         };
         state.begin_structure_read("child");
-        let old = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        let old = state.schema.connected_fk_actions.as_ref().unwrap().request.clone();
         state.begin_structure_read("child");
-        let current = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        let current = state.schema.connected_fk_actions.as_ref().unwrap().request.clone();
         assert_ne!(old.generation, current.generation);
         *receipt.borrow_mut() = Some((current.clone(), vec![action.clone()]));
         deliver(&mut state, current.generation);
@@ -696,7 +696,7 @@ mod connected_fk_actions_tests {
         );
         state.begin_structure_read("child");
         let missing = state
-            .connected_fk_actions
+            .schema.connected_fk_actions
             .as_ref()
             .unwrap()
             .request
@@ -704,7 +704,7 @@ mod connected_fk_actions_tests {
         deliver(&mut state, missing);
         assert!(state.connected_fk_actions_for("child").is_none());
         state.begin_structure_read("child");
-        let old_token = state.connected_fk_actions.as_ref().unwrap().request.clone();
+        let old_token = state.schema.connected_fk_actions.as_ref().unwrap().request.clone();
         attachment.borrow_mut().attachment_token = "new".into();
         *receipt.borrow_mut() = Some((old_token.clone(), vec![action.clone()]));
         deliver(&mut state, old_token.generation);
@@ -716,7 +716,7 @@ mod connected_fk_actions_tests {
             &[key.clone(), key],
             &[action.clone(), action]
         ));
-        state.desktop_catalog.as_mut().unwrap().databases[0]
+        state.connection.desktop_catalog.as_mut().unwrap().databases[0]
             .schemas
             .push(SchemaNode {
                 name: "conflicting".into(),
@@ -724,6 +724,6 @@ mod connected_fk_actions_tests {
                 views: vec![],
             });
         state.begin_structure_read("child");
-        assert!(state.connected_fk_actions.is_none());
+        assert!(state.schema.connected_fk_actions.is_none());
     }
 }

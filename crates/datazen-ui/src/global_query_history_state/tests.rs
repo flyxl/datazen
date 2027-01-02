@@ -60,11 +60,11 @@ fn history_reopens_sql_without_running_it_from_every_entry_point() {
         if section == Section::Workspace {
             state.open_sql_search();
         }
-        let h = &mut state.global_query_history;
+        let h = &mut state.query.global_query_history;
         h.vm.open = true;
         h.vm.loading = true;
         h.deliver(h.epoch, Ok(preview_page(&[("local", "prior")])));
-        let generation = state.read_generation;
+        let generation = state.table.read_generation;
         let row = h.vm.page.entries[0].clone();
         let sql_ptr = row.record.sql.as_ptr();
         h.pending_open = Some((generation, row));
@@ -75,14 +75,14 @@ fn history_reopens_sql_without_running_it_from_every_entry_point() {
             catalog: Ok(Catalog { databases: vec![] }),
         });
         assert_eq!(state.active, Section::Workspace);
-        assert_eq!(state.sql.doc(), "SELECT 'prior'");
+        assert_eq!(state.query.active_editor.sql.doc(), "SELECT 'prior'");
         assert_eq!(
-            state.sql.doc().as_ptr(),
+            state.query.active_editor.sql.doc().as_ptr(),
             sql_ptr,
             "move the already-owned pending SQL into the editor"
         );
-        assert!(state.query_loading.is_none());
-        assert!(state.global_query_history.pending_open.is_none());
+        assert!(state.query.query_loading.is_none());
+        assert!(state.query.global_query_history.pending_open.is_none());
     }
 }
 

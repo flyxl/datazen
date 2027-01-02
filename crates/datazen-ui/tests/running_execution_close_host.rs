@@ -74,7 +74,7 @@ fn the_host_mounts_nothing_while_no_ask_is_pending_and_after_it_settles() {
         assert!(!has_key(&rt, key), "{key} mounts nothing while idle");
     }
     assert!(
-        rt.state.running_close_request.is_none(),
+        rt.state.shell.running_close_request.is_none(),
         "no pending ask in the default state"
     );
 
@@ -86,7 +86,7 @@ fn the_host_mounts_nothing_while_no_ask_is_pending_and_after_it_settles() {
         !has_key(&rt, "running-close-dialog"),
         "the settled prompt unmounts"
     );
-    assert!(rt.state.running_close_request.is_none());
+    assert!(rt.state.shell.running_close_request.is_none());
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
     );
 
     click(&mut rt, "confirm-dialog-ok");
-    match rt.state.running_close_outcome.as_ref() {
+    match rt.state.shell.running_close_outcome.as_ref() {
         Some((answered, allowed)) => {
             assert_eq!(*answered, expected, "the outcome carries the ask back");
             assert!(*allowed, "stop and close answers true");
@@ -204,7 +204,7 @@ fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
         "each ask bumps the open generation"
     );
     assert_eq!(
-        rt.state.running_close_outcome, None,
+        rt.state.shell.running_close_outcome, None,
         "a new ask clears the settled outcome"
     );
     assert_eq!(
@@ -212,7 +212,7 @@ fn confirm_routes_true_and_a_new_ask_reopens_the_prompt() {
         Some("remote · analytics"),
         "the reopened prompt asks about the new tab"
     );
-    match rt.state.running_close_request.as_ref() {
+    match rt.state.shell.running_close_request.as_ref() {
         Some(pending) => assert_eq!(*pending, expected_second),
         None => panic!("the new ask is pending"),
     }
@@ -224,7 +224,7 @@ fn cancel_and_dismiss_both_keep_the_tab() {
     let expected = request();
     ask(&mut rt, request());
     click(&mut rt, "confirm-dialog-cancel");
-    match rt.state.running_close_outcome.as_ref() {
+    match rt.state.shell.running_close_outcome.as_ref() {
         Some((answered, allowed)) => {
             assert_eq!(*answered, expected, "the outcome carries the ask back");
             assert!(!allowed, "keeping the tab answers false");
@@ -239,7 +239,7 @@ fn cancel_and_dismiss_both_keep_the_tab() {
     let expected = request();
     ask(&mut rt, request());
     escape(&mut rt);
-    match rt.state.running_close_outcome.as_ref() {
+    match rt.state.shell.running_close_outcome.as_ref() {
         Some((answered, allowed)) => {
             assert_eq!(*answered, expected);
             assert!(!allowed, "Escape is the keep-the-tab answer");
@@ -249,7 +249,7 @@ fn cancel_and_dismiss_both_keep_the_tab() {
     assert!(!has_key(&rt, "running-close-dialog"), "Escape took it down");
 
     rt.state.answer_running_execution_close(true);
-    match rt.state.running_close_outcome.as_ref() {
+    match rt.state.shell.running_close_outcome.as_ref() {
         Some((_, allowed)) => assert!(!allowed, "the second press landed on nothing"),
         None => panic!("the outcome survives"),
     }
@@ -328,7 +328,7 @@ fn the_copy_control_copies_the_sql_and_marks_itself() {
         "copying does not answer the prompt"
     );
     assert!(
-        rt.state.running_close_request.is_some(),
+        rt.state.shell.running_close_request.is_some(),
         "the prompt stays up after a copy"
     );
 
@@ -368,7 +368,7 @@ fn a_long_sql_truncates_the_preview_and_shows_the_omission_hint() {
 #[test]
 fn the_failure_branch_of_the_main_page_does_not_mount_the_host() {
     let mut state = AppState::default();
-    state.connections_load_error = Some("load failed".to_string());
+    state.connection.connections_load_error = Some("load failed".to_string());
     let mut rt = main_runtime(state, (960.0, 640.0), true);
     ask(&mut rt, request());
     assert!(

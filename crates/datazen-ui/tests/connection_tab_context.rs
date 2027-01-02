@@ -18,7 +18,7 @@ fn mounted_close_targets_only_pristine_draft_even_when_neighbor_is_selected() {
     rt.state.workspace.connect("local").unwrap();
     let clean = rt.state.open_query_tab("Same label").unwrap();
     let dirty = rt.state.open_query_tab("Same label").unwrap();
-    rt.state.sql.insert("SELECT 42;");
+    rt.state.query.active_editor.sql.insert("SELECT 42;");
     rt.frame(0.0);
     let (x, y) = rt.find("sql-editor-scroll").expect("mounted Query canvas");
     rt.pointer_down(x,y); rt.pointer_up(x,y); rt.frame(0.0);
@@ -31,13 +31,13 @@ fn mounted_close_targets_only_pristine_draft_even_when_neighbor_is_selected() {
     secondary(&mut rt, dirty);
     rt.key(KeyEvent { key: Key::Text("must not enter".into()), mods: Mods::default() });
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;", "keys cannot fall through a tab menu");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;", "keys cannot fall through a tab menu");
     let target = "connection-tab-context-item0";
     let (x, y) = rt.find(target).expect("visible Close item");
     rt.pointer_down(x, y); rt.pointer_up(x, y);
     rt.frame(0.0);
     assert_eq!(rt.state.tabs.tabs().len(), 2, "cannot discard the edited draft");
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.settle_all();
     rt.frame(0.0);
@@ -49,15 +49,15 @@ fn mounted_close_targets_only_pristine_draft_even_when_neighbor_is_selected() {
     rt.frame(0.0);
     assert_eq!(rt.state.tabs.tabs().len(), 1);
     assert_eq!(rt.state.tabs.selected().unwrap().id, dirty);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
-    assert!(rt.state.sql.undo());
-    assert!(rt.state.sql.doc().is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
+    assert!(rt.state.query.active_editor.sql.undo());
+    assert!(rt.state.query.active_editor.sql.doc().is_empty());
     secondary(&mut rt, dirty);
     let (x, y) = rt.find(target).unwrap();
     rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
     assert_eq!(rt.state.tabs.tabs().len(), 1);
-    assert!(rt.state.sql.redo());
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert!(rt.state.query.active_editor.sql.redo());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn mounted_context_close_ranges_keep_the_anchor_and_its_draft() {
     rt.state.workspace.connect("local").unwrap();
     let left = rt.state.open_query_tab("Left").unwrap();
     let anchor = rt.state.open_query_tab("Anchor").unwrap();
-    rt.state.sql.insert("SELECT 42;");
+    rt.state.query.active_editor.sql.insert("SELECT 42;");
     let right = rt.state.open_query_tab("Right").unwrap();
     rt.frame(0.0);
     secondary(&mut rt, anchor);
@@ -77,7 +77,7 @@ fn mounted_context_close_ranges_keep_the_anchor_and_its_draft() {
     rt.frame(0.0);
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == right));
     assert_eq!(rt.state.tabs.selected().unwrap().id, anchor);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
 
     secondary(&mut rt, anchor);
     let (x, y) = rt.find("connection-tab-context-item1").expect("Close Others");
@@ -88,5 +88,5 @@ fn mounted_context_close_ranges_keep_the_anchor_and_its_draft() {
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == left));
     assert_eq!(rt.state.tabs.tabs().len(), 1);
     assert_eq!(rt.state.tabs.selected().unwrap().id, anchor);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
 }

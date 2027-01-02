@@ -65,7 +65,7 @@ fn error_copy_feedback_replacement_and_success_close() {
                         element(&rt, COPY_KEY).label.as_deref(),
                         Some(t("common.copy"))
                     );
-                    assert!(rt.state.result_message.copied_until.is_none());
+                    assert!(rt.state.query.result_message.copied_until.is_none());
                     for el in rt.elements().into_iter().filter(|e| !e.exiting) {
                         let [x, y, width, height] = el.rect;
                         assert!(
@@ -91,10 +91,10 @@ fn error_copy_feedback_replacement_and_success_close() {
                         element(&rt, "result-message-text").text.as_deref(),
                         Some(text)
                     );
-                    let deadline = rt.state.result_message.copied_until.unwrap();
+                    let deadline = rt.state.query.result_message.copied_until.unwrap();
                     assert!(!poll(&mut rt.state, deadline - 0.001));
                     assert!(poll(&mut rt.state, deadline));
-                    assert!(rt.state.result_message.copied_until.is_none());
+                    assert!(rt.state.query.result_message.copied_until.is_none());
                     rt.update(|_, _| {});
                     rt.frame(0.0);
                     assert_eq!(
@@ -106,8 +106,8 @@ fn error_copy_feedback_replacement_and_success_close() {
                         rt.frame(0.05);
                     }
                     assert!(active(&rt.state));
-                    assert_eq!(rt.state.result_message.message.kind, MessageKind::Success);
-                    assert_eq!(rt.state.result_message.message.text, "second");
+                    assert_eq!(rt.state.query.result_message.message.kind, MessageKind::Success);
+                    assert_eq!(rt.state.query.result_message.message.text, "second");
                     assert_eq!(
                         element(&rt, "result-message-text").text.as_deref(),
                         Some("second")
@@ -123,7 +123,7 @@ fn error_copy_feedback_replacement_and_success_close() {
                     }
                     assert!(!active(&rt.state));
                     assert_eq!(
-                        rt.state.result_message.message,
+                        rt.state.query.result_message.message,
                         MessageDialogState::default()
                     );
                     assert!(rt.find(MESSAGE_DIALOG_KEY).is_none());

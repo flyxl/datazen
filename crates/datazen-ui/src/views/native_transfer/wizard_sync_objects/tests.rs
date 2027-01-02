@@ -818,12 +818,12 @@ fn mapping_navigation_reuses_web_tool_tab_and_popup_failure_contract() {
     let mut tx = Tx::default();
     open_migration_tool(&mut state, &mut tx, NativeTool::SchemaDiff);
     assert_eq!(
-        state.desktop_error.as_deref(),
+        state.connection.desktop_error.as_deref(),
         Some(t("common.runeWebPopupBlocked")),
     );
     popup_allowed.set(true);
     open_migration_tool(&mut state, &mut tx, NativeTool::Transfer);
-    assert!(state.desktop_error.is_none());
+    assert!(state.connection.desktop_error.is_none());
     assert_eq!(
         opened.borrow().as_slice(),
         &[

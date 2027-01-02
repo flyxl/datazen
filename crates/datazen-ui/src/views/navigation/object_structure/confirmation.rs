@@ -141,7 +141,7 @@ fn report_failure(state: &mut AppState, action: &Action) {
         Kind::Truncate => "schemaTree.truncateFailed",
     };
     state
-        .shell_feedback
+        .shell.shell_feedback
         .operation_failed(label(action).to_owned(), t(key).to_owned());
 }
 
@@ -284,9 +284,9 @@ fn close_matching_tabs(
         .tabs()
         .iter()
         .filter(|tab| {
-            state.bound_table_tabs.get(&tab.id).is_some_and(&table)
+            state.table.bound_table_tabs.get(&tab.id).is_some_and(&table)
                 || (tab.kind == datazen_ui_api::TabKind::Query
-                    && query(state.query_database_targets.get(&tab.id)))
+                    && query(state.query.query_database_targets.get(&tab.id)))
         })
         .map(|tab| tab.id)
         .collect();

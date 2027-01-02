@@ -43,7 +43,7 @@ pub(crate) fn open(state: &mut AppState, target: NativeQueryToolTarget, database
 }
 
 fn report_failure(state: &mut AppState) {
-    state.shell_feedback.operation_failed(
+    state.shell.shell_feedback.operation_failed(
         t("schemaTree.closeDatabaseConnection").to_owned(),
         t("schemaTree.closeDatabaseConnectionFailed").to_owned(),
     );

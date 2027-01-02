@@ -201,7 +201,7 @@ pub(in crate::views::native_kv) fn left_view(
                     return vm.string_search.draft_mut();
                 }
             }
-            &mut s.detached_input
+            &mut s.shell.detached_input
         })
         .on_key(move |s: &mut AppState, ev, tx| {
             if ev.mods != Mods::default()

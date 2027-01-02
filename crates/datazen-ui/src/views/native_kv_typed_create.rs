@@ -241,7 +241,7 @@ fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
             1 => &mut d.primary,
             _ => &mut d.secondary,
         })
-        .unwrap_or(&mut s.detached_input)
+        .unwrap_or(&mut s.shell.detached_input)
 }
 
 fn confirmation(key: &str, initial: &Initial, db: u32) -> String {

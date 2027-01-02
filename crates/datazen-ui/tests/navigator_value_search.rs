@@ -174,7 +174,7 @@ fn connected_search_uses_the_navigator_scope_and_rejects_closed_or_replaced_resu
         .state
         .open_query_tab("Second database")
         .expect("query tab");
-    rt.state.query_database_targets.insert(
+    rt.state.query.query_database_targets.insert(
         tab,
         NativeQueryDatabase {
             connection_id: scope.connection_id.clone(),

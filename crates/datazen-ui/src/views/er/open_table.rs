@@ -46,7 +46,7 @@ impl State {
 
 fn target_scope_current(s: &AppState, database: &str, schema: &str) -> bool {
     s.active == Section::Workspace
-        && s.connect_loading.is_none()
+        && s.connection.connect_loading.is_none()
         && !s.table.active.grid.editing
         && s.table.active.grid.dirty_cells() == 0
         && s.table.commit_loading.is_none()

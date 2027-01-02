@@ -56,17 +56,17 @@ impl AppState {
         context: &NativeSqlFormatContext,
     ) -> Option<NativeQueryDatabase> {
         let id = self.snippet_edit_owner()?;
-        if self.connect_loading.is_some()
-            || self.sql.goto_lease.is_some()
+        if self.connection.connect_loading.is_some()
+            || self.query.active_editor.sql.goto_lease.is_some()
             || self.query_snippet_menu_owner().is_some()
             || !self.query_editor_matches_connection()
-            || self.desktop_connection.as_deref()
+            || self.connection.desktop_connection.as_deref()
                 != Some(context.default_target.connection_id.as_str())
-            || self.navigator_value_search_session_generation != Some(context.session_generation)
+            || self.connection.navigator_value_search_session_generation != Some(context.session_generation)
         {
             return None;
         }
-        if let Some(explicit) = self.query_database_targets.get(&id) {
+        if let Some(explicit) = self.query.query_database_targets.get(&id) {
             let picker = self.desktop.native_query_database_context()?;
             if explicit.connection_id != context.default_target.connection_id
                 || picker.current.connection_id != explicit.connection_id
@@ -137,12 +137,12 @@ impl AppState {
             return false;
         };
         if focus_handoff.is_some() {
-            self.results.focused = false;
-            self.sql.focus();
+            self.query.active_editor.results.focused = false;
+            self.query.active_editor.sql.focus();
             tx.focus(QUERY_EDITOR, tx.by_keys());
         }
 
-        let (draft, sql) = match self.sql.capture_native_format() {
+        let (draft, sql) = match self.query.active_editor.sql.capture_native_format() {
             Ok(captured) => captured,
             Err(FormatSourceError::Limit) => {
                 self.cancel_native_query_format();
@@ -151,10 +151,10 @@ impl AppState {
             Err(FormatSourceError::BlankOrInvalid) => return false,
         };
         self.cancel_native_query_format();
-        let Some(generation) = self.native_query_format.next_generation.checked_add(1) else {
+        let Some(generation) = self.query.native_query_format.next_generation.checked_add(1) else {
             return false;
         };
-        self.native_query_format.next_generation = generation;
+        self.query.native_query_format.next_generation = generation;
         let request = NativeSqlFormatRequest {
             generation,
             session_generation: context.session_generation,
@@ -166,14 +166,14 @@ impl AppState {
             self.report_native_format_error(error);
             return true;
         }
-        self.results.notice = None;
-        self.native_query_format.pending = Some(Pending {
+        self.query.active_editor.results.notice = None;
+        self.query.native_query_format.pending = Some(Pending {
             generation,
             owner,
             target,
             context,
             draft,
-            query_generation: self.query_generation,
+            query_generation: self.query.query_generation,
             deadline: tx.clock() + UI_DEADLINE_SECONDS,
             awaiting_focus: focus_handoff,
         });
@@ -193,7 +193,7 @@ impl AppState {
     }
 
     pub(crate) fn cancel_native_query_format(&mut self) {
-        if let Some(pending) = self.native_query_format.pending.take() {
+        if let Some(pending) = self.query.native_query_format.pending.take() {
             self.desktop.cancel_native_sql_format(pending.generation);
         }
     }
@@ -202,14 +202,14 @@ impl AppState {
         self.owns_query_document_shortcut(tx)
             && self.tabs.selected_query().is_some()
             && pending.owner.owns_current_query(self)
-            && self.query_generation == pending.query_generation
-            && self.sql.owns_native_format(&pending.draft)
+            && self.query.query_generation == pending.query_generation
+            && self.query.active_editor.sql.owns_native_format(&pending.draft)
             && self.native_format_target(&pending.context).as_ref() == Some(&pending.target)
             && self.desktop.native_sql_format_context().as_ref() == Some(&pending.context)
     }
 
     pub(crate) fn poll_native_query_format(&mut self, now: f64, tx: &mut Tx) -> bool {
-        if let Some(pending) = self.native_query_format.pending.as_mut() {
+        if let Some(pending) = self.query.native_query_format.pending.as_mut() {
             if pending
                 .awaiting_focus
                 .take()
@@ -219,7 +219,7 @@ impl AppState {
                 return false;
             }
         }
-        if let Some(pending) = self.native_query_format.pending.as_ref() {
+        if let Some(pending) = self.query.native_query_format.pending.as_ref() {
             if !self.format_is_current(pending, tx) {
                 self.cancel_native_query_format();
             } else if now >= pending.deadline {
@@ -232,14 +232,14 @@ impl AppState {
                 break;
             };
             if !self
-                .native_query_format
+                .query.native_query_format
                 .pending
                 .as_ref()
                 .is_some_and(|pending| pending.generation == delivery.generation)
             {
                 continue;
             }
-            let Some(pending) = self.native_query_format.pending.take() else {
+            let Some(pending) = self.query.native_query_format.pending.take() else {
                 continue;
             };
             if !self.format_is_current(&pending, tx) {
@@ -247,8 +247,8 @@ impl AppState {
             }
             match delivery.result {
                 Ok(formatted) => {
-                    if self.sql.apply_native_format(&pending.draft, formatted) {
-                        reveal_query_byte(self, tx, self.sql.main_head(), false);
+                    if self.query.active_editor.sql.apply_native_format(&pending.draft, formatted) {
+                        reveal_query_byte(self, tx, self.query.active_editor.sql.main_head(), false);
                         return true;
                     }
                     return false;
@@ -256,7 +256,7 @@ impl AppState {
                 Err(error) => return self.report_native_format_error(error),
             }
         }
-        if self.native_query_format.pending.is_some() {
+        if self.query.native_query_format.pending.is_some() {
             tx.wake_after(POLL_EVERY);
         }
         false

@@ -62,10 +62,10 @@ pub(crate) fn now_ms() -> i64 {
 pub(crate) fn overlay(base: El, state: &AppState) -> El {
     let mut layer = Vec::new();
     let dark = state.dark_theme();
-    AiWriteProposalHost::new(&state.ai_write_proposal)
-        .host_mut(|state: &mut AppState| &mut state.ai_write_proposal)
+    AiWriteProposalHost::new(&state.ai.ai_write_proposal)
+        .host_mut(|state: &mut AppState| &mut state.ai.ai_write_proposal)
         .build(dark, &mut layer);
-    let mcp = &state.app_approvals.mcp;
+    let mcp = &state.shell.app_approvals.mcp;
     if mcp.current().is_some() || mcp.audit_error().is_some() {
         let toast = McpApprovalHost::new()
             .on_stop(|state: &mut AppState, id| state.submit_mcp(id, McpApprovalDecision::Cancel))
@@ -73,7 +73,7 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
             .on_allow_once(|state: &mut AppState, id| {
                 state.submit_mcp(id, McpApprovalDecision::AllowOnce)
             })
-            .on_dismiss_audit(|state: &mut AppState| state.app_approvals.mcp.clear_audit_error())
+            .on_dismiss_audit(|state: &mut AppState| state.shell.app_approvals.mcp.clear_audit_error())
             .build(mcp, now_ms(), dark, &mut layer);
         if mcp.audit_error().is_some() {
             layer.push(
@@ -84,7 +84,7 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
                         None,
                         None,
                         Some(16.0),
-                        Some(if state.ai_write_proposal.audit_error().is_some() {
+                        Some(if state.ai.ai_write_proposal.audit_error().is_some() {
                             68.0
                         } else {
                             16.0
@@ -99,7 +99,7 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
 
 impl AppState {
     pub(crate) fn app_approval_active(&self) -> bool {
-        self.ai_write_proposal.current().is_some() || self.app_approvals.mcp.current().is_some()
+        self.ai.ai_write_proposal.current().is_some() || self.shell.app_approvals.mcp.current().is_some()
     }
 
     pub(crate) fn poll_app_approvals(&mut self, tx: &mut Tx) -> bool {
@@ -114,9 +114,9 @@ impl AppState {
         dirty |= self.sync_ai_write_proposals();
         dirty |= self.submit_ai_decision();
 
-        let mcp = &mut self.app_approvals.mcp;
+        let mcp = &mut self.shell.app_approvals.mcp;
         let seconds = mcp.seconds_left(now);
-        dirty |= std::mem::replace(&mut self.app_approvals.mcp_seconds, seconds) != seconds;
+        dirty |= std::mem::replace(&mut self.shell.app_approvals.mcp_seconds, seconds) != seconds;
         if !mcp.responding() {
             if let Some(id) = mcp.expire_check(now) {
                 dirty = true;
@@ -132,26 +132,26 @@ impl AppState {
         for event in events {
             match event {
                 ApprovalEvent::McpRequested(request) => {
-                    self.app_approvals.mcp.push_request(request.into());
+                    self.shell.app_approvals.mcp.push_request(request.into());
                 }
                 ApprovalEvent::McpRetired(id) => {
-                    if self.app_approvals.mcp.retire_request(&id) {
-                        self.app_approvals.mcp_reply = None;
+                    if self.shell.app_approvals.mcp.retire_request(&id) {
+                        self.shell.app_approvals.mcp_reply = None;
                     }
                 }
                 ApprovalEvent::McpAuditFailed => {
-                    self.app_approvals.mcp.set_audit_error(None);
+                    self.shell.app_approvals.mcp.set_audit_error(None);
                 }
                 ApprovalEvent::AiWriteProposed(proposal) => {
-                    self.ai_write_proposal.enqueue(reviewed_proposal(proposal));
+                    self.ai.ai_write_proposal.enqueue(reviewed_proposal(proposal));
                 }
                 ApprovalEvent::AiWriteRetired(id) => {
-                    if self.ai_write_proposal.retire_proposal(&id) {
-                        self.app_approvals.ai_reply = None;
+                    if self.ai.ai_write_proposal.retire_proposal(&id) {
+                        self.shell.app_approvals.ai_reply = None;
                     }
                 }
                 ApprovalEvent::AiWriteAuditFailed => {
-                    self.ai_write_proposal
+                    self.ai.ai_write_proposal
                         .set_audit_error(t("ai.write.auditFailed"));
                 }
             }
@@ -160,7 +160,7 @@ impl AppState {
     }
 
     fn submit_mcp(&mut self, id: &str, decision: McpApprovalDecision) {
-        let mcp = &mut self.app_approvals.mcp;
+        let mcp = &mut self.shell.app_approvals.mcp;
         if mcp.responding()
             || !mcp
                 .current()
@@ -175,12 +175,12 @@ impl AppState {
             decision,
         };
         match self.submit_approval(request) {
-            Ok(pending) => self.app_approvals.mcp_reply = Some((id.to_owned(), pending)),
+            Ok(pending) => self.shell.app_approvals.mcp_reply = Some((id.to_owned(), pending)),
             Err(_) => {
                 let message = crate::i18n::with_language(self.builtin_language(), || {
                     t("mcp.approval.respondFailed")
                 });
-                self.app_approvals
+                self.shell.app_approvals
                     .mcp
                     .fail_response(Some(message.to_owned()));
             }
@@ -188,7 +188,7 @@ impl AppState {
     }
 
     fn submit_ai_decision(&mut self) -> bool {
-        let proposal = &mut self.ai_write_proposal;
+        let proposal = &mut self.ai.ai_write_proposal;
         let (request, owner) = if let Some(request) = proposal.take_apply_request() {
             let Some(current) = proposal
                 .current()
@@ -225,7 +225,7 @@ impl AppState {
         };
 
         match self.submit_approval(request) {
-            Ok(pending) => self.app_approvals.ai_reply = Some((owner, pending)),
+            Ok(pending) => self.shell.app_approvals.ai_reply = Some((owner, pending)),
             Err(error) => self.finish_ai_decision(owner, Err(error)),
         }
         true
@@ -243,15 +243,15 @@ impl AppState {
 
     fn poll_approval_replies(&mut self) -> bool {
         let mut dirty = false;
-        if let Some((id, outcome)) = reply(&mut self.app_approvals.mcp_reply) {
-            let mcp = &mut self.app_approvals.mcp;
+        if let Some((id, outcome)) = reply(&mut self.shell.app_approvals.mcp_reply) {
+            let mcp = &mut self.shell.app_approvals.mcp;
             match outcome {
                 Ok(ApprovalOutcome::Resolved) => mcp.finish_response(&id),
                 _ => mcp.fail_response(None),
             }
             dirty = true;
         }
-        if let Some((owner, outcome)) = reply(&mut self.app_approvals.ai_reply) {
+        if let Some((owner, outcome)) = reply(&mut self.shell.app_approvals.ai_reply) {
             self.finish_ai_decision(owner, outcome);
             dirty = true;
         }
@@ -263,7 +263,7 @@ impl AppState {
         owner: AiDecision,
         outcome: Result<ApprovalOutcome, ApprovalError>,
     ) {
-        let proposal = &mut self.ai_write_proposal;
+        let proposal = &mut self.ai.ai_write_proposal;
         if !proposal
             .current()
             .is_some_and(|current| current.proposal_id == owner.proposal_id())

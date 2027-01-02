@@ -74,15 +74,15 @@ fn empty_home_uses_original_icon_and_action_geometry_without_duplicate_copy() {
         }
         click(&mut rt, "import-connections");
         assert!(
-            rt.state.import_dialog_open,
+            rt.state.connection.import_dialog_open,
             "the existing import action still opens"
         );
-        assert!(!rt.state.connection_dialog_open);
+        assert!(!rt.state.connection.connection_dialog_open);
         rt.state.close_import_dialog();
         refresh(&mut rt);
         click(&mut rt, "connections-create-first");
         assert!(
-            rt.state.connection_dialog_open,
+            rt.state.connection.connection_dialog_open,
             "the existing connection form still opens"
         );
     }
@@ -204,7 +204,7 @@ fn card_body_and_arrow_dispatch_open() {
             "{target} opens the session"
         );
         assert_eq!(
-            rt.state.recent_connection_ids.first().map(String::as_str),
+            rt.state.connection.recent_connection_ids.first().map(String::as_str),
             Some("local"),
             "{target} marks the connection as most recent"
         );
@@ -221,7 +221,7 @@ fn filter_matches_name_engine_and_clear_button_restores_all() {
     rt.frame(0.0);
     rt.paste("mysql");
     rt.frame(0.0);
-    assert_eq!(rt.state.connection_search.text, "mysql");
+    assert_eq!(rt.state.connection.connection_search.text, "mysql");
     assert!(has(&rt, "home-conn-card-conn-2"), "MySQL card matches");
     assert!(
         !has(&rt, "home-conn-card-conn-1"),
@@ -232,7 +232,7 @@ fn filter_matches_name_engine_and_clear_button_restores_all() {
         "clear affordance appears"
     );
 
-    rt.state.connection_search.clear();
+    rt.state.connection.connection_search.clear();
     rt.frame(0.0);
     rt.paste("zzz-no-match");
     rt.frame(0.0);
@@ -241,7 +241,7 @@ fn filter_matches_name_engine_and_clear_button_restores_all() {
 
     click(&mut rt, "home-connections-filter-clear");
     assert!(
-        rt.state.connection_search.text.is_empty(),
+        rt.state.connection.connection_search.text.is_empty(),
         "clear button empties the filter"
     );
     assert!(has(&rt, "home-conn-card-conn-1"), "all cards restored");
@@ -285,7 +285,7 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
     click(&mut rt, "home-mcp-copy-button");
     let until = rt
         .state
-        .home_copied_until
+        .connection.home_copied_until
         .expect("copy press records a deadline");
     let deadline = rt
         .wake_deadline()
@@ -294,7 +294,7 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
         (deadline - until).abs() <= 0.01,
         "wake must match the recorded deadline: wake={deadline} until={until}"
     );
-    assert_eq!(rt.state.home_copied_id.as_deref(), Some("__mcp__"));
+    assert_eq!(rt.state.connection.home_copied_id.as_deref(), Some("__mcp__"));
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copied")),
@@ -307,7 +307,7 @@ fn mcp_copy_schedules_a_real_2000ms_wake_and_reverts_at_the_deadline() {
         &mut Tx::default()
     ));
     refresh(&mut rt);
-    assert!(rt.state.home_copied_until.is_none());
+    assert!(rt.state.connection.home_copied_until.is_none());
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(datazen_ui::i18n::t("connWin.home.aiIntegration.copy")),

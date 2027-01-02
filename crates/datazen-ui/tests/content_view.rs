@@ -254,7 +254,7 @@ fn live_drawer_actions_close_only_their_own_pane() {
     click(&mut rt, "conn-toolbar-ai");
     assert!(live(&rt, "content-view-detail"));
     assert!(!live(&rt, "ai-chat-aside"));
-    assert!(!rt.state.ai_chat_open);
+    assert!(!rt.state.ai.ai_chat_open);
     rt.state.active = datazen_ui::types::Section::Connections;
     rt.invalidate();
     settle(&mut rt);
@@ -329,7 +329,7 @@ fn live_query_drawers_and_long_values_fit_both_sizes_and_palettes() {
                 ),
             );
             rt.state
-                .results
+                .query.active_editor.results
                 .grid
                 .as_mut()
                 .expect("mounted result")
@@ -404,7 +404,7 @@ fn live_query_detail_only_shows_the_selected_editor_result_and_keeps_it_read_onl
                 vec![vec![value.into()]],
             ),
         );
-        rt.state.results.grid.as_mut().unwrap().select(0, 0);
+        rt.state.query.active_editor.results.grid.as_mut().unwrap().select(0, 0);
         rt.invalidate();
         settle(rt);
     };
@@ -425,7 +425,7 @@ fn live_query_detail_only_shows_the_selected_editor_result_and_keeps_it_read_onl
                 .count(),
             1
         );
-        assert!(!rt.state.results.grid.as_ref().unwrap().is_editable());
+        assert!(!rt.state.query.active_editor.results.grid.as_ref().unwrap().is_editable());
         assert!(!live(rt, "result-pending-changes"));
     };
 
@@ -437,7 +437,7 @@ fn live_query_detail_only_shows_the_selected_editor_result_and_keeps_it_read_onl
     assert_ne!(first, second);
     rt.invalidate();
     settle(&mut rt);
-    assert!(rt.state.results.grid.is_none());
+    assert!(rt.state.query.active_editor.results.grid.is_none());
     assert!(live(&rt, "detail-panel-no-selection"));
     assert!(!live(&rt, "detail-owned-field-0-scalar"));
 
@@ -445,13 +445,13 @@ fn live_query_detail_only_shows_the_selected_editor_result_and_keeps_it_read_onl
     check_detail(&rt, "second-owned-row");
 
     assert!(rt.state.select_tab(first));
-    rt.state.results.grid.as_mut().unwrap().select(0, 0);
+    rt.state.query.active_editor.results.grid.as_mut().unwrap().select(0, 0);
     rt.invalidate();
     settle(&mut rt);
     check_detail(&rt, "first-owned-row");
 
     assert!(rt.state.select_tab(second));
-    rt.state.results.grid.as_mut().unwrap().clear_selection();
+    rt.state.query.active_editor.results.grid.as_mut().unwrap().clear_selection();
     rt.invalidate();
     settle(&mut rt);
     assert!(live(&rt, "detail-panel-no-selection"));

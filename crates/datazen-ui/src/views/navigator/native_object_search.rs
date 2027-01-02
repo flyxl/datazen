@@ -54,7 +54,7 @@ impl AppState {
             || self.connection.desktop_catalog.is_none()
             || self.connection.native_kv.is_some()
             || (self.tabs.selected_table().is_some()
-                && (self.grid.editing || self.grid.dirty_cells() != 0))
+                && (self.table.active.grid.editing || self.table.active.grid.dirty_cells() != 0))
         {
             return None;
         }

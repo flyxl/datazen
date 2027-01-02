@@ -27,8 +27,8 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
-    runtime.state.widget_title = rune::TextEdit::new("Weekly");
-    runtime.state.widget_query = rune::TextEdit::new("select label, n from facts");
+    runtime.state.dashboard.widget_title = rune::TextEdit::new("Weekly");
+    runtime.state.dashboard.widget_query = rune::TextEdit::new("select label, n from facts");
     let (x, y) = runtime.find("widget-save").expect("the save button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -39,7 +39,7 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
         "the host's dashboard received the widget"
     );
     assert!(
-        runtime.state.widget_title.text.is_empty(),
+        runtime.state.dashboard.widget_title.text.is_empty(),
         "the form cleared after the host's save"
     );
 
@@ -74,7 +74,7 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
         "the host's registry received the workflow"
     );
     assert!(
-        runtime.state.workflow_panels.is_empty(),
+        runtime.state.workflow.workflow_panels.is_empty(),
         "the edit panel closed after the save"
     );
 
@@ -307,10 +307,10 @@ fn overflowing_workspace_tabs_activate_reveal_and_close_by_keyboard() {
         settle(rt);
     };
     click(&mut rt, &format!("tab-{a}"));
-    rt.state.sql.insert("SELECT 41;");
+    rt.state.query.active_editor.sql.insert("SELECT 41;");
     press(&mut rt, Key::End);
     assert_eq!(rt.state.tabs.selected().unwrap().id, last);
-    assert!(rt.state.sql.doc().is_empty());
+    assert!(rt.state.query.active_editor.sql.doc().is_empty());
 
     let last_node = element(&rt, &format!("tab-{last}"));
     assert!(last_node.focused && last_node.focus_visible && last_node.item_selected);
@@ -320,7 +320,7 @@ fn overflowing_workspace_tabs_activate_reveal_and_close_by_keyboard() {
 
     press(&mut rt, Key::Right);
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
-    assert_eq!(rt.state.sql.doc(), "SELECT 41;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 41;");
     press(&mut rt, Key::Left);
     assert_eq!(rt.state.tabs.selected().unwrap().id, last);
     press(&mut rt, Key::Tab);
@@ -330,7 +330,7 @@ fn overflowing_workspace_tabs_activate_reveal_and_close_by_keyboard() {
     assert!(element(&rt, &format!("tab-{neighbor}")).focused);
     press(&mut rt, Key::Home);
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
-    assert_eq!(rt.state.sql.doc(), "SELECT 41;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 41;");
 }
 
 #[test]
@@ -379,14 +379,14 @@ fn the_open_table_tab_is_the_table_in_the_grid() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     let orders = runtime.state.tabs.selected().unwrap().id;
-    assert_eq!(runtime.state.grid.cell(0, 1), "order-0");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "order-0");
 
     let (x, y) = runtime.find("tree-table-customers").expect("customers");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     let customers = runtime.state.tabs.selected().unwrap().id;
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-0");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-0");
 
     runtime.frame(1.0);
     let (x, y) = runtime.find(&format!("tab-{orders}")).expect("orders tab");
@@ -394,7 +394,7 @@ fn the_open_table_tab_is_the_table_in_the_grid() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(runtime.state.tabs.selected().unwrap().id, orders);
-    assert_eq!(runtime.state.grid.cell(0, 1), "order-0");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "order-0");
     assert_ne!(customers, orders);
 }
 
@@ -407,7 +407,7 @@ fn closing_the_selected_table_tab_follows_the_remaining_table() {
     let customers = runtime.state.open_table_tab("customers").unwrap();
     assert!(runtime.state.close_tab(customers));
     assert_eq!(runtime.state.tabs.selected().unwrap().id, orders);
-    assert_eq!(runtime.state.grid.cell(0, 1), "order-0");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "order-0");
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_padded_table_title_loads_the_trimmed_table() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.state.open_table_tab(" orders ").unwrap();
     assert_eq!(runtime.state.tabs.selected().unwrap().title, "orders");
-    assert_eq!(runtime.state.grid.cell(0, 1), "order-0");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "order-0");
 }
 
 #[test]
@@ -453,9 +453,9 @@ fn a_query_tab_keeps_the_editor_above_an_empty_result() {
     });
     runtime.frame(0.0);
     assert!(
-        runtime.state.sql.doc().starts_with("select 1"),
+        runtime.state.query.active_editor.sql.doc().starts_with("select 1"),
         "{}",
-        runtime.state.sql.doc()
+        runtime.state.query.active_editor.sql.doc()
     );
     assert!(runtime.find("query-results").is_some());
 }
@@ -537,11 +537,11 @@ fn the_unwired_desktop_adapter_shows_its_fixed_error_and_keeps_the_demo_list() {
         "the port's list is the fallback"
     );
     assert!(
-        runtime.state.desktop_connections.is_none(),
+        runtime.state.connection.desktop_connections.is_none(),
         "no adapter list replaced the port's"
     );
     assert_eq!(
-        runtime.state.desktop_error.as_deref(),
+        runtime.state.connection.desktop_error.as_deref(),
         Some(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED)
     );
 }
@@ -601,7 +601,7 @@ fn a_wired_adapter_replaces_the_demo_list_with_the_use_case_answer() {
         runtime.find("desktop-adapter-message").is_none(),
         "no fallback message: the adapter answered"
     );
-    assert!(runtime.state.desktop_connections.is_some());
+    assert!(runtime.state.connection.desktop_connections.is_some());
 }
 
 
@@ -616,9 +616,9 @@ fn the_wired_adapter_serves_the_table_page_before_the_port() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
 
-    assert!(runtime.state.grid.has_page(), "a page loaded");
+    assert!(runtime.state.table.active.grid.has_page(), "a page loaded");
     assert_eq!(
-        runtime.state.grid.total_rows(),
+        runtime.state.table.active.grid.total_rows(),
         1,
         "the adapter's one-row page won, not the port's forty"
     );
@@ -634,8 +634,8 @@ fn a_read_that_fails_everywhere_keeps_the_previous_grid_page() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert!(runtime.state.grid.has_page());
-    let (page, total) = (runtime.state.grid.page(), runtime.state.grid.total_rows());
+    assert!(runtime.state.table.active.grid.has_page());
+    let (page, total) = (runtime.state.table.active.grid.page(), runtime.state.table.active.grid.total_rows());
     assert_eq!(total, 40, "the port answered the first read");
 
     assert!(
@@ -644,12 +644,12 @@ fn a_read_that_fails_everywhere_keeps_the_previous_grid_page() {
     );
     runtime.frame(0.0);
     assert!(
-        runtime.state.grid.has_page(),
+        runtime.state.table.active.grid.has_page(),
         "the failed read did not clear the grid"
     );
-    assert_eq!(runtime.state.grid.page(), page, "the page number stays");
+    assert_eq!(runtime.state.table.active.grid.page(), page, "the page number stays");
     assert_eq!(
-        runtime.state.grid.total_rows(),
+        runtime.state.table.active.grid.total_rows(),
         total,
         "the previous page stays behind the failure"
     );
@@ -666,26 +666,26 @@ fn a_failed_commit_keeps_the_dirty_marks() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor = rune::TextEdit::new(String::new());
-    runtime.state.grid.editor.insert("renamed");
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor = rune::TextEdit::new(String::new());
+    runtime.state.table.active.grid.editor.insert("renamed");
     runtime.state.commit_grid_edit();
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.cell(0, 1), "renamed");
-    assert_eq!(runtime.state.grid.dirty_cells(), 1);
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "renamed");
+    assert_eq!(runtime.state.table.active.grid.dirty_cells(), 1);
 
     let (x, y) = runtime.find("commit-staged").expect("commit button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.dirty_cells(),
+        runtime.state.table.active.grid.dirty_cells(),
         1,
         "the failure keeps the dirty mark"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 1),
+        runtime.state.table.active.grid.cell(0, 1),
         "renamed",
         "the edit is still staged in the grid"
     );
@@ -701,35 +701,35 @@ fn a_wired_commit_lands_in_the_adapters_use_case_world() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.total_rows(),
+        runtime.state.table.active.grid.total_rows(),
         40,
         "the adapter's world serves the page"
     );
 
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor = rune::TextEdit::new(String::new());
-    runtime.state.grid.editor.insert("renamed");
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor = rune::TextEdit::new(String::new());
+    runtime.state.table.active.grid.editor.insert("renamed");
     runtime.state.commit_grid_edit();
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.dirty_cells(), 1);
+    assert_eq!(runtime.state.table.active.grid.dirty_cells(), 1);
 
     let (x, y) = runtime.find("commit-staged").expect("commit button");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.dirty_cells(), 1, "opening confirmation keeps the edits staged");
+    assert_eq!(runtime.state.table.active.grid.dirty_cells(), 1, "opening confirmation keeps the edits staged");
     let (x, y) = runtime.find("confirm-dialog-ok").expect("commit confirmation");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.dirty_cells(),
+        runtime.state.table.active.grid.dirty_cells(),
         0,
         "the reload after the commit clears the marks"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 1),
+        runtime.state.table.active.grid.cell(0, 1),
         "renamed",
         "the committed value reads back through the adapter's world"
     );

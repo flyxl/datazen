@@ -240,7 +240,7 @@ fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
     rt.try_click("connection-engine-option-mysql").unwrap();
     rt.settle_all();
     rt.frame(0.0);
-    assert_eq!(rt.state.connection_engine.text, "mysql");
+    assert_eq!(rt.state.connection.connection_engine.text, "mysql");
     assert!(rt.find("connection-address-input").is_some());
     assert!(rt.find("connection-port-input").is_some());
     assert_eq!(visible_port(&rt).text.as_deref(), Some("3306"));

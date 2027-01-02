@@ -150,7 +150,7 @@ pub(super) fn current_receipt<'a>(
         || !std::ptr::eq(grid, &state.table.active.grid)
         || state.table.table_loading.is_some()
         || state.table.commit_loading.is_some()
-        || state.connect_loading.is_some()
+        || state.connection.connect_loading.is_some()
         || state.database_row_er_foreground()
         || !grid.temporal_paint_has_typed_page()
         || grid.rows > MAX_ROWS
@@ -184,7 +184,7 @@ pub(super) fn current_receipt<'a>(
         return None;
     }
     let db = state
-        .desktop_catalog
+        .connection.desktop_catalog
         .as_ref()?
         .databases
         .iter()

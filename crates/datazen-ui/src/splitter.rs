@@ -23,7 +23,7 @@ pub fn size_after_step(current: u32, delta: i32, min: u32, max: u32) -> u32 {
 }
 
 pub fn splitter_size(state: &AppState, key: &str, default: u32) -> u32 {
-    if let Some((region, value)) = &state.splitter_preview {
+    if let Some((region, value)) = &state.shell.splitter_preview {
         if region == key {
             return *value;
         }
@@ -33,7 +33,7 @@ pub fn splitter_size(state: &AppState, key: &str, default: u32) -> u32 {
 
 fn begin_drag(state: &mut AppState, key: &str, start: u32, drag: &mut Drag) {
     drag.data = start as f32;
-    state.splitter_preview = Some((key.to_string(), start));
+    state.shell.splitter_preview = Some((key.to_string(), start));
 }
 
 fn drag_travel(axis: SplitAxis, drag: &Drag) -> f32 {
@@ -45,11 +45,11 @@ fn drag_travel(axis: SplitAxis, drag: &Drag) -> f32 {
 
 fn apply_move(state: &mut AppState, key: &str, value: u32, start: u32, drag: &mut Drag) {
     drag.data = start as f32;
-    state.splitter_preview = Some((key.to_string(), value));
+    state.shell.splitter_preview = Some((key.to_string(), value));
 }
 
 pub fn finish_drag(state: &mut AppState, key: &str, commit: Option<u32>) {
-    state.splitter_preview = None;
+    state.shell.splitter_preview = None;
     if let Some(value) = commit {
         let _ = state.set_layout_size(key, value);
     }
@@ -106,16 +106,16 @@ impl QuerySidebarDragOwner {
     fn capture(state: &AppState) -> Option<Self> {
         Some(Self {
             viewport: state.query_editor_viewport()?,
-            epoch: state.query_sidebar_drag_epoch,
+            epoch: state.query.query_sidebar_drag_epoch,
         })
     }
 
     fn allows(&self, state: &AppState, phase: Phase) -> bool {
-        state.query_sidebar_drag_epoch == self.epoch
+        state.query.query_sidebar_drag_epoch == self.epoch
             && self.viewport.owns_current_query(state)
             && state.query_sidebar_has_splitter()
             && (matches!(phase, Phase::Down)
-                || state.splitter_preview.as_ref().is_some_and(|(key, _)| {
+                || state.shell.splitter_preview.as_ref().is_some_and(|(key, _)| {
                     key == crate::constants::QUERY_SIDEBAR_WIDTH_KEY || key == crate::constants::QUERY_HISTORY_HEIGHT_KEY
                 }))
     }
@@ -181,7 +181,7 @@ fn splitter_handle_inner(
     });
 
     handle = handle.on_double_press(move |s: &mut AppState| {
-        s.splitter_preview = None;
+        s.shell.splitter_preview = None;
         let _ = s.set_layout_size(key, default);
     });
 
@@ -218,27 +218,27 @@ mod tests {
         let mut state = AppState::default();
         state.active = Section::Workspace;
         state.workspace.connect("local").unwrap();
-        state.desktop_connection = Some("fixture".into());
+        state.connection.desktop_connection = Some("fixture".into());
         state.open_query_tab("Query").unwrap();
         state.open_query_library_dock(History);
         state.set_layout_size(KEY, 256).unwrap();
         let owner = QuerySidebarDragOwner::capture(&state).unwrap();
         assert!(owner.allows(&state, Phase::Down));
-        state.splitter_preview = Some((KEY.into(), 312));
+        state.shell.splitter_preview = Some((KEY.into(), 312));
         assert!(owner.allows(&state, Phase::Move));
         assert!(owner.allows(&state, Phase::Up));
 
-        state.query_history.search = rune::TextEdit::new("retained");
-        let generation = state.query_history.generation;
+        state.query.query_history.search = rune::TextEdit::new("retained");
+        let generation = state.query.query_history.generation;
         state.open_query_library_dock(Favorites);
-        assert!(state.splitter_preview.is_none());
+        assert!(state.shell.splitter_preview.is_none());
         assert!(!owner.allows(&state, Phase::Move));
         assert!(!owner.allows(&state, Phase::Up));
         assert_eq!(state.layout_size(KEY), Some(256));
-        assert_eq!(state.query_history.generation, generation);
-        assert_eq!(state.query_history.search.text, "retained");
+        assert_eq!(state.query.query_history.generation, generation);
+        assert_eq!(state.query.query_history.search.text, "retained");
 
-        state.splitter_preview = Some(("navigator-width".into(), 290));
+        state.shell.splitter_preview = Some(("navigator-width".into(), 290));
         state.close_query_library_dock(Favorites);
         let reopened = QuerySidebarDragOwner::capture(&state).unwrap();
         assert!(reopened.allows(&state, Phase::Down));
@@ -247,18 +247,18 @@ mod tests {
             "same keyed handle, no owned Down"
         );
         assert_eq!(
-            state.splitter_preview,
+            state.shell.splitter_preview,
             Some(("navigator-width".into(), 290))
         );
-        state.splitter_preview = Some((KEY.into(), 275));
+        state.shell.splitter_preview = Some((KEY.into(), 275));
         assert!(
             !owner.allows(&state, Phase::Up),
             "old callback cannot consume the new preview"
         );
         assert!(reopened.allows(&state, Phase::Up));
-        assert_eq!(state.splitter_preview, Some((KEY.into(), 275)));
+        assert_eq!(state.shell.splitter_preview, Some((KEY.into(), 275)));
         state.close_query_library_dock(History);
-        assert!(state.splitter_preview.is_none());
+        assert!(state.shell.splitter_preview.is_none());
         assert!(!reopened.allows(&state, Phase::Up));
         assert_eq!(state.layout_size(KEY), Some(256));
     }
@@ -296,7 +296,7 @@ mod tests {
     fn cancel_discards_the_preview_and_keeps_the_persisted_size() {
         let mut state = AppState::default();
         state.set_layout_size("navigator-width", 280).unwrap();
-        state.splitter_preview = Some(("navigator-width".into(), 340));
+        state.shell.splitter_preview = Some(("navigator-width".into(), 340));
         assert_eq!(
             splitter_size(&state, "navigator-width", 224),
             340,
@@ -305,7 +305,7 @@ mod tests {
 
         assert_eq!(drag_commit(true, 60.0, 280, 200, 500), None);
         finish_drag(&mut state, "navigator-width", None);
-        assert_eq!(state.splitter_preview, None);
+        assert_eq!(state.shell.splitter_preview, None);
         assert_eq!(state.layout_size("navigator-width"), Some(280));
         assert_eq!(splitter_size(&state, "navigator-width", 224), 280);
     }
@@ -317,14 +317,14 @@ mod tests {
         assert_eq!(commit, Some(320));
         finish_drag(&mut state, "navigator-width", commit);
         assert_eq!(state.layout_size("navigator-width"), Some(320));
-        assert_eq!(state.splitter_preview, None);
+        assert_eq!(state.shell.splitter_preview, None);
     }
 
     #[test]
     fn reset_restores_the_default() {
         let mut state = AppState::default();
         state.set_layout_size("navigator-width", 340).unwrap();
-        state.splitter_preview = Some(("navigator-width".into(), 360));
+        state.shell.splitter_preview = Some(("navigator-width".into(), 360));
         finish_drag(&mut state, "navigator-width", Some(280));
         assert_eq!(state.layout_size("navigator-width"), Some(280));
         assert_eq!(splitter_size(&state, "navigator-width", 280), 280);

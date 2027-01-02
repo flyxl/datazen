@@ -39,7 +39,7 @@ impl AppState {
         if self.query_error_owner(result_id).is_none() {
             return;
         }
-        if self.query_error_diagnosis.visible_for != Some(result_id) {
+        if self.query.query_error_diagnosis.visible_for != Some(result_id) {
             self.close_query_error_diagnosis();
         }
         self.start_query_error_diagnosis(result_id);
@@ -52,13 +52,13 @@ impl AppState {
         };
         let editor_tab = owner.editor_tab;
         let target = owner.target.clone();
-        self.query_error_diagnosis.visible_for = Some(result_id);
-        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
-        self.query_error_diagnosis.target = Some(target);
+        self.query.query_error_diagnosis.visible_for = Some(result_id);
+        self.query.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
+        self.query.query_error_diagnosis.target = Some(target);
         self.refresh_native_ai_profile_snapshot();
-        self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
-        if !self.query_error_diagnosis.panel.is_configured {
-            if let Some(id) = self.query_error_diagnosis.request_id.take() {
+        self.query.query_error_diagnosis.panel.is_configured = self.ai.native_ai_profiles.configured();
+        if !self.query.query_error_diagnosis.panel.is_configured {
+            if let Some(id) = self.query.query_error_diagnosis.request_id.take() {
                 self.desktop.cancel_native_query_diagnosis(&id);
             }
             self.clear_query_error_diagnosis();
@@ -76,23 +76,23 @@ impl AppState {
             owner.error,
         );
         let Some(request) = request else {
-            self.query_error_diagnosis.panel.diagnosis_error =
+            self.query.query_error_diagnosis.panel.diagnosis_error =
                 Some(t("ai.nativeChatFailed").to_owned());
             return;
         };
-        if let Some(id) = self.query_error_diagnosis.request_id.take() {
+        if let Some(id) = self.query.query_error_diagnosis.request_id.take() {
             self.desktop.cancel_native_query_diagnosis(&id);
         }
-        self.query_error_diagnosis.panel.is_diagnosing = true;
-        self.query_error_diagnosis.panel.diagnosis = None;
-        self.query_error_diagnosis.panel.diagnosis_error = None;
+        self.query.query_error_diagnosis.panel.is_diagnosing = true;
+        self.query.query_error_diagnosis.panel.diagnosis = None;
+        self.query.query_error_diagnosis.panel.diagnosis_error = None;
         match self.desktop.begin_native_query_diagnosis(request) {
             Some(id) => {
-                self.query_error_diagnosis.request_id = Some(id);
+                self.query.query_error_diagnosis.request_id = Some(id);
             }
             None => {
-                self.query_error_diagnosis.panel.is_diagnosing = false;
-                self.query_error_diagnosis.panel.diagnosis_error =
+                self.query.query_error_diagnosis.panel.is_diagnosing = false;
+                self.query.query_error_diagnosis.panel.diagnosis_error =
                     Some(t("ai.nativeChatFailed").to_owned());
             }
         }
@@ -106,26 +106,26 @@ impl AppState {
     }
 
     pub(crate) fn clear_query_error_diagnosis(&mut self) {
-        self.query_error_diagnosis.panel.diagnosis = None;
-        self.query_error_diagnosis.panel.is_diagnosing = false;
-        self.query_error_diagnosis.panel.diagnosis_error = None;
+        self.query.query_error_diagnosis.panel.diagnosis = None;
+        self.query.query_error_diagnosis.panel.is_diagnosing = false;
+        self.query.query_error_diagnosis.panel.diagnosis_error = None;
     }
 
     pub(crate) fn close_query_error_diagnosis(&mut self) {
-        if let Some(id) = self.query_error_diagnosis.request_id.take() {
+        if let Some(id) = self.query.query_error_diagnosis.request_id.take() {
             self.desktop.cancel_native_query_diagnosis(&id);
         }
-        self.query_error_diagnosis = State::default();
+        self.query.query_error_diagnosis = State::default();
     }
 
     pub(crate) fn sync_query_error_diagnosis(&mut self, tx: &mut Tx) -> bool {
-        self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
-        let Some(result_id) = self.query_error_diagnosis.visible_for else {
+        self.query.query_error_diagnosis.panel.is_configured = self.ai.native_ai_profiles.configured();
+        let Some(result_id) = self.query.query_error_diagnosis.visible_for else {
             return false;
         };
         let still_owned = self.query_error_owner(result_id).is_some_and(|owner| {
-            Some(owner.editor_tab) == self.query_error_diagnosis.owner_editor_tab
-                && Some(owner.target) == self.query_error_diagnosis.target.as_ref()
+            Some(owner.editor_tab) == self.query.query_error_diagnosis.owner_editor_tab
+                && Some(owner.target) == self.query.query_error_diagnosis.target.as_ref()
         });
         if !still_owned {
             self.close_query_error_diagnosis();
@@ -135,18 +135,18 @@ impl AppState {
         for update in self.desktop.poll_native_query_diagnosis() {
             match update {
                 NativeQueryDiagnosisUpdate::Finished { id, result }
-                    if self.query_error_diagnosis.request_id.as_deref() == Some(&id) =>
+                    if self.query.query_error_diagnosis.request_id.as_deref() == Some(&id) =>
                 {
-                    self.query_error_diagnosis.request_id = None;
-                    self.query_error_diagnosis.panel.is_diagnosing = false;
+                    self.query.query_error_diagnosis.request_id = None;
+                    self.query.query_error_diagnosis.panel.is_diagnosing = false;
                     match result {
                         Ok(result) => {
-                            self.query_error_diagnosis.panel.diagnosis = Some(result);
-                            self.query_error_diagnosis.panel.diagnosis_error = None;
+                            self.query.query_error_diagnosis.panel.diagnosis = Some(result);
+                            self.query.query_error_diagnosis.panel.diagnosis_error = None;
                         }
                         Err(error) => {
-                            self.query_error_diagnosis.panel.diagnosis = None;
-                            self.query_error_diagnosis.panel.diagnosis_error = Some(error);
+                            self.query.query_error_diagnosis.panel.diagnosis = None;
+                            self.query.query_error_diagnosis.panel.diagnosis_error = Some(error);
                         }
                     }
                     changed = true;
@@ -154,7 +154,7 @@ impl AppState {
                 _ => {}
             }
         }
-        if self.query_error_diagnosis.request_id.is_some() {
+        if self.query.query_error_diagnosis.request_id.is_some() {
             tx.wake_after(std::time::Duration::from_millis(35));
         }
         changed

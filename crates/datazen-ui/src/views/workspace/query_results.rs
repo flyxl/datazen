@@ -18,18 +18,18 @@ pub(super) fn tabs(
     dark: bool,
     explain_owner: Option<native_explain::PlanOwner>,
 ) -> Option<El> {
-    if state.desktop_connection.is_some() && state.results.tabs.len() < 2 && explain_owner.is_none()
+    if state.connection.desktop_connection.is_some() && state.query.active_editor.results.tabs.len() < 2 && explain_owner.is_none()
     {
         return None;
     }
     let kit = crate::ui::kit::kit(dark);
     let mut items = row().key("query-result-tab-items").h(27.0).center_y();
-    for (index, tab) in state.results.tabs.iter().enumerate() {
+    for (index, tab) in state.query.active_editor.results.tabs.iter().enumerate() {
         let id = tab.id;
-        let selected = state.results.selected == Some(id);
+        let selected = state.query.active_editor.results.selected == Some(id);
         let active = explain_owner.is_none() && selected;
         let grid = if selected {
-            state.results.grid.as_ref()
+            state.query.active_editor.results.grid.as_ref()
         } else {
             tab.grid.as_ref()
         };
@@ -168,11 +168,11 @@ pub(super) fn mount(
     layer: &mut Vec<El>,
 ) -> El {
     let view = state.effective_result_view();
-    let id = state.results.selected;
+    let id = state.query.active_editor.results.selected;
     let set_view = move |state: &mut AppState, view| {
         if state.active == crate::Section::Workspace
             && super::query_selected(state)
-            && state.results.selected == id
+            && state.query.active_editor.results.selected == id
         {
             state.set_result_view(view);
         }

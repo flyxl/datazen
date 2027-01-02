@@ -22,7 +22,7 @@ fn fixture_with_view(
 ) {
     let (mut state, jobs) = filter_table();
     if view {
-        let schema = &mut state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0];
+        let schema = &mut state.connection.desktop_catalog.as_mut().unwrap().databases[0].schemas[0];
         assert_eq!(schema.tables, ["customers"]);
         schema.views = std::mem::take(&mut schema.tables);
     }

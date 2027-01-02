@@ -23,9 +23,9 @@ fn disconnect_clears_the_tree_and_blocks_editing() {
     runtime.pointer_up(x, y);
     runtime.frame(1.0);
     runtime.state.open_table_tab("customers").unwrap();
-    assert!(runtime.state.grid.is_editable());
+    assert!(runtime.state.table.active.grid.is_editable());
 
-    runtime.state.desktop_connections = Some(runtime.state.visible_connections());
+    runtime.state.connection.desktop_connections = Some(runtime.state.visible_connections());
     runtime.invalidate();
     runtime.frame(1.0);
     let (x, y) = runtime
@@ -44,9 +44,9 @@ fn disconnect_clears_the_tree_and_blocks_editing() {
     assert!(runtime.state.workspace.session().is_none());
     assert!(runtime.state.tabs.tabs().is_empty());
     assert!(runtime.find("tree-table-customers").is_none());
-    assert!(!runtime.state.grid.is_editable());
-    runtime.state.grid.begin_edit();
-    assert!(!runtime.state.grid.is_editing());
+    assert!(!runtime.state.table.active.grid.is_editable());
+    runtime.state.table.active.grid.begin_edit();
+    assert!(!runtime.state.table.active.grid.is_editing());
 }
 
 use datazen_ui_api::{
@@ -65,17 +65,17 @@ fn an_accepted_read_job_keeps_the_previous_page_until_the_delivery_lands() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.settle_all();
     runtime.frame(0.0);
-    let before = runtime.state.grid.cell(0, 0).to_owned();
-    assert!(runtime.state.grid.pages() > 1, "the demo table pages");
+    let before = runtime.state.table.active.grid.cell(0, 0).to_owned();
+    assert!(runtime.state.table.active.grid.pages() > 1, "the demo table pages");
 
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.next_table_page();
     assert!(
-        runtime.state.table_loading.is_some(),
+        runtime.state.table.table_loading.is_some(),
         "the read job is in flight"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 0),
+        runtime.state.table.active.grid.cell(0, 0),
         before,
         "the previous page stays while the job runs"
     );
@@ -86,19 +86,19 @@ fn an_accepted_read_job_keeps_the_previous_page_until_the_delivery_lands() {
         "the footer says the read is in flight"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 0),
+        runtime.state.table.active.grid.cell(0, 0),
         before,
         "still the previous page"
     );
 
     runtime.frame(0.0);
     assert!(
-        runtime.state.table_loading.is_none(),
+        runtime.state.table.table_loading.is_none(),
         "the marker leaves with the delivery"
     );
     assert_eq!(
-        runtime.state.grid.cell(0, 0),
-        format!("read-{}", runtime.state.read_generation),
+        runtime.state.table.active.grid.cell(0, 0),
+        format!("read-{}", runtime.state.table.read_generation),
         "the delivered page replaces the kept one"
     );
     runtime.settle_all();
@@ -117,10 +117,10 @@ fn a_table_open_sends_one_structure_job_and_the_delivery_fills_the_cache() {
     runtime.poll = Some(app_poll);
     runtime.state.desktop = Box::new(JobAdapter::new());
     runtime.state.open_table_tab("events").unwrap();
-    assert_eq!(runtime.state.structure_generation, 1, "the open asked once");
+    assert_eq!(runtime.state.schema.structure_generation, 1, "the open asked once");
     let entry = runtime
         .state
-        .structures
+        .schema.structures
         .get("events")
         .expect("the entry waits");
     assert!(entry.loading, "the read is in flight");
@@ -131,7 +131,7 @@ fn a_table_open_sends_one_structure_job_and_the_delivery_fills_the_cache() {
     runtime.frame(0.0);
     let entry = runtime
         .state
-        .structures
+        .schema.structures
         .get("events")
         .expect("the entry stays");
     assert!(!entry.loading, "the marker leaves with the delivery");
@@ -157,7 +157,7 @@ fn a_late_structure_delivery_for_a_superseded_generation_is_dropped() {
     assert_eq!(
         runtime
             .state
-            .structures
+            .schema.structures
             .get("events")
             .map(|entry| entry.generation),
         Some(2),
@@ -169,7 +169,7 @@ fn a_late_structure_delivery_for_a_superseded_generation_is_dropped() {
     runtime.frame(0.0);
     let entry = runtime
         .state
-        .structures
+        .schema.structures
         .get("events")
         .expect("the entry stays");
     assert_eq!(
@@ -195,9 +195,9 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     runtime.settle_all();
     runtime.frame(0.0);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.column_name(0), Some("job"));
+    assert_eq!(runtime.state.table.active.grid.column_name(0), Some("job"));
 
-    runtime.state.structures.insert(
+    runtime.state.schema.structures.insert(
         "events".into(),
         StructureState {
             generation: 9,
@@ -210,14 +210,14 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     assert!(
         runtime
             .state
-            .fk_error
+            .table.fk_error
             .as_deref()
             .is_some_and(|error| error.contains("loading")),
         "the sentence says the structure is loading: {:?}",
-        runtime.state.fk_error
+        runtime.state.table.fk_error
     );
 
-    runtime.state.structures.insert(
+    runtime.state.schema.structures.insert(
         "events".into(),
         StructureState {
             generation: 10,
@@ -236,9 +236,9 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     );
     runtime.state.go_to_referenced_row();
     assert!(
-        runtime.state.fk_error.is_none(),
+        runtime.state.table.fk_error.is_none(),
         "{:?}",
-        runtime.state.fk_error
+        runtime.state.table.fk_error
     );
     assert_eq!(
         runtime.state.tabs.selected().map(|tab| tab.title.as_str()),
@@ -248,7 +248,7 @@ fn the_outbound_fk_key_reads_the_cache_and_is_honest_while_it_lands() {
     assert!(
         runtime
             .state
-            .filter
+            .table.active.filter
             .as_ref()
             .is_some_and(|filter| filter.column == "id"),
         "the filter presets the target column"
@@ -304,14 +304,14 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
     runtime.state.desktop = Box::new(DashboardsJobHost::new());
     runtime.state.select(Section::Dashboards);
     assert_eq!(
-        runtime.state.widget_bars.len(),
+        runtime.state.dashboard.widget_bars.len(),
         1,
         "one widget, one bars read"
     );
     assert!(
         runtime
             .state
-            .widget_bars
+            .dashboard.widget_bars
             .get(&7)
             .is_some_and(|entry| entry.loading),
         "the bars read is in flight"
@@ -323,7 +323,7 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
     );
 
     runtime.frame(0.0);
-    let entry = runtime.state.widget_bars.get(&7).expect("the entry stays");
+    let entry = runtime.state.dashboard.widget_bars.get(&7).expect("the entry stays");
     let generation = entry.generation;
     assert!(!entry.loading, "the marker leaves with the delivery");
     assert_eq!(
@@ -349,7 +349,7 @@ fn a_late_bars_delivery_for_a_superseded_generation_is_dropped() {
     assert_eq!(
         runtime
             .state
-            .widget_bars
+            .dashboard.widget_bars
             .get(&7)
             .map(|entry| entry.generation),
         Some(2),
@@ -358,7 +358,7 @@ fn a_late_bars_delivery_for_a_superseded_generation_is_dropped() {
 
     runtime.frame(0.0);
     runtime.frame(0.0);
-    let entry = runtime.state.widget_bars.get(&7).expect("the entry stays");
+    let entry = runtime.state.dashboard.widget_bars.get(&7).expect("the entry stays");
     assert_eq!(entry.generation, 2);
     assert!(
         entry.bars.is_some(),
@@ -379,18 +379,18 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
     runtime.frame(0.0);
     runtime.state.load_inbound_refs();
     assert!(
-        runtime.state.inbound_loading.is_some(),
+        runtime.state.table.inbound_loading.is_some(),
         "the scan is in flight"
     );
-    assert!(runtime.state.inbound_refs.is_none(), "nothing landed yet");
+    assert!(runtime.state.table.inbound_refs.is_none(), "nothing landed yet");
 
     runtime.frame(0.0);
     runtime.frame(0.0);
     assert!(
-        runtime.state.inbound_loading.is_none(),
+        runtime.state.table.inbound_loading.is_none(),
         "the marker leaves with the delivery"
     );
-    let refs = runtime.state.inbound_refs.as_ref().expect("the list lands");
+    let refs = runtime.state.table.inbound_refs.as_ref().expect("the list lands");
     assert_eq!(refs.len(), 1);
     assert_eq!(refs[0].table, "orders");
     runtime.frame(0.0);
@@ -402,7 +402,7 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
     runtime
         .state
         .deliver_host_job(AdapterDelivery::InboundRefsRead {
-            generation: runtime.state.inbound_generation,
+            generation: runtime.state.table.inbound_generation,
             table: "elsewhere".into(),
             refs: Ok(vec![datazen_ui_api::InboundRef {
                 table: "ghost".into(),
@@ -414,13 +414,13 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
     assert!(
         runtime
             .state
-            .inbound_refs
+            .table.inbound_refs
             .as_ref()
             .is_some_and(|refs| refs[0].table == "orders"),
         "a list for another table does not land"
     );
 
-    let stale = runtime.state.inbound_generation;
+    let stale = runtime.state.table.inbound_generation;
     runtime.state.load_inbound_refs();
     runtime
         .state
@@ -430,7 +430,7 @@ fn the_inbound_list_arrives_as_a_job_and_only_for_the_loaded_table() {
             refs: Ok(Vec::new()),
         });
     assert!(
-        runtime.state.inbound_loading.is_some(),
+        runtime.state.table.inbound_loading.is_some(),
         "the stale answer did not clear the newer ask's marker"
     );
 }

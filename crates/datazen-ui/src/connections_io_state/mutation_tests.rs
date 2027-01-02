@@ -174,7 +174,7 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
     let (mut state, port) = state();
     state.select(Section::Workflows);
     assert_eq!(port.0.borrow().refresh, 1);
-    assert_eq!(state.workflow_form_connections[0].name, "Before");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Before");
 
     let profile = |name: &str| ConnectionProfile {
         id: "profile".into(),
@@ -189,8 +189,8 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
         state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Updated"
     );
-    assert_eq!(state.workflow_form_connections[0].name, "Updated");
-    assert_eq!(state.workflow_form_connections[0].id, "profile");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Updated");
+    assert_eq!(state.workflow.workflow_form_connections[0].id, "profile");
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(
         Err("Unavailable".into()),
     ));
@@ -198,21 +198,21 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
         state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Updated"
     );
-    assert_eq!(state.workflow_form_connections[0].name, "Updated");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Updated");
 
     state.active = Section::Connections;
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile(
         "Later",
     )])));
     assert_eq!(state.connection.desktop_connections.as_ref().unwrap()[0].name, "Later");
-    assert_eq!(state.workflow_form_connections[0].name, "Updated");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Updated");
     state.select(Section::Workflows);
     assert_eq!(port.0.borrow().refresh, 2);
-    assert_eq!(state.workflow_form_connections[0].name, "Later");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Later");
 
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(Vec::new())));
     assert!(state.connection.desktop_connections.as_ref().unwrap().is_empty());
-    assert!(state.workflow_form_connections.is_empty());
+    assert!(state.workflow.workflow_form_connections.is_empty());
     assert!(state.workspace.connections().is_empty());
 }
 
@@ -227,14 +227,14 @@ fn workflow_sync_port_uses_fresh_native_options_and_only_explicit_demo_can_fallb
     };
     port.0.borrow_mut().sync = Some(Ok(vec![live]));
     state.reload_workflow_connections();
-    assert_eq!(state.workflow_form_connections[0].name, "Live");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Live");
     assert_eq!(
-        state.workflow_form_connections[0].database_type,
+        state.workflow.workflow_form_connections[0].database_type,
         "adapter-defined"
     );
     port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
     state.reload_workflow_connections();
-    assert_eq!(state.workflow_form_connections[0].name, "Live");
+    assert_eq!(state.workflow.workflow_form_connections[0].name, "Live");
     assert_eq!(port.0.borrow().refresh, 0);
     assert_eq!(port.0.borrow().sync_reads, 2);
 
@@ -250,7 +250,7 @@ fn workflow_sync_port_uses_fresh_native_options_and_only_explicit_demo_can_fallb
     port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
     demo.reload_workflow_connections();
     assert_eq!(
-        demo.workflow_form_connections
+        demo.workflow.workflow_form_connections
             .iter()
             .map(|p| p.id.clone())
             .collect::<Vec<_>>(),

@@ -20,7 +20,7 @@ impl AppState {
     pub(super) fn in_migration_child_window(&self) -> bool {
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         {
-            self.native_sync_child_lifetime.is_some()
+            self.shell.native_sync_child_lifetime.is_some()
         }
         #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
         {

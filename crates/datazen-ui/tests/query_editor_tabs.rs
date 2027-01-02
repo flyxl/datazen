@@ -46,16 +46,16 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     let mut rt = connected_query_runtime();
 
     let a = rt.state.open_query_tab("Query").unwrap();
-    assert_eq!(rt.state.sql.doc(), "", "a new query is blank");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "", "a new query is blank");
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Text("SELECT 101".into()), Mods::default());
-    rt.state.sql.set_main_selection(7, 10);
-    let a_sel = rt.state.sql.selection().main();
+    rt.state.query.active_editor.sql.set_main_selection(7, 10);
+    let a_sel = rt.state.query.active_editor.sql.selection().main();
 
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.composition(), Some("未提交"));
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("未提交"));
     rt.update(|state, _| {
         state.open_query_tab("Query").unwrap();
     });
@@ -65,30 +65,30 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     rt.ime(Ime::Commit("迟到".into()));
     rt.frame(0.0);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "",
         "a late commit can't hit a newly opened tab"
     );
-    assert_eq!(rt.state.sql.composition(), None);
+    assert_eq!(rt.state.query.active_editor.sql.composition(), None);
 
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Text("SELECT 1".into()), Mods::default());
     key(&mut rt, Key::Command('z'), Mods::default());
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
 
     tap_tab(&mut rt, a);
-    assert_eq!(rt.state.sql.doc(), "SELECT 101");
-    assert_eq!(rt.state.sql.selection().main(), a_sel);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 101");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main(), a_sel);
     assert_eq!(
-        rt.state.sql.composition(),
+        rt.state.query.active_editor.sql.composition(),
         None,
         "preedit is not durable draft text"
     );
-    assert!(!rt.state.sql.focused());
+    assert!(!rt.state.query.active_editor.sql.focused());
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Command('z'), Mods::default());
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "",
         "undo only visits A's own previous edit"
     );
@@ -100,10 +100,10 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), "SELECT 101");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 101");
 
     tap_tab(&mut rt, b);
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
     tap(&mut rt, "sql-editor-scroll");
     key(
         &mut rt,
@@ -114,7 +114,7 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
         },
     );
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "SELECT 1",
         "B's redo survived while parked"
     );
@@ -126,7 +126,7 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     rt.update(|state, _| {
         assert!(!state.close_tab(b), "executing SQL does not save the draft");
@@ -137,20 +137,20 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "SELECT 101",
         "closing B restores surviving A"
     );
     let c = rt.state.open_query_tab("Query").unwrap();
     assert_ne!(c, b);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "",
         "a replacement cannot inherit a closed tab's draft"
     );
     rt.state.disconnect();
     assert!(rt.state.tabs.tabs().is_empty());
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
 }
 
 fn editor_offset(rt: &Runtime<AppState>) -> [f32; 2] {
@@ -182,7 +182,7 @@ fn scroll_offsets_follow_the_selected_tab_and_survive_hiding_workspace() {
     let open = |rt: &mut Runtime<AppState>| {
         rt.update(|state, _| {
             state.open_query_tab("Query").unwrap();
-            state.sql = sql_editor::SqlEditor::from_doc(&long);
+            state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(&long);
         });
         rt.frame(0.05);
         assert_eq!(editor_offset(rt), [0.0, 0.0]);
@@ -228,8 +228,8 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     rt.poll = Some(app_poll);
     let a = rt.state.open_query_tab("Paste A").unwrap();
     let prefix = "-- draft A";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(prefix);
-    rt.state.sql.set_main_caret(prefix.len());
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(prefix);
+    rt.state.query.active_editor.sql.set_main_caret(prefix.len());
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
     let payload = (2..=120)
@@ -248,9 +248,9 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
         .expect("last pasted line")
         .rect;
     assert!(caret[1] >= view[1] && caret[1] + caret[3] <= view[1] + view[3] + 0.1);
-    assert_eq!(rt.state.sql.doc(), expected);
-    assert_eq!(rt.state.sql.selection().main().head, expected.len());
-    assert_eq!(rt.state.sql.undo_stack.len(), 1);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().head, expected.len());
+    assert_eq!(rt.state.query.active_editor.sql.undo_stack.len(), 1);
     let bottom = offset_y(&rt);
     assert!(
         bottom > 1000.0,
@@ -264,7 +264,7 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     assert_ne!(a, b);
     rt.frame(0.05);
     assert_eq!(offset_y(&rt), 0.0);
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
     tap_tab(&mut rt, a);
     rt.frame(0.05);
     assert_eq!(
@@ -272,7 +272,7 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
         bottom,
         "A's revealed viewport is still its own"
     );
-    assert_eq!(rt.state.sql.doc(), expected);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
     tap(&mut rt, "sql-editor-scroll");
 
     let (x, y) = rt.find("sql-editor-scroll").unwrap();
@@ -286,10 +286,10 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     assert_eq!(offset_y(&rt), 0.0);
     rt.paste("must not reach the composing draft");
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    assert_eq!(rt.state.sql.doc(), expected);
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("未提交"));
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
     assert_eq!(offset_y(&rt), 0.0, "a no-op IME paste does not reveal");
-    assert_eq!(rt.state.sql.undo_stack.len(), 1);
+    assert_eq!(rt.state.query.active_editor.sql.undo_stack.len(), 1);
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
 
@@ -303,8 +303,8 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     key(&mut rt, Key::Command('f'), cmd);
     rt.paste("owned by Find");
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.find_input.text, "owned by Find");
-    assert_eq!(rt.state.sql.doc(), expected);
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "owned by Find");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
     assert_eq!(
         offset_y(&rt),
         0.0,
@@ -312,18 +312,18 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     );
     key(&mut rt, Key::Escape, Mods::default());
     key(&mut rt, Key::Command('z'), cmd);
-    assert_eq!(rt.state.sql.doc(), prefix);
-    assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), prefix);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
 fn refreshed_catalog_preserves_draft_and_explicit_target_but_new_profile_cannot_run_it() {
     let mut s = AppState::default();
-    s.desktop_connection = Some("profile-a".into());
+    s.connection.desktop_connection = Some("profile-a".into());
     let a = s.open_query_tab("Query").unwrap();
-    s.sql = sql_editor::SqlEditor::from_doc("SELECT 314");
-    s.query_database_targets.insert(
+    s.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT 314");
+    s.query.query_database_targets.insert(
         a,
         NativeQueryDatabase {
             connection_id: "profile-a".into(),
@@ -333,38 +333,38 @@ fn refreshed_catalog_preserves_draft_and_explicit_target_but_new_profile_cannot_
 
     for current in ["profile-a", "profile-b"] {
         s.deliver_host_job(AdapterDelivery::ConnectionOpened {
-            generation: s.read_generation,
+            generation: s.table.read_generation,
             id: current.into(),
             catalog: Ok(Catalog { databases: vec![] }),
         });
         assert_eq!(s.tabs.selected().unwrap().id, a);
-        assert_eq!(s.sql.doc(), "SELECT 314");
-        assert_eq!(s.query_database_targets[&a].database, "explicit-db");
-        let generation = s.query_generation;
+        assert_eq!(s.query.active_editor.sql.doc(), "SELECT 314");
+        assert_eq!(s.query.query_database_targets[&a].database, "explicit-db");
+        let generation = s.query.query_generation;
         s.run_query();
         if current == "profile-a" {
             assert_eq!(
-                s.results.notice.as_deref(),
+                s.query.active_editor.results.notice.as_deref(),
                 Some("The selected query database is no longer available.")
             );
         } else {
             assert!(s
-                .results
+                .query.active_editor.results
                 .notice
                 .as_deref()
                 .unwrap()
                 .contains("belongs to a different connection"));
             assert_eq!(
-                s.query_generation, generation,
+                s.query.query_generation, generation,
                 "no new execution generation on wrong profile"
             );
         }
-        assert!(s.results.grid.is_none());
+        assert!(s.query.active_editor.results.grid.is_none());
     }
     let b = s.open_query_tab("Query").unwrap();
     assert_ne!(a, b);
-    assert_eq!(s.sql.doc(), "");
-    assert!(!s.query_database_targets.contains_key(&b));
+    assert_eq!(s.query.active_editor.sql.doc(), "");
+    assert!(!s.query.query_database_targets.contains_key(&b));
 }
 
 #[test]
@@ -374,8 +374,8 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
     let long = format!("SELECT '{}';\n{}", "x".repeat(300), "-- next\n".repeat(64));
-    rt.state.sql = sql_editor::SqlEditor::from_doc(long);
-    rt.state.sql.set_main_selection(0, 6);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(long);
+    rt.state.query.active_editor.sql.set_main_selection(0, 6);
     rt.frame(0.05);
     assert!(
         rt.find("sql-cursor-count").is_none(),
@@ -399,7 +399,7 @@ fn sql_gutter_numbers_follow_document_rows_and_stay_left_while_scrolling() {
     let field = input.path;
     let first = rt.text_line(&field, 0).unwrap().rect;
     let starts: Vec<_> = std::iter::once(0)
-        .chain(rt.state.sql.doc().match_indices('\n').map(|(i, _)| i + 1))
+        .chain(rt.state.query.active_editor.sql.doc().match_indices('\n').map(|(i, _)| i + 1))
         .collect();
     assert_eq!(first[1], gutter.rect[1], "top of the first row aligns");
     let row_height = gutter.rect[3] / starts.len() as f32;
@@ -435,7 +435,7 @@ fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft()
     let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("Query").unwrap();
     let sql = "SELECT '中文';\nSELECT '中文';";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
     let doc = |rt: &Runtime<AppState>| rt.presented("sql-editor-scroll").unwrap().0;
     let closed = doc(&rt);
@@ -470,23 +470,23 @@ fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft()
     ] {
         assert!(rt.find(key).is_some(), "{key} still reachable");
     }
-    assert!(rt.state.sql.find_input.focused);
+    assert!(rt.state.query.active_editor.sql.find_input.focused);
     key(&mut rt, Key::Text("中文".into()), Mods::default());
-    assert_eq!(rt.state.sql.find_input.text, "中文");
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "中文");
     key(&mut rt, Key::Enter, command);
     assert!(
-        rt.state.results.tabs.is_empty(),
+        rt.state.query.active_editor.results.tabs.is_empty(),
         "search input does not run SQL"
     );
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.selection().main().from(), 8);
-    assert_eq!(rt.state.sql.selected_text(), "中文");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 8);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "中文");
     assert!(
-        rt.state.sql.find_input.focused,
+        rt.state.query.active_editor.sql.find_input.focused,
         "Enter retains search focus"
     );
     key(&mut rt, Key::Function(3), Mods::default());
-    assert_eq!(rt.state.sql.selection().main().from(), 25);
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 25);
     key(
         &mut rt,
         Key::Command('g'),
@@ -495,61 +495,61 @@ fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft()
             ..command
         },
     );
-    assert_eq!(rt.state.sql.selection().main().from(), 8);
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 8);
     tap(&mut rt, "sql-find-next");
-    assert_eq!(rt.state.sql.selection().main().from(), 25);
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 25);
     key(&mut rt, Key::Enter, command);
     assert!(
-        rt.state.results.tabs.is_empty(),
+        rt.state.query.active_editor.results.tabs.is_empty(),
         "search buttons do not run SQL either"
     );
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find("sql-find-bar").is_none());
     assert!(
-        rt.state.sql.focused(),
+        rt.state.query.active_editor.sql.focused(),
         "Escape returns to the actual editor"
     );
     assert_eq!(doc(&rt), closed, "dock doesn't reserve idle space");
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
     assert!(
-        rt.state.sql.undo_stack.is_empty(),
+        rt.state.query.active_editor.sql.undo_stack.is_empty(),
         "search is not a document edit"
     );
 
     tap(&mut rt, "sql-find-open");
     assert!(
-        rt.state.sql.find_input.focused,
+        rt.state.query.active_editor.sql.find_input.focused,
         "the visible control opens and focuses Find"
     );
-    assert_eq!(rt.state.sql.find_input.text, "中文");
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "中文");
     tap(&mut rt, "toolbar-new-query");
     let b = rt.state.tabs.selected().expect("new Query mounted").id;
     assert_ne!(a, b);
     assert!(rt.find("sql-find-bar").is_none());
-    assert!(rt.state.sql.find_input.text.is_empty());
+    assert!(rt.state.query.active_editor.sql.find_input.text.is_empty());
     tap_tab(&mut rt, a);
     assert!(rt.find("sql-find-bar").is_none());
     assert_eq!(
-        rt.state.sql.find_input.text, "中文",
+        rt.state.query.active_editor.sql.find_input.text, "中文",
         "needle belongs to its own query draft"
     );
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     tap(&mut rt, "sql-find-open");
     tap(&mut rt, "sql-find-close");
     assert!(rt.find("sql-find-bar").is_none());
     assert!(
-        rt.state.sql.focused(),
+        rt.state.query.active_editor.sql.focused(),
         "explicit close restores the editor focus"
     );
-    let match_range = rt.state.sql.selection().main();
+    let match_range = rt.state.query.active_editor.sql.selection().main();
     assert!(
         match_range.from() < match_range.to(),
         "closing preserves the selected match"
     );
     key(&mut rt, Key::Left, Mods::default());
-    let caret = rt.state.sql.selection().main();
+    let caret = rt.state.query.active_editor.sql.selection().main();
     assert_eq!(
         (caret.from(), caret.to()),
         (match_range.from(), match_range.from()),
@@ -574,7 +574,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
         !query_editor_has_focus(&rt),
         "without a suggestion Rune still moves focus"
     );
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
 
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Text("s".into()), plain);
@@ -591,18 +591,18 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
         !query_editor_has_focus(&rt),
         "Shift+Tab keeps reverse focus traversal"
     );
-    assert_eq!(rt.state.sql.doc(), "s");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "s");
     key(&mut rt, Key::Tab, plain);
-    assert_eq!(rt.state.sql.doc(), "s", "Tab from outside cannot accept");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "s", "Tab from outside cannot accept");
 
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Down, plain);
     key(&mut rt, Key::Tab, plain);
     assert!(query_editor_has_focus(&rt));
-    assert_eq!(rt.state.sql.doc(), "SET");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SET");
     assert!(rt.find("sql-completion").is_none());
     key(&mut rt, Key::Command('z'), plain);
-    assert_eq!(rt.state.sql.doc(), "s", "acceptance is one edit");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "s", "acceptance is one edit");
 
     key(&mut rt, Key::Text("e".into()), plain);
     assert!(rt.find("sql-completion").is_some());
@@ -610,11 +610,11 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     rt.frame(0.0);
     key(&mut rt, Key::Tab, plain);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "se",
         "an IME preedit is not a completion"
     );
-    assert_eq!(rt.state.sql.composition(), Some("未提交"));
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("未提交"));
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
 
@@ -626,15 +626,15 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     key(&mut rt, Key::Tab, plain);
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "",
         "the previous draft's popup cannot write B"
     );
     tap_tab(&mut rt, a);
-    assert_eq!(rt.state.sql.doc(), "sel");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "sel");
     assert!(rt.find("sql-completion").is_none());
     assert!(
-        rt.state.results.tabs.is_empty(),
+        rt.state.query.active_editor.results.tabs.is_empty(),
         "no key in this journey runs SQL"
     );
 }
@@ -643,27 +643,27 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
 fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
     let mut rt = shortcut_runtime(QueryHost::ModR);
     let a = rt.state.open_query_tab("A").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
     rt.frame(0.05);
     tap(&mut rt, "sql-editor-scroll");
     let primary = Mods {
         cmd: true,
         ..Mods::default()
     };
-    let unchanged_generation = rt.state.query_generation;
+    let unchanged_generation = rt.state.query.query_generation;
 
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
     key(&mut rt, Key::Command('r'), primary);
-    assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    assert_eq!(rt.state.query_generation, unchanged_generation);
-    assert_eq!(rt.state.sql.doc(), "SELECT 1");
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("未提交"));
+    assert_eq!(rt.state.query.query_generation, unchanged_generation);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 1");
 
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
     key(&mut rt, Key::Enter, primary);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "SELECT 1",
         "the inactive shortcut must not insert a newline"
     );
@@ -675,19 +675,19 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
             ..primary
         },
     );
-    assert_eq!(rt.state.query_generation, unchanged_generation);
+    assert_eq!(rt.state.query.query_generation, unchanged_generation);
 
     let b = rt.state.open_query_tab("B").unwrap();
     rt.frame(0.05);
     key(&mut rt, Key::Command('r'), primary);
-    assert_eq!(rt.state.query_generation, unchanged_generation);
+    assert_eq!(rt.state.query.query_generation, unchanged_generation);
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
 
     tap_tab(&mut rt, a);
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Command('r'), primary);
-    assert_ne!(rt.state.query_generation, unchanged_generation);
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_ne!(rt.state.query.query_generation, unchanged_generation);
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 
 #[test]
@@ -695,7 +695,7 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
     let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("A").unwrap();
     let sql = "SELECT 'one one';";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
 
     tap(&mut rt, "sql-find-open");
@@ -703,10 +703,10 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
     tap(&mut rt, "sql-replace-input");
     key(&mut rt, Key::Text("gone".into()), Mods::default());
     tap(&mut rt, "sql-replace-current");
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert_eq!(rt.state.sql.selected_text(), "one");
-    assert_eq!(rt.state.sql.selection().main().from(), 8);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "one");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 8);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     tap(&mut rt, "sql-replace-input");
     key(
@@ -718,30 +718,30 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
         },
     );
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         sql,
         "the replacement field cannot execute SQL"
     );
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.doc(), "SELECT 'gone one';");
-    assert_eq!(rt.state.sql.selection().main().from(), 13);
-    assert_eq!(rt.state.sql.selected_text(), "one");
-    assert!(rt.state.sql.replace_input.focused);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'gone one';");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 13);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "one");
+    assert!(rt.state.query.active_editor.sql.replace_input.focused);
 
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find("sql-find-bar").is_none());
-    assert!(rt.state.sql.focused());
-    let replaced_range = rt.state.sql.selection().main();
+    assert!(rt.state.query.active_editor.sql.focused());
+    let replaced_range = rt.state.query.active_editor.sql.selection().main();
     tap(&mut rt, "toolbar-new-query");
     let b = rt.state.tabs.selected().unwrap().id;
     assert_ne!(a, b);
-    assert_eq!(rt.state.sql.doc(), "");
-    assert!(rt.state.sql.replace_input.text.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
+    assert!(rt.state.query.active_editor.sql.replace_input.text.is_empty());
     tap_tab(&mut rt, a);
-    assert_eq!(rt.state.sql.doc(), "SELECT 'gone one';");
-    assert_eq!(rt.state.sql.selection().main(), replaced_range);
-    assert_eq!(rt.state.sql.replace_input.text, "gone");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 'gone one';");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main(), replaced_range);
+    assert_eq!(rt.state.query.active_editor.sql.replace_input.text, "gone");
 
     tap(&mut rt, "sql-editor-scroll");
     key(
@@ -752,10 +752,10 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
     tap_tab(&mut rt, b);
-    assert_eq!(rt.state.sql.doc(), "", "replacement undo belongs to A only");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "", "replacement undo belongs to A only");
 }
 
 #[test]
@@ -763,35 +763,35 @@ fn dock_find_wraps_the_only_match_and_navigates_overlapping_matches_by_edge() {
     let mut rt = connected_query_runtime();
     let _ = rt.state.open_query_tab("Find").unwrap();
     let sole = "SELECT '猫';";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sole);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sole);
     rt.frame(0.0);
-    rt.state.sql.set_main_selection(11, 8);
+    rt.state.query.active_editor.sql.set_main_selection(11, 8);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
-    assert_eq!(rt.state.sql.find_input.text, "猫");
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "猫");
     for direction in ["sql-find-next", "sql-find-prev"] {
-        rt.state.sql.set_main_selection(11, 8);
+        rt.state.query.active_editor.sql.set_main_selection(11, 8);
         rt.frame(0.0);
         tap(&mut rt, direction);
-        let actual = rt.state.sql.selection().main();
+        let actual = rt.state.query.active_editor.sql.selection().main();
         assert_eq!((actual.anchor, actual.head), (8, 11), "{direction}");
-        assert_eq!(rt.state.sql.selected_text(), "猫");
+        assert_eq!(rt.state.query.active_editor.sql.selected_text(), "猫");
     }
-    assert_eq!(rt.state.sql.doc(), sole);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sole);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     let overlap = "SELECT 'aabbbba' AS overlap;";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(overlap);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(overlap);
     rt.frame(0.0);
-    rt.state.sql.set_main_selection(overlap.len(), 0);
+    rt.state.query.active_editor.sql.set_main_selection(overlap.len(), 0);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     key(&mut rt, Key::Text("bb".into()), Mods::default());
-    assert_eq!(rt.state.sql.find_input.text, "bb");
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "bb");
     key(&mut rt, Key::Enter, Mods::default());
-    let first = rt.state.sql.selection().main();
+    let first = rt.state.query.active_editor.sql.selection().main();
     assert_eq!((first.anchor, first.head), (10, 12));
-    rt.state.sql.set_main_selection(overlap.len(), 0);
+    rt.state.query.active_editor.sql.set_main_selection(overlap.len(), 0);
     rt.frame(0.0);
     key(
         &mut rt,
@@ -801,13 +801,13 @@ fn dock_find_wraps_the_only_match_and_navigates_overlapping_matches_by_edge() {
             ..Mods::default()
         },
     );
-    let last = rt.state.sql.selection().main();
+    let last = rt.state.query.active_editor.sql.selection().main();
     assert_eq!((last.anchor, last.head), (12, 14));
     key(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.sql.focused());
-    assert_eq!(rt.state.sql.doc(), overlap);
-    assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.sql.focused());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), overlap);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -827,7 +827,7 @@ fn find_close_is_a_fixed_accessible_corner_action_in_both_themes_and_narrow_dock
             rt.state.workspace.connect("local").unwrap();
             let tab_id = rt.state.open_query_tab("Native Find").unwrap();
             let sql = "SELECT 'xcat' AS prefix, 'cat' AS standalone;";
-            rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+            rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
             rt.settle_all();
             rt.frame(0.0);
             tap(&mut rt, "sql-editor-scroll");
@@ -891,21 +891,21 @@ fn find_close_is_a_fixed_accessible_corner_action_in_both_themes_and_narrow_dock
                 );
                 key(&mut rt, Key::Function(3), Mods::default());
                 assert_eq!(
-                    rt.state.sql.selection().main().from(),
+                    rt.state.query.active_editor.sql.selection().main().from(),
                     sql.rfind("cat").unwrap()
                 );
             }
             tap_point(&mut rt, close_x, close_y);
             assert!(rt.find("sql-find-bar").is_none());
-            assert!(rt.state.sql.focused());
+            assert!(rt.state.query.active_editor.sql.focused());
             assert_eq!(rt.state.tabs.selected().unwrap().id, tab_id);
             key(&mut rt, Key::Command('f'), command);
             assert!(rt.find("sql-find-bar").is_some());
             key(&mut rt, Key::Escape, Mods::default());
-            assert!(rt.find("sql-find-bar").is_none() && rt.state.sql.focused());
-            assert_eq!(rt.state.sql.doc(), sql);
-            assert!(rt.state.sql.undo_stack.is_empty());
-            assert!(rt.state.results.tabs.is_empty());
+            assert!(rt.find("sql-find-bar").is_none() && rt.state.query.active_editor.sql.focused());
+            assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+            assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+            assert!(rt.state.query.active_editor.results.tabs.is_empty());
         }
     }
 }
@@ -915,10 +915,10 @@ fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
     let mut rt = connected_query_runtime();
     let _a = rt.state.open_query_tab("A").unwrap();
     let sql = "猫 a\n\tb / a\n\tb";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
     tap(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_selection(4, 8);
+    rt.state.query.active_editor.sql.set_main_selection(4, 8);
     rt.frame(0.0);
     key(
         &mut rt,
@@ -928,11 +928,11 @@ fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.find_input.text, "a\\n\tb");
-    assert!(rt.state.sql.find_input.focused);
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "a\\n\tb");
+    assert!(rt.state.query.active_editor.sql.find_input.focused);
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.selection().main().from(), 11);
-    assert_eq!(rt.state.sql.selected_text(), "a\n\tb");
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 11);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "a\n\tb");
     key(
         &mut rt,
         Key::Enter,
@@ -941,12 +941,12 @@ fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.sql.selection().main().from(), 4);
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 4);
     key(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.sql.focused());
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.sql.focused());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -954,12 +954,12 @@ fn dock_unicode_literal_match_case_is_real_and_belongs_to_its_query_draft() {
     let mut rt = connected_query_runtime();
     let a = rt.state.open_query_tab("Alpha").unwrap();
     let sql = "FI / ﬃ / fi";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     key(&mut rt, Key::Text("fi".into()), Mods::default());
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.selected_text(), "FI");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "FI");
     let case = rt
         .elements()
         .into_iter()
@@ -968,41 +968,41 @@ fn dock_unicode_literal_match_case_is_real_and_belongs_to_its_query_draft() {
     assert_eq!(case.role, "checkbox");
     tap(&mut rt, "sql-find-match-case");
     tap(&mut rt, "sql-find-next");
-    assert_eq!(rt.state.sql.selected_text(), "ﬃ");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "ﬃ");
     tap(&mut rt, "sql-find-next");
-    assert_eq!(rt.state.sql.selected_text(), "fi");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "fi");
     tap(&mut rt, "sql-find-next");
     assert_eq!(
-        rt.state.sql.selected_text(),
+        rt.state.query.active_editor.sql.selected_text(),
         "ﬃ",
         "wrap excludes uppercase FI"
     );
     key(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.sql.focused());
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.sql.focused());
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     let b = rt.state.open_query_tab("Beta").unwrap();
     assert_ne!(a, b);
-    rt.state.sql = sql_editor::SqlEditor::from_doc("FI");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("FI");
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     key(&mut rt, Key::Text("fi".into()), Mods::default());
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(
-        rt.state.sql.selected_text(),
+        rt.state.query.active_editor.sql.selected_text(),
         "FI",
         "a new draft uses the default"
     );
     key(&mut rt, Key::Escape, Mods::default());
 
     tap_tab(&mut rt, a);
-    rt.state.sql.set_main_selection(0, 0);
+    rt.state.query.active_editor.sql.set_main_selection(0, 0);
     tap(&mut rt, "sql-find-open");
-    assert_eq!(rt.state.sql.find_input.text, "fi");
+    assert_eq!(rt.state.query.active_editor.sql.find_input.text, "fi");
     key(&mut rt, Key::Enter, Mods::default());
-    assert_eq!(rt.state.sql.selected_text(), "ﬃ", "tab A kept Match Case");
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "ﬃ", "tab A kept Match Case");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -1010,20 +1010,20 @@ fn dock_unicode_literal_reports_invalid_selection_without_changing_the_editor() 
     let mut rt = connected_query_runtime();
     let _ = rt.state.open_query_tab("Query").unwrap();
     let sql = "SELECT 'x\u{1d15e}y';";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     key(&mut rt, Key::Text("\u{1d165}".into()), Mods::default());
     key(&mut rt, Key::Enter, Mods::default());
     assert!(rt.find("sql-find-unsafe-unicode").is_some());
-    assert_eq!(rt.state.sql.selected_text(), "");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "");
     tap(&mut rt, "sql-replace-input");
     key(&mut rt, Key::Text("Z".into()), Mods::default());
     tap(&mut rt, "sql-replace-all");
     assert!(rt.find("sql-find-unsafe-unicode").is_some());
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find("sql-find-unsafe-unicode").is_none());
 }
@@ -1034,7 +1034,7 @@ fn find_whole_word_and_case_are_live_per_query_draft_options() {
     rt.poll = Some(app_poll);
     let a = rt.state.open_query_tab("whole word draft").unwrap();
     let text = "xcat CAT cat_ cat";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(text);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(text);
     rt.settle_all();
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
@@ -1045,40 +1045,40 @@ fn find_whole_word_and_case_are_live_per_query_draft_options() {
         && n.role == "checkbox"));
     tap(&mut rt, "sql-find-whole-word");
     tap(&mut rt, "sql-find-next");
-    assert_eq!(rt.state.sql.selected_text(), "CAT");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "CAT");
     tap(&mut rt, "sql-find-match-case");
     tap(&mut rt, "sql-find-next");
-    assert_eq!(rt.state.sql.selection().main().from(), 14);
-    assert_eq!(rt.state.sql.selected_text(), "cat");
-    assert_eq!(rt.state.sql.doc(), text);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.selection().main().from(), 14);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "cat");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), text);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     let b = rt.state.open_query_tab("untouched options").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc(text);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(text);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     rt.paste("cat");
     rt.frame(0.0);
     tap(&mut rt, "sql-find-next");
     assert_eq!(
-        rt.state.sql.selection().main().from(),
+        rt.state.query.active_editor.sql.selection().main().from(),
         1,
         "new tab defaults to substring mode"
     );
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
 
     assert!(rt.state.select_tab(a));
-    rt.state.sql.set_main_caret(0);
+    rt.state.query.active_editor.sql.set_main_caret(0);
     rt.frame(0.0);
     tap(&mut rt, "sql-find-open");
     tap(&mut rt, "sql-find-next");
     assert_eq!(
-        rt.state.sql.selection().main().from(),
+        rt.state.query.active_editor.sql.selection().main().from(),
         14,
         "A kept both checked options"
     );
-    assert_eq!(rt.state.sql.doc(), text);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), text);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 }
 
 #[test]
@@ -1101,29 +1101,29 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
             ..plain
         },
     );
-    assert!(!rt.state.sql.has_completion(), "not a fuzzy chord");
+    assert!(!rt.state.query.active_editor.sql.has_completion(), "not a fuzzy chord");
 
     key(&mut rt, Key::Text(" ".into()), plain);
-    assert_eq!(rt.state.sql.doc(), " ");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), " ");
     assert!(
-        !rt.state.sql.has_completion(),
+        !rt.state.query.active_editor.sql.has_completion(),
         "ordinary Space does not start empty-prefix completion"
     );
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(rt.find("sql-completion").is_some());
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         " ",
         "manual invocation cannot insert a Space"
     );
     key(&mut rt, Key::Escape, plain);
-    assert!(!rt.state.sql.has_completion());
+    assert!(!rt.state.query.active_editor.sql.has_completion());
 
     rt.ime(Ime::Preedit("输入".into(), None, Vec::new()));
     rt.frame(0.0);
     key(&mut rt, Key::Text(" ".into()), ctrl);
-    assert!(!rt.state.sql.has_completion());
-    assert_eq!(rt.state.sql.composition(), Some("输入"));
+    assert!(!rt.state.query.active_editor.sql.has_completion());
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("输入"));
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
 
@@ -1131,30 +1131,30 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
     assert!(rt.find("sql-find-input").is_some());
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(
-        !rt.state.sql.has_completion(),
+        !rt.state.query.active_editor.sql.has_completion(),
         "Find cannot start Query completion"
     );
-    assert_eq!(rt.state.sql.doc(), " ");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), " ");
     key(&mut rt, Key::Escape, plain);
-    rt.state.results.focused = true;
+    rt.state.query.active_editor.results.focused = true;
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(
-        rt.state.results.focused,
+        rt.state.query.active_editor.results.focused,
         "the chord must not transfer Results focus"
     );
-    assert!(!rt.state.sql.has_completion());
+    assert!(!rt.state.query.active_editor.sql.has_completion());
 
     let other = rt.state.open_query_tab("Other").unwrap();
     rt.frame(0.05);
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert_eq!(rt.state.tabs.selected().unwrap().id, other);
     assert!(
-        !rt.state.sql.has_completion(),
+        !rt.state.query.active_editor.sql.has_completion(),
         "a parked draft's focus is not inherited"
     );
     tap_tab(&mut rt, query);
-    assert_eq!(rt.state.sql.doc(), " ");
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), " ");
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -1162,8 +1162,8 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
     let mut rt = runtime();
     rt.on_key = Some(app_key);
     rt.state.desktop = Box::new(QueryHost::Catalog);
-    rt.state.desktop_connection = Some("fixture".into());
-    rt.state.desktop_catalog = Some(Catalog {
+    rt.state.connection.desktop_connection = Some("fixture".into());
+    rt.state.connection.desktop_catalog = Some(Catalog {
         databases: vec![
             DatabaseNode {
                 name: "decoy".into(),
@@ -1183,32 +1183,32 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
             },
         ],
     });
-    rt.state.navigator_value_search_session_generation = Some(17);
+    rt.state.connection.navigator_value_search_session_generation = Some(17);
     let tab = rt.state.open_query_tab("Explicit catalog").unwrap();
     let prefix = "SELECT * FROM ";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(prefix);
-    rt.state.sql.set_main_caret(prefix.len());
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(prefix);
+    rt.state.query.active_editor.sql.set_main_caret(prefix.len());
     rt.frame(0.05);
     tap(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_caret(prefix.len());
+    rt.state.query.active_editor.sql.set_main_caret(prefix.len());
     let ctrl = Mods {
         ctrl: true,
         ..Mods::default()
     };
     key(&mut rt, Key::Text(" ".into()), ctrl);
-    assert_eq!(rt.state.sql.completion_items(), &["\"main\".\"customers\""]);
-    assert_eq!(rt.state.sql.doc(), prefix);
+    assert_eq!(rt.state.query.active_editor.sql.completion_items(), &["\"main\".\"customers\""]);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), prefix);
 
-    rt.state.navigator_value_search_session_generation = Some(18);
+    rt.state.connection.navigator_value_search_session_generation = Some(18);
     key(&mut rt, Key::Tab, Mods::default());
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         prefix,
         "a stale same-target generation cannot accept"
     );
     tap(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_caret(prefix.len());
-    rt.state.query_database_targets.insert(
+    rt.state.query.active_editor.sql.set_main_caret(prefix.len());
+    rt.state.query.query_database_targets.insert(
         tab,
         NativeQueryDatabase {
             connection_id: "other-profile".into(),
@@ -1217,22 +1217,22 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
     );
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(
-        !rt.state.sql.has_completion(),
+        !rt.state.query.active_editor.sql.has_completion(),
         "a stale override cannot fall back to the default DB"
     );
 
-    rt.state.query_database_targets.remove(&tab);
+    rt.state.query.query_database_targets.remove(&tab);
     key(&mut rt, Key::Text(" ".into()), ctrl);
-    assert!(rt.state.sql.has_completion());
+    assert!(rt.state.query.active_editor.sql.has_completion());
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         format!("{prefix}\"main\".\"customers\"")
     );
-    assert!(!rt.state.sql.has_completion());
+    assert!(!rt.state.query.active_editor.sql.has_completion());
     key(&mut rt, Key::Command('z'), Mods::default());
-    assert_eq!(rt.state.sql.doc(), prefix);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), prefix);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 enum QueryHost {
@@ -1313,7 +1313,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
     let mut rt = shortcut_runtime(QueryHost::RecordRuns(Rc::clone(&sent)));
     rt.state.open_query_tab("Query").unwrap();
     let doc = "SELECT 1;\nSELECT 2";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(doc);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(doc);
     rt.frame(0.05);
     let primary = Mods {
         cmd: true,
@@ -1321,7 +1321,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
     };
 
     focus_query_editor(&mut rt);
-    rt.state.sql.set_main_selection(doc.len(), 10);
+    rt.state.query.active_editor.sql.set_main_selection(doc.len(), 10);
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
     key(&mut rt, Key::Enter, primary);
@@ -1329,10 +1329,10 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         sent.borrow().is_empty(),
         "an in-progress composition must never execute"
     );
-    assert_eq!(rt.state.sql.doc(), doc);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), doc);
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
-    rt.state.sql.set_main_selection(doc.len(), 10);
+    rt.state.query.active_editor.sql.set_main_selection(doc.len(), 10);
     key(&mut rt, Key::Enter, primary);
     let generation = {
         let sent = sent.borrow();
@@ -1383,7 +1383,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
 
     tap(&mut rt, "result-cell-0-0");
     assert!(
-        rt.state.results.focused,
+        rt.state.query.active_editor.results.focused,
         "actual result cell now owns the keyboard"
     );
     assert!(
@@ -1401,7 +1401,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         "Results cannot borrow the SQL execution shortcut"
     );
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         doc,
         "reserved Enter cannot insert a newline"
     );
@@ -1422,7 +1422,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
         "repeat or an additional modifier cannot rerun"
     );
     tap(&mut rt, "sql-find-open");
-    assert!(rt.state.sql.find_input.focused);
+    assert!(rt.state.query.active_editor.sql.find_input.focused);
     key(&mut rt, Key::Enter, rerun);
     assert_eq!(sent.borrow().len(), 1, "focused Find cannot rerun Results");
     key(&mut rt, Key::Escape, Mods::default());
@@ -1494,8 +1494,8 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
     }
 
     let mut rt = runtime();
-    rt.state.desktop_connection = Some("saved-pg".into());
-    rt.state.desktop_catalog = Some(Catalog {
+    rt.state.connection.desktop_connection = Some("saved-pg".into());
+    rt.state.connection.desktop_catalog = Some(Catalog {
         databases: Vec::new(),
     });
     let original = rt.state.open_query_tab("Original").unwrap();
@@ -1504,9 +1504,9 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
         database: "selected".into(),
     };
     rt.state
-        .query_database_targets
+        .query.query_database_targets
         .insert(original, target.clone());
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 123;");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT 123;");
     rt.frame(0.0);
     rt.state.desktop = Box::new(CatalogOnly("stale-other-profile"));
 
@@ -1516,7 +1516,7 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
         Some(original),
         "a foreign adapter scope must not fall back to a blank unscoped draft"
     );
-    assert_eq!(rt.state.sql.doc(), "SELECT 123;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 123;");
 
     rt.state.desktop = Box::new(CatalogOnly("saved-pg"));
     tap(&mut rt, "conn-toolbar-new-query");
@@ -1528,12 +1528,12 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
     assert_ne!(new_tab.id, original);
     assert_eq!(new_tab.kind, TabKind::Query);
     assert_eq!(
-        rt.state.query_database_targets.get(&new_tab.id),
+        rt.state.query.query_database_targets.get(&new_tab.id),
         Some(&target)
     );
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
     tap_tab(&mut rt, original);
-    assert_eq!(rt.state.sql.doc(), "SELECT 123;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 123;");
 }
 
 #[test]
@@ -1567,13 +1567,13 @@ fn primary_w_closes_clean_queries_and_prompts_for_unsaved_sql() {
     assert!(rt.find("sql-completion").is_some());
     key(&mut rt, Key::Command('w'), primary);
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
-    assert_eq!(rt.state.sql.doc(), "");
-    assert!(rt.state.sql.has_completion());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
+    assert!(rt.state.query.active_editor.sql.has_completion());
     key(&mut rt, Key::Escape, Mods::default());
     key(&mut rt, Key::Command('w'), primary);
     assert!(!rt.state.tabs.tabs().iter().any(|tab| tab.id == b));
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
-    assert_eq!(rt.state.sql.doc(), "keep this draft");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "keep this draft");
     assert_eq!(
         rt.elements()
             .into_iter()
@@ -1584,25 +1584,25 @@ fn primary_w_closes_clean_queries_and_prompts_for_unsaved_sql() {
     focus_query_editor(&mut rt);
     key(&mut rt, Key::Command('w'), primary);
     assert_eq!(rt.state.tabs.selected().unwrap().id, a);
-    assert_eq!(rt.state.sql.doc(), "keep this draft");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "keep this draft");
     rt.settle_all();
     assert!(rt.find("unsaved-query-save").is_some());
     tap(&mut rt, "unsaved-query-cancel");
-    assert_eq!(rt.state.sql.doc(), "keep this draft");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "keep this draft");
 }
 
 #[test]
 fn primary_w_on_last_pristine_query_focuses_the_connected_home_new_query() {
     let mut rt = shortcut_runtime(QueryHost::DefaultKeymap);
-    rt.state.desktop_connection = Some("local".into());
-    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+    rt.state.connection.desktop_connection = Some("local".into());
+    rt.state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "local".into(),
         name: "Local fixture".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    rt.state.desktop_catalog = Some(Catalog { databases: vec![] });
-    rt.state.navigator_value_search_session_generation = Some(17);
+    rt.state.connection.desktop_catalog = Some(Catalog { databases: vec![] });
+    rt.state.connection.navigator_value_search_session_generation = Some(17);
     rt.state.open_query_tab("Only Query").unwrap();
     rt.frame(0.05);
     assert!(rt.find("home-quick-new-query").is_none());

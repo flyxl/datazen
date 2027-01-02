@@ -58,10 +58,10 @@ pub(crate) fn grid_item(state: &AppState, nonce: u64) -> Option<Item<AppState>> 
 }
 
 fn import_target(state: &AppState, table: &str) -> Option<NativeStructureTarget> {
-    if state.active != Section::Workspace || state.connect_loading.is_some() {
+    if state.active != Section::Workspace || state.connection.connect_loading.is_some() {
         return None;
     }
-    let owner = state.navigator_objects.current(state)?;
+    let owner = state.connection.navigator_objects.current(state)?;
     if !owner.file_csv_import {
         return None;
     }
@@ -82,8 +82,8 @@ pub(crate) fn open(
     if active(state) || !available(state, &target) {
         return;
     }
-    let ticket = state.next_csv_epoch();
-    let catalog = state.desktop_catalog.as_ref();
+    let ticket = state.tools.next_csv_epoch();
+    let catalog = state.connection.desktop_catalog.as_ref();
     let table_options = catalog
         .into_iter()
         .flat_map(|catalog| {
@@ -238,7 +238,7 @@ fn start_review(state: &mut AppState) {
             first_row_is_header: draft.vm.first_row_is_header,
         },
     };
-    let epoch = state.next_csv_epoch();
+    let epoch = state.tools.next_csv_epoch();
     let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };
@@ -347,7 +347,7 @@ fn start_import(state: &mut AppState) {
     if !draft.vm.can_start() || draft.pending.is_some() || !available(state, &draft.target) {
         return;
     }
-    let epoch = state.next_csv_epoch();
+    let epoch = state.tools.next_csv_epoch();
     let Some(draft) = state.table.table_csv_import.open.as_mut() else {
         return;
     };

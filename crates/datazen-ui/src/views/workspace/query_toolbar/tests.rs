@@ -86,10 +86,10 @@ fn actual_toolbar_reads_picker_once_and_refresh_keeps_its_existing_request_owner
     let reads = Rc::new(Cell::new(0));
     let requests = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
-    state.desktop_connection = Some("fixture".into());
-    state.desktop_catalog = Some(catalog());
+    state.connection.desktop_connection = Some("fixture".into());
+    state.connection.desktop_catalog = Some(catalog());
     let tab = state.open_query_tab("Fixture").unwrap();
-    state.sql = crate::sql_editor::SqlEditor::from_doc("SELECT * FROM present");
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc("SELECT * FROM present");
     state.desktop = Box::new(Probe {
         picker_reads: reads.clone(),
         requests: requests.clone(),
@@ -114,25 +114,25 @@ fn actual_toolbar_reads_picker_once_and_refresh_keeps_its_existing_request_owner
         "starting a refresh does not reread picker metadata"
     );
     assert_eq!(requests.borrow().as_slice(), &[(1, "fixture".to_owned())]);
-    assert!(state.query_completion_refresh.busy);
+    assert!(state.query.query_completion_refresh.busy);
     state.deliver_host_job(AdapterDelivery::QueryCompletionRefreshed {
         serial: 1,
         connection_id: "stale".into(),
         result: Err("must not replace current owner".into()),
     });
-    assert!(state.query_completion_refresh.busy);
-    assert!(state.query_completion_refresh.error.is_empty());
+    assert!(state.query.query_completion_refresh.busy);
+    assert!(state.query.query_completion_refresh.error.is_empty());
     state.deliver_host_job(AdapterDelivery::QueryCompletionRefreshed {
         serial: 1,
         connection_id: "fixture".into(),
         result: Err("actual refresh failure".into()),
     });
-    assert!(!state.query_completion_refresh.busy);
+    assert!(!state.query.query_completion_refresh.busy);
     assert_eq!(
-        state.query_completion_refresh.title(),
+        state.query.query_completion_refresh.title(),
         "actual refresh failure"
     );
-    assert!(state.results.notice.is_none());
+    assert!(state.query.active_editor.results.notice.is_none());
     state.request_query_completion_refresh();
     assert_eq!(requests.borrow().len(), 2);
     let mut refreshed = catalog();
@@ -145,15 +145,15 @@ fn actual_toolbar_reads_picker_once_and_refresh_keeps_its_existing_request_owner
         result: Ok(refreshed),
     });
     assert_eq!(
-        state.results.notice.as_deref(),
+        state.query.active_editor.results.notice.as_deref(),
         Some(t("query.refreshCompletionDone"))
     );
-    assert!(!state.query_completion_refresh.busy);
+    assert!(!state.query.query_completion_refresh.busy);
     assert_eq!(state.tabs.selected().map(|selected| selected.id), Some(tab));
-    assert_eq!(state.sql.doc(), "SELECT * FROM present");
-    assert!(state.results.tabs.is_empty());
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT * FROM present");
+    assert!(state.query.active_editor.results.tabs.is_empty());
     assert_eq!(
-        state.desktop_catalog.as_ref().unwrap().databases[0].schemas[0].tables,
+        state.connection.desktop_catalog.as_ref().unwrap().databases[0].schemas[0].tables,
         ["present", "created_outside"]
     );
 }

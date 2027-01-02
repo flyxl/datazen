@@ -122,7 +122,7 @@ pub mod test_support {
         state: &mut AppState,
         host: std::rc::Rc<dyn crate::views::wapp_page_host::WappPageSurfaceHost>,
     ) {
-        state.wapp_page_surface_host = Some(host);
+        state.wapp.wapp_page_surface_host = Some(host);
     }
     pub fn runtime() -> Runtime<AppState> {
         let env = Env {

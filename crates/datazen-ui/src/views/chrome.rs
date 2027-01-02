@@ -54,7 +54,7 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         .label(label)
         .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
         .on_hover_change(move |state: &mut AppState, inside, _| {
-            state.shell_feedback.rail_hover(&key, inside)
+            state.shell.shell_feedback.rail_hover(&key, inside)
         });
     let item = if expanded { item.help(label) } else { item };
     let mut item = rail_control(item, move |state| {
@@ -135,7 +135,7 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
         .focusable(true)
         .focus_ring(2.0, -2.0, crate::ui::kit::kit(dark).c.border_focus)
         .on_hover_change(|state: &mut AppState, inside, _| {
-            state.shell_feedback.rail_hover("rail-toggle", inside)
+            state.shell.shell_feedback.rail_hover("rail-toggle", inside)
         })
         .on_press(AppState::toggle_sidebar_expanded);
     let toggle = if expanded {
@@ -194,15 +194,15 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         show_objects: show_new_query && super::navigator::native_objects::browser::available(state),
         show_new_table: show_new_query && crate::native_create_table::available(state),
         show_batch_export: super::navigator::native_batch_export::toolbar_available(state),
-        show_er_diagram: state.session_open() && state.native_kv.is_none(),
+        show_er_diagram: state.session_open() && state.connection.native_kv.is_none(),
         show_ai: show_new_query,
-        ai_chat_open: state.ai_chat_open,
+        ai_chat_open: state.ai.ai_chat_open,
         detail_panel_applicable: crate::data_grid::detail::available(state)
             || crate::data_grid::query_detail::applicable(state),
         detail_open: if crate::data_grid::detail::available(state) {
             crate::data_grid::detail::is_open(state)
         } else {
-            crate::data_grid::query_detail::applicable(state) && state.query_detail_open
+            crate::data_grid::query_detail::applicable(state) && state.query.query_detail_open
         },
         new_query_label,
         new_query_aria,
@@ -216,8 +216,8 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let mut toolbar = ContentToolbar::<AppState>::new(&vm);
     if show_new_query {
         toolbar = toolbar.on_new_query(|state: &mut AppState| {
-            if state.desktop_connection.is_some() {
-                if state.has_query_shortcut_context() && state.connect_loading.is_none() {
+            if state.connection.desktop_connection.is_some() {
+                if state.has_query_shortcut_context() && state.connection.connect_loading.is_none() {
                     state.new_query_in_current_database();
                 }
             } else {
@@ -314,9 +314,9 @@ fn tab_strip_internal(
         }
         let selected = state.tabs.selected().is_some_and(|open| open.id == id);
         let view = state
-            .bound_table_tabs
+            .table.bound_table_tabs
             .get(&id)
-            .zip(state.desktop_catalog.as_ref())
+            .zip(state.connection.desktop_catalog.as_ref())
             .filter(|(target, catalog)| target.is_view_in(catalog))
             .map(|(target, _)| target);
         let context_label = state.resource_context(tab);
@@ -555,18 +555,18 @@ pub fn theme_toggle_slot(state: &AppState, dark: bool, layer: &mut Vec<El>) -> E
         .h(32.0)
         .center_y()
         .child(
-            ThemeToggle::<AppState>::new(state.theme_mode(), state.theme_toggle_open)
+            ThemeToggle::<AppState>::new(state.theme_mode(), state.settings.theme_toggle_open)
                 .resolver(theme_icon_resolver())
                 .on_toggle(|state: &mut AppState| {
-                    state.titlebar_menu.open_menu = None;
-                    state.theme_toggle_open = !state.theme_toggle_open;
+                    state.shell.titlebar_menu.open_menu = None;
+                    state.settings.theme_toggle_open = !state.settings.theme_toggle_open;
                 })
                 .on_select(|state: &mut AppState, mode| {
-                    state.theme_toggle_open = false;
+                    state.settings.theme_toggle_open = false;
                     state.save_theme_mode(mode);
                 })
                 .on_close(|state: &mut AppState| {
-                    state.theme_toggle_open = false;
+                    state.settings.theme_toggle_open = false;
                 })
                 .build(k, layer),
         )
@@ -608,16 +608,16 @@ pub(super) fn content_status_bar_with_live_table_paint(
     if let Some(tab) = state.tabs.selected() {
         if tab.kind == datazen_ui_api::TabKind::Table {
             table_name = Some(tab.title.clone());
-            if state.grid.has_page() {
-                column_count = state.grid.cols as u64;
-                (total_rows, total_rows_kind) = match state.grid.row_count() {
+            if state.table.active.grid.has_page() {
+                column_count = state.table.active.grid.cols as u64;
+                (total_rows, total_rows_kind) = match state.table.active.grid.row_count() {
                     NativeTableRowCount::Exact(total) => (total, CountStrategy::Exact),
                     NativeTableRowCount::Estimated(total) => (total, CountStrategy::Estimated),
                     NativeTableRowCount::Unknown => (0, CountStrategy::Unsupported),
                 };
             }
         } else if tab.kind == datazen_ui_api::TabKind::Query {
-            if let Some(result) = state.results.grid.as_ref() {
+            if let Some(result) = state.query.active_editor.results.grid.as_ref() {
                 if result.has_page() {
                     column_count = result.cols as u64;
                     total_rows = u64::from(result.total_rows());

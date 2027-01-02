@@ -47,7 +47,7 @@ impl AppState {
                 .is_some_and(|v| v.owns_current_query(self))
         {
             self.insert_snippet_sql(sql);
-            self.sql.focus();
+            self.query.active_editor.sql.focus();
             self.close_sql_search();
             return true;
         }
@@ -71,9 +71,9 @@ impl AppState {
 
     pub(super) fn can_start_sql(&self) -> bool {
         self.session_open()
-            && self.native_kv.is_none()
-            && self.connect_loading.is_none()
-            && self.sql_close_request.is_none()
+            && self.connection.native_kv.is_none()
+            && self.connection.connect_loading.is_none()
+            && self.query.sql_close_request.is_none()
     }
 
     pub(super) fn start_sql(&mut self) -> bool {
@@ -107,7 +107,7 @@ impl AppState {
             return;
         }
         if !self.insert_in_query(&saved.sql) && self.start_sql() {
-            self.sql = crate::sql_editor::SqlEditor::from_doc(&saved.sql);
+            self.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(&saved.sql);
             self.remember_saved_query(&saved.sql);
             if let Some(tab) = self.tabs.selected() {
                 self.hub.names.insert(tab.id, saved.title);

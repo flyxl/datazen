@@ -448,7 +448,7 @@ mod tests {
             .settings.settings_content
             .native_startup_diagnostics
             .revision;
-        rt.state.read_generation = 8;
+        rt.state.table.read_generation = 8;
         let delivery = |generation, catalog| AdapterDelivery::ConnectionOpened {
             generation,
             id: "fixture-only".into(),

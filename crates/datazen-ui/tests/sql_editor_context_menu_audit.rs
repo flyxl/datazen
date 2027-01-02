@@ -28,15 +28,15 @@ fn mounted(doc: &str, favorite_owner: bool) -> Runtime<AppState> {
     rt.poll = Some(app_poll);
     rt.state.workspace.connect("local").unwrap();
     if favorite_owner {
-        rt.state.desktop_connection = Some("local".into());
-        rt.state.desktop_catalog = Some(rt.state.workspace.catalog());
-        rt.state.navigator_value_search_session_generation = Some(7);
+        rt.state.connection.desktop_connection = Some("local".into());
+        rt.state.connection.desktop_catalog = Some(rt.state.workspace.catalog());
+        rt.state.connection.navigator_value_search_session_generation = Some(7);
         rt.state.desktop = Box::new(FavoritesHostAdapter {
             favorites: Vec::new(),
         });
     }
     rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql = datazen_ui::sql_editor::SqlEditor::from_doc(doc);
+    rt.state.query.active_editor.sql = datazen_ui::sql_editor::SqlEditor::from_doc(doc);
     rt.frame(0.0);
     click(&mut rt, "sql-editor-scroll");
     rt
@@ -67,8 +67,8 @@ fn item_shortcut(rt: &Runtime<AppState>, index: usize) -> Option<String> {
 }
 
 fn select_all(rt: &mut Runtime<AppState>) {
-    let len = rt.state.sql.doc().len();
-    rt.update(|state, _| state.sql.set_main_selection(0, len));
+    let len = rt.state.query.active_editor.sql.doc().len();
+    rt.update(|state, _| state.query.active_editor.sql.set_main_selection(0, len));
     settle(rt);
 }
 
@@ -76,18 +76,18 @@ fn comment_case(input: &str, expected: &str) {
     let mut rt = mounted(input, false);
     select_all(&mut rt);
     menu(&mut rt);
-    assert_eq!(rt.state.sql.selected_text(), input);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), input);
     click(&mut rt, &format!("{PREFIX}-item8"));
-    assert_eq!(rt.state.sql.doc(), expected);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     assert!(rt.find(&format!("{PREFIX}-menu")).is_none());
     rt.key(KeyEvent {
         key: Key::Command('z'),
         mods: Mods::default(),
     });
     settle(&mut rt);
-    assert_eq!(rt.state.sql.doc(), input);
-    assert!(rt.state.sql.focused());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), input);
+    assert!(rt.state.query.active_editor.sql.focused());
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn assembly_order_and_favorite_action() {
     assert!(rt.state.host_favorites().is_empty());
     click(&mut rt, "query-favorite-cancel");
     assert!(rt.state.host_favorites().is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -222,8 +222,8 @@ fn favorite_receives_trimmed_sql() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].connection, "local");
     assert_eq!(rows[0].sql, "SELECT 2");
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -243,9 +243,9 @@ fn native_edit_block_is_cut_copy_paste_select_all() {
     assert!(item(&rt, 0).disabled);
     assert!(item(&rt, 1).disabled);
     click(&mut rt, &format!("{PREFIX}-item3"));
-    assert_eq!(rt.state.sql.selected_text(), "SELECT 1");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "SELECT 1");
     menu(&mut rt);
     assert!(!item(&rt, 0).disabled);
     assert!(!item(&rt, 1).disabled);
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }

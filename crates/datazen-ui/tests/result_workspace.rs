@@ -41,7 +41,7 @@ impl DesktopAdapter for QueryHost {
 fn open_query(size: (f32, f32), dark: bool) -> Runtime<AppState> {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("local".into());
+    state.connection.desktop_connection = Some("local".into());
     state.desktop = Box::new(QueryHost);
     state.open_query_tab("Results").unwrap();
     let mut rt = Runtime::new(
@@ -76,14 +76,14 @@ fn result(
     reply: Result<NativeQueryPage, String>,
     stats: Option<QueryExecutionStats>,
 ) {
-    rt.state.sql = SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = SqlEditor::from_doc(sql);
     settled(rt);
     tap(rt, "sql-run");
     let generation = rt
         .state
-        .query_loading
+        .query.query_loading
         .expect("Run accepted by the query port");
-    assert_eq!(generation, rt.state.query_generation);
+    assert_eq!(generation, rt.state.query.query_generation);
     rt.state.deliver_host_job(AdapterDelivery::QueryPage {
         generation,
         page: reply,
@@ -93,7 +93,7 @@ fn result(
         native_block_reason: None,
     });
     settled(rt);
-    assert_eq!(rt.state.query_loading, None);
+    assert_eq!(rt.state.query.query_loading, None);
 }
 
 fn page(columns: &[(&str, &str)], rows: &[&[&str]]) -> NativeQueryPage {
@@ -225,8 +225,8 @@ fn chart_controls_and_data_point_click_route_through_the_retained_query_result()
         )),
         None,
     );
-    let selected = rt.state.results.selected;
-    let generation = rt.state.query_generation;
+    let selected = rt.state.query.active_editor.results.selected;
+    let generation = rt.state.query.query_generation;
     assert!(element(&rt, "result-workspace-view-chart").focusable);
     tap(&mut rt, "result-workspace-view-chart");
     assert!(rt.find("result-chart").is_some());
@@ -237,9 +237,9 @@ fn chart_controls_and_data_point_click_route_through_the_retained_query_result()
     tap(&mut rt, "chart-type-bar");
     tap(&mut rt, "bar-chart-hit-1");
     text_within(&rt, "result-cell-1-0", "Lin");
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().focus(), (1, 0));
-    assert_eq!(rt.state.query_generation, generation);
-    assert_eq!(rt.state.results.selected, selected);
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().focus(), (1, 0));
+    assert_eq!(rt.state.query.query_generation, generation);
+    assert_eq!(rt.state.query.active_editor.results.selected, selected);
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn find_filters_the_mounted_grid_by_column_case_and_operator() {
     );
     reply.null_cells = vec![vec![false; 2], vec![false; 2], vec![false, true]];
     result(&mut rt, "SELECT name, note FROM samples", Ok(reply), None);
-    let generation = rt.state.query_generation;
+    let generation = rt.state.query.query_generation;
     tap(&mut rt, "result-find-toggle");
     rt.key(KeyEvent {
         key: Key::Text("Needle".into()),
@@ -371,16 +371,16 @@ fn find_filters_the_mounted_grid_by_column_case_and_operator() {
     settled(&mut rt);
     assert!(rt.find("result-find-bar").is_none());
     text_within(&rt, "result-cell-1-0", "beta");
-    assert_eq!(rt.state.query_generation, generation);
+    assert_eq!(rt.state.query.query_generation, generation);
 }
 
 #[test]
 fn failed_query_shows_numbered_partial_exports_and_requires_confirmation() {
     let mut rt = open_query((960.0, 640.0), true);
-    rt.state.sql = SqlEditor::from_doc("SELECT 42;");
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("SELECT 42;");
     settled(&mut rt);
     tap(&mut rt, "sql-run");
-    let generation = rt.state.query_loading.unwrap();
+    let generation = rt.state.query.query_loading.unwrap();
     rt.state.deliver_host_job(AdapterDelivery::QueryPage {
         generation,
         page: Err("the statement failed: SqlError".into()),

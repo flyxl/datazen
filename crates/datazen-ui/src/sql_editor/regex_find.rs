@@ -105,10 +105,10 @@ impl Lease {
 }
 impl AppState {
     pub(crate) fn cancel_query_regex(&mut self) {
-        if let Some(p) = self.query_regex.pending.take() {
+        if let Some(p) = self.query.query_regex.pending.take() {
             self.desktop.cancel_native_query_regex(p.id);
         }
-        self.sql.regex_error = None;
+        self.query.active_editor.sql.regex_error = None;
     }
     pub(super) fn begin_query_regex(&mut self, op: Operation, tx: &mut Tx) {
         self.cancel_query_regex();
@@ -118,55 +118,55 @@ impl AppState {
         else {
             return;
         };
-        if !self.sql.find_regex
-            || !self.sql.find_open
-            || self.sql.composition().is_some()
-            || self.sql.goto_lease.is_some()
+        if !self.query.active_editor.sql.find_regex
+            || !self.query.active_editor.sql.find_open
+            || self.query.active_editor.sql.composition().is_some()
+            || self.query.active_editor.sql.goto_lease.is_some()
             || self.query_snippet_menu_owner().is_some()
-            || self.results.focused
+            || self.query.active_editor.results.focused
         {
             return;
         }
-        let lease = match Lease::capture(&self.sql) {
+        let lease = match Lease::capture(&self.query.active_editor.sql) {
             Ok(l) => l,
             Err(e) => {
-                self.sql.regex_error = Some(e);
+                self.query.active_editor.sql.regex_error = Some(e);
                 return;
             }
         };
-        let Some(id) = self.query_regex.last_id.checked_add(1) else {
-            self.sql.regex_error = Some(Error::Unavailable);
+        let Some(id) = self.query.query_regex.last_id.checked_add(1) else {
+            self.query.active_editor.sql.regex_error = Some(Error::Unavailable);
             return;
         };
-        self.query_regex.last_id = id;
+        self.query.query_regex.last_id = id;
         let request = match lease.request(id, op) {
             Ok(r) => r,
             Err(e) => {
-                self.sql.regex_error = Some(e);
+                self.query.active_editor.sql.regex_error = Some(e);
                 return;
             }
         };
         if let Err(e) = self.desktop.begin_native_query_regex(request) {
-            self.sql.regex_error = Some(e);
+            self.query.active_editor.sql.regex_error = Some(e);
             return;
         }
-        self.query_regex.pending = Some(Pending {
+        self.query.query_regex.pending = Some(Pending {
             from_canvas: super::query_canvas_focused(tx),
             id,
             op,
             lease,
             owner,
             deadline: tx.clock() + 2.0,
-            session: self.navigator_value_search_session_generation,
+            session: self.connection.navigator_value_search_session_generation,
         });
         tx.wake_after(Duration::from_millis(20));
     }
     pub(crate) fn poll_query_regex(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let Some(p) = &self.query_regex.pending else {
+        let Some(p) = &self.query.query_regex.pending else {
             return false;
         };
         let focused_dock_field = tx.focused() == Some("input")
-            && (self.sql.find_input.focused || self.sql.replace_input.focused);
+            && (self.query.active_editor.sql.find_input.focused || self.query.active_editor.sql.replace_input.focused);
         let in_dock = focused_dock_field
             || tx.focused().is_some_and(|k| {
                 matches!(
@@ -185,23 +185,23 @@ impl AppState {
                 )
             });
         let focus_owned = if p.from_canvas {
-            super::query_canvas_focused(tx) && self.sql.focused()
+            super::query_canvas_focused(tx) && self.query.active_editor.sql.focused()
         } else {
             in_dock
         };
         if !focus_owned
             || !p.owner.owns_current_query(self)
-            || !p.lease.owns(&self.sql)
-            || p.session != self.navigator_value_search_session_generation
+            || !p.lease.owns(&self.query.active_editor.sql)
+            || p.session != self.connection.navigator_value_search_session_generation
             || self.query_snippet_menu_owner().is_some()
-            || self.results.focused
+            || self.query.active_editor.results.focused
         {
             self.cancel_query_regex();
             return false;
         }
         if now >= p.deadline {
             self.cancel_query_regex();
-            self.sql.regex_error = Some(Error::Timeout);
+            self.query.active_editor.sql.regex_error = Some(Error::Timeout);
             return true;
         }
         if let Some(done) = self
@@ -209,14 +209,14 @@ impl AppState {
             .poll_native_query_regex()
             .filter(|d| d.id == p.id)
         {
-            let Some(p) = self.query_regex.pending.take() else {
+            let Some(p) = self.query.query_regex.pending.take() else {
                 return false;
             };
             let result = done
                 .result
-                .and_then(|out| p.lease.project(self.sql.doc(), p.op, out))
+                .and_then(|out| p.lease.project(self.query.active_editor.sql.doc(), p.op, out))
                 .and_then(|mapped| match mapped {
-                    Some(out) => self.sql.apply_regex(p.op, out),
+                    Some(out) => self.query.active_editor.sql.apply_regex(p.op, out),
                     None => Ok(false),
                 });
             match result {
@@ -226,7 +226,7 @@ impl AppState {
                 }
                 Ok(false) => false,
                 Err(e) => {
-                    self.sql.regex_error = Some(e);
+                    self.query.active_editor.sql.regex_error = Some(e);
                     true
                 }
             }

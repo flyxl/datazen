@@ -73,7 +73,7 @@ impl DesktopAdapter for CatalogOnly {
 #[test]
 fn migration_sources_and_picker_follow_the_adapter() {
     let mut state = AppState::default();
-    state.desktop_connections = Some(
+    state.connection.desktop_connections = Some(
         ["test-server", "unknown", "sqlite"]
             .into_iter()
             .map(|engine| ConnectionProfile {
@@ -158,7 +158,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     let jobs = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
     state.desktop = Box::new(CatalogOnly(jobs.clone()));
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "source".into(),
         name: "Source".into(),
         engine: "postgresql".into(),
@@ -224,7 +224,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
         TransferSide::Source,
         Ok(capture_catalog("alternate", "audit")),
     );
-    rt.state.desktop_connections.as_mut().unwrap().extend([
+    rt.state.connection.desktop_connections.as_mut().unwrap().extend([
         ConnectionProfile {
             id: "mysql".into(),
             name: "MySQL".into(),
@@ -382,7 +382,7 @@ fn headless_transfer_wizard_changes_target_database_with_the_same_connection() {
     let jobs = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
     state.desktop = Box::new(CatalogOnly(jobs.clone()));
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "target".into(),
         name: "Target".into(),
         engine: "postgresql".into(),
@@ -484,7 +484,7 @@ fn sync_profile_load_revalidates_both_saved_namespaces() {
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.desktop = Box::new(CatalogOnly(jobs.clone()));
-        state.desktop_connections = Some(
+        state.connection.desktop_connections = Some(
             ["source", "target"]
                 .map(|id| ConnectionProfile {
                     id: id.into(),
@@ -610,7 +610,7 @@ fn mounted_native_migration_tools_share_responsive_endpoints_and_keep_catalog_ro
             let jobs = Rc::new(RefCell::new(Vec::new()));
             let mut state = AppState::default();
             state.desktop = Box::new(CatalogOnly(jobs.clone()));
-            state.desktop_connections = Some(vec![ConnectionProfile {
+            state.connection.desktop_connections = Some(vec![ConnectionProfile {
                 id: "owned-sqlite".into(),
                 name: "Owned SQLite".into(),
                 engine: "sqlite".into(),

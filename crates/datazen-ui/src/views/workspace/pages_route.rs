@@ -190,7 +190,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::from_millis(120));
     }
     host.update_bridge_context(
-        state.desktop_connection.clone(),
+        state.connection.desktop_connection.clone(),
         state.builtin_language().code().to_owned(),
         state.dark_theme(),
     );
@@ -222,7 +222,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             }
             super::wapp_page_host::WappPageSurfaceEvent::BridgeNotification { title, body } => {
                 state
-                    .shell_feedback
+                    .shell.shell_feedback
                     .dashboard_notification(title, body.unwrap_or_default());
                 dirty = true;
                 continue;

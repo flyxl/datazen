@@ -190,7 +190,7 @@ fn every_section_stays_reachable_after_the_port() {
 fn switching_to_workflow_and_back_preserves_the_database_navigator_state() {
     let mut rt = runtime();
     rt.state.set_layout_size("navigator-width", 310).unwrap();
-    rt.state.navigator_filter = rune::TextEdit::new("local");
+    rt.state.connection.navigator_filter = rune::TextEdit::new("local");
     rt.state.toggle_expand("catalog-fixture");
     let rail_was_expanded = rt.state.sidebar_expanded();
     rt.frame(0.0);
@@ -231,8 +231,8 @@ fn switching_to_workflow_and_back_preserves_the_database_navigator_state() {
                 "saved width resumes"
             );
         }
-        assert_eq!(rt.state.navigator_filter.text, "local");
-        assert!(rt.state.collapsed.contains("catalog-fixture"));
+        assert_eq!(rt.state.connection.navigator_filter.text, "local");
+        assert!(rt.state.shell.collapsed.contains("catalog-fixture"));
         assert_eq!(rt.state.sidebar_expanded(), rail_was_expanded);
     }
 }
@@ -352,8 +352,8 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
     click(&mut rt, "rail-dashboards");
     assert_owned_page(&rt, "dashboards-page");
     assert!(key_set(&rt).contains("widget-form"));
-    rt.state.widget_title = rune::TextEdit::new("Still a real widget");
-    rt.state.widget_query = rune::TextEdit::new("SELECT 1");
+    rt.state.dashboard.widget_title = rune::TextEdit::new("Still a real widget");
+    rt.state.dashboard.widget_query = rune::TextEdit::new("SELECT 1");
     rt.invalidate();
     rt.frame(0.0);
     click(&mut rt, "widget-save");
@@ -365,7 +365,7 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
         .expect("existing widget save runs");
     assert!(key_set(&rt).contains(&format!("widget-{}", widget.id)));
     click(&mut rt, "widget-refresh");
-    assert!(rt.state.widget_bars.contains_key(&widget.id));
+    assert!(rt.state.dashboard.widget_bars.contains_key(&widget.id));
 
     click(&mut rt, "rail-wapps");
     assert_owned_page(&rt, "extension-management-page");
@@ -376,7 +376,7 @@ fn dashboard_and_extensions_own_their_full_page_and_keep_their_controls() {
         "unsupported host list remains visible"
     );
     click(&mut rt, "extension-filter-theme");
-    assert_eq!(rt.state.wapp_filter.key(), "extension-filter-theme");
+    assert_eq!(rt.state.wapp.wapp_filter.key(), "extension-filter-theme");
     click(&mut rt, "extension-install-button");
     assert!(key_set(&rt).contains("install-wapp-dialog"));
     click(&mut rt, "extension-install-cancel");
@@ -629,7 +629,7 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
 
     click(&mut rt, "conn-toolbar-ai");
     assert!(
-        rt.state.ai_chat_open,
+        rt.state.ai.ai_chat_open,
         "the real drawer button still opens the drawer"
     );
     assert_eq!(
@@ -650,7 +650,7 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     assert_eq!(drawer[0] + drawer[2], page[0] + page[2]);
     assert_eq!(rect(&rt, "content-status-bar"), footer);
     click(&mut rt, "conn-toolbar-ai");
-    assert!(!rt.state.ai_chat_open);
+    assert!(!rt.state.ai.ai_chat_open);
     assert!(!key_set(&rt).contains("ai-chat-aside"));
     assert_eq!(
         rect(&rt, "query-tab"),
@@ -673,7 +673,7 @@ fn settings_back_restores_the_actual_screen_and_preserves_its_state() {
     let mut rt = runtime();
     rt.frame(0.0);
     click(&mut rt, "rail-dashboards");
-    rt.state.widget_title = rune::TextEdit::new("Unsubmitted dashboard title");
+    rt.state.dashboard.widget_title = rune::TextEdit::new("Unsubmitted dashboard title");
     rt.invalidate();
     rt.frame(0.0);
 
@@ -688,7 +688,7 @@ fn settings_back_restores_the_actual_screen_and_preserves_its_state() {
     assert_eq!(rt.state.active, Section::Dashboards);
     assert!(keys.contains("dashboards-page") && keys.contains("datazen-rail"));
     assert!(!keys.contains("settings-page") && !keys.contains("settings-back"));
-    assert_eq!(rt.state.widget_title.text, "Unsubmitted dashboard title");
+    assert_eq!(rt.state.dashboard.widget_title.text, "Unsubmitted dashboard title");
 
     click(&mut rt, "rail-settings");
     assert!(key_set(&rt).contains("settings-section-general"));
@@ -696,12 +696,12 @@ fn settings_back_restores_the_actual_screen_and_preserves_its_state() {
     assert_eq!(rt.state.active, Section::Dashboards);
 
     click(&mut rt, "rail-connections");
-    rt.state.desktop_error = Some("retained connection state".to_owned());
+    rt.state.connection.desktop_error = Some("retained connection state".to_owned());
     click(&mut rt, "rail-settings");
     click(&mut rt, "settings-back");
     assert_eq!(rt.state.active, Section::Connections);
     assert_eq!(
-        rt.state.desktop_error.as_deref(),
+        rt.state.connection.desktop_error.as_deref(),
         Some("retained connection state"),
         "returning does not re-run the connection list refresh"
     );

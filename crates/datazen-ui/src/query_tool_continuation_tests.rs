@@ -170,7 +170,7 @@ fn setup(
     }));
     let witness = Rc::new(RefCell::new(Witness::default()));
     state.desktop = Box::new(MetadataAdapter(transport.clone()));
-    state.query_tool.provider = Some(Box::new(PullingProvider {
+    state.query.query_tool.provider = Some(Box::new(PullingProvider {
         witness: witness.clone(),
         next: None,
         wrong_database,
@@ -222,7 +222,7 @@ fn pulls_one_normal_read_only_after_current_receipt_and_never_when_idle() {
         assert_eq!(columns.mount_epoch, catalog.mount_epoch);
         assert_eq!(columns.target, catalog.target);
     }
-    assert_eq!(state.query_tool.pending_reads.len(), 1);
+    assert_eq!(state.query.query_tool.pending_reads.len(), 1);
     assert_eq!(witness.borrow().pulls, 1);
     assert!(!state.poll_query_tool_metadata(&mut rune::Tx::default()));
     assert_eq!(witness.borrow().pulls, 1);
@@ -243,10 +243,10 @@ fn pulls_one_normal_read_only_after_current_receipt_and_never_when_idle() {
     assert!(state.poll_query_tool_metadata(&mut rune::Tx::default()));
     assert_eq!(witness.borrow().pulls, 2);
     assert_eq!(witness.borrow().replies.len(), 2);
-    assert!(state.query_tool.pending_reads.is_empty());
+    assert!(state.query.query_tool.pending_reads.is_empty());
     assert!(!state.poll_query_tool_metadata(&mut rune::Tx::default()));
     assert_eq!(witness.borrow().pulls, 2);
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn retired_generation_cannot_pull_for_successor_mount() {
     assert_eq!(followup.mount_epoch, current.mount_epoch);
     assert_eq!(witness.borrow().pulls, 1);
     assert_eq!(witness.borrow().replies.len(), 1);
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 }
 
 #[test]
@@ -297,10 +297,10 @@ fn immediate_unavailable_followup_does_not_recurse_or_schedule_idle_work() {
     assert_eq!(transport.borrow().requests.len(), 2);
     assert_eq!(witness.borrow().replies[1].3, Err(ReadError::Unavailable));
     assert_eq!(witness.borrow().pulls, 1);
-    assert!(state.query_tool.pending_reads.is_empty());
+    assert!(state.query.query_tool.pending_reads.is_empty());
     assert!(!state.poll_query_tool_metadata(&mut rune::Tx::default()));
     assert_eq!(witness.borrow().pulls, 1);
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 }
 
 #[test]
@@ -319,10 +319,10 @@ fn wrong_database_followup_never_reaches_adapter_and_does_not_recurse() {
         Err(ReadError::UnknownRelation)
     );
     assert_eq!(witness.borrow().pulls, 1);
-    assert!(state.query_tool.pending_reads.is_empty());
+    assert!(state.query.query_tool.pending_reads.is_empty());
     assert!(!state.poll_query_tool_metadata(&mut rune::Tx::default()));
     assert_eq!(witness.borrow().pulls, 1);
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 }
 
 #[test]
@@ -350,17 +350,17 @@ fn existing_pending_limit_applies_without_pull_on_immediate_busy() {
     assert_eq!(transport.borrow().requests.len(), 16);
     assert_eq!(witness.borrow().replies[0].3, Err(ReadError::Busy));
     assert_eq!(witness.borrow().pulls, 0);
-    assert_eq!(state.query_tool.pending_reads.len(), 16);
+    assert_eq!(state.query.query_tool.pending_reads.len(), 16);
 }
 
 #[test]
 fn provider_implementing_only_previous_trait_has_no_continuation() {
     let (mut state, _) = fixture(true);
     let scope = state.query_tool_entry().unwrap().0;
-    let mut provider = state.query_tool.provider.take().unwrap();
+    let mut provider = state.query.query_tool.provider.take().unwrap();
     assert!(provider
         .next_metadata_read(&state.query_tool_context(&scope))
         .is_none());
-    state.query_tool.provider = Some(provider);
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    state.query.query_tool.provider = Some(provider);
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 }

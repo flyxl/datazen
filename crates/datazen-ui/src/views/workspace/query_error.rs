@@ -48,10 +48,10 @@ pub(super) fn view(
         .px(16.0)
         .py(14.0)
         .child(panel.build(dark));
-    if state.query_error_diagnosis.visible_for == Some(result_tab) {
+    if state.query.query_error_diagnosis.visible_for == Some(result_tab) {
         if let Some(can_diagnose) = diagnosis_context {
             let diagnosis = crate::components::ai::DiagnosisPanel::new(
-                &state.query_error_diagnosis.panel,
+                &state.query.query_error_diagnosis.panel,
                 can_diagnose,
             )
             .on_diagnose(move |state: &mut AppState| {

@@ -11,7 +11,7 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
         saved: false,
         error: None,
     };
-    let tab = state.results.selected()?;
+    let tab = state.query.active_editor.results.selected()?;
     let (artifact_ids, completeness) = match &tab.published_results {
         Some(published) => (
             published.artifact_ids.as_slice(),
@@ -35,13 +35,13 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
             completeness,
             |state| {
                 state
-                    .results
+                    .query.active_editor.results
                     .selected()
                     .map_or(&IDLE, |tab| &tab.published_export)
             },
             |state| {
                 state
-                    .results
+                    .query.active_editor.results
                     .selected_mut()
                     .is_some_and(|tab| tab.published_export.begin_export())
             },
@@ -52,7 +52,7 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn choose_destination(state: &mut AppState, artifact_id: String, tx: &mut Tx) {
-    let Some(tab) = state.results.selected_mut() else {
+    let Some(tab) = state.query.active_editor.results.selected_mut() else {
         return;
     };
     if !tab.has_artifact(&artifact_id) {
@@ -73,7 +73,7 @@ fn choose_destination(state: &mut AppState, artifact_id: String, tx: &mut Tx) {
 }
 
 pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(tab) = state.results.selected() else {
+    let Some(tab) = state.query.active_editor.results.selected() else {
         return;
     };
     if tab.published_export_review.is_none() {
@@ -93,7 +93,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 }
 
 fn resolve_review(state: &mut AppState, id: u32, confirmed: bool, tx: &mut Tx) {
-    let Some(tab) = state.results.selected_mut().filter(|tab| tab.id == id) else {
+    let Some(tab) = state.query.active_editor.results.selected_mut().filter(|tab| tab.id == id) else {
         return;
     };
     let Some(artifact_id) = tab.published_export_review.take() else {

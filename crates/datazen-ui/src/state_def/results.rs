@@ -93,18 +93,18 @@ impl WorkflowStepChart {
 
 impl AppState {
     pub(crate) fn workflow_step_is_chart(&self, step: &str) -> bool {
-        self.workflow_chart_steps.get(step).is_some_and(|view| view.chart)
+        self.workflow.workflow_chart_steps.get(step).is_some_and(|view| view.chart)
     }
 
     pub fn set_workflow_step_chart(&mut self, step: &str, chart: bool) {
         self.retire_workflow_csv_picker();
-        if let Some(view) = self.workflow_chart_steps.get_mut(step) {
+        if let Some(view) = self.workflow.workflow_chart_steps.get_mut(step) {
             view.chart = chart;
         } else if chart {
-            self.workflow_chart_steps.entry(step.into()).or_default().chart = true;
+            self.workflow.workflow_chart_steps.entry(step.into()).or_default().chart = true;
         }
         if !chart {
-            *self.workflow_chart_renderers.get_mut() = None;
+            *self.workflow.workflow_chart_renderers.get_mut() = None;
         }
     }
 }
@@ -131,7 +131,7 @@ impl WorkflowStepSource {
         }
         let panel = state.workflow.active_workflow_panel()?;
         let report = panel.execution_report()?;
-        let ordinal = state.workflow_active_step?;
+        let ordinal = state.workflow.workflow_active_step?;
         let step = report.steps.get(ordinal)?;
         let showing_chart = state.workflow_step_is_chart(&step.step_id);
         (showing_chart == (view == ResultView::Chart)).then_some((panel.id(), report, ordinal, step))

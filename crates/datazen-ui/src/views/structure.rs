@@ -265,7 +265,7 @@ fn connected_index_rows(
 pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool) -> El {
     if let (Some(tab), Some(session)) = (
         state.tabs.selected(),
-        state.navigator_value_search_session_generation,
+        state.connection.navigator_value_search_session_generation,
     ) {
         let loading = if state.selected_bound_table().is_some() {
             bound_structure_result(state).is_none()
@@ -280,7 +280,7 @@ pub fn indexes_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
         let retry = std::rc::Rc::new(move |current: &mut AppState| {
             if current.active == Section::Workspace
                 && current.table.table_view == TableView::Indexes
-                && current.navigator_value_search_session_generation == Some(session)
+                && current.connection.navigator_value_search_session_generation == Some(session)
                 && current
                     .tabs
                     .selected()

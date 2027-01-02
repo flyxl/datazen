@@ -60,7 +60,7 @@ fn geometry(width: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {
     let mut state = AppState::default();
     state.desktop = Box::new(Capture(Default::default()));
     state.tools.native_transfer.tool = NativeTool::SchemaDiff;
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "owned-sqlite".into(),
         name: "Owned SQLite".into(),
         engine: "sqlite".into(),

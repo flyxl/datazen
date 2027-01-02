@@ -20,10 +20,10 @@ struct CloseIntent {
 
 impl CloseIntent {
     fn is_current(&self, state: &AppState) -> bool {
-        state.connect_loading.is_none()
-            && Rc::ptr_eq(&self.workspace, &state.query_editor_tabs.tab_session)
-            && self.connection == state.desktop_connection
-            && self.session_generation == state.navigator_value_search_session_generation
+        state.connection.connect_loading.is_none()
+            && Rc::ptr_eq(&self.workspace, &state.query.query_editor_tabs.tab_session)
+            && self.connection == state.connection.desktop_connection
+            && self.session_generation == state.connection.navigator_value_search_session_generation
     }
 }
 
@@ -65,7 +65,7 @@ impl AppState {
     }
 
     pub(crate) fn native_query_running_in(&self, id: u32) -> bool {
-        self.native_query
+        self.query.native_query
             .as_ref()
             .is_some_and(|query| query.tab == id)
     }
@@ -78,7 +78,7 @@ impl AppState {
             TabKind::Query => {
                 let host_default = self.desktop.native_query_database_context();
                 let target = self
-                    .query_database_targets
+                    .query.query_database_targets
                     .get(&id)
                     .or_else(|| host_default.as_ref().map(|ctx| &ctx.current));
                 (self.query_tab_draft_is_pristine(id)
@@ -87,9 +87,9 @@ impl AppState {
                     && !target.is_some_and(|db| self.desktop.native_query_transaction_open(id, db))
             }
             TabKind::Table if self.tabs.selected().is_some_and(|tab| tab.id == id) => {
-                !self.grid.editing && self.grid.dirty_cells() == 0 && self.commit_loading.is_none()
+                !self.table.active.grid.editing && self.table.active.grid.dirty_cells() == 0 && self.table.commit_loading.is_none()
             }
-            TabKind::Table => !self.table_drafts.contains(id),
+            TabKind::Table => !self.table.table_drafts.contains(id),
             TabKind::Object => true,
         }
     }
@@ -105,16 +105,16 @@ impl AppState {
     }
 
     fn ask_before_closing_create_table(&mut self, id: u32) -> bool {
-        if self.create_table.tab != Some(id) {
+        if self.connection.create_table.tab != Some(id) {
             return false;
         }
-        if self.create_table.confirm.is_open() {
+        if self.connection.create_table.confirm.is_open() {
             return true;
         }
         if !crate::native_create_table::tab_draft_has_content(self, id) {
             return false;
         }
-        crate::native_create_table::open_discard_confirmation(&mut self.create_table.confirm);
+        crate::native_create_table::open_discard_confirmation(&mut self.connection.create_table.confirm);
         true
     }
 
@@ -132,7 +132,7 @@ impl AppState {
         if self.unsaved_close_active() {
             return rune::CloseResponse::Defer;
         }
-        let Some(tab) = self.native_query.as_ref().map(|query| query.tab) else {
+        let Some(tab) = self.query.native_query.as_ref().map(|query| query.tab) else {
             return if self.ask_before_discard(CloseTarget::Window, None) {
                 rune::CloseResponse::Defer
             } else {
@@ -144,7 +144,7 @@ impl AppState {
     }
 
     pub(crate) fn running_close_targets_window(&self) -> bool {
-        self.native_query
+        self.query.native_query
             .as_ref()
             .and_then(|query| query.close_intent.as_ref())
             .is_some_and(|intent| matches!(intent.target, CloseTarget::Window))
@@ -164,10 +164,10 @@ impl AppState {
                 .filter(|id| self.unsaved_query(*id))
                 .collect(),
         };
-        let Some(query) = self.native_query.as_mut().filter(|q| q.tab == id) else {
+        let Some(query) = self.query.native_query.as_mut().filter(|q| q.tab == id) else {
             return false;
         };
-        if self.running_close_request.is_none() && !query.close_after_stop {
+        if self.shell.running_close_request.is_none() && !query.close_after_stop {
             let title = self
                 .tabs
                 .get(id)
@@ -176,9 +176,9 @@ impl AppState {
             query.close_intent = Some(CloseIntent {
                 target,
                 unsaved_tabs,
-                workspace: self.query_editor_tabs.tab_session.clone(),
-                connection: self.desktop_connection.clone(),
-                session_generation: self.navigator_value_search_session_generation,
+                workspace: self.query.query_editor_tabs.tab_session.clone(),
+                connection: self.connection.desktop_connection.clone(),
+                session_generation: self.connection.navigator_value_search_session_generation,
             });
             let request = RunningExecutionCloseRequest {
                 panel_id: query.tab.to_string(),
@@ -194,7 +194,7 @@ impl AppState {
     }
 
     pub(crate) fn discard_running_close_intent(&mut self, request: &RunningExecutionCloseRequest) {
-        if let Some(query) = self.native_query.as_mut().filter(|query| {
+        if let Some(query) = self.query.native_query.as_mut().filter(|query| {
             request.panel_id == query.tab.to_string()
                 && request.pane_id == query.generation.to_string()
         }) {
@@ -203,7 +203,7 @@ impl AppState {
     }
 
     pub(crate) fn stop_confirmed_tab(&mut self, request: &RunningExecutionCloseRequest) {
-        let Some(query) = self.native_query.as_ref() else {
+        let Some(query) = self.query.native_query.as_ref() else {
             return;
         };
         if request.panel_id == query.tab.to_string()
@@ -215,14 +215,14 @@ impl AppState {
 
     pub(crate) fn request_running_query_stop(&mut self, generation: u32, close_after: bool) {
         if self
-            .native_query
+            .query.native_query
             .as_ref()
             .is_some_and(|query| query.generation == generation)
         {
             self.retire_query_read_only_flight();
         }
         let Some(query) = self
-            .native_query
+            .query.native_query
             .as_mut()
             .filter(|q| q.generation == generation)
         else {
@@ -237,7 +237,7 @@ impl AppState {
                 .take()
                 .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
             if window {
-                self.shell_feedback.stop_failed();
+                self.shell.shell_feedback.stop_failed();
             } else {
                 let editor = query.tab;
                 self.editor_result_notice(editor, "Unable to request a stop for this query.");
@@ -247,7 +247,7 @@ impl AppState {
 
     pub(crate) fn note_query_stop_rejected(&mut self, generation: u32) {
         if let Some(query) = self
-            .native_query
+            .query.native_query
             .as_mut()
             .filter(|q| q.generation == generation)
         {
@@ -258,7 +258,7 @@ impl AppState {
                     .take()
                     .is_some_and(|intent| matches!(intent.target, CloseTarget::Window));
             if window {
-                self.shell_feedback.stop_failed();
+                self.shell.shell_feedback.stop_failed();
             } else {
                 let editor = query.tab;
                 self.editor_result_notice(editor, "The database did not accept the query stop.");
@@ -268,10 +268,10 @@ impl AppState {
 
     pub(crate) fn expire_running_close_copy(&mut self, now: f64) -> bool {
         if self
-            .running_close_sql_copied_until
+            .shell.running_close_sql_copied_until
             .is_some_and(|deadline| deadline <= now)
         {
-            self.running_close_sql_copied_until = None;
+            self.shell.running_close_sql_copied_until = None;
             return true;
         }
         false
@@ -284,7 +284,7 @@ impl AppState {
             return;
         }
         if self.active == Section::Workspace
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && focus_owner.is_some_and(|id| !self.tabs.get(id).is_some())
         {
             let ring = tx.focus_visible();
@@ -293,7 +293,7 @@ impl AppState {
     }
 
     fn workspace_focus_owner(&self, tx: &Tx) -> Option<u32> {
-        if self.active != Section::Workspace || self.native_kv.is_some() {
+        if self.active != Section::Workspace || self.connection.native_kv.is_some() {
             return None;
         }
         let key = tx.focused()?;
@@ -314,7 +314,7 @@ impl AppState {
 
     pub(crate) fn finish_running_query(&mut self, generation: u32, terminal: bool) -> bool {
         let Some(current) = self
-            .native_query
+            .query.native_query
             .as_ref()
             .filter(|query| query.generation == generation)
         else {
@@ -323,24 +323,24 @@ impl AppState {
         if terminal && !current.close_after_stop {
             return false;
         }
-        let Some(query) = self.native_query.take() else {
+        let Some(query) = self.query.native_query.take() else {
             return false;
         };
         if self
-            .running_close_request
+            .shell.running_close_request
             .as_ref()
             .is_some_and(|request| request.pane_id == generation.to_string())
         {
-            self.running_close_request = None;
-            self.running_close_sql_copied_until = None;
+            self.shell.running_close_request = None;
+            self.shell.running_close_sql_copied_until = None;
         }
         if query.close_after_stop {
             if terminal {
-                if self.query_loading == Some(generation) {
-                    self.query_loading = None;
+                if self.query.query_loading == Some(generation) {
+                    self.query.query_loading = None;
                 }
                 if let Some(intent) = query.close_intent.filter(|intent| intent.is_current(self)) {
-                    if self.query_generation == generation {
+                    if self.query.query_generation == generation {
                         self.next_query_generation();
                     }
                     match intent.target {
@@ -358,7 +358,7 @@ impl AppState {
                 .close_intent
                 .is_some_and(|intent| matches!(intent.target, CloseTarget::Window))
             {
-                self.shell_feedback.stop_failed();
+                self.shell.shell_feedback.stop_failed();
             } else {
                 self.editor_result_notice(
                     query.tab,

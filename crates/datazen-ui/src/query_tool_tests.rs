@@ -133,12 +133,12 @@ fn fixture(with_provider: bool) -> (AppState, Rc<RefCell<Vec<Event>>>) {
     let mut state = AppState::default();
     state.active = Section::Workspace;
     state.desktop = Box::new(Adapter);
-    state.desktop_connection = Some("fixture".into());
+    state.connection.desktop_connection = Some("fixture".into());
     state.open_query_tab("Test query").unwrap();
-    state.sql = crate::sql_editor::SqlEditor::from_doc("SELECT 7;");
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc("SELECT 7;");
     let events = Rc::new(RefCell::new(Vec::new()));
     if with_provider {
-        state.query_tool.provider = Some(Box::new(Provider(events.clone(), TextEdit::default())));
+        state.query.query_tool.provider = Some(Box::new(Provider(events.clone(), TextEdit::default())));
     }
     (state, events)
 }
@@ -162,29 +162,29 @@ fn query_workspace_mount_is_opt_in_and_edit_is_undoable_without_execution() {
     assert!(rt.find("sql-editor").is_some());
 
     let (on, events) = fixture(true);
-    let generation = on.query_generation;
+    let generation = on.query.query_generation;
     let mut rt = Runtime::new(on, crate::app::view, (1300., 800.), Env::new(true, 1.0));
     rt.frame(0.0);
     click(&mut rt, "query-tool-toggle", 1.0);
     assert!(rt.find("sql-editor").is_none());
     click(&mut rt, "fixture-tool-apply", 2.0);
     assert!(rt.find("sql-editor").is_some());
-    assert!(rt.state.sql.focused());
+    assert!(rt.state.query.active_editor.sql.focused());
     assert!(crate::test_support::query_editor_has_focus(&rt));
-    assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;");
-    assert_eq!(rt.state.query_generation, generation);
-    assert!(rt.state.query_loading.is_none());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 7;\nSELECT 11;");
+    assert_eq!(rt.state.query.query_generation, generation);
+    assert!(rt.state.query.query_loading.is_none());
 
     rt.key(rune::KeyEvent {
         key: rune::Key::Text("x".into()),
         mods: Default::default(),
     });
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;x");
-    assert!(rt.state.sql.undo());
-    assert_eq!(rt.state.sql.doc(), "SELECT 7;\nSELECT 11;");
-    assert!(rt.state.sql.undo());
-    assert_eq!(rt.state.sql.doc(), "SELECT 7;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 7;\nSELECT 11;x");
+    assert!(rt.state.query.active_editor.sql.undo());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 7;\nSELECT 11;");
+    assert!(rt.state.query.active_editor.sql.undo());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 7;");
     assert!(matches!(
         events.borrow().as_slice(),
         [
@@ -210,7 +210,7 @@ fn stale_field_binding_can_not_edit_the_new_mount_or_the_sql_editor() {
     state.toggle_query_tool(&next);
     let second = state.current_mount().unwrap().token;
     assert_ne!(first, second);
-    let expected_revision = state.sql.query_document_stamp().1;
+    let expected_revision = state.query.active_editor.sql.query_document_stamp().1;
     state
         .query_tool_field_mut(second, QueryToolFieldId(7))
         .replace_text("next");
@@ -225,8 +225,8 @@ fn stale_field_binding_can_not_edit_the_new_mount_or_the_sql_editor() {
         state.query_tool_field_mut(second, QueryToolFieldId(7)).text,
         "next"
     );
-    assert_eq!(state.sql.doc(), "SELECT 7;");
-    assert_eq!(state.sql.query_document_stamp().1, expected_revision);
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.query_document_stamp().1, expected_revision);
 }
 
 #[test]
@@ -235,19 +235,19 @@ fn old_mounts_and_editor_aba_cannot_apply() {
     let (first, _) = state.query_tool_entry().unwrap();
     state.toggle_query_tool(&first);
     let initial = state.current_mount().unwrap().clone();
-    let stale_revision = state.sql.query_document_stamp().1;
-    state.sql.push_history();
-    state.sql.replace_range(0, 0, "x");
-    assert!(state.sql.undo());
+    let stale_revision = state.query.active_editor.sql.query_document_stamp().1;
+    state.query.active_editor.sql.push_history();
+    state.query.active_editor.sql.replace_range(0, 0, "x");
+    assert!(state.query.active_editor.sql.undo());
     state.dispatch_query_tool(initial.token, Rc::new(stale_revision));
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
     assert!(state.query_tool_mounted());
     assert_eq!(
         events.borrow().last(),
         Some(&Event::Edit(QueryToolEditResult::Rejected))
     );
 
-    state.query_database_targets.insert(
+    state.query.query_database_targets.insert(
         first.tab_id,
         NativeQueryDatabase {
             connection_id: first.connection_id.clone(),
@@ -260,8 +260,8 @@ fn old_mounts_and_editor_aba_cannot_apply() {
     assert!(!state.query_tool_mounted());
     let (other, _) = state.query_tool_entry().unwrap();
     state.toggle_query_tool(&other);
-    state.dispatch_query_tool(initial.token, Rc::new(state.sql.query_document_stamp().1));
-    assert_eq!(state.sql.doc(), "SELECT 7;");
+    state.dispatch_query_tool(initial.token, Rc::new(state.query.active_editor.sql.query_document_stamp().1));
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 7;");
 
     let second = state.open_query_tab("Second").unwrap();
     assert!(!state.query_tool_mounted());

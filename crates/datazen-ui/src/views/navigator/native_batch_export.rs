@@ -58,7 +58,7 @@ fn owner(state: &AppState) -> Option<Attachment> {
 }
 
 fn context_owner(state: &AppState) -> Option<Attachment> {
-    if state.active != Section::Workspace || state.sql_close_request.is_some() {
+    if state.active != Section::Workspace || state.query.sql_close_request.is_some() {
         return None;
     }
     state.connection.navigator_objects.current(state).cloned()

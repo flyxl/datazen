@@ -77,14 +77,14 @@ fn settings_shows_its_original_localized_title_and_leading_back_button() {
 fn connected_long_title_stays_centered_when_resizing_and_returning_from_settings() {
     let mut state = AppState::default();
     let name = "DataZen Geometry Fixture ".repeat(32);
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "geometry".into(),
         name: name.clone(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    state.desktop_connection = Some("geometry".into());
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_connection = Some("geometry".into());
+    state.connection.desktop_catalog = Some(Catalog {
         databases: Vec::new(),
     });
     state.active = Section::Workspace;
@@ -126,7 +126,7 @@ fn connected_long_title_stays_centered_when_resizing_and_returning_from_settings
     settle(&mut rt);
     assert_eq!(rt.state.active, Section::Workspace);
     assert_title_is_centered(&rt);
-    assert_eq!(rt.state.desktop_connection.as_deref(), Some("geometry"));
+    assert_eq!(rt.state.connection.desktop_connection.as_deref(), Some("geometry"));
     assert!(rt
         .presented_focus_key()
         .is_some_and(|key| key.ends_with("rail-settings")));
@@ -155,7 +155,7 @@ fn navigator_resize_discards_cancelled_preview_and_restores_committed_width() {
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((NAVIGATOR_WIDTH_KEY.into(), NAVIGATOR_WIDTH_DEFAULT))
     );
     rt.pointer_move(x + 44.0, y);
@@ -163,7 +163,7 @@ fn navigator_resize_discards_cancelled_preview_and_restores_committed_width() {
     assert!(
         (rect(&rt, &handle)[0] - initial - 44.0).abs() < 1.0,
         "{:?}",
-        rt.state.splitter_preview
+        rt.state.shell.splitter_preview
     );
     assert_eq!(rt.state.layout_size(NAVIGATOR_WIDTH_KEY), None);
 

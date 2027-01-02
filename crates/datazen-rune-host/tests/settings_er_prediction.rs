@@ -61,8 +61,8 @@ fn launch(root: &Path) -> Runtime<AppState> {
     rt.frame(0.);
     rt.update(|s, _| s.open_connection("fixture"));
     wait(&mut rt, |rt| {
-        rt.state.desktop_connection.as_deref() == Some("fixture")
-            && rt.state.connect_loading.is_none()
+        rt.state.connection.desktop_connection.as_deref() == Some("fixture")
+            && rt.state.connection.connect_loading.is_none()
     });
     rt
 }

@@ -8,7 +8,7 @@ use rune::{
 };
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    if state.connection_engine.text.trim() != datazen_ui_api::native_kv::WORKBENCH_ENGINE {
+    if state.connection.connection_engine.text.trim() != datazen_ui_api::native_kv::WORKBENCH_ENGINE {
         return col();
     }
     let option = |key: &str, title: String| {
@@ -27,7 +27,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .child(field_label(label, theme))
                 .child(connection_text_field(key, field, edit).build(dark))
         };
-    let settings = &state.kv_draft;
+    let settings = &state.connection.kv_draft;
     let mut section = col().key("native-redis-connection-options").gap(7.0).child(
         row()
             .gap(8.0)
@@ -37,14 +37,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     "native-redis-topology",
                     format!("Topology: {}", settings.topology.label()),
                 )
-                .on_press(|s: &mut AppState| s.kv_draft.topology = s.kv_draft.topology.next()),
+                .on_press(|s: &mut AppState| s.connection.kv_draft.topology = s.connection.kv_draft.topology.next()),
             )
             .child(
                 option(
                     "native-redis-tls",
                     format!("TLS: {}", if settings.tls { "on" } else { "off" }),
                 )
-                .on_press(|s: &mut AppState| s.kv_draft.tls = !s.kv_draft.tls),
+                .on_press(|s: &mut AppState| s.connection.kv_draft.tls = !s.connection.kv_draft.tls),
             )
             .child(
                 option(
@@ -54,23 +54,23 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         if settings.read_only { "on" } else { "off" }
                     ),
                 )
-                .on_press(|s: &mut AppState| s.kv_draft.read_only = !s.kv_draft.read_only),
+                .on_press(|s: &mut AppState| s.connection.kv_draft.read_only = !s.connection.kv_draft.read_only),
             ),
     );
     if settings.topology == KvTopology::Sentinel {
         section = section.child(input(
             "native-redis-sentinel-master",
             "Sentinel master name",
-            &state.kv_draft.master,
-            |s| &mut s.kv_draft.master,
+            &state.connection.kv_draft.master,
+            |s| &mut s.connection.kv_draft.master,
         ));
     }
     if settings.topology != KvTopology::Standalone {
         section = section.child(input(
             "native-redis-nodes",
             "Optional node addresses (host:port, comma-separated)",
-            &state.kv_draft.nodes,
-            |s| &mut s.kv_draft.nodes,
+            &state.connection.kv_draft.nodes,
+            |s| &mut s.connection.kv_draft.nodes,
         ));
     }
     if settings.tls {
@@ -78,20 +78,20 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .child(input(
                 "native-redis-ca",
                 "CA certificate (optional PEM path)",
-                &state.kv_draft.ca,
-                |s| &mut s.kv_draft.ca,
+                &state.connection.kv_draft.ca,
+                |s| &mut s.connection.kv_draft.ca,
             ))
             .child(input(
                 "native-redis-client-cert",
                 "Client certificate (optional PEM path)",
-                &state.kv_draft.cert,
-                |s| &mut s.kv_draft.cert,
+                &state.connection.kv_draft.cert,
+                |s| &mut s.connection.kv_draft.cert,
             ))
             .child(input(
                 "native-redis-client-key",
                 "Client private key (optional PEM path)",
-                &state.kv_draft.key,
-                |s| &mut s.kv_draft.key,
+                &state.connection.kv_draft.key,
+                |s| &mut s.connection.kv_draft.key,
             ));
     }
     let status = match settings.probe {

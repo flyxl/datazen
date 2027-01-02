@@ -175,7 +175,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     let mut params = BuildFlatRowsParams {
         expanded_groups: sections
             .iter()
-            .filter(|s| !state.collapsed.contains(&group_key(&s.group)))
+            .filter(|s| !state.shell.collapsed.contains(&group_key(&s.group)))
             .map(|s| s.group.clone())
             .collect(),
         grouped: sections,
@@ -248,7 +248,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     );
 
     if let Some(group) = connection_branch(state, id, &params.grouped) {
-        if !state.collapsed.contains(&connection_expand_key(group, id)) {
+        if !state.shell.collapsed.contains(&connection_expand_key(group, id)) {
             params
                 .expanded_connections
                 .insert(connection_expand_key(group, id));
@@ -278,7 +278,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                 params.unloaded_dbs.insert(map_key.clone());
             }
             status => {
-                if !state.collapsed.contains(&db_key) || !params.query.trim().is_empty() {
+                if !state.shell.collapsed.contains(&db_key) || !params.query.trim().is_empty() {
                     params.expanded_dbs.insert(db_key.clone());
                 }
                 match status {
@@ -301,7 +301,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                 .or_default()
                 .push(namespace.name.clone());
             let schema_key = format!("{db_key}::{}", namespace.name);
-            if !state.collapsed.contains(&schema_key) {
+            if !state.shell.collapsed.contains(&schema_key) {
                 params.expanded_schemas.insert(schema_key.clone());
             }
             for owner in [&db_key, &schema_key] {
@@ -310,7 +310,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
                         continue;
                     }
                     let key = format!("{owner}::{category}");
-                    if !state.collapsed.contains(&key) {
+                    if !state.shell.collapsed.contains(&key) {
                         params.expanded_cats.insert(key);
                     }
                 }
@@ -405,12 +405,12 @@ fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool
         .connection.navigator_connection_branch
         .as_ref()
         .is_some_and(|(owner, group)| owner == id && group == section)
-        && !state.collapsed.contains(&key);
+        && !state.shell.collapsed.contains(&key);
     state.connection.navigator_connection_branch = Some((id.to_owned(), section.to_owned()));
     if toggle && expanded {
-        state.collapsed.insert(key);
+        state.shell.collapsed.insert(key);
     } else {
-        state.collapsed.remove(&key);
+        state.shell.collapsed.remove(&key);
     }
     let already_connecting =
         state.connection.connect_loading.is_some() && state.connection.connecting_connection_id.as_deref() == Some(id);
@@ -425,11 +425,11 @@ fn toggle_database(state: &mut AppState, connection: &str, database: &str) {
         state.set_navigator_search_database(database);
         let request = match state.database_catalog_status(connection, database) {
             Some(DeferredDatabase::Unloaded) => true,
-            Some(DeferredDatabase::Failed(_)) => state.collapsed.contains(&key),
+            Some(DeferredDatabase::Failed(_)) => state.shell.collapsed.contains(&key),
             _ => false,
         };
         if request && state.begin_database_catalog_view(connection, database) {
-            state.collapsed.remove(&key);
+            state.shell.collapsed.remove(&key);
             return;
         }
     }
@@ -471,12 +471,12 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
         tab.kind == datazen_ui_api::TabKind::Table
             && tab.title == table
             && state.connection.create_table.tab != Some(tab.id)
-            && match state.bound_table_tabs.get(&tab.id) {
+            && match state.table.bound_table_tabs.get(&tab.id) {
                 Some(target) => {
                     target.database == database
                         && target.schema == schema
                         && target.table == table
-                        && !state.bound_value_filters.contains_key(&tab.id)
+                        && !state.table.bound_value_filters.contains_key(&tab.id)
                 }
                 None => !scoped,
             }
@@ -505,10 +505,10 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
 pub(crate) fn collapse_all(state: &mut AppState) {
     native_objects::collapse_all(state);
     for section in grouped(state, state.visible_profiles()) {
-        state.collapsed.insert(group_key(&section.group));
+        state.shell.collapsed.insert(group_key(&section.group));
         for profile in section.connections {
             state
-                .collapsed
+                .shell.collapsed
                 .insert(connection_expand_key(&section.group, &profile.id));
         }
     }
@@ -812,7 +812,7 @@ mod lazy_catalog_tests {
         state.connection.deferred_db_catalogs = Some(Default::default());
         open_relation(&mut state, "a".into(), "s", "orders".into());
         let first = state.tabs.selected_table().unwrap().id;
-        assert_eq!(state.bound_table_tabs.get(&first).unwrap().database, "a");
+        assert_eq!(state.table.bound_table_tabs.get(&first).unwrap().database, "a");
 
         state
             .connection.desktop_catalog
@@ -823,7 +823,7 @@ mod lazy_catalog_tests {
         open_relation(&mut state, "b".into(), "s", "orders".into());
         let second = state.tabs.selected_table().unwrap().id;
         assert_ne!(first, second);
-        assert_eq!(state.bound_table_tabs.get(&first).unwrap().database, "a");
-        assert_eq!(state.bound_table_tabs.get(&second).unwrap().database, "b");
+        assert_eq!(state.table.bound_table_tabs.get(&first).unwrap().database, "a");
+        assert_eq!(state.table.bound_table_tabs.get(&second).unwrap().database, "b");
     }
 }

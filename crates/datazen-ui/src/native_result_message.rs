@@ -16,7 +16,7 @@ pub(crate) struct NativeResultMessage {
 
 impl AppState {
     pub(crate) fn show_result_message(&mut self, kind: MessageKind, text: impl Into<String>) {
-        let slot = &mut self.result_message;
+        let slot = &mut self.query.result_message;
         slot.message = MessageDialogState {
             open: true,
             kind,
@@ -28,11 +28,11 @@ impl AppState {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.result_message.message.open
+    state.query.result_message.message.open
 }
 
 pub(crate) fn poll(state: &mut AppState, now: f64) -> bool {
-    let slot = &mut state.result_message;
+    let slot = &mut state.query.result_message;
     if slot.copied_until.is_some_and(|deadline| deadline <= now) {
         slot.copied_until = None;
         return true;
@@ -41,22 +41,22 @@ pub(crate) fn poll(state: &mut AppState, now: f64) -> bool {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let slot = &state.result_message;
+    let slot = &state.query.result_message;
     let epoch = slot.epoch;
     ResultMessageDialog::<AppState> {
         message: &slot.message,
         epoch,
         copied: slot.copied_until.is_some(),
         on_close: Rc::new(move |state: &mut AppState, _: &mut Tx| {
-            if state.result_message.epoch == epoch {
-                state.result_message.message = MessageDialogState::default();
-                state.result_message.copied_until = None;
+            if state.query.result_message.epoch == epoch {
+                state.query.result_message.message = MessageDialogState::default();
+                state.query.result_message.copied_until = None;
             }
         }),
         on_copy: Some(Rc::new(
             move |state: &mut AppState, tx: &mut Tx, _: &str| {
-                if state.result_message.epoch == epoch {
-                    state.result_message.copied_until =
+                if state.query.result_message.epoch == epoch {
+                    state.query.result_message.copied_until =
                         Some(tx.clock() + COPY_FEEDBACK.as_secs_f64());
                 }
             },

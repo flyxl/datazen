@@ -334,7 +334,7 @@ pub(super) fn view(
             {
                 &mut vm.pane.collection_scan.draft
             } else {
-                &mut s.detached_input
+                &mut s.shell.detached_input
             }
         })
         .on_key(move |s: &mut AppState, ev, tx| {

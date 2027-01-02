@@ -31,7 +31,7 @@ impl Smart {
 
 pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {
     let k = kit(dark);
-    if !state.native_ai_profiles.configured() {
+    if !state.ai.native_ai_profiles.configured() {
         if let Some(setup) = super::super::view_grid_controls::ai_setup(state, dark) {
             return setup;
         }

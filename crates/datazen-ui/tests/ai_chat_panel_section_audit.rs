@@ -241,10 +241,10 @@ fn audit_snapshot_truncates_to_react_caps() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
-    rt.state.sql = SqlEditor::from_doc("SELECT * FROM wide");
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("SELECT * FROM wide");
     let long = "x".repeat(600);
     let json_text = format!(r#"{{"k":"{}"}}"#, "y".repeat(700));
-    rt.state.results.grid = Some(audit_grid(25, 8, &[(2, 19, &long), (3, 18, &json_text)]));
+    rt.state.query.active_editor.results.grid = Some(audit_grid(25, 8, &[(2, 19, &long), (3, 18, &json_text)]));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -289,8 +289,8 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
-    rt.state.sql = SqlEditor::from_doc("   \n  ");
-    rt.state.results.grid = Some(audit_grid(2, 1, &[]));
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("   \n  ");
+    rt.state.query.active_editor.results.grid = Some(audit_grid(2, 1, &[]));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -301,8 +301,8 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     assert_eq!(snapshot.editor_sql, None, "blank editor contributes no SQL");
     assert!(snapshot.result_preview.is_some(), "the preview carries it");
 
-    rt.state.sql = SqlEditor::from_doc("");
-    rt.state.results.grid = None;
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("");
+    rt.state.query.active_editor.results.grid = None;
     rt.frame(0.0);
     assert!(
         rt.state.ai.ai_chat_panel.area().snapshot().is_none(),
@@ -315,8 +315,8 @@ fn audit_snapshot_uses_the_editor_selection() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
-    rt.state.sql = SqlEditor::from_doc("  SELECT id, name FROM t  ");
-    rt.state.sql.selection = Selection {
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("  SELECT id, name FROM t  ");
+    rt.state.query.active_editor.sql.selection = Selection {
         ranges: vec![Sel { anchor: 0, head: 11 }],
         main: 0,
     };
@@ -344,8 +344,8 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     let query_id = rt.state.open_query_tab("Query").expect("query tab opens");
-    rt.state.sql = SqlEditor::from_doc("SELECT 1");
-    rt.state.results.grid = Some(audit_grid(1, 1, &[]));
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("SELECT 1");
+    rt.state.query.active_editor.results.grid = Some(audit_grid(1, 1, &[]));
     rt.frame(0.0);
     assert!(
         rt.state.ai.ai_chat_panel.area().snapshot().is_some(),
@@ -419,7 +419,7 @@ fn audit_never_mounted_panel_records_no_cancel_and_remounts() {
 fn audit_closed_panel_ignores_connection_changes() {
     let mut rt = audit_polled();
     rt.state.active = Section::Workspace;
-    rt.state.desktop_connection = Some("conn-9".into());
+    rt.state.connection.desktop_connection = Some("conn-9".into());
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(
@@ -439,10 +439,10 @@ fn audit_closed_panel_ignores_connection_changes() {
 fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
     let mut state = AppState::default();
     let first = state.open_query_tab("Query").expect("first query tab");
-    state.sql = SqlEditor::from_doc("SELECT a");
+    state.query.active_editor.sql = SqlEditor::from_doc("SELECT a");
     state.insert_ai_sql("SELECT b");
     assert_eq!(
-        state.sql.doc(),
+        state.query.active_editor.sql.doc(),
         "SELECT b",
         "insert replaces, never appends"
     );
@@ -454,17 +454,17 @@ fn audit_insert_replaces_and_new_query_adds_a_second_tab() {
         "the new tab is selected"
     );
     assert!(query_selected(&state), "the new tab is a query tab");
-    assert_eq!(state.sql.doc(), "SELECT c", "the new tab is prefilled");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT c", "the new tab is prefilled");
 
     let table_id = state
         .tabs
         .open(datazen_ui_api::TabKind::Table, "customers")
         .expect("table tab opens");
     assert!(state.select_tab(table_id));
-    let table_editor_before = state.sql.doc().to_owned();
+    let table_editor_before = state.query.active_editor.sql.doc().to_owned();
     state.insert_ai_sql("SELECT x");
     assert_eq!(
-        state.sql.doc(),
+        state.query.active_editor.sql.doc(),
         table_editor_before,
         "table tab: insert is a no-op for its active editor"
     );
@@ -665,7 +665,7 @@ fn audit_empty_grid_contributes_no_preview() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
-    rt.state.sql = SqlEditor::from_doc("SELECT 1");
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("SELECT 1");
     let mut grid = DataGrid::new();
     grid.load_page(&datazen_ui_api::TablePage {
         table: "t".into(),
@@ -681,7 +681,7 @@ fn audit_empty_grid_contributes_no_preview() {
     });
     assert_eq!(grid.cols, 0, "the page really is 0 columns");
     assert_eq!(grid.rows, 0, "the page really is 0 rows");
-    rt.state.results.grid = Some(grid);
+    rt.state.query.active_editor.results.grid = Some(grid);
     rt.frame(0.0);
     let snapshot = rt
         .state

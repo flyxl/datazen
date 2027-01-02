@@ -74,10 +74,10 @@ fn a_second_copy_retimes_the_feedback_deadline() {
     let mut rt = Runtime::new(AppState::default(), promo_view, DESIGN, Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
     click(&mut rt, "home-mcp-copy-button");
-    let first = rt.state.home_copied_until.expect("first deadline");
+    let first = rt.state.connection.home_copied_until.expect("first deadline");
     rt.frame(0.8);
     click(&mut rt, "home-mcp-copy-button");
-    let second = rt.state.home_copied_until.expect("second deadline");
+    let second = rt.state.connection.home_copied_until.expect("second deadline");
     assert!(second > first, "a repeat copy extends the deadline: {first} -> {second}");
     assert!((second - first - 0.8).abs() <= 0.02, "the extension tracks the second press clock");
 }
@@ -85,10 +85,10 @@ fn a_second_copy_retimes_the_feedback_deadline() {
 #[test]
 fn the_copied_marker_is_keyed_to_the_promo_bar() {
     let mut state = AppState::default();
-    state.home_copied_until = Some(100.0);
-    state.home_copied_id = Some("some-other-row".to_owned());
+    state.connection.home_copied_until = Some(100.0);
+    state.connection.home_copied_id = Some("some-other-row".to_owned());
     assert!(!mcp_copied(&state), "a marker for another row must not flip this bar");
-    state.home_copied_id = Some(MCP_COPY_ROW_ID.to_owned());
+    state.connection.home_copied_id = Some(MCP_COPY_ROW_ID.to_owned());
     assert!(mcp_copied(&state));
     let mut tx = Tx::default();
     datazen_ui::app::app_poll(&mut state, 100.0, &mut tx);
@@ -115,7 +115,7 @@ fn feedback_wake_is_exactly_2000ms() {
     rt.frame(0.0);
     let before = rt.clock.max(0.0);
     click(&mut rt, "home-mcp-copy-button");
-    let until = rt.state.home_copied_until.expect("deadline");
+    let until = rt.state.connection.home_copied_until.expect("deadline");
     let wake = rt.wake_deadline().expect("real wake");
     assert!((wake - until).abs() <= 1e-6, "wake must equal the recorded deadline");
     assert!(

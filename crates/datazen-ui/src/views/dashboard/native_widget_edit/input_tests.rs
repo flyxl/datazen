@@ -10,7 +10,7 @@ fn closing_and_reopening_cannot_redirect_an_old_input_or_clear_validation() {
     let field = pending_input(8, |draft| &mut draft.sql);
     state.dashboard.native_dashboard_selection.widget_edit.serial = 8;
     field(&mut state).text = "detached".into();
-    assert_eq!(state.detached_input.text, "detached");
+    assert_eq!(state.shell.detached_input.text, "detached");
     let edit = &mut state.dashboard.native_dashboard_selection.widget_edit;
     edit.serial = 9;
     edit.pending = Some(PendingDraft {

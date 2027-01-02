@@ -148,9 +148,9 @@ pub(crate) struct QueryToolHost {
 
 impl AppState {
     pub(crate) fn query_tool_scope(&self) -> Option<QueryToolScope> {
-        if self.query_tool.provider.is_none()
+        if self.query.query_tool.provider.is_none()
             || self.active != Section::Workspace
-            || self.native_kv.is_some()
+            || self.connection.native_kv.is_some()
             || self.database_row_er_foreground()
         {
             return None;
@@ -158,21 +158,21 @@ impl AppState {
         self.query_editor_viewport()
             .filter(|editor| editor.owns_current_query(self))?;
         let tab_id = self.tabs.selected_query()?.id;
-        if self.connect_loading.is_some() {
+        if self.connection.connect_loading.is_some() {
             return None;
         }
         let default = self.desktop.native_query_tool_target()?;
         let target = self
-            .query_database_targets
+            .query.query_database_targets
             .get(&tab_id)
             .unwrap_or(&default.current);
-        if self.desktop_connection.as_deref() != Some(target.connection_id.as_str())
+        if self.connection.desktop_connection.as_deref() != Some(target.connection_id.as_str())
             || default.current.connection_id != target.connection_id
             || target.database.is_empty()
         {
             return None;
         }
-        if self.query_database_targets.contains_key(&tab_id) {
+        if self.query.query_database_targets.contains_key(&tab_id) {
             let context = self.desktop.native_query_database_context()?;
             if context.current.connection_id != target.connection_id
                 || !context.choices.contains(&target.database)
@@ -182,7 +182,7 @@ impl AppState {
         }
         Some(QueryToolScope {
             tab_id,
-            session_epoch: self.query_tool.session_epoch,
+            session_epoch: self.query.query_tool.session_epoch,
             live_generation: default.live_generation,
             connection_id: target.connection_id.clone(),
             database: target.database.clone(),
@@ -194,16 +194,16 @@ impl AppState {
     fn query_tool_context<'a>(&'a self, scope: &'a QueryToolScope) -> QueryToolContext<'a> {
         QueryToolContext {
             scope,
-            editor_revision: self.sql.query_document_stamp().1,
-            sql: self.sql.doc(),
+            editor_revision: self.query.active_editor.sql.query_document_stamp().1,
+            sql: self.query.active_editor.sql.doc(),
             language: self.builtin_language(),
         }
     }
 
     fn current_mount(&self) -> Option<&Mount> {
-        let mount = self.query_tool.mount.as_ref()?;
+        let mount = self.query.query_tool.mount.as_ref()?;
         (self.query_tool_scope().as_ref() == Some(&mount.scope)
-            && Rc::ptr_eq(self.sql.query_document_stamp().0, &mount.editor_identity))
+            && Rc::ptr_eq(self.query.active_editor.sql.query_document_stamp().0, &mount.editor_identity))
         .then_some(mount)
     }
 
@@ -212,7 +212,7 @@ impl AppState {
     }
 
     pub(crate) fn query_tool_entry(&self) -> Option<(QueryToolScope, String)> {
-        let provider = self.query_tool.provider.as_ref()?;
+        let provider = self.query.query_tool.provider.as_ref()?;
         let scope = self.query_tool_scope()?;
         let label = provider.entry_label(&scope, self.builtin_language())?;
         Some((scope, label))
@@ -230,21 +230,21 @@ impl AppState {
             return self.hide_query_tool(true);
         }
         self.sync_query_tool_target();
-        let Some(token) = self.query_tool.next_token.checked_add(1) else {
+        let Some(token) = self.query.query_tool.next_token.checked_add(1) else {
             return false;
         };
-        let Some(mut provider) = self.query_tool.provider.take() else {
+        let Some(mut provider) = self.query.query_tool.provider.take() else {
             return false;
         };
         let mount = Mount {
             scope,
             token,
-            editor_identity: Rc::clone(self.sql.query_document_stamp().0),
+            editor_identity: Rc::clone(self.query.active_editor.sql.query_document_stamp().0),
         };
-        self.query_tool.next_token = token;
+        self.query.query_tool.next_token = token;
         let first_read = provider.open(&self.query_tool_context(&mount.scope));
-        self.query_tool.provider = Some(provider);
-        self.query_tool.mount = Some(mount.clone());
+        self.query.query_tool.provider = Some(provider);
+        self.query.query_tool.mount = Some(mount.clone());
         if let Some(read) = first_read {
             self.request_query_tool_metadata(&mount, read);
         }
@@ -253,7 +253,7 @@ impl AppState {
 
     pub(crate) fn query_tool_view(&self, theme: Theme, dark: bool) -> Option<El> {
         let mount = self.current_mount()?;
-        let provider = self.query_tool.provider.as_ref()?;
+        let provider = self.query.query_tool.provider.as_ref()?;
         let token = mount.token;
         let bind = |element: El, action: QueryToolAction| {
             element.on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
@@ -295,7 +295,7 @@ impl AppState {
         let current = self
             .current_mount()
             .is_some_and(|mount| mount.token == token);
-        let holder = &mut self.query_tool;
+        let holder = &mut self.query.query_tool;
         if current {
             if let Some(edit) = holder.provider.as_mut().and_then(|p| p.field_mut(field)) {
                 return edit;
@@ -313,11 +313,11 @@ impl AppState {
         else {
             return false;
         };
-        let Some(mut provider) = self.query_tool.provider.take() else {
+        let Some(mut provider) = self.query.query_tool.provider.take() else {
             return false;
         };
         let effect = provider.action(&self.query_tool_context(&mount.scope), action);
-        self.query_tool.provider = Some(provider);
+        self.query.query_tool.provider = Some(provider);
         match effect {
             QueryToolEffect::None => false,
             QueryToolEffect::Read(read) => {
@@ -331,7 +331,7 @@ impl AppState {
             } => {
                 let result = self.apply_query_tool_edit(&mount, expected_revision, edit);
                 let should_close = self
-                    .query_tool
+                    .query.query_tool
                     .provider
                     .as_mut()
                     .is_some_and(|provider| provider.edit_finished(result));
@@ -362,18 +362,18 @@ impl AppState {
                 return;
             }
         }
-        if let Some(pending) = self.query_tool.pending_reads.get(&request.kind) {
+        if let Some(pending) = self.query.query_tool.pending_reads.get(&request.kind) {
             if pending.request.nonce != request.nonce {
                 self.deliver_query_tool_metadata(request, Err(ReadError::Busy));
             }
             return;
         }
-        if self.query_tool.pending_reads.len() >= 16 {
+        if self.query.query_tool.pending_reads.len() >= 16 {
             self.deliver_query_tool_metadata(request, Err(ReadError::Busy));
             return;
         }
         if let Some(receiver) = self.desktop.begin_native_query_tool_read(request.clone()) {
-            self.query_tool
+            self.query.query_tool
                 .pending_reads
                 .insert(request.kind.clone(), PendingRead { request, receiver });
         } else {
@@ -398,7 +398,7 @@ impl AppState {
         else {
             return false;
         };
-        let Some(mut provider) = self.query_tool.provider.take() else {
+        let Some(mut provider) = self.query.query_tool.provider.take() else {
             return false;
         };
         provider.metadata_finished(
@@ -407,19 +407,19 @@ impl AppState {
             request.kind,
             result,
         );
-        self.query_tool.provider = Some(provider);
+        self.query.query_tool.provider = Some(provider);
         true
     }
 
     pub(crate) fn poll_query_tool_metadata(&mut self, tx: &mut rune::Tx) -> bool {
-        if self.query_tool.pending_reads.is_empty() {
+        if self.query.query_tool.pending_reads.is_empty() {
             return false;
         }
         if self.sync_query_tool_target() {
             return true;
         }
         let mut ready = Vec::new();
-        self.query_tool.pending_reads.retain(|_, pending| {
+        self.query.query_tool.pending_reads.retain(|_, pending| {
             let result = match pending.receiver.try_recv() {
                 Ok(reply) if reply.request == pending.request => {
                     if valid_read_payload(&pending.request, &reply.result) {
@@ -441,16 +441,16 @@ impl AppState {
         }
         if delivered {
             if let Some(mount) = self.current_mount().cloned() {
-                if let Some(mut provider) = self.query_tool.provider.take() {
+                if let Some(mut provider) = self.query.query_tool.provider.take() {
                     let next = provider.next_metadata_read(&self.query_tool_context(&mount.scope));
-                    self.query_tool.provider = Some(provider);
+                    self.query.query_tool.provider = Some(provider);
                     if let Some(read) = next {
                         self.request_query_tool_metadata(&mount, read);
                     }
                 }
             }
         }
-        if !self.query_tool.pending_reads.is_empty() {
+        if !self.query.query_tool.pending_reads.is_empty() {
             tx.wake_after(std::time::Duration::from_millis(25));
         }
         changed
@@ -463,12 +463,12 @@ impl AppState {
         edit: QueryToolEdit,
     ) -> QueryToolEditResult {
         if self.current_mount() != Some(mount)
-            || self.sql.query_document_stamp().1 != expected_revision
-            || self.sql.composition().is_some()
+            || self.query.active_editor.sql.query_document_stamp().1 != expected_revision
+            || self.query.active_editor.sql.composition().is_some()
         {
             return QueryToolEditResult::Rejected;
         }
-        let old = self.sql.doc();
+        let old = self.query.active_editor.sql.doc();
         let new = match edit {
             QueryToolEdit::FillEmpty(sql) if old.trim().is_empty() => sql,
             QueryToolEdit::FillEmpty(_) => return QueryToolEditResult::Rejected,
@@ -491,28 +491,28 @@ impl AppState {
             return QueryToolEditResult::Rejected;
         }
         if new != old {
-            self.sql.push_history();
-            self.sql.replace_range(0, self.sql.doc().len(), &new);
-            self.sql.set_main_caret(new.len());
-            self.sql.completion_close();
+            self.query.active_editor.sql.push_history();
+            self.query.active_editor.sql.replace_range(0, self.query.active_editor.sql.doc().len(), &new);
+            self.query.active_editor.sql.set_main_caret(new.len());
+            self.query.active_editor.sql.completion_close();
         }
         QueryToolEditResult::Applied {
-            revision: self.sql.query_document_stamp().1,
+            revision: self.query.active_editor.sql.query_document_stamp().1,
         }
     }
 
     pub(crate) fn hide_query_tool(&mut self, restore_editor_focus: bool) -> bool {
-        self.query_tool.pending_reads.clear();
-        self.query_tool.discarded_field = TextEdit::default();
-        let Some(mount) = self.query_tool.mount.take() else {
+        self.query.query_tool.pending_reads.clear();
+        self.query.query_tool.discarded_field = TextEdit::default();
+        let Some(mount) = self.query.query_tool.mount.take() else {
             return false;
         };
-        if let Some(provider) = self.query_tool.provider.as_mut() {
+        if let Some(provider) = self.query.query_tool.provider.as_mut() {
             provider.hide(&mount.scope);
         }
         if restore_editor_focus {
-            self.results.focused = false;
-            self.sql.focus();
+            self.query.active_editor.results.focused = false;
+            self.query.active_editor.sql.focus();
         }
         true
     }
@@ -527,23 +527,23 @@ impl AppState {
     }
 
     pub(crate) fn sync_query_tool_target(&mut self) -> bool {
-        self.query_tool.mount.is_some()
+        self.query.query_tool.mount.is_some()
             && self.current_mount().is_none()
             && self.hide_query_tool(false)
     }
 
     pub(crate) fn query_tool_destroyed_tab(&mut self, tab_id: u32) {
         self.sync_query_tool_target();
-        if let Some(provider) = self.query_tool.provider.as_mut() {
-            provider.destroy_tab(tab_id, self.query_tool.session_epoch);
+        if let Some(provider) = self.query.query_tool.provider.as_mut() {
+            provider.destroy_tab(tab_id, self.query.query_tool.session_epoch);
         }
     }
 
     pub(crate) fn query_tool_reset_session(&mut self) {
         self.hide_query_tool(false);
-        if let Some(provider) = self.query_tool.provider.as_mut() {
-            provider.reset_session(self.query_tool.session_epoch);
-            self.query_tool.session_epoch = self.query_tool.session_epoch.saturating_add(1);
+        if let Some(provider) = self.query.query_tool.provider.as_mut() {
+            provider.reset_session(self.query.query_tool.session_epoch);
+            self.query.query_tool.session_epoch = self.query.query_tool.session_epoch.saturating_add(1);
         }
     }
 }

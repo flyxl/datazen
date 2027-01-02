@@ -13,9 +13,9 @@ impl AppState {
             &'static str,
         >,
     > {
-        let connection = self.desktop_connection.as_deref()?;
+        let connection = self.connection.desktop_connection.as_deref()?;
         let profile = self
-            .desktop_connections
+            .connection.desktop_connections
             .as_ref()?
             .iter()
             .find(|profile| profile.id == connection)?;
@@ -26,7 +26,7 @@ impl AppState {
             let unavailable = "The referenced row cannot be matched from the current table page.";
             let tab = self.tabs.selected().ok_or(unavailable)?;
             let session = self
-                .navigator_value_search_session_generation
+                .connection.navigator_value_search_session_generation
                 .ok_or(unavailable)?;
             let bound = self.selected_bound_table();
             if self.active != crate::types::Section::Workspace
@@ -34,7 +34,7 @@ impl AppState {
                 || tab.kind != datazen_ui_api::TabKind::Table
                 || tab.title != self.table.active.grid.table_label()
                 || bound.is_some_and(|owner| !self.bound_structure_is_current(owner))
-                || self.connect_loading.is_some()
+                || self.connection.connect_loading.is_some()
                 || self.table.table_read_error.is_some()
                 || self.table.table_loading.is_some()
                 || self.table.active.grid.editing
@@ -45,7 +45,7 @@ impl AppState {
             {
                 return Err(unavailable);
             }
-            let catalog = self.desktop_catalog.as_ref().ok_or(unavailable)?;
+            let catalog = self.connection.desktop_catalog.as_ref().ok_or(unavailable)?;
             let (database, schema, table, scoped) = foreign_key_table(
                 catalog,
                 &profile.engine,

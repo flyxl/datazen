@@ -20,10 +20,10 @@ pub(crate) fn start_main_window(adapter: Box<dyn DesktopAdapter>) -> AppState {
 
 pub(crate) fn finish_startup(mut state: AppState) -> AppState {
     if let Some(version) = state.desktop.native_app_version() {
-        state.settings_content.note_app_version(&version);
+        state.settings.settings_content.note_app_version(&version);
     }
     state.sync_native_theme_pack();
-    register_bundled_value_presentation_contributions(&mut state.value_presentation_registry);
+    register_bundled_value_presentation_contributions(&mut state.settings.value_presentation_registry);
     crate::data_grid::native_column_presentation::initialize(&mut state);
     state.ensure_desktop_connections();
     state
@@ -35,7 +35,7 @@ pub fn bundled_registry_snapshot(
     std::rc::Rc<dyn crate::support::value_presentation::contracts::ValuePresentationContribution>,
 > {
     state
-        .value_presentation_registry
+        .settings.value_presentation_registry
         .get(TIMESTAMP_CONTRIBUTION_ID)
 }
 

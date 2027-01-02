@@ -11,7 +11,7 @@ const SAVE_QUERY_BINDING: &str = "Mod-s";
 
 impl AppState {
     pub(crate) fn has_query_shortcut_context(&self) -> bool {
-        self.active == Section::Workspace && self.session_open() && self.native_kv.is_none()
+        self.active == Section::Workspace && self.session_open() && self.connection.native_kv.is_none()
     }
 
     pub(crate) fn native_editor_binding(&self, action: KeymapAction) -> Option<String> {
@@ -102,14 +102,14 @@ impl AppState {
     ) -> Result<Option<datazen_ui_api::NativeQueryDatabase>, ()> {
         let mut target = None;
         if let Some(context) = self.desktop.native_query_database_context() {
-            if self.desktop_connection.as_deref() != Some(context.current.connection_id.as_str()) {
+            if self.connection.desktop_connection.as_deref() != Some(context.current.connection_id.as_str()) {
                 return Err(());
             }
             let mut current = context.current;
             if let Some(tab) = self.tabs.selected() {
                 if tab.kind == TabKind::Query {
                     if let Some(active) = self
-                        .query_database_targets
+                        .query.query_database_targets
                         .get(&tab.id)
                         .filter(|active| active.connection_id == current.connection_id)
                     {
@@ -140,14 +140,14 @@ impl AppState {
             return false;
         };
         if let Some(target) = target {
-            self.query_database_targets.insert(tab, target);
+            self.query.query_database_targets.insert(tab, target);
         }
         true
     }
 
     pub(crate) fn unique_table_database(&self, table: &str) -> Option<&str> {
         let mut databases = self
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()?
             .databases
             .iter()
@@ -178,7 +178,7 @@ pub(super) fn add_vertical_carets(state: &mut AppState, ev: &KeyEvent, tx: &mut 
     if !chord.matches_tx(ev, tx) || !state.owns_query_document_shortcut(tx) {
         return false;
     }
-    state.sql.add_query_vertical_carets(down);
+    state.query.active_editor.sql.add_query_vertical_carets(down);
     true
 }
 
@@ -200,21 +200,21 @@ pub(super) fn new_query(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> boo
         return NEW_QUERY.matches_tx(ev, tx);
     }
     if !tx.key_repeat()
-        && state.connect_loading.is_none()
-        && !state.connection_dialog_open
-        && !state.import_dialog_open
-        && state.running_close_request.is_none()
-        && state.query_database_picker_tab.is_none()
+        && state.connection.connect_loading.is_none()
+        && !state.connection.connection_dialog_open
+        && !state.connection.import_dialog_open
+        && state.shell.running_close_request.is_none()
+        && state.query.query_database_picker_tab.is_none()
         && !state.native_object_search_is_current()
         && !state.navigator_value_search_is_current()
         && state.active_cell_preview().is_none()
-        && state.sql.composition().is_none()
+        && state.query.active_editor.sql.composition().is_none()
         && !crate::sql_editor::goto_line::holds_focus(state, tx)
         && state.new_query_in_current_database()
     {
-        state.titlebar_menu.open_menu = None;
-        state.theme_toggle_open = false;
-        state.sql.focus();
+        state.shell.titlebar_menu.open_menu = None;
+        state.settings.theme_toggle_open = false;
+        state.query.active_editor.sql.focus();
         tx.focus("sql-editor-scroll", tx.by_keys());
     }
     true
@@ -243,21 +243,21 @@ impl AppState {
                 .query_editor_viewport()
                 .is_some_and(|owner| owner.owns_current_query(self))
             || !self.has_query_shortcut_context()
-            || self.connection_dialog_open
-            || self.import_dialog_open
-            || self.running_close_request.is_some()
-            || self.query_database_picker_tab.is_some()
-            || self.query_database_switch.busy()
+            || self.connection.connection_dialog_open
+            || self.connection.import_dialog_open
+            || self.shell.running_close_request.is_some()
+            || self.query.query_database_picker_tab.is_some()
+            || self.query.query_database_switch.busy()
             || self.query_review_pending()
             || self.native_object_search_is_current()
             || self.navigator_value_search_is_current()
             || self.active_cell_preview().is_some()
-            || self.titlebar_menu.open_menu.is_some()
-            || self.theme_toggle_open
-            || self.native_query.is_some()
-            || self.query_loading.is_some()
-            || self.sql.has_completion()
-            || self.connect_loading.is_some()
+            || self.shell.titlebar_menu.open_menu.is_some()
+            || self.settings.theme_toggle_open
+            || self.query.native_query.is_some()
+            || self.query.query_loading.is_some()
+            || self.query.active_editor.sql.has_completion()
+            || self.connection.connect_loading.is_some()
             || !self.can_request_context_close(id)
             || self.query_database_selection().is_some_and(|(tab, ctx)| {
                 tab != id
@@ -275,8 +275,8 @@ impl AppState {
         !crate::views::native_table_import::active(self)
             && !super::workspace_fallback_keys_blocked(self)
             && !self.database_row_er_foreground()
-            && self.sql.goto_lease.is_none()
-            && !self.results.focused
+            && self.query.active_editor.sql.goto_lease.is_none()
+            && !self.query.active_editor.results.focused
             && !self
                 .native_editor_chord(KeymapAction::FormatSql)
                 .zip(self.native_editor_chord(KeymapAction::CloseTab))
@@ -296,10 +296,10 @@ pub(super) fn close_focused_query(state: &mut AppState, ev: &KeyEvent, tx: &mut 
     }
     if state.native_query_selected()
         && state.has_query_shortcut_context()
-        && !state.sql.has_completion()
+        && !state.query.active_editor.sql.has_completion()
         && !state.query_review_pending()
-        && !state.query_database_switch.busy()
-        && state.query_database_picker_tab.is_none()
+        && !state.query.query_database_switch.busy()
+        && state.query.query_database_picker_tab.is_none()
     {
         if let Some(id) = state.tabs.selected().map(|tab| tab.id) {
             state.maybe_confirm_tab_close(id, None);
@@ -322,11 +322,11 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
         return false;
     }
     if tx.key_repeat()
-        || state.connection_dialog_open
-        || state.import_dialog_open
-        || state.running_close_request.is_some()
-        || state.titlebar_menu.open_menu.is_some()
-        || state.theme_toggle_open
+        || state.connection.connection_dialog_open
+        || state.connection.import_dialog_open
+        || state.shell.running_close_request.is_some()
+        || state.shell.titlebar_menu.open_menu.is_some()
+        || state.settings.theme_toggle_open
         || state.native_object_search_is_current()
         || state.navigator_value_search_is_current()
     {
@@ -345,7 +345,7 @@ fn close_tab_and_refocus(state: &mut AppState, id: u32, opener: &str, tx: &mut T
     }
     if let Some(next) = state.tabs.selected() {
         tx.focus(format!("tab-{}", next.id), tx.by_keys());
-    } else if state.navigator_value_search_session_generation.is_some() {
+    } else if state.connection.navigator_value_search_session_generation.is_some() {
         tx.focus("home-quick-new-query", tx.by_keys());
     }
 }

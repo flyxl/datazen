@@ -52,15 +52,15 @@ impl ContentViewVm {
 
     pub fn from_host(state: &crate::state_def::AppState) -> Self {
         let has_active_panel = state.active == crate::types::Section::Workspace
-            && state.connect_loading.is_none()
+            && state.connection.connect_loading.is_none()
             && (state.tabs.selected().is_some()
-                || state.native_kv.is_some()
-                || state.er_schema.is_some());
+                || state.connection.native_kv.is_some()
+                || state.schema.er_schema.is_some());
         Self {
             has_active_panel,
             is_kv_panel: false,
             detail_open: crate::data_grid::query_detail::applicable(state)
-                && state.query_detail_open,
+                && state.query.query_detail_open,
             detail_panel_applicable: has_active_panel,
             react_toolbar_gate: false,
             react_status_gate: true,
@@ -85,7 +85,7 @@ pub fn build(
         });
     if plain_home || connected_home || scoped_table_inspection {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
-    } else if state.native_kv.is_some() && state.active == crate::types::Section::Workspace {
+    } else if state.connection.native_kv.is_some() && state.active == crate::types::Section::Workspace {
         root = root.child(row().key("content-toolbar-absent").h(0.0));
     } else if vm.react_toolbar_gate && vm.show_toolbar() {
         root = root.child(super::content_toolbar(state, theme, dark));
@@ -97,14 +97,14 @@ pub fn build(
 
     root = root
         .children(super::connection_open_view::failed_notice(state, dark))
-        .children(state.sql_close_notice.as_ref().map(|notice| {
+        .children(state.query.sql_close_notice.as_ref().map(|notice| {
             crate::ui::typography::secondary_label(theme, notice.clone()).key("disconnect-notice")
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
     root = root.child(if state.active != crate::types::Section::Workspace {
         row().key("tab-strip-absent").h(0.0)
-    } else if state.native_kv.is_some() {
+    } else if state.connection.native_kv.is_some() {
         super::native_kv::workbench_tab_strip(state, dark)
             .unwrap_or_else(|| row().key("tab-strip-absent").h(0.0))
     } else if state.tabs.tabs().is_empty() {
@@ -118,8 +118,8 @@ pub fn build(
         .or_else(|| super::navigator::native_objects::view(state, dark));
     let show_live_ai = override_body.is_none()
         && state.active == crate::types::Section::Workspace
-        && state.native_kv.is_none()
-        && state.ai_chat_open;
+        && state.connection.native_kv.is_none()
+        && state.ai.ai_chat_open;
     let panes = crate::ui::layout::full_column("content-view-panes")
         .flex_pane()
         .child(override_body.unwrap_or_else(|| super::page_body(state, theme, dark, layer)));
@@ -144,7 +144,7 @@ pub fn build(
 
     if vm.show_drawers()
         && crate::data_grid::query_detail::applicable(state)
-        && state.query_detail_open
+        && state.query.query_detail_open
     {
         main = main.child(crate::data_grid::query_detail::mount(state, dark, layer));
     } else {

@@ -123,10 +123,10 @@ fn load_failure_falls_back_to_the_translated_message_and_clears_both_lists() {
     assert_eq!(ERROR_KEY, "idx-error");
     actual.expect_text("idx-error-text", datazen_ui::i18n::t("indexes.loadFailed"));
     assert!(!actual.has("index-row-0"));
-    let entry = &actual.rt.state.structures[TABLE];
+    let entry = &actual.rt.state.schema.structures[TABLE];
     assert!(!entry.loading && entry.data.is_none());
     actual.press("idx-retry");
     actual.deliver(Err("boom".into()));
     actual.expect_text("idx-error-text", "boom");
-    assert!(actual.rt.state.structures[TABLE].data.is_none());
+    assert!(actual.rt.state.schema.structures[TABLE].data.is_none());
 }

@@ -156,7 +156,7 @@ impl AppState {
         }
         self.settings.settings_content.select_section(section);
         if section == "appearance" && self.desktop.supports_native_theme_packs() {
-            if !self.wapps_loaded || self.desktop.wapp_listing_is_read_only() {
+            if !self.wapp.wapps_loaded || self.desktop.wapp_listing_is_read_only() {
                 self.fetch_wapps();
             }
             self.sync_native_theme_pack();
@@ -403,7 +403,7 @@ impl AppState {
             self.settings.settings_error = self
                 .write_ui_setting(Setting::EditorCompletionQuotePolicy { policy })
                 .err();
-            self.sql.completion_close();
+            self.query.active_editor.sql.completion_close();
         }
     }
 
@@ -422,7 +422,7 @@ impl AppState {
             self.settings.settings_error = self
                 .write_ui_setting(Setting::EditorCompletionIncludeTablePrefix { enabled })
                 .err();
-            self.sql.completion_close();
+            self.query.active_editor.sql.completion_close();
         }
     }
 
@@ -453,11 +453,11 @@ impl AppState {
         self.desktop.save_native_fk_prediction(expected, enabled)?;
         if expected.enabled != enabled
             && matches!(
-                self.er_metadata,
+                self.schema.er_metadata,
                 crate::views::er::metadata::State::Ready(..)
             )
         {
-            self.er_graph_epoch = self.er_graph_epoch.wrapping_add(1);
+            self.schema.er_graph_epoch = self.schema.er_graph_epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -472,7 +472,7 @@ impl AppState {
     }
 
     pub fn dark_theme(&self) -> bool {
-        self.theme_mode().resolve_dark(|| self.system_dark.get())
+        self.theme_mode().resolve_dark(|| self.shell.system_dark.get())
     }
 
     pub fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
@@ -588,7 +588,7 @@ impl AppState {
     }
 
     pub fn colw_scope(&self) -> String {
-        self.desktop_connection
+        self.connection.desktop_connection
             .clone()
             .unwrap_or_else(|| "local".into())
     }
@@ -617,16 +617,16 @@ impl AppState {
     }
 
     pub fn apply_table_column_widths(&mut self) {
-        if !self.grid.has_page() {
+        if !self.table.active.grid.has_page() {
             return;
         }
-        let table = self.grid.table_label().to_owned();
-        let cols = self.grid.cols;
+        let table = self.table.active.grid.table_label().to_owned();
+        let cols = self.table.active.grid.cols;
         for col in 0..cols {
-            if let Some(name) = self.grid.column_name(col).map(str::to_owned) {
+            if let Some(name) = self.table.active.grid.column_name(col).map(str::to_owned) {
                 let key = self.colw_key(&table, &name);
                 if let Some(width) = self.layout_size(&key) {
-                    self.grid.set_col_w(col, width);
+                    self.table.active.grid.set_col_w(col, width);
                 }
             }
         }
@@ -641,11 +641,11 @@ impl AppState {
         let key = self.colw_key(table, column);
         let width = width.max(40);
         self.set_layout_size(&key, width)?;
-        if self.grid.has_page() && self.grid.table_label() == table {
+        if self.table.active.grid.has_page() && self.table.active.grid.table_label() == table {
             if let Some(col) =
-                (0..self.grid.cols).find(|c| self.grid.column_name(*c) == Some(column))
+                (0..self.table.active.grid.cols).find(|c| self.table.active.grid.column_name(*c) == Some(column))
             {
-                self.grid.set_col_w(col, width);
+                self.table.active.grid.set_col_w(col, width);
             }
         }
         Ok(())

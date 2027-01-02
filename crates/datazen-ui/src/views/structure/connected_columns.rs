@@ -55,7 +55,7 @@ fn submit(state: &mut AppState, table: &str) {
     if state.schema.native_column_submission.pending.is_some() {
         return;
     }
-    if state.desktop_connection.is_none() {
+    if state.connection.desktop_connection.is_none() {
         state.apply_column_drafts();
         return;
     }
@@ -95,7 +95,7 @@ fn request_apply(state: &mut AppState, table: &str, tx: &mut Tx) {
         }
         _ => None,
     };
-    if state.desktop_connection.is_none() || (!rewrites && large_table_rows.is_none()) {
+    if state.connection.desktop_connection.is_none() || (!rewrites && large_table_rows.is_none()) {
         submit(state, table);
         return;
     }
@@ -219,8 +219,8 @@ pub(crate) fn poll_column_submission(state: &mut AppState) -> bool {
     state.schema.native_column_submission.pending = None;
     match outcome {
         Ok(())
-            if state.desktop_connection.as_deref() == Some(owner.connection.as_str())
-                && state.navigator_value_search_session_generation == Some(owner.session) =>
+            if state.connection.desktop_connection.as_deref() == Some(owner.connection.as_str())
+                && state.connection.navigator_value_search_session_generation == Some(owner.session) =>
         {
             state.schema.column_drafts.remove(&owner.table);
             if target(state, &owner.table).as_ref() == Some(&owner) {
@@ -288,7 +288,7 @@ pub(super) fn connected_column_rows(
         .tabs
         .selected()
         .map(|tab| tab.id)
-        .zip(state.navigator_value_search_session_generation);
+        .zip(state.connection.navigator_value_search_session_generation);
     for (index, column) in structure.columns.iter().enumerate() {
         let detail = column_detail(structure, &column.name);
         let key = format!("column-row-{index}");
@@ -304,7 +304,7 @@ pub(super) fn connected_column_rows(
             let sql_type = column.sql_type.clone();
             let activate = move |state: &mut AppState| {
                 if state.tabs.selected().map(|tab| tab.id) != Some(tab)
-                    || state.navigator_value_search_session_generation != Some(generation)
+                    || state.connection.navigator_value_search_session_generation != Some(generation)
                     || !super::panel::owns_table(state, &table, TableView::Columns)
                 {
                     return;

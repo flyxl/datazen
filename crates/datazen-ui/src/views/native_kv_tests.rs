@@ -199,7 +199,7 @@ fn failed_open_detaches_only_the_retired_current_redis_generation() {
         state.connection.navigator_value_search_session_generation = Some(3);
         state.connection.native_kv = Some(workbench(3));
         state.connection.native_kv.as_mut().unwrap().lease_confirmed = true;
-        state.read_generation = 8;
+        state.table.read_generation = 8;
         state.connection.connect_loading = Some(8);
         state.deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation: delivered,

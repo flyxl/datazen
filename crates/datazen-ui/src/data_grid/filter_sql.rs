@@ -548,7 +548,7 @@ pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
 }
 
 fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
-    if state.ai_chat_open || !panel_open(state) {
+    if state.ai.ai_chat_open || !panel_open(state) {
         return None;
     }
     let owner = super::freeze::Owner::current(state)?;
@@ -565,7 +565,7 @@ fn owned(state: &AppState) -> Option<(HeaderLease, &NativeAppliedTablePlan)> {
 fn bound_lease(state: &AppState) -> Option<HeaderLease> {
     use crate::types::{Section, TableView};
     let (target, _) = state.bound_preview_plan()?;
-    if state.ai_chat_open
+    if state.ai.ai_chat_open
         || state.active != Section::Workspace
         || state.table.table_view != TableView::Data
         || state.table.active.grid.dirty_cells() != 0

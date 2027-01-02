@@ -155,7 +155,7 @@ fn pubsub_layout(
             s.connection.native_kv
                 .as_mut()
                 .map(|vm| &mut vm.pubsub.filter)
-                .unwrap_or(&mut s.detached_input)
+                .unwrap_or(&mut s.shell.detached_input)
         })
         .build(dark);
     let clear = rune_kit::Button::new("Clear")

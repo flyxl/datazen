@@ -17,13 +17,13 @@ impl AppState {
             AdapterDelivery::NativeDashboardScheduleUpdated
             | AdapterDelivery::LanguagePreferenceUpdated => {}
             AdapterDelivery::EditorPreferencesUpdated { completion_changed } => {
-                self.settings_content.editor_font_size_draft = None;
+                self.settings.settings_content.editor_font_size_draft = None;
                 if completion_changed {
-                    self.sql.completion_close();
+                    self.query.active_editor.sql.completion_close();
                 }
             }
             AdapterDelivery::NativeDashboardNotification { title, body } => {
-                self.shell_feedback.dashboard_notification(title, body)
+                self.shell.shell_feedback.dashboard_notification(title, body)
             }
             AdapterDelivery::ColumnStats { revision, result } => {
                 crate::data_grid::native_column_stats::deliver(self, revision, result);
@@ -38,22 +38,22 @@ impl AppState {
                 connection_id,
                 result,
             } => {
-                if serial != self.query_completion_refresh_serial
-                    || self.desktop_connection.as_deref() != Some(connection_id.as_str())
+                if serial != self.query.query_completion_refresh_serial
+                    || self.connection.desktop_connection.as_deref() != Some(connection_id.as_str())
                 {
                     return;
                 }
                 match result {
                     Ok(catalog) => {
-                        self.desktop_catalog = Some(catalog);
-                        let notice = self.query_completion_refresh.apply_refresh(Ok(()));
+                        self.connection.desktop_catalog = Some(catalog);
+                        let notice = self.query.query_completion_refresh.apply_refresh(Ok(()));
                         self.refresh_native_from_completion();
                         if let Some(message) = notice {
-                            self.results.notice = Some(message);
+                            self.query.active_editor.results.notice = Some(message);
                         }
                     }
                     Err(error) => {
-                        let _ = self.query_completion_refresh.apply_refresh(Err(error));
+                        let _ = self.query.query_completion_refresh.apply_refresh(Err(error));
                     }
                 }
             }
@@ -65,7 +65,7 @@ impl AppState {
                 side,
                 result,
             } => {
-                self.native_transfer
+                self.tools.native_transfer
                     .schema_catalog_read_completed(epoch, side, result);
                 self.finish_migration_profile_load();
                 self.finish_schema_config_import();
@@ -76,11 +76,11 @@ impl AppState {
                 result,
             } => {
                 crate::i18n::with_language(self.builtin_language(), || {
-                    self.native_transfer.read_completed(epoch, side, result);
+                    self.tools.native_transfer.read_completed(epoch, side, result);
                 });
                 self.refresh_database_mapping();
                 if side == datazen_ui_api::native_transfer::TransferSide::Source {
-                    let transfer = &mut self.native_transfer;
+                    let transfer = &mut self.tools.native_transfer;
                     if let Some(catalog) = &transfer.source.catalog {
                         transfer.sql_file.apply_loaded_columns(&catalog.columns);
                     }
@@ -89,7 +89,7 @@ impl AppState {
                 self.finish_schema_config_import();
             }
             AdapterDelivery::NativeTransferReviewed { epoch, result } => {
-                self.native_transfer.review_completed(epoch, result);
+                self.tools.native_transfer.review_completed(epoch, result);
             }
             AdapterDelivery::NativeMigrationHistoryRead {
                 epoch,
@@ -135,7 +135,7 @@ impl AppState {
                 }
             }
             AdapterDelivery::NativeSyncPreviewed { epoch, result } => {
-                self.native_transfer.sync_completed(epoch, result);
+                self.tools.native_transfer.sync_completed(epoch, result);
             }
             AdapterDelivery::NativeDataSync { epoch, result } => {
                 self.finish_formal_sync(epoch, result)
@@ -160,10 +160,10 @@ impl AppState {
                 self.schema_plan_deployed(epoch, result);
             }
             AdapterDelivery::NativeSchemaCompared { epoch, result } => {
-                if self.native_transfer.schema_tables.is_comparing() {
+                if self.tools.native_transfer.schema_tables.is_comparing() {
                     self.schema_table_compared(epoch, result);
                 } else {
-                    self.native_transfer.embedded_schema_compared(epoch, result);
+                    self.tools.native_transfer.embedded_schema_compared(epoch, result);
                 }
             }
             AdapterDelivery::ConnectionDriverCatalogUpdated { epoch } => {
@@ -279,7 +279,7 @@ impl AppState {
                 if !self.bound_structure_is_current(&target) {
                     return;
                 }
-                if let Some((waiting, owner, slot)) = &mut self.bound_table {
+                if let Some((waiting, owner, slot)) = &mut self.table.active.bound_table {
                     if *waiting == generation && *owner == target && !slot.completed {
                         slot.complete(&target, result.as_ref().ok().map(|read| &read.page));
                         self.deliver_table_page(generation, result);
@@ -299,7 +299,7 @@ impl AppState {
                 if !self.bound_structure_is_current(&target) {
                     return;
                 }
-                if let Some((waiting, owner, slot)) = &mut self.bound_structure {
+                if let Some((waiting, owner, slot)) = &mut self.schema.bound_structure {
                     if *waiting == generation && *owner == target && slot.is_none() {
                         *slot = Some(result);
                     }
@@ -311,13 +311,13 @@ impl AppState {
                 structure,
             } => {
                 if !self
-                    .structures
+                    .schema.structures
                     .get(&table)
                     .is_some_and(|entry| entry.generation == generation)
                 {
                     return;
                 }
-                if let Some(mut pending) = self.connected_fk_actions.take_if(|pending| {
+                if let Some(mut pending) = self.schema.connected_fk_actions.take_if(|pending| {
                     pending.request.generation == generation
                         && pending.request.target.table == table
                 }) {
@@ -331,12 +331,12 @@ impl AppState {
                         if let (Ok(data), Some(actions)) = (&structure, actions) {
                             if paired_fk_actions(&data.foreign_keys, &actions) {
                                 pending.rows = Some(actions);
-                                self.connected_fk_actions = Some(pending);
+                                self.schema.connected_fk_actions = Some(pending);
                             }
                         }
                     }
                 }
-                let Some(entry) = self.structures.get_mut(&table) else {
+                let Some(entry) = self.schema.structures.get_mut(&table) else {
                     return;
                 };
                 entry.loading = false;
@@ -362,7 +362,7 @@ impl AppState {
                 id,
                 bars,
             } => {
-                let Some(entry) = self.widget_bars.get_mut(&id) else {
+                let Some(entry) = self.dashboard.widget_bars.get_mut(&id) else {
                     return;
                 };
                 if entry.generation != generation {
@@ -385,20 +385,20 @@ impl AppState {
                 table,
                 refs,
             } => {
-                if self.inbound_loading == Some(generation) {
-                    self.inbound_loading = None;
+                if self.table.inbound_loading == Some(generation) {
+                    self.table.inbound_loading = None;
                 }
-                if generation != self.inbound_generation || table != self.grid.table_label() {
+                if generation != self.table.inbound_generation || table != self.table.active.grid.table_label() {
                     return;
                 }
                 match refs {
                     Ok(refs) => {
-                        self.inbound_refs = Some(refs);
-                        self.fk_error = None;
+                        self.table.inbound_refs = Some(refs);
+                        self.table.fk_error = None;
                     }
                     Err(error) => {
-                        self.inbound_refs = None;
-                        self.fk_error = Some(error);
+                        self.table.inbound_refs = None;
+                        self.table.fk_error = Some(error);
                     }
                 }
             }
@@ -413,19 +413,19 @@ impl AppState {
             }
             AdapterDelivery::CommitCount { generation, count } => {
                 self.finish_reviewed_commit(generation, &count);
-                if self.commit_loading == Some(generation) {
-                    self.commit_loading = None;
+                if self.table.commit_loading == Some(generation) {
+                    self.table.commit_loading = None;
                 }
                 if self.settle_draft_commit(generation, &count) {
                     return;
                 }
-                if generation == self.read_generation {
-                    self.table_commit_error = count.as_ref().err().cloned();
+                if generation == self.table.read_generation {
+                    self.table.active.table_commit_error = count.as_ref().err().cloned();
                 }
-                if generation != self.read_generation || count.is_err() {
+                if generation != self.table.read_generation || count.is_err() {
                     if count.is_err()
                         && matches!(
-                            self.native_table_transactions.state,
+                            self.table.native_table_transactions.state,
                             datazen_ui_api::native_table_transaction::State::Active
                                 | datazen_ui_api::native_table_transaction::State::Aborted
                         )
@@ -444,7 +444,7 @@ impl AppState {
             }
             AdapterDelivery::QueryHistoryRead { generation, result } => {
                 if !self.uses_toolbar_history_search() {
-                    self.query_history.deliver(generation, result);
+                    self.query.query_history.deliver(generation, result);
                 }
             }
             AdapterDelivery::ToolbarQueryHistorySearched { generation, result } => {
@@ -467,11 +467,11 @@ impl AppState {
             }
             AdapterDelivery::QueryExplained { generation, result } => {
                 self.finish_running_query(generation, false);
-                if self.query_loading == Some(generation) {
-                    self.query_loading = None;
+                if self.query.query_loading == Some(generation) {
+                    self.query.query_loading = None;
                 }
-                if let Some(plan) = self.query_plan.as_mut().filter(|plan| {
-                    plan.generation == generation && self.query_generation == generation
+                if let Some(plan) = self.query.query_plan.as_mut().filter(|plan| {
+                    plan.generation == generation && self.query.query_generation == generation
                 }) {
                     plan.outcome =
                         Some(result.map_err(|_| "The query plan could not be prepared.".into()));
@@ -526,12 +526,12 @@ impl AppState {
                     let aborted_error =
                         datazen_ui_api::is_aborted_transaction_error(Some(error.as_str()));
                     let query = self
-                        .native_query
+                        .query.native_query
                         .as_ref()
                         .filter(|query| query.generation == generation)?;
                     let editor_tab = query.editor_tab();
                     let target = self
-                        .query_database_targets
+                        .query.query_database_targets
                         .get(&editor_tab)
                         .cloned()
                         .or_else(|| {
@@ -548,8 +548,8 @@ impl AppState {
                     Some((editor_tab, target, error.clone()))
                 });
                 self.finish_running_query(generation, false);
-                if self.query_loading == Some(generation) {
-                    self.query_loading = None;
+                if self.query.query_loading == Some(generation) {
+                    self.query.query_loading = None;
                 }
                 self.stage_query_read_only_receipt(
                     generation,
@@ -559,7 +559,7 @@ impl AppState {
                         None
                     },
                 );
-                if self.query_generation == generation {
+                if self.query.query_generation == generation {
                     if let Some((session, next_id)) = self
                         .query_result_delivery_slot(generation)
                         .and_then(|slot| self.query.result_slot(slot))
@@ -586,7 +586,7 @@ impl AppState {
                     }
                 }
                 self.refresh_query_history_if_open();
-                if self.query_generation == generation {
+                if self.query.query_generation == generation {
                     if let Some((editor_tab, target, detail)) = aborted_transaction {
                         let detail = query_error_display::detail_for_display(&detail).to_owned();
                         self.stage_native_aborted_transaction(editor_tab, target, detail);

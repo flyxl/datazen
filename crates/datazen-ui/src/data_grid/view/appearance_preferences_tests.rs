@@ -124,7 +124,7 @@ fn one_authoritative_projection_per_paint_or_settings_refresh() {
 
     crate::views::settings::native_data_browsing_settings::refresh(&mut state);
     let visible = &state
-        .settings_content
+        .settings.settings_content
         .native_table_data_settings
         .as_ref()
         .unwrap()
@@ -140,7 +140,7 @@ fn older_adapters_keep_individual_capabilities_and_errors_are_not_successful_set
     assert_eq!(counts.get(), [1; 8]);
     assert_eq!(
         state
-            .settings_content
+            .settings.settings_content
             .native_table_data_settings
             .as_ref()
             .unwrap()
@@ -159,7 +159,7 @@ fn older_adapters_keep_individual_capabilities_and_errors_are_not_successful_set
     for batch in [None, Some(Err("settings read refused".into()))] {
         let (mut state, counts) = fixture(batch.clone(), true);
         crate::views::settings::native_data_browsing_settings::refresh(&mut state);
-        assert!(state.settings_content.native_table_data_settings.is_none());
+        assert!(state.settings.settings_content.native_table_data_settings.is_none());
         assert_eq!(
             counts.get(),
             if batch.is_none() {

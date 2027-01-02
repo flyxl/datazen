@@ -166,14 +166,14 @@ impl Mounted {
         calls.supported.set(true);
         let mut state = AppState::default();
         state.workspace.connect("local").unwrap();
-        state.desktop_connection = Some("local".into());
-        state.desktop_connections = Some(vec![ConnectionProfile {
+        state.connection.desktop_connection = Some("local".into());
+        state.connection.desktop_connections = Some(vec![ConnectionProfile {
             id: "local".into(),
             name: "Synthetic index owner".into(),
             engine: "postgresql".into(),
             host: None,
         }]);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "app_db".into(),
                 schemas: vec![SchemaNode {
@@ -183,7 +183,7 @@ impl Mounted {
                 }],
             }],
         });
-        state.navigator_value_search_session_generation = Some(7);
+        state.connection.navigator_value_search_session_generation = Some(7);
         state.desktop = Box::new(Fixture(calls.clone()));
         state
             .open_table_tab(TABLE)
@@ -243,15 +243,15 @@ impl Mounted {
             })
         });
         rt.frame(0.0);
-        assert!(rt.state.grid.has_page());
-        assert_eq!(rt.state.grid.table_label(), TABLE);
+        assert!(rt.state.table.active.grid.has_page());
+        assert_eq!(rt.state.table.active.grid.table_label(), TABLE);
         let mut mounted = Self {
             rt,
             calls,
             now: 0.0,
         };
         mounted.press("view-indexes");
-        assert_eq!(mounted.rt.state.table_view, TableView::Indexes);
+        assert_eq!(mounted.rt.state.table.table_view, TableView::Indexes);
         mounted
     }
 
@@ -263,7 +263,7 @@ impl Mounted {
     }
 
     pub fn generation(&self) -> u32 {
-        let generation = self.rt.state.structures[TABLE].generation;
+        let generation = self.rt.state.schema.structures[TABLE].generation;
         assert!(self.calls.jobs.borrow().iter().any(|job| matches!(
             job, AdapterJob::ReadStructure { generation: actual, table } if *actual == generation && table == TABLE
         )));

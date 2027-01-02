@@ -130,11 +130,11 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
             && state.workflow.workflow_context_menu.is_none()
             && !state.workflow.workflow_chart_steps.values().any(|view| view.export_open)
             && !state.workflow.workflow_add_dashboard.dialog.open
-            && !state.connection_dialog_open
-            && !state.import_dialog_open
-            && state.connection_rename.is_none()
+            && !state.connection.connection_dialog_open
+            && !state.connection.import_dialog_open
+            && state.connection.connection_rename.is_none()
             && !crate::app::workspace_fallback_keys_blocked(state)
-            && state.ai_write_proposal.current().is_none()
+            && state.ai.ai_write_proposal.current().is_none()
     };
     let mut close = crate::ui::button::action(close_key.clone(), t("common.close"))
         .padding(2.0)
@@ -318,7 +318,7 @@ pub(crate) fn variable_field(
         let select = if compact {
             label = label.child(text(format!("[{}]", t("workflows.form.varTypeConnection")))
                 .font(field_style).color(k.c.text_accent));
-            let choices = state.desktop_connections.iter().flatten().map(|p| (&p.id, &p.name));
+            let choices = state.connection.desktop_connections.iter().flatten().map(|p| (&p.id, &p.name));
             Select::with_choices(&key, t("common.selectConnection"), choices, selection)
         } else {
             let choices = state.workflow.workflow_form_connections.iter().map(|p| (&p.id, &p.name));

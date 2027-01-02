@@ -79,14 +79,14 @@ impl AppState {
     }
 
     pub(crate) fn current_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
-        if self.connect_loading.is_some()
+        if self.connection.connect_loading.is_some()
             || self.active != Section::Tools
             || !self.tools.native_tools_backup_open
         {
             return None;
         }
         let source = self.desktop.native_backup_source()?;
-        (self.desktop_connection.as_deref() == Some(source.connection_id.as_str()))
+        (self.connection.desktop_connection.as_deref() == Some(source.connection_id.as_str()))
             .then_some(source)
     }
 

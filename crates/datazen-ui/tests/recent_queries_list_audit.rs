@@ -35,7 +35,7 @@ fn same_profile_new_attachment_rejects_the_old_pending_preview() {
         p.owner.generation = 8;
         p.owner.attachment_token = "new-home-fixture".into();
     }
-    rt.state.navigator_value_search_session_generation = Some(8);
+    rt.state.connection.navigator_value_search_session_generation = Some(8);
     rt.invalidate();
     settle(&mut rt);
     let current = {

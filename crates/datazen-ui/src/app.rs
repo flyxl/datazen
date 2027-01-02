@@ -45,7 +45,7 @@ use rune::{
 
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     crate::i18n::with_language(state.builtin_language(), || {
-        let base = if state.sql_close_request.is_some()
+        let base = if state.query.sql_close_request.is_some()
             || crate::views::navigator_saved_delete::closing_live(state)
         {
             let notice = if crate::views::navigator_saved_delete::closing_live(state) {
@@ -53,7 +53,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             } else {
                 "Disconnecting…"
             };
-            state.system_dark.set(cx.system_dark());
+            state.shell.system_dark.set(cx.system_dark());
             crate::ui::layout::full_column("sql-disconnect-pending")
                 .h_full()
                 .center()
@@ -146,8 +146,8 @@ fn native_app(
     app.init(move || {
         let mut state = crate::bootstrap::start_main_window(adapter);
         state.refresh_remote_snippets();
-        state.query_tool.provider = provider;
-        state.wapp_page_surface_host = wapp_page_host;
+        state.query.query_tool.provider = provider;
+        state.wapp.wapp_page_surface_host = wapp_page_host;
         if let Some(operation) = initial_tool {
             let tool = match operation {
                 datazen_ui_api::native_transfer::MigrationOperation::DataSync => {
@@ -201,7 +201,7 @@ pub(crate) fn workspace_fallback_keys_blocked_except_history_header(state: &AppS
         || state.native_row_deletion_active()
         || crate::data_grid::binary_load::active(state)
         || crate::views::structure::column_review_active(state)
-        || state.sql_close_request.is_some()
+        || state.query.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
         || crate::views::navigator_saved_delete::blocks_keys(state)
         || crate::views::navigator_saved_object_filter::blocks_keys(state)
@@ -214,15 +214,15 @@ pub(crate) fn workspace_fallback_keys_blocked_except_history_header(state: &AppS
         || crate::views::navigator::native_batch_export::active(state)
         || crate::views::navigator::native_batch_export::single::active(state)
         || state.native_query_favorite_active()
-        || state.native_query_transactions.blocks_execution(state)
+        || state.query.native_query_transactions.blocks_execution(state)
         || state.query_safety_notice_active()
         || crate::views::navigator::folder_live::blocks_keys(state)
-        || state.query_editor_tabs.context_point.is_some()
+        || state.query.query_editor_tabs.context_point.is_some()
         || state.active_history_menu().is_some()
         || crate::views::workspace::query_favorite_ui::active(state)
         || (state.active == Section::Workspace
-            && state.native_kv.is_none()
-            && state.query_editor_tabs.tab_close_menu.is_some())
+            && state.connection.native_kv.is_none()
+            && state.query.query_editor_tabs.tab_close_menu.is_some())
         || state.query_snippet_menu_owner().is_some()
         || crate::data_grid::freeze::blocks_grid_keys(state)
         || crate::data_grid::field_filter::blocks_grid_keys(state)
@@ -258,7 +258,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && ev.mods.shift
         && !sql_editor::query_canvas_focused(tx)
     {
-        state.navigator_hidden = false;
+        state.connection.navigator_hidden = false;
         state.open_sql_search();
         tx.focus("hub-search", true);
         return true;
@@ -279,7 +279,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(ev.key, Key::Delete | Key::Backspace)
         && ev.mods == rune::Mods::default()
         && tx.focused() == Some("data-grid-scroll")
-        && state.grid.has_row_selection()
+        && state.table.active.grid.has_row_selection()
         && state.request_native_row_deletion("data-grid-scroll", tx)
     {
         return true;
@@ -309,16 +309,16 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.key == Key::Escape
             && ev.mods == rune::Mods::default()
             && state.owns_query_document_shortcut(tx)
-            && !state.sql.has_completion()
+            && !state.query.active_editor.sql.has_completion()
         {
-            let selection = state.sql.selection();
+            let selection = state.query.active_editor.sql.selection();
             let main = selection.main();
             if selection.len() > 1 || main.anchor != main.head {
                 let head = main.head;
                 if state.format_query_shortcut(ev, tx) {
                     return true;
                 }
-                state.sql.set_main_caret(head);
+                state.query.active_editor.sql.set_main_caret(head);
                 return true;
             }
         }
@@ -340,7 +340,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let comment = Chord::new(ChordKey::Char('/')).with(ChordMod::Primary);
         if comment.matches_tx(ev, tx) && state.owns_query_document_shortcut(tx) {
             if !tx.key_repeat() {
-                state.sql.toggle_query_line_comments();
+                state.query.active_editor.sql.toggle_query_line_comments();
             }
             return true;
         }
@@ -350,7 +350,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && !ev.mods.logo
                 && matches!(text.as_str(), "(" | ")" | "[" | "]" | "{" | "}")
                 && state.owns_query_document_shortcut(tx)
-                && state.sql.type_query_bracket(text)
+                && state.query.active_editor.sql.type_query_bracket(text)
             {
                 return true;
             }
@@ -377,7 +377,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     && state.owns_results_rerun_shortcut(tx);
                 if !tx.key_repeat() {
                     if results_rerun {
-                        if let Some(id) = state.results.selected {
+                        if let Some(id) = state.query.active_editor.results.selected {
                             state.run_query_from(
                                 tx,
                                 crate::query_editor_tabs::execution_ask::Opener::Results(id),
@@ -402,7 +402,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let owns_next_occurrence =
             select_next_occurrence.matches_tx(ev, tx) && state.owns_query_document_shortcut(tx);
         let owns_format_shortcut = state.owns_query_document_shortcut(tx);
-        if state.results.focused {
+        if state.query.active_editor.results.focused {
             let find = Chord::new(ChordKey::Char('f')).with(ChordMod::Primary);
             if tx.focused() == Some("result-data-grid-scroll") && find.matches_tx(ev, tx) {
                 crate::views::result_workspace::native_result_find::open(state, tx);
@@ -413,7 +413,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && ev.key == Key::Enter
             {
                 let selection = state
-                    .results
+                    .query.active_editor.results
                     .grid
                     .as_ref()
                     .filter(|grid| grid.has_selection())
@@ -425,29 +425,29 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 }
             }
             if matches!(ev.key, Key::Escape) {
-                if let Some(grid) = state.results.grid.as_mut() {
+                if let Some(grid) = state.query.active_editor.results.grid.as_mut() {
                     grid.clear_selection();
                 }
-                state.results.focused = false;
+                state.query.active_editor.results.focused = false;
                 return true;
             } else if matches!(ev.key, Key::Text(_)) {
-                state.results.focused = false;
+                state.query.active_editor.results.focused = false;
             } else if state
-                .results
+                .query.active_editor.results
                 .grid
                 .as_mut()
                 .is_some_and(|grid| crate::data_grid::on_key(grid, ev, tx))
             {
                 return true;
             } else {
-                state.results.focused = false;
+                state.query.active_editor.results.focused = false;
             }
         }
         if ev.key == Key::Escape {
             state.cancel_pending_alias_columns();
         }
         if !state.catalog_completion_current() {
-            state.sql.clear_catalog_completion();
+            state.query.active_editor.sql.clear_catalog_completion();
         }
         let format_before_edit = matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl;
         let select_line = Chord::new(ChordKey::Char('l')).with(match KeyPlatform::current() {
@@ -465,10 +465,10 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if owns_select_line && state.owns_query_document_shortcut(tx) {
-            state.sql.select_query_lines();
+            state.query.active_editor.sql.select_query_lines();
             return true;
         }
-        let consumed = sql_editor::on_query_key(&mut state.sql, ev, tx);
+        let consumed = sql_editor::on_query_key(&mut state.query.active_editor.sql, ev, tx);
         if consumed
             && (matches!(ev.key, Key::Backspace)
                 || (matches!(ev.key, Key::Text(_)) && !ev.mods.cmd && !ev.mods.ctrl))
@@ -486,7 +486,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.format_query_shortcut(ev, tx) {
                 return true;
             }
-            state.sql.delete_query_lines();
+            state.query.active_editor.sql.delete_query_lines();
             return true;
         }
         let indent_more = Chord::new(ChordKey::Char(']')).with(ChordMod::Primary);
@@ -498,15 +498,15 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if state.format_query_shortcut(ev, tx) {
                 return true;
             }
-            state.sql.indent_query_lines_more();
+            state.query.active_editor.sql.indent_query_lines_more();
             return true;
         }
         if !consumed && owns_select_occurrences && state.owns_query_document_shortcut(tx) {
-            return state.sql.select_current_occurrences();
+            return state.query.active_editor.sql.select_current_occurrences();
         }
         if !consumed && owns_next_occurrence && state.owns_query_document_shortcut(tx) {
             use sql_editor::select_next_occurrence::SelectionAdvance;
-            if let Some(SelectionAdvance::Added(byte)) = state.sql.select_next_query_occurrence() {
+            if let Some(SelectionAdvance::Added(byte)) = state.query.active_editor.sql.select_next_query_occurrence() {
                 sql_editor::reveal_query_byte(state, tx, byte, false);
             }
             return true;
@@ -520,7 +520,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if query_shortcuts::close_clean_table(state, ev, tx) {
         return true;
     }
-    if state.grid.has_page() {
+    if state.table.active.grid.has_page() {
         return crate::data_grid::on_table_key(state, ev, tx);
     }
     false
@@ -556,12 +556,12 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::views::navigator::folder_live::retire_stale(state);
     dirty |= crate::views::navigator_object_structure::retire_stale(state);
     dirty |= state.query_copy_feedback_tick(now);
-    dirty |= state.native_transfer.tick_operation_error_copy(now);
+    dirty |= state.tools.native_transfer.tick_operation_error_copy(now);
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();
     dirty |= state.poll_settings_cleanup(tx);
     let query_canvas_focused = sql_editor::query_canvas_focused(tx);
-    if query_canvas_focused && state.sql.composition().is_some() {
+    if query_canvas_focused && state.query.active_editor.sql.composition().is_some() {
         state.cancel_native_query_format();
         state.cancel_query_regex();
     }
@@ -585,7 +585,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         }
         dirty = true;
     }
-    if state.native_mcp_client.pending_epoch.is_some() {
+    if state.settings.native_mcp_client.pending_epoch.is_some() {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
     dirty |= crate::data_grid::table_toolbar::poll(state, tx);
@@ -596,12 +596,12 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.restore_pending_cell_preview_focus(tx);
     state.retire_stale_row_deletion();
     dirty |= state.retire_stale_database_row_er();
-    if state.native_transfer.migration_history_pending()
-        || state.native_transfer.database_transfer.busy()
-        || state.native_transfer.sql_file.busy()
-        || state.native_transfer.profiles.busy()
-        || state.native_transfer.schema_deployment.busy()
-        || state.native_transfer.formal_sync.busy()
+    if state.tools.native_transfer.migration_history_pending()
+        || state.tools.native_transfer.database_transfer.busy()
+        || state.tools.native_transfer.sql_file.busy()
+        || state.tools.native_transfer.profiles.busy()
+        || state.tools.native_transfer.schema_deployment.busy()
+        || state.tools.native_transfer.formal_sync.busy()
     {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
@@ -635,7 +635,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if let Some(delivery) = state.desktop.poll_wapp_action() {
         dirty |= state.deliver_wapp_action(delivery);
     }
-    if state.wapp_action_pending.is_some() {
+    if state.wapp.wapp_action_pending.is_some() {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
     dirty = state.sync_ai_chat_panel(tx) || dirty;
@@ -670,11 +670,11 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::data_grid::field_filter::retire_stale_popup(state);
     dirty |= crate::data_grid::filter_sql::retire_stale(state, now);
     if state
-        .grid
+        .table.active.grid
         .view_read_only_tip_until
         .is_some_and(|deadline| now >= deadline)
     {
-        state.grid.view_read_only_tip_until = None;
+        state.table.active.grid.view_read_only_tip_until = None;
         dirty = true;
     }
     dirty |= state.restore_query_editor_scroll(tx);
@@ -683,13 +683,13 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.poll_query_regex(now, tx);
     dirty |= state.poll_regex_marks(now, tx);
     let table_grid_mounted = state.active == Section::Workspace
-        && state.native_kv.is_none()
-        && state.er_schema.is_none()
-        && state.table_read_error.is_none()
-        && state.table_loading.is_none()
-        && state.table_view == crate::types::TableView::Data
+        && state.connection.native_kv.is_none()
+        && state.schema.er_schema.is_none()
+        && state.table.table_read_error.is_none()
+        && state.table.table_loading.is_none()
+        && state.table.table_view == crate::types::TableView::Data
         && state.tabs.selected_table().is_some();
-    dirty |= state.grid.cancel_table_drag_if_needed(table_grid_mounted);
+    dirty |= state.table.active.grid.cancel_table_drag_if_needed(table_grid_mounted);
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= crate::views::native_time_display_live::retire_if_stale(state);
     if !state.in_settings_section("logging") {
@@ -702,20 +702,20 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if query_selected(state) {
         return dirty
             || state
-                .results
+                .query.active_editor.results
                 .grid
                 .as_mut()
                 .is_some_and(|grid| grid.sync_scroll());
     }
     dirty |= sql_editor::goto_line::retire_invalid(state);
-    dirty || (state.grid.has_page() && state.grid.sync_scroll())
+    dirty || (state.table.active.grid.has_page() && state.table.active.grid.sync_scroll())
 }
 
 fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods != rune::Mods::default() {
         return false;
     }
-    let viewport = if let Some(request) = &state.running_close_request {
+    let viewport = if let Some(request) = &state.shell.running_close_request {
         if request.sql.is_empty() {
             "running-close-dialog-body"
         } else {
@@ -741,14 +741,14 @@ fn scroll_shell_dialog(state: &AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub(crate) fn shell_dialog_blocks_keys(state: &AppState) -> bool {
     state.unsaved_close_active()
         || state.hub.rename.is_some()
-        || state.workspace_sql_file.is_some()
-        || state.dropped_sql_retry_confirm
+        || state.query.workspace_sql_file.is_some()
+        || state.query.dropped_sql_retry_confirm
         || crate::native_app_archive::active(state)
         || crate::native_result_message::active(state)
         || crate::views::navigator::connection_export_live::active(state)
-        || state.running_close_request.is_some()
-        || state.import_dialog_open
-        || state.connection_dialog_open
+        || state.shell.running_close_request.is_some()
+        || state.connection.import_dialog_open
+        || state.connection.connection_dialog_open
         || crate::native_admin_create::active(state)
         || crate::native_create_user::active(state)
         || crate::views::navigator_object_structure::confirmation::active(state).is_some()
@@ -764,7 +764,7 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
     if crate::views::native_table_import::active(state) {
         return true;
     }
-    if state.sql_close_request.is_some()
+    if state.query.sql_close_request.is_some()
         || crate::views::navigator_saved_delete::closing_live(state)
     {
         return true;
@@ -776,7 +776,7 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
         return crate::sql_editor::on_ime(yaml, ev);
     }
     if matches!(ev, Ime::Disabled) && sql_editor::query_canvas_focused(tx) {
-        state.sql.preedit("");
+        state.query.active_editor.sql.preedit("");
         return true;
     }
     false

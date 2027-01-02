@@ -173,7 +173,7 @@ impl Conditions<'_> {
 fn can_refresh_table_data(state: &crate::AppState, owner: (u32, u32)) -> bool {
     filter_sql::panel_owner(state) == Some(owner)
         && state.table.table_loading.is_none()
-        && state.connect_loading.is_none()
+        && state.connection.connect_loading.is_none()
         && state.table.commit_loading.is_none()
         && !state.table.active.grid.is_editing()
         && state.table.active.grid.dirty_cells() == 0

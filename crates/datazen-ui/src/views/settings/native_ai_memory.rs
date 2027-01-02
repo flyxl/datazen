@@ -77,7 +77,7 @@ fn save_settings(state: &mut AppState, next: AiMemorySettings) {
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let ui = &state.ai.native_ai_profiles;
     let connections = state
-        .desktop_connections
+        .connection.desktop_connections
         .as_deref()
         .unwrap_or_default()
         .iter()

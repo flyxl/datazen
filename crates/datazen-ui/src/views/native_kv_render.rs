@@ -134,7 +134,7 @@ pub(super) fn redis_workbench(
                                     s.connection.native_kv
                                         .as_mut()
                                         .map(|vm| &mut vm.filter)
-                                        .unwrap_or(&mut s.detached_input)
+                                        .unwrap_or(&mut s.shell.detached_input)
                                 })
                                 .on_key(move |s: &mut AppState, event, tx| {
                                     if event.mods != rune::Mods::default()

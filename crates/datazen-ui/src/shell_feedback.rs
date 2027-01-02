@@ -64,14 +64,14 @@ pub(crate) fn rail_hint(
         .trigger(trigger)
         .label(label)
         .placement(rune_kit::Placement::Right)
-        .open(state.shell_feedback.show_hint(key))
+        .open(state.shell.shell_feedback.show_hint(key))
         .build(kit(dark), layer)
         .w_full()
 }
 
 pub(crate) fn window_focus(state: &mut AppState, focused: bool, _: &mut Tx) {
     if !focused { state.cancel_paste_in(); }
-    let feedback = &mut state.shell_feedback;
+    let feedback = &mut state.shell.shell_feedback;
     feedback.window_focused = focused;
     if !focused {
         feedback.hovered = None;
@@ -88,7 +88,7 @@ pub(crate) fn window_visibility(state: &mut AppState, visible: bool, tx: &mut Tx
     } else {
         ToastPage::Hidden
     };
-    let effects = state.shell_feedback.notices.step(ToastEvent::Page {
+    let effects = state.shell.shell_feedback.notices.step(ToastEvent::Page {
         page,
         now: tx.clock(),
     });
@@ -97,7 +97,7 @@ pub(crate) fn window_visibility(state: &mut AppState, visible: bool, tx: &mut Tx
 
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx, covered: bool) -> bool {
     let show = !state.sidebar_expanded() && !covered;
-    let feedback = &mut state.shell_feedback;
+    let feedback = &mut state.shell.shell_feedback;
     feedback.now = now;
     let focused = tx
         .focused()
@@ -159,7 +159,7 @@ fn apply_effects(effects: rune::machine::Effects<ToastEffect>, tx: &mut Tx) -> b
 }
 
 pub(crate) fn overlay(base: El, state: &AppState) -> El {
-    let feedback = &state.shell_feedback;
+    let feedback = &state.shell.shell_feedback;
     if feedback.notices.is_empty() {
         return base;
     }
@@ -181,7 +181,7 @@ pub(crate) fn overlay(base: El, state: &AppState) -> El {
             }
         }
         .on_close(move |state: &mut AppState| {
-            let feedback = &mut state.shell_feedback;
+            let feedback = &mut state.shell.shell_feedback;
             feedback.notices.dismiss(id, feedback.now);
         })
         .build(k)
@@ -248,7 +248,7 @@ mod tests {
         );
         rt.poll = Some(app_poll);
         rt.frame(0.0);
-        rt.update(|state, _| state.shell_feedback.stop_failed());
+        rt.update(|state, _| state.shell.shell_feedback.stop_failed());
         rt.frame(0.0);
         rt.frame(0.0);
         assert!(rt.find("shell-feedback").is_some());

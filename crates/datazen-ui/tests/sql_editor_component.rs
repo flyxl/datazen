@@ -23,7 +23,7 @@ fn renders_expected_keys_with_content() {
         ] {
             assert!(rt.presented(key).is_some(), "{key} is laid out");
         }
-        assert_eq!(rt.state.sql.doc(), sql);
+        assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
         assert!(rt.find("query-loading").is_none());
         assert!(rt.find("query-execution-status").is_none());
         assert!(rt.find("query-idle-hint").is_some());
@@ -33,14 +33,14 @@ fn renders_expected_keys_with_content() {
 #[test]
 fn empty_document_accepts_the_first_character_without_running() {
     with_query("", (960.0, 640.0), true, |rt| {
-        assert_eq!(rt.state.sql.doc(), "");
+        assert_eq!(rt.state.query.active_editor.sql.doc(), "");
         assert!(rt.find("query-idle-hint").is_some());
         click(rt, "query-code-editor");
         rt.key(text_key("S"));
         settle(rt);
-        assert_eq!(rt.state.sql.doc(), "S");
-        assert_eq!(rt.state.sql.main_head(), 1);
-        assert!(rt.state.results.tabs.is_empty());
+        assert_eq!(rt.state.query.active_editor.sql.doc(), "S");
+        assert_eq!(rt.state.query.active_editor.sql.main_head(), 1);
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
         assert!(rt.find("query-idle-hint").is_some());
     });
 }
@@ -48,7 +48,7 @@ fn empty_document_accepts_the_first_character_without_running() {
 #[test]
 fn executing_badge_appears_only_while_running() {
     with_query("SELECT 1;", (1440.0, 816.0), true, |rt| {
-        rt.update(|s, _| s.query_loading = Some(s.query_generation));
+        rt.update(|s, _| s.query.query_loading = Some(s.query.query_generation));
         settle(rt);
         for key in [
             "query-execution-status",
@@ -59,7 +59,7 @@ fn executing_badge_appears_only_while_running() {
             assert!(rt.presented(key).is_some(), "running: {key}");
         }
         assert!(rt.find("sql-run").is_none());
-        rt.update(|s, _| s.query_loading = None);
+        rt.update(|s, _| s.query.query_loading = None);
         settle(rt);
         assert!(rt.find("query-execution-status").is_none());
         assert!(rt.find("query-loading").is_none());
@@ -89,7 +89,7 @@ fn geometry_two_sizes_two_appearances() {
                         "{key}: {y} + {h} in {size:?}"
                     );
                 }
-                assert_eq!(rt.state.sql.doc().lines().count(), 2);
+                assert_eq!(rt.state.query.active_editor.sql.doc().lines().count(), 2);
             });
         }
     }
@@ -104,8 +104,8 @@ fn long_line_keeps_code_mirror_no_wrap_geometry() {
         let viewport = rect(rt, "scroll-x");
         assert!(content[2] <= 960.0);
         assert!(viewport[2] > 0.0 && viewport[2] <= content[2]);
-        assert_eq!(rt.state.sql.doc(), original);
-        assert_eq!(rt.state.sql.doc().lines().count(), 1);
+        assert_eq!(rt.state.query.active_editor.sql.doc(), original);
+        assert_eq!(rt.state.query.active_editor.sql.doc().lines().count(), 1);
         let pane = rt
             .elements()
             .into_iter()
@@ -121,18 +121,18 @@ fn long_line_keeps_code_mirror_no_wrap_geometry() {
 #[test]
 fn pressing_the_surface_focuses_the_editor() {
     with_query("SELECT 1;", (960.0, 640.0), true, |rt| {
-        assert!(!rt.state.sql.focused());
+        assert!(!rt.state.query.active_editor.sql.focused());
         click(rt, "query-code-editor");
-        assert!(rt.state.sql.focused());
+        assert!(rt.state.query.active_editor.sql.focused());
         assert!(rt
             .elements()
             .into_iter()
             .any(|item| !item.exiting && item.focused && item.path.contains("query-code-editor")));
-        let at = rt.state.sql.main_head();
+        let at = rt.state.query.active_editor.sql.main_head();
         rt.key(text_key("x"));
         settle(rt);
-        assert_eq!(rt.state.sql.main_head(), at + 1);
-        assert_eq!(&rt.state.sql.doc()[at..at + 1], "x");
+        assert_eq!(rt.state.query.active_editor.sql.main_head(), at + 1);
+        assert_eq!(&rt.state.query.active_editor.sql.doc()[at..at + 1], "x");
     });
 }
 
@@ -145,16 +145,16 @@ fn completion_list_click_accepts_the_item() {
             rt.frame(0.05);
         }
         settle(rt);
-        assert_eq!(rt.state.sql.doc(), "SEL");
-        let candidate = rt.state.sql.completion_items()[0].clone();
+        assert_eq!(rt.state.query.active_editor.sql.doc(), "SEL");
+        let candidate = rt.state.query.active_editor.sql.completion_items()[0].clone();
         assert!(candidate.starts_with("SEL"));
         assert!(rt.presented("sql-completion").is_some());
         click(rt, "sql-completion-item-0");
-        assert!(rt.state.sql.completion_items().is_empty());
+        assert!(rt.state.query.active_editor.sql.completion_items().is_empty());
         assert!(rt.find("sql-completion").is_none());
-        assert_eq!(rt.state.sql.doc(), candidate);
-        assert!(rt.state.sql.focused());
-        assert!(rt.state.results.tabs.is_empty());
+        assert_eq!(rt.state.query.active_editor.sql.doc(), candidate);
+        assert!(rt.state.query.active_editor.sql.focused());
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
     });
 }
 
@@ -173,9 +173,9 @@ fn a_workspace_comment_can_be_undone_without_executing_or_losing_focus() {
                 },
             });
             settle(rt);
-            assert_eq!(rt.state.sql.doc(), expected);
-            assert!(rt.state.sql.focused());
-            assert!(rt.state.results.tabs.is_empty());
+            assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
+            assert!(rt.state.query.active_editor.sql.focused());
+            assert!(rt.state.query.active_editor.results.tabs.is_empty());
         }
     });
 }
@@ -189,7 +189,7 @@ fn toggle_sql_line_comment_rules() {
     ] {
         with_query(before, (960.0, 640.0), false, move |rt| {
             click(rt, "query-code-editor");
-            rt.update(|state, _| state.sql.set_main_selection(0, before.len()));
+            rt.update(|state, _| state.query.active_editor.sql.set_main_selection(0, before.len()));
             settle(rt);
             for (key, text) in [('/', expected), ('z', before)] {
                 rt.key(KeyEvent {
@@ -197,9 +197,9 @@ fn toggle_sql_line_comment_rules() {
                     mods: Mods { cmd: true, ..Mods::default() },
                 });
                 settle(rt);
-                assert_eq!(rt.state.sql.doc(), text);
-                assert!(rt.state.sql.focused());
-                assert!(rt.state.results.tabs.is_empty());
+                assert_eq!(rt.state.query.active_editor.sql.doc(), text);
+                assert!(rt.state.query.active_editor.sql.focused());
+                assert!(rt.state.query.active_editor.results.tabs.is_empty());
             }
         });
     }

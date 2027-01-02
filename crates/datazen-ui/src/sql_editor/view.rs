@@ -18,7 +18,7 @@ pub(crate) fn query_font_family(family: datazen_ui_api::EditorFontFamily) -> run
 }
 
 fn expand_saved_snippet(state: &mut crate::AppState) -> bool {
-    let draft = &state.sql;
+    let draft = &state.query.active_editor.sql;
     let range = draft.selection().main();
     if draft.selection().len() != 1 || range.anchor != range.head || draft.composition().is_some() {
         return false;
@@ -41,7 +41,7 @@ fn expand_saved_snippet(state: &mut crate::AppState) -> bool {
         return false;
     }
     state
-        .sql
+        .query.active_editor.sql
         .set_main_selection(range.head - name.len(), range.head);
     state.insert_snippet_sql(&entry.sql);
     true
@@ -60,18 +60,18 @@ pub(super) fn focused_query_canvas_key(
                     ..rune::Mods::default()
                 }))
         && super::query_canvas_focused(tx)
-        && state.sql.focused()
-        && !state.results.focused
-        && state.connect_loading.is_none()
+        && state.query.active_editor.sql.focused()
+        && !state.query.active_editor.results.focused
+        && state.connection.connect_loading.is_none()
         && state.query_snippet_menu_owner().is_none()
         && state.snippet_edit_owner().is_some()
         && state.query_editor_matches_connection()
         && state.catalog_completion_current()
-        && (super::builtin_snippets::step(&mut state.sql, ev.mods.shift)
+        && (super::builtin_snippets::step(&mut state.query.active_editor.sql, ev.mods.shift)
             || (!ev.mods.shift
-                && (super::builtin_snippets::expand_select_all(&mut state.sql)
+                && (super::builtin_snippets::expand_select_all(&mut state.query.active_editor.sql)
                     || expand_saved_snippet(state)
-                    || state.sql.try_accept_completion())))
+                    || state.query.active_editor.sql.try_accept_completion())))
     {
         tx.scroll_into_view_in("sql-editor-scroll", "sql-caret");
         return true;
@@ -86,11 +86,11 @@ pub(super) fn focused_query_canvas_key(
         && !ev.mods.alt
         && !ev.mods.logo
     {
-        if state.sql.composition().is_some() {
+        if state.query.active_editor.sql.composition().is_some() {
             return true;
         }
-        state.results.focused = false;
-        state.sql.focus();
+        state.query.active_editor.results.focused = false;
+        state.query.active_editor.sql.focus();
         return crate::app_key(state, ev, tx);
     }
     super::goto_line::open_key(state, ev, tx) || super::find_dock::canvas_key(state, ev, tx)
@@ -143,17 +143,17 @@ pub(super) fn completion_list(
         }
         list = list.child(option.on_press(
             move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
+                if std::rc::Rc::ptr_eq(&identity, &state.query.active_editor.sql.identity)
                     && state.catalog_completion_current()
-                    && state.sql.completion_scope() == scope.as_ref()
-                    && state.sql.alias_completion_serial() == alias_serial
-                    && state.sql.completion_items().get(index) == Some(&label)
-                    && state.sql.composition().is_none()
+                    && state.query.active_editor.sql.completion_scope() == scope.as_ref()
+                    && state.query.active_editor.sql.alias_completion_serial() == alias_serial
+                    && state.query.active_editor.sql.completion_items().get(index) == Some(&label)
+                    && state.query.active_editor.sql.composition().is_none()
                 {
-                    state.sql.completion_accept_index(index);
-                    state.sql.focus();
+                    state.query.active_editor.sql.completion_accept_index(index);
+                    state.query.active_editor.sql.focus();
                     tx.focus(super::QUERY_EDITOR, false);
-                    super::reveal_query_byte(state, tx, state.sql.main_head(), false);
+                    super::reveal_query_byte(state, tx, state.query.active_editor.sql.main_head(), false);
                 }
             },
         ));

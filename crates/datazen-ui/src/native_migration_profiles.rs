@@ -305,7 +305,7 @@ impl AppState {
                 let engines = self.desktop.native_migration_engines();
                 let selected_scope = |endpoint: &Endpoint| {
                     let database = endpoint.database.as_ref()?;
-                    self.desktop_connections
+                    self.connection.desktop_connections
                         .as_ref()?
                         .iter()
                         .find(|profile| {

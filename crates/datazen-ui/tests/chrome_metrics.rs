@@ -153,7 +153,7 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
         .state
         .tabs
         .open(datazen_ui_api::TabKind::Table, "customers");
-    rt.state.grid.load_page(&datazen_ui_api::TablePage {
+    rt.state.table.active.grid.load_page(&datazen_ui_api::TablePage {
         table: "customers".into(),
         columns: vec!["id".into(), "name".into()],
         rows: vec![vec!["1".into(), "Ada".into()]],
@@ -165,14 +165,14 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
         primary_key: vec!["id".into()],
         read_only: None,
     });
-    rt.state.table_view = datazen_ui::TableView::Data;
-    rt.state.er_schema = None;
+    rt.state.table.table_view = datazen_ui::TableView::Data;
+    rt.state.schema.er_schema = None;
     rt.invalidate();
     rt.frame(0.0);
     assert!(rt.find("data-grid").is_some(), "grid renders in light mode");
 
     let _ = rt.state.tabs.open(datazen_ui_api::TabKind::Query, "Query");
-    rt.state.er_schema = None;
+    rt.state.schema.er_schema = None;
     rt.invalidate();
     rt.frame(0.0);
     assert!(
@@ -186,7 +186,7 @@ fn light_theme_renders_grid_editor_and_er_with_theme_tokens() {
         .open(datazen_ui_api::TabKind::Table, "orders")
         .expect("tab");
     rt.state.tabs.select(table);
-    rt.state.er_schema = Some(("main".into(), "public".into()));
+    rt.state.schema.er_schema = Some(("main".into(), "public".into()));
     rt.invalidate();
     rt.frame(0.0);
     assert!(
@@ -248,16 +248,16 @@ fn a4_column_width_persistence_round_trips_per_table() {
     rt.state.open_table_tab("customers").unwrap();
     rt.frame(0.0);
 
-    let table = rt.state.grid.table_label().to_owned();
-    let col_name = rt.state.grid.column_name(0).expect("column 0").to_owned();
-    let default_w = rt.state.grid.col_w(0);
+    let table = rt.state.table.active.grid.table_label().to_owned();
+    let col_name = rt.state.table.active.grid.column_name(0).expect("column 0").to_owned();
+    let default_w = rt.state.table.active.grid.col_w(0);
     assert!(default_w > 0.0, "default width is positive");
 
     rt.state
         .set_table_column_width(&table, &col_name, 180)
         .expect("persist column width");
     assert_eq!(
-        rt.state.grid.col_w(0) as u32,
+        rt.state.table.active.grid.col_w(0) as u32,
         180,
         "grid reflects updated width"
     );
@@ -269,16 +269,16 @@ fn a4_column_width_persistence_round_trips_per_table() {
         "layout setting stored"
     );
 
-    rt.state.grid.set_col_w(0, 120);
+    rt.state.table.active.grid.set_col_w(0, 120);
     assert_eq!(
-        rt.state.grid.col_w(0) as u32,
+        rt.state.table.active.grid.col_w(0) as u32,
         120,
         "width changed before reload"
     );
     rt.state.reload_table_page();
     rt.frame(0.0);
     assert_eq!(
-        rt.state.grid.col_w(0) as u32,
+        rt.state.table.active.grid.col_w(0) as u32,
         180,
         "reloaded page reapplies persisted column width"
     );
@@ -543,24 +543,24 @@ fn single_line_fields_put_their_text_in_the_middle() {
         rune::col()
             .gap(4.0)
             .child(
-                datazen_ui::ui::field::TextField::new("probe-24", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("probe-24", &state.connection.connection_search)
                     .height(24.0)
                     .width(180.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
             .child(
-                datazen_ui::ui::field::TextField::new("probe-28", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("probe-28", &state.connection.connection_search)
                     .height(28.0)
                     .width(180.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
             .child(
-                datazen_ui::ui::field::TextField::new("probe-36", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("probe-36", &state.connection.connection_search)
                     .height(36.0)
                     .width(180.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
     }
@@ -607,17 +607,17 @@ fn the_text_field_component_keeps_the_requested_geometry() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col()
             .child(
-                datazen_ui::ui::field::TextField::new("probe-short", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("probe-short", &state.connection.connection_search)
                     .height(24.0)
                     .width(120.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
             .child(
-                datazen_ui::ui::field::TextField::new("probe-tall", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("probe-tall", &state.connection.connection_search)
                     .height(36.0)
                     .width(120.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
     }

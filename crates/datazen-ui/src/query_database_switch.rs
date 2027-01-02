@@ -50,10 +50,10 @@ impl DatabaseSwitch {
 
 impl AppState {
     pub(crate) fn choose_query_database(&mut self, expected_tab: u32, database: &str, tx: &mut Tx) {
-        self.query_database_picker_tab = None;
-        if self.query_database_switch.busy()
-            || self.native_query.is_some()
-            || self.query_loading.is_some()
+        self.query.query_database_picker_tab = None;
+        if self.query.query_database_switch.busy()
+            || self.query.native_query.is_some()
+            || self.query.query_loading.is_some()
         {
             return;
         }
@@ -77,7 +77,7 @@ impl AppState {
         let Some(attachment) = self.desktop.native_navigator_objects_attachment() else {
             return;
         };
-        self.query_database_switch.review = Some(Rc::new(Request {
+        self.query.query_database_switch.review = Some(Rc::new(Request {
             tab,
             attachment,
             source: context.current,
@@ -94,23 +94,23 @@ impl AppState {
     ) {
         self.cancel_paste_in();
         target.database = database;
-        self.query_database_targets.insert(tab, target);
+        self.query.query_database_targets.insert(tab, target);
         self.sync_query_tool_target();
-        self.sql.clear_catalog_completion();
+        self.query.active_editor.sql.clear_catalog_completion();
     }
 
     fn answer_query_database_switch(&mut self, request: &Rc<Request>, confirmed: bool) {
-        let Some(pending) = self.query_database_switch.review.as_ref() else {
+        let Some(pending) = self.query.query_database_switch.review.as_ref() else {
             return;
         };
         if !Rc::ptr_eq(pending, request) {
             return;
         }
-        self.query_database_switch.review = None;
+        self.query.query_database_switch.review = None;
         if !request.current(self) {
             return;
         }
-        self.query_database_switch.restore_focus = Some(Rc::clone(request));
+        self.query.query_database_switch.restore_focus = Some(Rc::clone(request));
         if confirmed {
             match self.desktop.rollback_native_query_for_switch(
                 request.tab,
@@ -118,7 +118,7 @@ impl AppState {
                 &request.database,
             ) {
                 Some(reply) => {
-                    self.query_database_switch.rollback = Some((Rc::clone(request), reply))
+                    self.query.query_database_switch.rollback = Some((Rc::clone(request), reply))
                 }
                 None => self.report_query_database_switch_failure(),
             }
@@ -135,25 +135,25 @@ impl AppState {
     pub(crate) fn poll_query_database_switch(&mut self, tx: &mut Tx) -> bool {
         let mut dirty = false;
         if self
-            .query_database_switch
+            .query.query_database_switch
             .review
             .as_ref()
             .is_some_and(|request| !request.current(self))
         {
-            self.query_database_switch.review = None;
+            self.query.query_database_switch.review = None;
             dirty = true;
         }
-        if let Some(request) = self.query_database_switch.restore_focus.take() {
+        if let Some(request) = self.query.query_database_switch.restore_focus.take() {
             if request.current(self) {
                 tx.focus(PICKER, false);
             }
         }
-        if let Some((request, reply)) = self.query_database_switch.rollback.as_ref() {
+        if let Some((request, reply)) = self.query.query_database_switch.rollback.as_ref() {
             match reply.try_recv() {
                 Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(25)),
                 result => {
                     let request = Rc::clone(request);
-                    self.query_database_switch.rollback = None;
+                    self.query.query_database_switch.rollback = None;
                     if request.current(self) {
                         if matches!(result, Ok(true)) {
                             self.apply_query_database(
@@ -175,7 +175,7 @@ impl AppState {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state
-        .query_database_switch
+        .query.query_database_switch
         .review
         .as_ref()
         .filter(|request| request.current(state))

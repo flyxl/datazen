@@ -171,15 +171,15 @@ fn fixture_with_largest_policy(
         valid_parser: valid.clone(),
         largest_witness_knobs: policy,
     });
-    state.desktop_connection = Some("review-fixture".into());
+    state.connection.desktop_connection = Some("review-fixture".into());
     state.active = Section::Workspace;
     let tab = state.open_query_tab("Review fixture").unwrap();
-    state.sql = SqlEditor::from_doc(UNSAFE);
+    state.query.active_editor.sql = SqlEditor::from_doc(UNSAFE);
     (state, calls, generation, valid, tab)
 }
 
 fn token(s: &AppState) -> Rc<()> {
-    s.query_editor_tabs
+    s.query.query_editor_tabs
         .execution_review
         .pending
         .current()
@@ -219,13 +219,13 @@ fn confirmation_refuses_identical_text_at_a_new_slot_or_document_revision() {
     let mut tx = Tx::default();
     let doc = format!("{UNSAFE}; {UNSAFE}");
     let second = UNSAFE.len() + 2;
-    s.sql = SqlEditor::from_doc(doc.as_str());
+    s.query.active_editor.sql = SqlEditor::from_doc(doc.as_str());
 
-    s.sql.set_main_selection(0, UNSAFE.len());
+    s.query.active_editor.sql.set_main_selection(0, UNSAFE.len());
     s.run_query_from(&mut tx, Opener::Editor);
     let old_slot = token(&s);
-    s.sql.set_main_selection(second, doc.len());
-    assert_eq!(s.sql.selected_text(), UNSAFE);
+    s.query.active_editor.sql.set_main_selection(second, doc.len());
+    assert_eq!(s.query.active_editor.sql.selected_text(), UNSAFE);
     s.finish_query_review(&mut tx, &old_slot, true);
     assert!(
         calls.borrow().is_empty(),
@@ -234,11 +234,11 @@ fn confirmation_refuses_identical_text_at_a_new_slot_or_document_revision() {
 
     s.run_query_from(&mut tx, Opener::Editor);
     let old_revision = token(&s);
-    s.sql.replace_range(doc.len(), doc.len(), " ");
-    s.sql.replace_range(doc.len(), doc.len() + 1, "");
-    s.sql.set_main_selection(second, doc.len());
-    assert_eq!(s.sql.doc(), doc);
-    assert_eq!(s.sql.selected_text(), UNSAFE);
+    s.query.active_editor.sql.replace_range(doc.len(), doc.len(), " ");
+    s.query.active_editor.sql.replace_range(doc.len(), doc.len() + 1, "");
+    s.query.active_editor.sql.set_main_selection(second, doc.len());
+    assert_eq!(s.query.active_editor.sql.doc(), doc);
+    assert_eq!(s.query.active_editor.sql.selected_text(), UNSAFE);
     s.finish_query_review(&mut tx, &old_revision, true);
     assert!(
         calls.borrow().is_empty(),
@@ -262,14 +262,14 @@ fn selection_review_holds_only_the_explicit_canonical_statement() {
     let (mut s, calls, _, _, _) = fixture();
     let mut tx = Tx::default();
     let lead = "SELECT 1; ";
-    s.sql = SqlEditor::from_doc(format!("{lead}{UNSAFE}"));
-    s.sql
+    s.query.active_editor.sql = SqlEditor::from_doc(format!("{lead}{UNSAFE}"));
+    s.query.active_editor.sql
         .set_main_selection(lead.len(), lead.len() + UNSAFE.len());
     s.run_query_from(&mut tx, Opener::Editor);
     let review = token(&s);
     assert!(calls.borrow().is_empty());
     assert_eq!(
-        s.query_editor_tabs
+        s.query.query_editor_tabs
             .execution_review
             .pending
             .current()
@@ -323,7 +323,7 @@ fn sqlite_transaction_head_is_not_a_substring_or_trigger_body() {
 fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
     let (mut s, calls, _, valid_parser, _) = fixture();
     let mut tx = Tx::default();
-    let generation = s.query_generation;
+    let generation = s.query.query_generation;
     for sql in [
         "/* leading comment */ BEGIN",
         "COMMIT",
@@ -332,30 +332,30 @@ fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
         "SAVEPOINT \"quoted name\"",
         "RELEASE current",
     ] {
-        s.sql = SqlEditor::from_doc(sql);
+        s.query.active_editor.sql = SqlEditor::from_doc(sql);
         s.run_query_from(&mut tx, Opener::Toolbar);
-        assert_eq!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
-        assert_eq!(s.query_generation, generation);
+        assert_eq!(s.query.active_editor.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+        assert_eq!(s.query.query_generation, generation);
         assert!(!s.query_review_pending());
         assert!(calls.borrow().is_empty());
     }
 
     let lead = "SELECT 1; ";
     let selected = "BEGIN IMMEDIATE";
-    s.sql = SqlEditor::from_doc(format!("{lead}{selected}"));
-    s.sql
+    s.query.active_editor.sql = SqlEditor::from_doc(format!("{lead}{selected}"));
+    s.query.active_editor.sql
         .set_main_selection(lead.len(), lead.len() + selected.len());
     s.run_query_from(&mut tx, Opener::Editor);
-    assert_eq!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
-    assert_eq!(s.query_generation, generation);
+    assert_eq!(s.query.active_editor.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+    assert_eq!(s.query.query_generation, generation);
     assert!(!s.query_review_pending());
     assert!(calls.borrow().is_empty());
 
     valid_parser.set(false);
-    s.sql = SqlEditor::from_doc(selected);
+    s.query.active_editor.sql = SqlEditor::from_doc(selected);
     s.run_query();
-    assert_ne!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
-    assert_eq!(s.query_generation, generation);
+    assert_ne!(s.query.active_editor.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+    assert_eq!(s.query.query_generation, generation);
     assert!(calls.borrow().is_empty());
 }
 
@@ -364,13 +364,13 @@ fn copy_uses_only_the_live_frozen_selection_and_never_dispatches() {
     let (mut s, calls, attachment, _, _) = fixture();
     let mut tx = Tx::default();
     let lead = "SELECT 1; ";
-    s.sql = SqlEditor::from_doc(format!("{lead}{UNSAFE}"));
-    s.sql
+    s.query.active_editor.sql = SqlEditor::from_doc(format!("{lead}{UNSAFE}"));
+    s.query.active_editor.sql
         .set_main_selection(lead.len(), lead.len() + UNSAFE.len());
     s.run_query_from(&mut tx, Opener::Editor);
     let first = token(&s);
     let display = &s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .pending
         .current()
@@ -399,7 +399,7 @@ fn copy_uses_only_the_live_frozen_selection_and_never_dispatches() {
 fn sqlite_select_with_transaction_words_still_dispatches_exactly_to_spy() {
     let (mut s, calls, _, _, _) = fixture();
     let sql = "/* COMMIT */ SELECT 'BEGIN', 'ROLLBACK'";
-    s.sql = SqlEditor::from_doc(sql);
+    s.query.active_editor.sql = SqlEditor::from_doc(sql);
     s.run_query();
     assert!(!s.query_review_pending());
     let calls = calls.borrow();
@@ -413,12 +413,12 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
         let (mut s, calls, _, _, _) = fixture();
         let mut tx = Tx::default();
         let doc = format!("{UNSAFE} ;");
-        s.sql = SqlEditor::from_doc(doc.as_str());
+        s.query.active_editor.sql = SqlEditor::from_doc(doc.as_str());
         if let Some(include) = explicit_include {
-            s.sql
+            s.query.active_editor.sql
                 .set_main_selection(0, if include { doc.len() } else { UNSAFE.len() });
         } else {
-            s.sql.set_main_selection(doc.len(), doc.len());
+            s.query.active_editor.sql.set_main_selection(doc.len(), doc.len());
         }
 
         s.run_query_from(&mut tx, Opener::Toolbar);
@@ -429,7 +429,7 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
             doc.as_str()
         };
         let pending = &s
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .pending
             .current()
@@ -437,7 +437,7 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
             .1;
         assert_eq!(pending.sql, expected);
         s.with_query_review_sql(&review, |captured| assert_eq!(captured, expected));
-        s.sql.replace_range(doc.len() - 1, doc.len(), "");
+        s.query.active_editor.sql.replace_range(doc.len() - 1, doc.len(), "");
         s.with_query_review_sql(&review, |_| panic!("stale bytes copied"));
         assert!(s.retire_stale_query_review(&mut tx));
         assert!(calls.borrow().is_empty());
@@ -455,12 +455,12 @@ fn approved_resolved_terminator_payload_reaches_only_the_spy_once() {
         } else {
             doc.as_str()
         };
-        s.sql = SqlEditor::from_doc(doc.as_str());
+        s.query.active_editor.sql = SqlEditor::from_doc(doc.as_str());
         if let Some(include) = explicit_include {
-            s.sql
+            s.query.active_editor.sql
                 .set_main_selection(0, if include { doc.len() } else { UNSAFE.len() });
         } else {
-            s.sql.set_main_selection(doc.len(), doc.len());
+            s.query.active_editor.sql.set_main_selection(doc.len(), doc.len());
         }
         s.run_query_from(&mut tx, Opener::Toolbar);
         assert!(calls.borrow().is_empty());
@@ -518,13 +518,13 @@ fn editing_replacement_reconnect_and_missing_parser_do_not_issue() {
     let mut tx = Tx::default();
     s.run_query();
     let stale = token(&s);
-    s.sql.replace_range(0, UNSAFE.len(), OTHER);
-    s.sql.replace_range(0, OTHER.len(), UNSAFE);
+    s.query.active_editor.sql.replace_range(0, UNSAFE.len(), OTHER);
+    s.query.active_editor.sql.replace_range(0, OTHER.len(), UNSAFE);
     s.finish_query_review(&mut tx, &stale, true);
 
     s.run_query();
     let stale = token(&s);
-    s.sql = SqlEditor::from_doc(UNSAFE);
+    s.query.active_editor.sql = SqlEditor::from_doc(UNSAFE);
     s.finish_query_review(&mut tx, &stale, true);
 
     s.run_query();
@@ -544,7 +544,7 @@ fn generic_owned_issue_does_not_arm_reviewed_read_only_modal() {
     s.issue_prepared_query(tab, "SELECT 1".into(), Some(owner), None);
     assert_eq!(calls.borrow().len(), 1);
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .is_none());
@@ -554,10 +554,10 @@ fn generic_owned_issue_does_not_arm_reviewed_read_only_modal() {
 fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
     let policy = Rc::new(Cell::new((false, false)));
     let (mut s, calls, _, _, tab) = fixture_with_largest_policy(Some(policy));
-    s.sql = SqlEditor::from_doc("SELECT 1");
+    s.query.active_editor.sql = SqlEditor::from_doc("SELECT 1");
     s.run_query();
     assert_eq!(calls.borrow().len(), 1);
-    let generation = s.query_generation;
+    let generation = s.query.query_generation;
     let AskOwner { target, attachment } = s.query_ask_owner().unwrap();
     let reason = || NativeQueryBlockReason::ReadOnly {
         editor_tab: tab,
@@ -566,12 +566,12 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
     };
     s.deliver_host_job(datazen_ui_api::AdapterDelivery::QueryTerminal { generation });
     assert!(
-        s.native_query.is_some(),
+        s.query.native_query.is_some(),
         "terminal receipt precedes the result page"
     );
     s.stage_query_read_only_receipt(generation.wrapping_sub(1), Some(reason()));
     assert!(
-        !s.query_editor_tabs
+        !s.query.query_editor_tabs
             .execution_review
             .read_only_flight
             .as_ref()
@@ -586,10 +586,10 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
         published: None,
         native_block_reason: Some(reason()),
     });
-    assert!(s.query_loading.is_none());
-    assert!(s.native_query.is_none());
+    assert!(s.query.query_loading.is_none());
+    assert!(s.query.native_query.is_none());
     let flight = s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .as_ref()
@@ -597,7 +597,7 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
     assert!(flight.delivered && flight.notice.lease.owns(&s));
     assert_eq!(flight.notice.text_key(), READ_ONLY_NOTICE_TEXT);
     assert!(s
-        .results
+        .query.active_editor.results
         .tabs
         .iter()
         .any(|row| row.generation == Some(generation)
@@ -606,7 +606,7 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
     assert!(!s.settle_query_read_only_notice(&mut Tx::default()));
     s.stage_query_read_only_receipt(generation, Some(reason()));
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .is_none());
@@ -617,9 +617,9 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
 fn foreign_read_only_receipt_and_same_tab_route_reentry_fail_closed() {
     let policy = Rc::new(Cell::new((false, false)));
     let (mut s, _, _, _, tab) = fixture_with_largest_policy(Some(policy.clone()));
-    s.sql = SqlEditor::from_doc("SELECT 1");
+    s.query.active_editor.sql = SqlEditor::from_doc("SELECT 1");
     s.run_query();
-    let generation = s.query_generation;
+    let generation = s.query.query_generation;
     let AskOwner {
         target,
         mut attachment,
@@ -634,23 +634,23 @@ fn foreign_read_only_receipt_and_same_tab_route_reentry_fail_closed() {
         }),
     );
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .is_none());
 
     let (mut s, _, _, _, _) = fixture_with_largest_policy(Some(policy));
-    s.sql = SqlEditor::from_doc("SELECT 1");
+    s.query.active_editor.sql = SqlEditor::from_doc("SELECT 1");
     s.run_query();
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .is_some());
     s.select(crate::types::Section::Connections);
     s.select(crate::types::Section::Workspace);
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .read_only_flight
         .is_none());
@@ -678,14 +678,14 @@ fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
     let policy = Rc::new(Cell::new((true, false)));
     let (mut s, calls, attachment, _, _) = fixture_with_largest_policy(Some(policy));
     let mut tx = Tx::default();
-    let generation = s.query_generation;
-    let original = s.sql.doc().to_owned();
+    let generation = s.query.query_generation;
+    let original = s.query.active_editor.sql.doc().to_owned();
     s.run_query_from(&mut tx, Opener::Toolbar);
     assert!(s.query_safety_notice_active());
     assert!(!s.query_review_pending());
-    assert!(s.results.notice.is_none());
+    assert!(s.query.active_editor.results.notice.is_none());
     let current = |s: &AppState| {
-        s.query_editor_tabs
+        s.query.query_editor_tabs
             .execution_review
             .safe_notice
             .current()
@@ -707,14 +707,14 @@ fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
     assert!(!s.query_safety_notice_active());
     assert!(s.retire_stale_query_review(&mut tx));
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .safe_notice
         .current()
         .is_none());
     assert!(calls.borrow().is_empty());
-    assert_eq!(s.query_generation, generation);
-    assert_eq!(s.sql.doc(), original);
+    assert_eq!(s.query.query_generation, generation);
+    assert_eq!(s.query.active_editor.sql.doc(), original);
 }
 
 #[test]
@@ -730,7 +730,7 @@ fn stale_review_token_cannot_copy_or_consume_a_new_confirmation() {
     s.copy_query_review(&mut tx, &first);
     s.finish_query_review(&mut tx, &first, true);
     let (active, review) = s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .pending
         .current()
@@ -740,7 +740,7 @@ fn stale_review_token_cannot_copy_or_consume_a_new_confirmation() {
     assert!(calls.borrow().is_empty());
     s.copy_query_review(&mut tx, &current);
     assert!(s
-        .query_editor_tabs
+        .query.query_editor_tabs
         .execution_review
         .pending
         .current()

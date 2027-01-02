@@ -5,10 +5,10 @@ use rune::{Env, Runtime};
 fn kit_text_input_outer_shell_focuses_on_top_edge_click() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         let k = datazen_ui::ui::kit::kit(true);
-        rune_kit::TextInput::new(&state.connection_search)
+        rune_kit::TextInput::new(&state.connection.connection_search)
             .height(28.0)
             .placeholder("x")
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(k)
     }
     let env = Env {
@@ -31,21 +31,21 @@ fn kit_text_input_outer_shell_focuses_on_top_edge_click() {
     rt.paste("hi");
     rt.frame(0.0);
     assert!(
-        state_text(&rt.state.connection_search).contains("hi"),
+        state_text(&rt.state.connection.connection_search).contains("hi"),
         "click at top-edge padding (y+3) should focus and accept text; got {:?}, focused={}",
-        state_text(&rt.state.connection_search),
-        rt.state.connection_search.focused
+        state_text(&rt.state.connection.connection_search),
+        rt.state.connection.connection_search.focused
     );
 }
 
 #[test]
 fn text_field_click_at_top_edge_focuses_and_takes_input() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("probe", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("probe", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
             .placeholder("x")
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let env = Env {
@@ -64,17 +64,17 @@ fn text_field_click_at_top_edge_focuses_and_takes_input() {
     rt.frame(0.0);
     rt.paste("hi");
     rt.frame(0.0);
-    assert_eq!(state_text(&rt.state.connection_search), "hi");
+    assert_eq!(state_text(&rt.state.connection.connection_search), "hi");
 }
 
 #[test]
 fn text_field_respects_explicit_width() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col().w_full().items_start().child(
-            datazen_ui::ui::field::TextField::new("probe-w", &state.connection_search)
+            datazen_ui::ui::field::TextField::new("probe-w", &state.connection.connection_search)
                 .height(28.0)
                 .width(180.0)
-                .on_edit(|state: &mut AppState| &mut state.connection_search)
+                .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                 .build(true),
         )
     }
@@ -99,13 +99,13 @@ fn text_field_respects_explicit_width() {
 #[test]
 fn secure_text_field_does_not_expose_plaintext() {
     let mut state = AppState::default();
-    state.connection_password = rune::TextEdit::new("s3cret");
+    state.connection.connection_password = rune::TextEdit::new("s3cret");
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("probe-secure", &state.connection_password)
+        datazen_ui::ui::field::TextField::new("probe-secure", &state.connection.connection_password)
             .height(28.0)
             .width(180.0)
             .secure()
-            .on_edit(|state: &mut AppState| &mut state.connection_password)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_password)
             .build(true)
     }
     let env = Env {
@@ -128,11 +128,11 @@ fn secure_text_field_does_not_expose_plaintext() {
 #[test]
 fn placeholder_visible_when_empty_and_hidden_when_filled() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("probe-ph", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("probe-ph", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
             .placeholder("Type here")
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let env = Env {
@@ -157,7 +157,7 @@ fn placeholder_visible_when_empty_and_hidden_when_filled() {
         "empty field should be named by its placeholder"
     );
 
-    rt.state.connection_search = rune::TextEdit::new("value");
+    rt.state.connection.connection_search = rune::TextEdit::new("value");
     rt.invalidate();
     rt.frame(0.0);
     let elements = rt.elements();

@@ -11,7 +11,7 @@ use rune::tok;
 use rune::Cx;
 
 pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    state.system_dark.set(cx.system_dark());
+    state.shell.system_dark.set(cx.system_dark());
     let dark = state.dark_theme();
     let theme = crate::ui::theme::app_theme(dark);
     let chrome = cx.chrome_insets();
@@ -83,10 +83,10 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             } else if state.active == Section::Workspace
                 && !state.database_row_er_foreground()
                 && !query_selected(state)
-                && state.grid.has_page()
-                && state.grid.is_editable()
+                && state.table.active.grid.has_page()
+                && state.table.active.grid.is_editable()
             {
-                state.grid.paste_tsv(text);
+                state.table.active.grid.paste_tsv(text);
             }
         })
         .child(
@@ -148,7 +148,7 @@ pub(super) fn plain_live_file_table(
 fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::ContentViewVm) -> bool {
     state.active == Section::Workspace
         && state.connection.native_kv.is_none()
-        && !state.ai_chat_open
+        && !state.ai.ai_chat_open
         && super::workspace::query_selected(state)
         && plain_content_view(vm)
 }

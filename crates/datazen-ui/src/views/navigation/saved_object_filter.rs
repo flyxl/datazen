@@ -68,19 +68,19 @@ pub(super) fn scope(state: &AppState, id: &str, name: &str) -> Option<Target> {
     if !matches!(state.active, Section::Connections | Section::Workspace)
         || !state.desktop.supports_native_saved_object_filter()
         || !state.sql_disconnect_idle()
-        || state.sql_close_request.is_some()
-        || state.running_close_request.is_some()
+        || state.query.sql_close_request.is_some()
+        || state.shell.running_close_request.is_some()
         || state.connection.connection_dialog_open
         || state.connection.connection_rename.is_some()
         || state.connection.import_dialog_open
-        || state.install_wapp_open
-        || state.workflow_confirm_request.is_some()
-        || state.wapp_remove_request.is_some()
+        || state.wapp.install_wapp_open
+        || state.workflow.workflow_confirm_request.is_some()
+        || state.wapp.wapp_remove_request.is_some()
         || state.global_query_history_active()
         || state.native_object_search_is_current()
         || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some()
-        || state.sql.composition().is_some()
+        || state.query.active_editor.sql.composition().is_some()
         || super::saved_delete::in_flight(state)
         || crate::views::navigator::folder_live::blocks_keys(state)
         || super::connection_menu::mounted_name(state, id) != Some(name)
@@ -99,9 +99,9 @@ fn pending_is_current(state: &AppState, pending: &Pending) -> bool {
         && !state.connection.connection_dialog_open
         && state.connection.connection_rename.is_none()
         && !state.connection.import_dialog_open
-        && !state.install_wapp_open
-        && state.workflow_confirm_request.is_none()
-        && state.wapp_remove_request.is_none()
+        && !state.wapp.install_wapp_open
+        && state.workflow.workflow_confirm_request.is_none()
+        && state.wapp.wapp_remove_request.is_none()
         && !state.global_query_history_active()
         && !state.native_object_search_is_current()
         && !state.navigator_value_search_is_current()
@@ -235,7 +235,7 @@ fn action(state: &mut AppState, owner: Owner, action: ObjectFilterAction) {
             state.connection.navigator_saved_object_filter.vm.hide_system_schemas = value
         }
         ObjectFilterAction::Save(_) => {
-            if !state.sql_disconnect_idle() || state.sql.composition().is_some() {
+            if !state.sql_disconnect_idle() || state.query.active_editor.sql.composition().is_some() {
                 state.connection.navigator_saved_object_filter.form_error = Some(message(&Outcome::Busy));
                 return;
             }

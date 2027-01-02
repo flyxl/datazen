@@ -36,14 +36,14 @@ fn zoom(state: &mut AppState, factor: f32) {
 }
 
 fn er_ready_empty(state: &AppState, database: &str, schema: &str) -> bool {
-    state.desktop_connection.is_some()
-        && state.connect_loading.is_none()
+    state.connection.desktop_connection.is_some()
+        && state.connection.connect_loading.is_none()
         && state
             .schema.er_schema
             .as_ref()
             .is_some_and(|(db, name)| db == database && name == schema)
         && state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .and_then(|catalog| catalog.databases.iter().find(|db| db.name == database))
             .and_then(|db| db.schemas.iter().find(|entry| entry.name == schema))

@@ -100,7 +100,7 @@ use rune::{Env, Runtime};
 
         assert!(runtime.find("widget-1").is_some());
         assert!(runtime.find("widget-chart-1").is_some());
-        let generation = runtime.state.widget_bars[&1].generation;
+        let generation = runtime.state.dashboard.widget_bars[&1].generation;
         let zero = runtime.presented(&format!("widget-block-1-manual-{generation}-0"))
             .expect("the zero bar is drawn");
         let max = runtime.presented(&format!("widget-block-1-manual-{generation}-3"))
@@ -127,8 +127,8 @@ use rune::{Env, Runtime};
         assert!(runtime.find("dashboard-empty").is_some(), "nothing was saved");
         assert!(runtime.find("widget-form-error").is_some(), "the refusal is visible");
 
-        runtime.state.widget_title = rune::TextEdit::new("Weekly");
-        runtime.state.widget_query = rune::TextEdit::new("select 1");
+        runtime.state.dashboard.widget_title = rune::TextEdit::new("Weekly");
+        runtime.state.dashboard.widget_query = rune::TextEdit::new("select 1");
         let (x, y) = runtime.find("widget-save").unwrap();
         runtime.pointer_down(x, y);
         runtime.pointer_up(x, y);
@@ -179,7 +179,7 @@ use rune::{Env, Runtime};
         runtime.pointer_up(x, y);
         runtime.frame(1.0);
         assert!(runtime.find("widget-7").is_some(), "the host's widget is on the page");
-        let generation = runtime.state.widget_bars[&7].generation;
+        let generation = runtime.state.dashboard.widget_bars[&7].generation;
         assert!(runtime.find(&format!("widget-bar-7-manual-{generation}-0")).is_some(),
                 "its chart reads the host's bars");
         assert!(runtime.find("dashboard-empty").is_none(), "the empty state stepped back");

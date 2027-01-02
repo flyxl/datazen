@@ -305,7 +305,7 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
         started: started.clone(),
         terminal: std::cell::Cell::new(false),
     });
-    runtime.state.desktop_connection = Some("synthetic".into());
+    runtime.state.connection.desktop_connection = Some("synthetic".into());
     runtime.state.select(Section::Tools);
     runtime.frame(0.0);
     runtime.settle_all();
@@ -415,20 +415,20 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         "a value is required"
     );
 
-    runtime.state.value_search_value = rune::TextEdit::new("hello");
+    runtime.state.connection.value_search_value = rune::TextEdit::new("hello");
     runtime.invalidate();
     let (x, y) = runtime.find("value-search-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.value_search_loading.is_some(),
+        runtime.state.connection.value_search_loading.is_some(),
         "the job is in flight"
     );
     runtime.frame(1.0);
     runtime.frame(1.0);
     assert!(
-        runtime.state.value_search_loading.is_none(),
+        runtime.state.connection.value_search_loading.is_none(),
         "the delivery landed"
     );
     assert!(
@@ -451,7 +451,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     );
     let filter = runtime
         .state
-        .filter
+        .table.active.filter
         .clone()
         .expect("the locate set a filter");
     assert_eq!(filter.column, "name");
@@ -460,7 +460,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
         "the filter carries the searched value"
     );
 
-    runtime.state.value_search_value = rune::TextEdit::new("again");
+    runtime.state.connection.value_search_value = rune::TextEdit::new("again");
     runtime.state.select(datazen_ui::types::Section::Tools);
     runtime.invalidate();
     runtime.frame(0.0);
@@ -471,7 +471,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.value_search_loading.is_some(),
+        runtime.state.connection.value_search_loading.is_some(),
         "the second search runs"
     );
     runtime.poll = None;
@@ -480,7 +480,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert!(
-        runtime.state.value_search_loading.is_none(),
+        runtime.state.connection.value_search_loading.is_none(),
         "the cancel cleared the marker"
     );
     assert!(
@@ -510,9 +510,9 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
         state.open_table_tab("orders").unwrap();
     });
     runtime.frame(1.0);
-    assert!(runtime.state.grid.has_page(), "the orders page loaded");
+    assert!(runtime.state.table.active.grid.has_page(), "the orders page loaded");
 
-    runtime.update(|state, _| state.grid.select(0, 0));
+    runtime.update(|state, _| state.table.active.grid.select(0, 0));
     runtime.frame(0.0);
     assert!(
         runtime.find("fk-go-to").is_some(),
@@ -531,7 +531,7 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
     );
     let filter = runtime
         .state
-        .filter
+        .table.active.filter
         .clone()
         .expect("the navigation set a filter");
     assert_eq!(filter.column, "id");
@@ -544,7 +544,7 @@ fn a_foreign_key_cell_navigates_to_the_referenced_row() {
         state.open_table_tab("catalog").unwrap();
     });
     runtime.frame(1.0);
-    runtime.update(|state, _| state.grid.select(0, 0));
+    runtime.update(|state, _| state.table.active.grid.select(0, 0));
     runtime.frame(0.0);
     assert!(
         runtime.find("fk-go-to").is_none(),
@@ -567,7 +567,7 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
         state.open_table_tab("customers").unwrap();
     });
     runtime.frame(1.0);
-    runtime.update(|state, _| state.grid.select(0, 0));
+    runtime.update(|state, _| state.table.active.grid.select(0, 0));
     runtime.frame(0.0);
 
     let (x, y) = runtime.find("fk-referenced-by").unwrap();
@@ -603,7 +603,7 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
     );
     let filter = runtime
         .state
-        .filter
+        .table.active.filter
         .clone()
         .expect("the reference set a filter");
     assert_eq!(filter.column, "id");
@@ -642,7 +642,7 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     rt.state.workspace.connect("local").unwrap();
     let first = rt.state.open_query_tab("Draft").unwrap();
     let sql = "SELECT * FROM users";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
     rt.frame(0.0);
     tap(&mut rt, "query-library-favorites-toggle");
     assert!(rt.find("query-favorites-empty").is_some());
@@ -651,9 +651,9 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
         "demo has no real favorites writer"
     );
 
-    rt.state.desktop_connection = Some("local".into());
-    rt.state.desktop_catalog = Some(rt.state.workspace.catalog());
-    rt.state.navigator_value_search_session_generation = Some(7);
+    rt.state.connection.desktop_connection = Some("local".into());
+    rt.state.connection.desktop_catalog = Some(rt.state.workspace.catalog());
+    rt.state.connection.navigator_value_search_session_generation = Some(7);
     rt.invalidate();
     rt.frame(0.0);
     save(&mut rt, "unavailable");
@@ -675,13 +675,13 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     assert_eq!(favorites[0].title, "top spenders");
     assert_eq!(favorites[0].sql, sql);
     assert!(rt.find("query-favorite-id-1").is_some());
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     tap(&mut rt, "favorite-row-0");
     assert_eq!(rt.state.active, Section::Workspace);
     assert_ne!(rt.state.tabs.selected().unwrap().id, first);
     assert_eq!(rt.state.tabs.selected().unwrap().title, "top spenders");
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     if rt.find("query-favorites-panel").is_none() {
         tap(&mut rt, "query-library-favorites-toggle");
     }
@@ -701,8 +701,8 @@ fn the_mounted_query_library_saves_opens_and_deletes() {
     tap(&mut rt, "favorite-delete-0");
     assert!(rt.state.host_favorites().is_empty());
     assert!(rt.find("query-favorites-empty").is_some());
-    assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]

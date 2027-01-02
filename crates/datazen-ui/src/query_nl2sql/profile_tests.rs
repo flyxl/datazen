@@ -95,30 +95,30 @@ fn fixture() -> (AppState, Rc<RefCell<Probe>>) {
 #[test]
 fn cold_current_query_opens_configured_panel_without_a_provider_call() {
     let (mut state, probe) = fixture();
-    assert!(!state.native_ai_profiles.configured());
+    assert!(!state.ai.native_ai_profiles.configured());
     assert_eq!(probe.borrow().reads, 0);
     state.toggle_query_nl2sql();
-    assert!(state.query_nl2sql.visible);
-    assert!(state.query_nl2sql.vm.is_configured);
-    assert!(state.native_ai_profiles.configured());
+    assert!(state.query.query_nl2sql.visible);
+    assert!(state.query.query_nl2sql.vm.is_configured);
+    assert!(state.ai.native_ai_profiles.configured());
     assert_eq!(probe.borrow().reads, 1);
     state.toggle_query_nl2sql();
-    assert!(!state.query_nl2sql.visible);
+    assert!(!state.query.query_nl2sql.visible);
     assert_eq!(probe.borrow().reads, 1, "closing does not reload metadata");
 
     probe.borrow_mut().configured = false;
     state.toggle_query_nl2sql();
-    assert!(!state.query_nl2sql.vm.is_configured);
+    assert!(!state.query.query_nl2sql.vm.is_configured);
     assert_eq!(probe.borrow().reads, 2);
     state.toggle_query_nl2sql();
     probe.borrow_mut().configured = true;
     state.toggle_query_nl2sql();
-    assert!(state.query_nl2sql.vm.is_configured);
+    assert!(state.query.query_nl2sql.vm.is_configured);
     state.toggle_query_nl2sql();
     probe.borrow_mut().unreadable = true;
     state.toggle_query_nl2sql();
-    assert!(!state.query_nl2sql.vm.is_configured);
-    assert!(!state.native_ai_profiles.configured());
+    assert!(!state.query.query_nl2sql.vm.is_configured);
+    assert!(!state.ai.native_ai_profiles.configured());
     assert_eq!(probe.borrow().reads, 4);
 }
 
@@ -127,6 +127,6 @@ fn a_stale_non_query_open_does_not_even_load_profile_metadata() {
     let (mut state, probe) = fixture();
     state.active = Section::Settings;
     state.toggle_query_nl2sql();
-    assert!(!state.query_nl2sql.vm.is_configured);
+    assert!(!state.query.query_nl2sql.vm.is_configured);
     assert_eq!(probe.borrow().reads, 0);
 }

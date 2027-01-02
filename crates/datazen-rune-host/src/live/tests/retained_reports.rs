@@ -396,7 +396,7 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
         );
         rt.state.desktop = Box::new(adapter);
         rt.poll = Some(app_poll);
-        let bars_generation_before = rt.state.widget_bars_generation;
+        let bars_generation_before = rt.state.dashboard.widget_bars_generation;
         let history_before_mount = report_history_files(&dir);
         report_click(&mut rt, "rail-dashboards");
         let selected = format!("dashboard-legacy-run-{id}");
@@ -531,8 +531,8 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             let widgets = persisted["widgets"].as_array().unwrap();
             assert_eq!(widgets.len(), 2);
             assert!(widgets.iter().all(|w| w["refreshMode"] == "manual"));
-            assert_eq!(rt.state.widget_bars_generation, bars_generation_before);
-            assert!(rt.state.widget_bars.is_empty());
+            assert_eq!(rt.state.dashboard.widget_bars_generation, bars_generation_before);
+            assert!(rt.state.dashboard.widget_bars.is_empty());
             for widget in [id, sibling] {
                 assert!(rt.find(&format!("widget-chart-notice-{widget}")).is_some());
                 assert!(rt.find(&format!("widget-chart-{widget}")).is_none());
@@ -544,7 +544,7 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             report_click(&mut rt, "widget-refresh");
             report_wait(&mut rt, &format!("widget-chart-{sibling}"));
             report_wait(&mut rt, &format!("widget-chart-{id}"));
-            let entry = &rt.state.widget_bars[&id];
+            let entry = &rt.state.dashboard.widget_bars[&id];
             let selected_bars = entry.bars.as_ref().unwrap();
             assert_eq!(selected_bars.len(), 4);
             let observed = rusqlite::Connection::open_with_flags(
@@ -576,7 +576,7 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             assert_ne!(bars[0].1[0], bars[1].1[0]);
             assert!(bars[0].1[3] < bars[1].1[3]);
             assert_eq!(
-                rt.state.widget_bars[&sibling].bars.as_deref(),
+                rt.state.dashboard.widget_bars[&sibling].bars.as_deref(),
                 Some(&[("Sibling".into(), 77)][..])
             );
             for value in ["Same 2", "Sibling 77"] {

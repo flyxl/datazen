@@ -23,20 +23,20 @@ fn background_query_completion_is_delivered_once_to_its_editor() {
     let generation = state.next_query_generation();
     state.ensure_query_result_tab_for_generation(generation);
     state.bind_query_result_delivery(generation);
-    state.query_loading = Some(generation);
+    state.query.query_loading = Some(generation);
     let visible = state.open_query_tab("Unloaded query").unwrap();
     assert!(!state.query_loading_for_editor());
-    assert!(state.results.grid.is_none());
+    assert!(state.query.active_editor.results.grid.is_none());
 
     let success = || completed_page(generation, "only on owner");
     state.deliver_host_job(success());
     state.deliver_host_job(success());
     assert_eq!(state.tabs.selected().unwrap().id, visible);
-    assert!(state.results.grid.is_none());
-    assert!(state.results.tabs.is_empty());
+    assert!(state.query.active_editor.results.grid.is_none());
+    assert!(state.query.active_editor.results.tabs.is_empty());
     assert!(state.select_tab(owner));
     assert_eq!(
-        state.results.grid.as_ref().unwrap().cell(0, 0),
+        state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0),
         "only on owner"
     );
 
@@ -54,9 +54,9 @@ fn background_query_completion_is_delivered_once_to_its_editor() {
         published: None,
         native_block_reason: None,
     });
-    assert!(state.results.tabs.is_empty());
+    assert!(state.query.active_editor.results.tabs.is_empty());
     assert!(state.select_tab(owner));
-    assert!(state.results.tabs.iter().any(|result| {
+    assert!(state.query.active_editor.results.tabs.iter().any(|result| {
         result.generation == Some(failed)
             && result.error_key == Some("query.nativeStatementRejected")
             && result.error_message.as_deref() == Some("relation missing")
@@ -64,7 +64,7 @@ fn background_query_completion_is_delivered_once_to_its_editor() {
     assert!(state.close_tab(owner));
     state.deliver_host_job(success());
     assert_eq!(state.tabs.selected().unwrap().id, visible);
-    assert!(state.results.grid.is_none());
+    assert!(state.query.active_editor.results.grid.is_none());
 }
 
 #[test]
@@ -74,14 +74,14 @@ fn parked_query_receipt_does_not_make_the_visible_table_read_only() {
     let query = state.open_query_tab("Query").unwrap();
     let generation = state.next_query_generation();
     state.bind_query_result_delivery(generation);
-    state.query_loading = Some(generation);
+    state.query.query_loading = Some(generation);
     let table = state.open_table_tab("customers").unwrap();
-    assert!(state.grid.is_editable());
-    let name = state.grid.column_name(1).unwrap().to_owned();
-    let original = state.grid.cell(0, 1);
+    assert!(state.table.active.grid.is_editable());
+    let name = state.table.active.grid.column_name(1).unwrap().to_owned();
+    let original = state.table.active.grid.cell(0, 1);
     state.deliver_host_job(completed_page(generation, "parked result"));
     assert_eq!(state.tabs.selected().unwrap().id, table);
-    assert_eq!(state.grid.cell(0, 1), original);
+    assert_eq!(state.table.active.grid.cell(0, 1), original);
     state
         .workspace
         .stage_cell(0, &name, "still writable".into())
@@ -90,7 +90,7 @@ fn parked_query_receipt_does_not_make_the_visible_table_read_only() {
 
     assert!(state.select_tab(query));
     assert_eq!(
-        state.results.grid.as_ref().unwrap().cell(0, 0),
+        state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0),
         "parked result"
     );
 }
@@ -107,9 +107,9 @@ fn parked_script_keeps_statement_artifacts_without_touching_visible_edit_control
     let result = state.add_query_result_tab(None);
     state.select_query_result_tab(result);
     state.load_result_page(vec!["value".into()], vec![vec!["visible row".into()]]);
-    state.results.find.owner = Some((visible, result));
-    state.results.find.input = rune::TextEdit::new("visible");
-    state.results.notice = Some("visible notice".into());
+    state.query.active_editor.results.find.owner = Some((visible, result));
+    state.query.active_editor.results.find.input = rune::TextEdit::new("visible");
+    state.query.active_editor.results.notice = Some("visible notice".into());
     let complete = || AdapterDelivery::QueryScriptPages {
         generation,
         pages: Ok(["first", "second"]
@@ -131,28 +131,28 @@ fn parked_script_keeps_statement_artifacts_without_touching_visible_edit_control
     };
     state.deliver_host_job(complete());
     state.deliver_host_job(complete());
-    assert_eq!(state.results.selected, Some(result));
-    assert_eq!(state.results.find.owner, Some((visible, result)));
-    assert_eq!(state.results.find.input.text, "visible");
-    assert_eq!(state.results.notice.as_deref(), Some("visible notice"));
+    assert_eq!(state.query.active_editor.results.selected, Some(result));
+    assert_eq!(state.query.active_editor.results.find.owner, Some((visible, result)));
+    assert_eq!(state.query.active_editor.results.find.input.text, "visible");
+    assert_eq!(state.query.active_editor.results.notice.as_deref(), Some("visible notice"));
     assert_eq!(
-        state.results.grid.as_ref().unwrap().cell(0, 0),
+        state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0),
         "visible row"
     );
 
-    state.results.export_dialog = Some(result);
+    state.query.active_editor.results.export_dialog = Some(result);
     assert!(state.select_tab(owner));
-    assert_eq!(state.results.tabs.len(), 2);
-    assert_eq!(state.results.grid.as_ref().unwrap().cell(0, 0), "first");
-    let second = state.results.tabs[1].id;
+    assert_eq!(state.query.active_editor.results.tabs.len(), 2);
+    assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "first");
+    let second = state.query.active_editor.results.tabs[1].id;
     assert!(state.select_query_result_tab(second));
-    assert_eq!(state.results.grid.as_ref().unwrap().cell(0, 0), "second");
-    let artifact = state.results.selected().unwrap().artifact.as_ref().unwrap();
+    assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "second");
+    let artifact = state.query.active_editor.results.selected().unwrap().artifact.as_ref().unwrap();
     assert_eq!(artifact.artifact_id, "second");
     assert_eq!(artifact.statement_index, 1);
     assert!(state.select_tab(visible));
-    assert_eq!(state.results.selected, Some(result));
-    assert_eq!(state.results.export_dialog, None);
+    assert_eq!(state.query.active_editor.results.selected, Some(result));
+    assert_eq!(state.query.active_editor.results.export_dialog, None);
 }
 
 #[test]
@@ -166,9 +166,9 @@ fn synchronous_replacement_drops_the_superseded_grid() {
             vec![vec![value.into()]],
         );
         state.deliver_query_result(generation, page);
-        assert_eq!(state.results.grid.as_ref().unwrap().cell(0, 0), value);
-        assert!(state.results.selected().unwrap().grid.is_none());
-        assert_eq!(state.results.tabs.len(), 1);
+        assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), value);
+        assert!(state.query.active_editor.results.selected().unwrap().grid.is_none());
+        assert_eq!(state.query.active_editor.results.tabs.len(), 1);
     }
 }
 
@@ -179,25 +179,25 @@ fn disconnect_does_not_reuse_result_ids_or_deliver_the_old_receipt() {
     let old_generation = state.next_query_generation();
     let old_result = state.ensure_query_result_tab_for_generation(old_generation);
     state.bind_query_result_delivery(old_generation);
-    state.query_loading = Some(old_generation);
+    state.query.query_loading = Some(old_generation);
     state.disconnect();
 
     state.open_query_tab("After disconnect").unwrap();
     let new_result = state.add_query_result_tab(None);
     state.deliver_host_job(completed_page(old_generation, "retired result"));
     assert_ne!(new_result, old_result);
-    assert_eq!(state.results.tabs.len(), 1);
-    assert_eq!(state.results.tabs[0].id, new_result);
-    assert!(state.results.grid.is_none());
-    assert!(state.query_loading.is_none());
+    assert_eq!(state.query.active_editor.results.tabs.len(), 1);
+    assert_eq!(state.query.active_editor.results.tabs[0].id, new_result);
+    assert!(state.query.active_editor.results.grid.is_none());
+    assert!(state.query.query_loading.is_none());
 }
 
 #[test]
 fn refreshed_completion_catalog_preserves_the_active_editor_and_results() {
     let mut state = AppState::default();
     state.active = Section::Workspace;
-    state.desktop_connection = Some("live-sql".into());
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_connection = Some("live-sql".into());
+    state.connection.desktop_catalog = Some(Catalog {
         databases: vec![datazen_ui_api::DatabaseNode {
             name: "app".into(),
             schemas: vec![datazen_ui_api::SchemaNode {
@@ -208,12 +208,12 @@ fn refreshed_completion_catalog_preserves_the_active_editor_and_results() {
         }],
     });
     let tab = state.open_query_tab("Active query").unwrap();
-    state.sql = crate::sql_editor::SqlEditor::from_doc("SELECT * FROM existing");
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc("SELECT * FROM existing");
     let generation = state.next_query_generation();
     state.ensure_query_result_tab_for_generation(generation);
-    state.query_loading = Some(generation);
-    state.query_completion_refresh_serial = 9;
-    assert!(state.query_completion_refresh.begin_refresh("live-sql"));
+    state.query.query_loading = Some(generation);
+    state.query.query_completion_refresh_serial = 9;
+    assert!(state.query.query_completion_refresh.begin_refresh("live-sql"));
 
     state.deliver_host_job(AdapterDelivery::QueryCompletionRefreshed {
         serial: 9,
@@ -230,19 +230,19 @@ fn refreshed_completion_catalog_preserves_the_active_editor_and_results() {
         }),
     });
 
-    assert_eq!(state.desktop_connection.as_deref(), Some("live-sql"));
+    assert_eq!(state.connection.desktop_connection.as_deref(), Some("live-sql"));
     assert_eq!(state.tabs.selected().map(|selected| selected.id), Some(tab));
-    assert_eq!(state.sql.doc(), "SELECT * FROM existing");
-    assert_eq!(state.query_loading, Some(generation));
-    assert_eq!(state.results.tabs.len(), 1);
-    assert!(state.results.tabs[0].grid.is_none());
-    assert!(!state.query_completion_refresh.busy);
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT * FROM existing");
+    assert_eq!(state.query.query_loading, Some(generation));
+    assert_eq!(state.query.active_editor.results.tabs.len(), 1);
+    assert!(state.query.active_editor.results.tabs[0].grid.is_none());
+    assert!(!state.query.query_completion_refresh.busy);
     assert_eq!(
-        state.results.notice.as_deref(),
+        state.query.active_editor.results.notice.as_deref(),
         Some(crate::i18n::t("query.refreshCompletionDone")),
     );
     assert_eq!(
-        state.desktop_catalog.as_ref().unwrap().databases[0].schemas[0].tables,
+        state.connection.desktop_catalog.as_ref().unwrap().databases[0].schemas[0].tables,
         ["existing", "created_outside_datazen"],
     );
 }
@@ -254,26 +254,26 @@ fn picker_and_export_replies_belong_to_the_originating_result_even_after_switchi
     let owner = state.open_query_tab("Owner").unwrap();
     let first = state.add_query_result_tab(None);
     assert!(state.select_query_result_tab(first));
-    state.results.export_dialog = Some(first);
-    state.results.selected_mut().unwrap().export_status = Some(Export::ChoosingFile);
+    state.query.active_editor.results.export_dialog = Some(first);
+    state.query.active_editor.results.selected_mut().unwrap().export_status = Some(Export::ChoosingFile);
 
     let other = state.open_query_tab("Other").unwrap();
     let second = state.add_query_result_tab(None);
     assert!(state.select_query_result_tab(second));
-    state.results.selected_mut().unwrap().export_status = Some(Export::ChoosingFile);
-    state.results.export_dialog = Some(second);
+    state.query.active_editor.results.selected_mut().unwrap().export_status = Some(Export::ChoosingFile);
+    state.query.active_editor.results.export_dialog = Some(second);
     assert!(!state.accept_query_export_picker(first));
     assert!(state
         .retained_query_result_mut(first)
         .unwrap()
         .export_status
         .is_none());
-    assert_eq!(state.results.selected().unwrap().id, second);
+    assert_eq!(state.query.active_editor.results.selected().unwrap().id, second);
     assert!(state.accept_query_export_picker(second));
     assert!(!state.accept_query_export_picker(second));
 
     assert!(state.select_tab(owner));
-    assert_eq!(state.results.selected().unwrap().id, first);
+    assert_eq!(state.query.active_editor.results.selected().unwrap().id, first);
     state.deliver_host_job(AdapterDelivery::NativeQueryExportSaved {
         result_id: second,
         result: Ok(()),
@@ -282,10 +282,10 @@ fn picker_and_export_replies_belong_to_the_originating_result_even_after_switchi
         result_id: second,
         result: Err("late".into()),
     });
-    assert!(state.results.selected().unwrap().export_status.is_none());
+    assert!(state.query.active_editor.results.selected().unwrap().export_status.is_none());
     assert!(state.select_tab(other));
     assert!(matches!(
-        state.results.selected().unwrap().export_status,
+        state.query.active_editor.results.selected().unwrap().export_status,
         Some(Export::Saved)
     ));
 }
@@ -295,7 +295,7 @@ fn published_export_ignores_replies_before_confirmation_and_after_completion() {
     let mut state = AppState::default();
     let id = state.add_query_result_tab(None);
     assert!(state.select_query_result_tab(id));
-    let tab = state.results.selected_mut().unwrap();
+    let tab = state.query.active_editor.results.selected_mut().unwrap();
     tab.published_results = Some(datazen_ui_api::NativePublishedQueryResults {
         execution_id: "run".into(),
         artifact_ids: vec!["page".into()],
@@ -308,7 +308,7 @@ fn published_export_ignores_replies_before_confirmation_and_after_completion() {
     assert!(tab.published_export.begin_export());
     tab.published_export_review = Some("page".into());
     state.deliver_host_job(saved());
-    let tab = state.results.selected_mut().unwrap();
+    let tab = state.query.active_editor.results.selected_mut().unwrap();
     assert!(tab.published_export.busy);
     assert!(!tab.published_export.saved);
     tab.published_export_review = None;
@@ -317,7 +317,7 @@ fn published_export_ignores_replies_before_confirmation_and_after_completion() {
         result_id: id,
         result: Err("late".into()),
     });
-    let export = &state.results.selected().unwrap().published_export;
+    let export = &state.query.active_editor.results.selected().unwrap().published_export;
     assert!(export.saved && !export.busy && export.error.is_none());
 }
 
@@ -333,20 +333,20 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     let editor = state.open_query_tab("Chart").unwrap();
     let id = state.add_query_result_tab(None);
     assert!(state.select_query_result_tab(id));
-    state.results.selected_mut().unwrap().chart.export = Some(Status::ChoosingFile);
+    state.query.active_editor.results.selected_mut().unwrap().chart.export = Some(Status::ChoosingFile);
     let saved = |owner| AdapterDelivery::NativeChartSaved {
         owner,
         result: Ok(()),
     };
     state.deliver_host_job(saved(Query(id)));
     assert!(matches!(
-        state.results.selected().unwrap().chart.export,
+        state.query.active_editor.results.selected().unwrap().chart.export,
         Some(Status::ChoosingFile)
     ));
-    state.results.selected_mut().unwrap().chart.export = Some(Status::Saving);
+    state.query.active_editor.results.selected_mut().unwrap().chart.export = Some(Status::Saving);
     state.open_query_tab("Second").unwrap();
     let workflow = u64::from(id);
-    state.workflow_panels.push(WorkflowPanel::History(WorkflowHistoryPanel {
+    state.workflow.workflow_panels.push(WorkflowPanel::History(WorkflowHistoryPanel {
         id: "chart".into(),
         history_id: "report".into(),
         workflow_name: "Chart".into(),
@@ -370,11 +370,11 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
         .into(),
     }));
     state.active = Section::Workflows;
-    state.workflow_active_panel = Some("chart".into());
-    state.workflow_active_step = Some(0);
+    state.workflow.workflow_active_panel = Some("chart".into());
+    state.workflow.workflow_active_step = Some(0);
     state.set_workflow_step_chart("abc", true);
     let source = WorkflowStepSource::capture(&state, ResultView::Chart).unwrap();
-    state.workflow_chart_image_export = Some(WorkflowChartExport {
+    state.workflow.workflow_chart_image_export = Some(WorkflowChartExport {
         id: workflow,
         owner: source,
         status: Status::Saving,
@@ -382,7 +382,7 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     state.deliver_host_job(saved(Query(id)));
     state.deliver_host_job(saved(Workflow(workflow + 1)));
     assert!(matches!(
-        state.workflow_chart_image_export.as_ref().unwrap().status,
+        state.workflow.workflow_chart_image_export.as_ref().unwrap().status,
         Status::Saving
     ));
     state.deliver_host_job(AdapterDelivery::NativeChartSaved {
@@ -391,11 +391,11 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     });
     state.deliver_host_job(saved(Workflow(workflow)));
     assert!(
-        matches!(&state.workflow_chart_image_export.as_ref().unwrap().status,Status::Failed(msg) if msg=="write")
+        matches!(&state.workflow.workflow_chart_image_export.as_ref().unwrap().status,Status::Failed(msg) if msg=="write")
     );
     assert!(state.select_tab(editor));
     assert!(matches!(
-        state.results.selected().unwrap().chart.export,
+        state.query.active_editor.results.selected().unwrap().chart.export,
         Some(Status::Saved)
     ));
 }
@@ -410,12 +410,12 @@ fn hosted_declined_query_keeps_the_previous_result_and_reports_refusal() {
 
     state.issue_prepared_query(editor, "SELECT 1".into(), None, None);
 
-    assert_eq!(state.results.selected, Some(previous));
-    assert_eq!(state.results.tabs.len(), 1);
-    assert_eq!(state.results.grid.as_ref().unwrap().cell(0, 0), "previous");
-    assert!(state.query_loading.is_none());
+    assert_eq!(state.query.active_editor.results.selected, Some(previous));
+    assert_eq!(state.query.active_editor.results.tabs.len(), 1);
+    assert_eq!(state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "previous");
+    assert!(state.query.query_loading.is_none());
     assert_eq!(
-        state.results.notice.as_deref(),
+        state.query.active_editor.results.notice.as_deref(),
         Some("The query worker could not start the statement.")
     );
 }
@@ -428,7 +428,7 @@ fn explicit_demo_query_uses_real_demo_data_and_remains_read_only() {
     let editor = state.open_query_tab("Demo").unwrap();
     state.issue_prepared_query(editor, "SELECT 1".into(), None, None);
 
-    let result = state.results.grid.as_ref().unwrap();
+    let result = state.query.active_editor.results.grid.as_ref().unwrap();
     assert_eq!(result.cell(0, 0), "1");
     assert_eq!(result.read_only_reason(), Some("query result"));
     assert!(!result.is_editable());
@@ -437,8 +437,8 @@ fn explicit_demo_query_uses_real_demo_data_and_remains_read_only() {
         Err("a query result is open: results are read-only".into())
     );
     assert!(state.select_tab(table));
-    assert!(state.grid.is_editable());
-    assert_eq!(state.grid.cell(0, 1), "customer-0");
+    assert!(state.table.active.grid.is_editable());
+    assert_eq!(state.table.active.grid.cell(0, 1), "customer-0");
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn hosted_typed_result_keeps_value_order_type_and_null_provenance_without_table_
         native_block_reason: None,
     });
 
-    let result = state.results.grid.as_ref().unwrap();
+    let result = state.query.active_editor.results.grid.as_ref().unwrap();
     assert_eq!(result.table_label(), "result");
     assert_eq!(result.read_only_reason(), Some("query result"));
     assert!(!result.is_editable());
@@ -492,5 +492,5 @@ fn hosted_typed_result_keeps_value_order_type_and_null_provenance_without_table_
     assert!(result.is_result_null(0, 1));
     assert_eq!(result.cell(0, 2), "NULL");
     assert!(!result.is_result_null(0, 2));
-    assert!(!state.grid.has_page());
+    assert!(!state.table.active.grid.has_page());
 }

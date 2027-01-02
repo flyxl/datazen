@@ -56,7 +56,7 @@ pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
     match slot {
         GridSlot::Table => &state.table.active.grid,
         GridSlot::Result => state
-            .results
+            .query.active_editor.results
             .grid
             .as_ref()
             .expect("the result grid is mounted"),
@@ -515,7 +515,7 @@ pub(crate) fn flexible_query_result_panel(
 
 pub(crate) fn query_result_viewport_floor(state: &crate::AppState, dark: bool) -> f32 {
     let header = state
-        .results
+        .query.active_editor.results
         .grid
         .as_ref()
         .map_or(ROW_H, |grid| grid_header_height(grid, GridSlot::Result));

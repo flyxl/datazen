@@ -57,10 +57,10 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
     } else {
         format!("{horizontal}/code-pane/input")
     };
-    let revision = state.sql.document_revision;
-    let selection = state.sql.selection().clone();
+    let revision = state.query.active_editor.sql.document_revision;
+    let selection = state.query.active_editor.sql.selection().clone();
     tx.read_layout(owner.anchor.clone(), move |s: &mut AppState, _, tx| {
-        if !owner.owns_current_query(s) || s.sql.document_revision != revision {
+        if !owner.owns_current_query(s) || s.query.active_editor.sql.document_revision != revision {
             return;
         }
         let line = Rc::new(Cell::new(None::<TextLine>));
@@ -78,8 +78,8 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
         }
         tx.read_layout(anchor, move |s: &mut AppState, viewport, tx| {
             if !owner.owns_current_query(s)
-                || s.sql.document_revision != revision
-                || s.sql.selection() != &selection
+                || s.query.active_editor.sql.document_revision != revision
+                || s.query.active_editor.sql.selection() != &selection
             {
                 return;
             }
@@ -97,7 +97,7 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
                 tx.scroll_to_y(owner.anchor, offset_y + delta);
             }
             if let (Some([left, _, width, _]), Some(prefix)) =
-                (horizontal_bounds.get(), s.sql.doc().get(line.start..byte))
+                (horizontal_bounds.get(), s.query.active_editor.sql.doc().get(line.start..byte))
             {
                 let preferences = s.editor_preferences();
                 let style = TextStyle::new(preferences.font_size as f32, 400.0)

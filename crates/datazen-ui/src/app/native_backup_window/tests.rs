@@ -79,9 +79,9 @@ fn detached_backup_needs_a_port_and_keeps_the_embedded_fallback() {
     let mut state = AppState::default();
     state.desktop = Box::new(Portless::default());
     assert!(!open_backup_or_focus(&mut state, &mut Tx::default()));
-    assert!(state.backup_window.is_none());
+    assert!(state.shell.backup_window.is_none());
     state.open_native_backup_tool();
-    assert!(state.native_tools_backup_open);
+    assert!(state.tools.native_tools_backup_open);
 }
 
 #[test]

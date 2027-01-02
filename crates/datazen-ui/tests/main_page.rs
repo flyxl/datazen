@@ -152,8 +152,8 @@ fn the_error_screen_still_mounts_the_connection_dialog_host() {
     let mut state = AppState::default();
     state.desktop = Box::new(adapter);
     state.sync_desktop_connections();
-    state.connection_dialog_open = true;
-    state.connection_dialog_epoch = 1;
+    state.connection.connection_dialog_open = true;
+    state.connection.connection_dialog_epoch = 1;
 
     let rt = main_runtime(state, (1440.0, 900.0), true);
     assert!(
@@ -190,14 +190,14 @@ fn retry_refetches_the_list_and_brings_the_workspace_back() {
     );
     assert_eq!(
         rt.state
-            .desktop_connections
+            .connection.desktop_connections
             .as_deref()
             .map(<[ConnectionProfile]>::len),
         Some(1),
         "the refetched list is the store's list"
     );
     assert!(
-        rt.state.connections_load_error.is_none(),
+        rt.state.connection.connections_load_error.is_none(),
         "the store's error cleared with the fetch"
     );
 }
@@ -226,7 +226,7 @@ fn the_unwired_marker_keeps_the_ports_page_and_banner() {
 #[test]
 fn an_open_job_sentence_does_not_gate_the_window() {
     let mut state = AppState::default();
-    state.desktop_error = Some("cannot open 'local'".into());
+    state.connection.desktop_error = Some("cannot open 'local'".into());
 
     let rt = main_runtime(state, (1440.0, 900.0), true);
     assert!(
@@ -269,7 +269,7 @@ fn a_later_list_failure_keeps_the_previous_list_and_the_page() {
     );
     assert_eq!(
         rt.state
-            .desktop_connections
+            .connection.desktop_connections
             .as_deref()
             .map(<[ConnectionProfile]>::len),
         Some(1),

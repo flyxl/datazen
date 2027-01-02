@@ -49,7 +49,7 @@ impl AppState {
         if self.active != crate::types::Section::Workspace {
             return None;
         }
-        let result = self.results.selected()?;
+        let result = self.query.active_editor.results.selected()?;
         let editor_tab = result.owner_editor_tab?;
         if self.tabs.selected_query()?.id != editor_tab {
             return None;
@@ -58,7 +58,7 @@ impl AppState {
         let current_target = self
             .query_database_target()
             .or_else(|| self.desktop.native_from_catalog_target());
-        (self.desktop_connection.as_deref() == Some(target.connection_id.as_str())
+        (self.connection.desktop_connection.as_deref() == Some(target.connection_id.as_str())
             && current_target.as_ref() == Some(target))
             .then_some(result)
     }
@@ -71,7 +71,7 @@ impl AppState {
             && !self.query_loading_for_editor()
             && self.effective_result_view() == crate::types::ResultView::Table
             && self
-                .results
+                .query.active_editor.results
                 .selected()
                 .and_then(|tab| tab.artifact.as_ref())
                 .is_some_and(|source| !source.writable_keys.is_empty())
@@ -81,7 +81,7 @@ impl AppState {
         if !self.query_result_writable() {
             return;
         }
-        let Some((grid, tab)) = self.results.grid.as_ref().zip(self.results.selected()) else {
+        let Some((grid, tab)) = self.query.active_editor.results.grid.as_ref().zip(self.query.active_editor.results.selected()) else {
             return;
         };
         let Some(request) = tab.edit_request(grid, preview) else {
@@ -91,14 +91,14 @@ impl AppState {
         let accepted = self
             .desktop
             .begin_job(AdapterJob::CommitNativeQueryEdits(request));
-        if let Some(tab) = self.results.selected_mut() {
+        if let Some(tab) = self.query.active_editor.results.selected_mut() {
             tab.result_edits
                 .submitted(tab.id, execution_id, preview, ring, accepted);
         }
     }
 
     pub(super) fn finish_query_edits(&mut self, id: u32, outcome: NativeQueryEditsOutcome) {
-        let show = self.results.selected == Some(id) && self.query_result_writable();
+        let show = self.query.active_editor.results.selected == Some(id) && self.query_result_writable();
         let Some((tab, selected_grid)) = self.retained_result_with_editor_grid(id) else {
             return;
         };
@@ -139,7 +139,7 @@ impl AppState {
                 .retained_query_result_mut(id)
                 .and_then(|tab| tab.chart.export.as_mut()),
             NativeChartExportOwner::Workflow(id) => self
-                .workflow_chart_image_export
+                .workflow.workflow_chart_image_export
                 .as_mut()
                 .filter(|export| export.id == id)
                 .map(|export| &mut export.status),
@@ -153,7 +153,7 @@ impl AppState {
     }
 
     pub(crate) fn accept_query_export_picker(&mut self, id: u32) -> bool {
-        let current = self.results.export_dialog == Some(id) && self.results.selected == Some(id);
+        let current = self.query.active_editor.results.export_dialog == Some(id) && self.query.active_editor.results.selected == Some(id);
         let Some(tab) = self.retained_query_result_mut(id) else {
             return false;
         };
@@ -178,51 +178,51 @@ impl AppState {
             _ => return,
         };
         tab.export_status = Some(outcome);
-        if self.results.export_dialog == Some(id) {
-            self.results.export_form.status = status;
-            self.results.export_form.error = error;
+        if self.query.active_editor.results.export_dialog == Some(id) {
+            self.query.active_editor.results.export_form.status = status;
+            self.query.active_editor.results.export_form.error = error;
         }
     }
 
     #[cfg(test)]
     pub(super) fn ensure_query_result_tab_for_generation(&mut self, generation: u32) -> u32 {
-        self.results
-            .ensure_tab(Some(generation), self.query_editor_tabs.result_ids())
+        self.query.active_editor.results
+            .ensure_tab(Some(generation), self.query.query_editor_tabs.result_ids())
     }
 
     #[cfg(test)]
     pub(super) fn add_query_result_tab(&mut self, generation: Option<u32>) -> u32 {
-        self.results
-            .add_tab(generation, self.query_editor_tabs.result_ids())
+        self.query.active_editor.results
+            .add_tab(generation, self.query.query_editor_tabs.result_ids())
     }
 
     pub fn select_query_result_tab(&mut self, id: u32) -> bool {
-        self.results.select(id)
+        self.query.active_editor.results.select(id)
     }
 
     pub fn toggle_pin_query_result_tab(&mut self, id: u32) {
-        if let Some(tab) = self.results.tabs.iter_mut().find(|t| t.id == id) {
+        if let Some(tab) = self.query.active_editor.results.tabs.iter_mut().find(|t| t.id == id) {
             tab.pinned = !tab.pinned;
         }
     }
 
     pub fn close_query_result_tab(&mut self, id: u32) -> bool {
-        let Some(index) = self.results.tabs.iter().position(|t| t.id == id) else {
+        let Some(index) = self.query.active_editor.results.tabs.iter().position(|t| t.id == id) else {
             return false;
         };
-        let dropped = self.results.tabs.remove(index);
-        if self.results.selected == Some(id) {
-            self.results.dismiss_overlays();
-            self.results.selected = self.results.tabs.last().map(|tab| tab.id);
-            self.results.restore_selected_grid();
-            self.results.focused = false;
+        let dropped = self.query.active_editor.results.tabs.remove(index);
+        if self.query.active_editor.results.selected == Some(id) {
+            self.query.active_editor.results.dismiss_overlays();
+            self.query.active_editor.results.selected = self.query.active_editor.results.tabs.last().map(|tab| tab.id);
+            self.query.active_editor.results.restore_selected_grid();
+            self.query.active_editor.results.focused = false;
         }
         self.release_result_resources([dropped]);
         true
     }
 
     pub fn query_action_notice(&mut self, notice: impl Into<String>) {
-        self.results.notice = Some(notice.into());
+        self.query.active_editor.results.notice = Some(notice.into());
     }
 
     pub fn explain_query(&mut self) {
@@ -230,9 +230,9 @@ impl AppState {
             self.query_action_notice("Explain is not available in this host");
             return;
         }
-        if self.connect_loading.is_some()
-            || self.native_query.is_some()
-            || self.query_loading.is_some()
+        if self.connection.connect_loading.is_some()
+            || self.query.native_query.is_some()
+            || self.query.query_loading.is_some()
         {
             return;
         }
@@ -243,7 +243,7 @@ impl AppState {
             return;
         }
         let sql = match self
-            .sql
+            .query.active_editor.sql
             .query_execution_text(|sql| self.desktop.editor_statement_ranges(sql))
         {
             Ok(Some(sql)) => sql,
@@ -255,17 +255,17 @@ impl AppState {
         };
         let target = self.query_database_target();
         let generation = self.next_query_generation();
-        self.query_database_picker_tab = None;
+        self.query.query_database_picker_tab = None;
         if self
             .desktop
             .begin_native_explain(generation, sql.clone(), target)
         {
-            self.results.notice = None;
-            self.query_loading = Some(generation);
-            self.native_query = Some(crate::native_query_close::NativeQuery::new(
+            self.query.active_editor.results.notice = None;
+            self.query.query_loading = Some(generation);
+            self.query.native_query = Some(crate::native_query_close::NativeQuery::new(
                 generation, tab, sql,
             ));
-            self.query_plan = Some(crate::state_def::NativeExplainState {
+            self.query.query_plan = Some(crate::state_def::NativeExplainState {
                 tab_id: tab,
                 generation,
                 outcome: None,
@@ -278,8 +278,8 @@ impl AppState {
 
     pub fn insert_snippet_sql(&mut self, sql: &str) {
         if !sql.is_empty() {
-            self.sql.insert(sql);
-            self.results.focused = false;
+            self.query.active_editor.sql.insert(sql);
+            self.query.active_editor.results.focused = false;
         }
     }
 
@@ -287,39 +287,39 @@ impl AppState {
         if self.demo_fallback_allowed() {
             self.workspace.mark_result_open();
         }
-        self.results.install_page(TablePage::read_only_query_result(columns, rows));
+        self.query.active_editor.results.install_page(TablePage::read_only_query_result(columns, rows));
     }
 
     pub fn next_query_generation(&mut self) -> u32 {
         self.retire_query_read_only_flight();
-        self.query_generation += 1;
-        self.query_generation
+        self.query.query_generation += 1;
+        self.query.query_generation
     }
 
     pub fn deliver_query_result(&mut self, generation: u32, page: TablePage) {
-        if generation == self.query_generation {
+        if generation == self.query.query_generation {
             if self.demo_fallback_allowed() {
                 self.workspace.mark_result_open();
             }
-            let _ = self.results.deliver_page(
+            let _ = self.query.active_editor.results.deliver_page(
                 Some(generation),
                 page.into(),
                 None,
-                self.query_editor_tabs.result_ids(),
+                self.query.query_editor_tabs.result_ids(),
                 || false,
             );
         }
     }
 
     pub(crate) fn mark_query_error_copied(&mut self, id: u32, now: f64) {
-        if let Some(tab) = self.results.tabs.iter_mut().find(|tab| tab.id == id) {
+        if let Some(tab) = self.query.active_editor.results.tabs.iter_mut().find(|tab| tab.id == id) {
             tab.error_copied_until = Some(now + 1.5);
         }
     }
 
     pub(crate) fn query_copy_feedback_tick(&mut self, now: f64) -> bool {
         let mut dirty = false;
-        for tab in &mut self.results.tabs {
+        for tab in &mut self.query.active_editor.results.tabs {
             if tab.error_copied_until.is_some_and(|until| now >= until) {
                 tab.error_copied_until = None;
                 dirty = true;
@@ -331,7 +331,7 @@ impl AppState {
     pub fn cancel_query(&mut self) {
         if self.desktop.supports_native_query_stop() {
             if let Some(generation) = self
-                .native_query
+                .query.native_query
                 .as_ref()
                 .filter(|_| self.native_query_selected())
                 .map(|query| query.generation)
@@ -340,16 +340,16 @@ impl AppState {
             }
             return;
         }
-        if self.query_loading.is_some() && !self.query_loading_for_editor() {
+        if self.query.query_loading.is_some() && !self.query_loading_for_editor() {
             return;
         }
         self.next_query_generation();
-        self.query_loading = None;
+        self.query.query_loading = None;
     }
 
     pub(crate) fn effective_result_view(&self) -> crate::types::ResultView {
         use crate::types::ResultView;
-        let requested = self.results.selected().map_or(self.results.view, |tab| {
+        let requested = self.query.active_editor.results.selected().map_or(self.query.active_editor.results.view, |tab| {
             if tab.auto_chart {
                 ResultView::Chart
             } else {
@@ -358,7 +358,7 @@ impl AppState {
         });
         if requested == ResultView::Chart
             && !self
-                .results
+                .query.active_editor.results
                 .grid
                 .as_ref()
                 .is_some_and(crate::state_def::ChartState::available)
@@ -369,7 +369,7 @@ impl AppState {
     }
 
     pub fn set_result_view(&mut self, view: crate::types::ResultView) {
-        if let Some(tab) = self.results.selected_mut() {
+        if let Some(tab) = self.query.active_editor.results.selected_mut() {
             tab.auto_chart = false;
             tab.chart.view = view;
             if view != crate::types::ResultView::Chart {
@@ -379,9 +379,9 @@ impl AppState {
             }
         }
         if view != crate::types::ResultView::Table {
-            self.results.reset_find();
+            self.query.active_editor.results.reset_find();
         }
-        self.results.view = view;
+        self.query.active_editor.results.view = view;
     }
 }
 

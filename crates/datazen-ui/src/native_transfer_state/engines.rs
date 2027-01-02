@@ -11,7 +11,7 @@ impl AppState {
 
     pub(crate) fn supports_migration_source(&self, id: &str) -> bool {
         self.desktop.supports_native_transfer()
-            && self.desktop_connections.as_ref().is_some_and(|profiles| {
+            && self.connection.desktop_connections.as_ref().is_some_and(|profiles| {
                 let engines = self.desktop.native_migration_engines();
                 profiles
                     .iter()

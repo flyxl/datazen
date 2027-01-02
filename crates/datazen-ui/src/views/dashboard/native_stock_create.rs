@@ -205,7 +205,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .as_mut()
                 .filter(|d| d.owner.lease == edit_owner)
                 .map(|d| &mut d.drawer.hidden_sql_edit)
-                .unwrap_or(&mut s.detached_input)
+                .unwrap_or(&mut s.shell.detached_input)
         })
         .on_change(move |s: &mut AppState, _| {
             if let Some(d) = s
@@ -249,7 +249,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .as_mut()
                 .filter(|d| d.owner.lease == form_owner)
                 .map(|d| &mut d.drawer)
-                .ok_or(&mut s.detached_input)
+                .ok_or(&mut s.shell.detached_input)
         })
         .stock_save_ready(draft.can_save())
         .show_view_mode(draft.has_preview())

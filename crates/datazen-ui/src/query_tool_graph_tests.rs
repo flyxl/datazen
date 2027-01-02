@@ -73,7 +73,7 @@ impl NativeQueryTool for GraphFixture {
 fn optional_graph_binder_delivers_actual_dynamic_events_and_rejects_retired_mount() {
     let (mut state, _) = fixture(false);
     let events = Rc::new(RefCell::new(Vec::new()));
-    state.query_tool.provider = Some(Box::new(GraphFixture(events.clone())));
+    state.query.query_tool.provider = Some(Box::new(GraphFixture(events.clone())));
     let mut rt = Runtime::new(state, crate::app::view, (1300., 800.), Env::new(true, 1.0));
     rt.frame(0.0);
     click(&mut rt, "query-tool-toggle", 1.0);
@@ -104,6 +104,6 @@ fn optional_graph_binder_delivers_actual_dynamic_events_and_rejects_retired_moun
         })
     ));
     assert_eq!(events.borrow().len(), count);
-    assert_eq!(rt.state.sql.doc(), "SELECT 7;");
-    assert!(rt.state.query_loading.is_none());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 7;");
+    assert!(rt.state.query.query_loading.is_none());
 }

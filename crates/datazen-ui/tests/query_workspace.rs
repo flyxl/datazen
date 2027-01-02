@@ -48,14 +48,14 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         .load_result_page(vec!["second".into()], vec![vec!["keep this row".into()]]);
     assert!(rt.state.select_tab(first));
     assert!(
-        rt.state.results.grid.is_none(),
+        rt.state.query.active_editor.results.grid.is_none(),
         "the second tab's rows stay with it"
     );
 
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT 1");
     rt.state.run_query();
-    let generation = rt.state.query_generation;
-    assert_eq!(rt.state.query_loading, Some(generation));
+    let generation = rt.state.query.query_generation;
+    assert_eq!(rt.state.query.query_loading, Some(generation));
     assert!(rt.state.select_tab(second));
     let page = rt.state.workspace.execute("SELECT 1").unwrap();
     rt.state.deliver_host_job(AdapterDelivery::QueryPage {
@@ -67,11 +67,11 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         native_block_reason: None,
     });
     assert_eq!(
-        rt.state.results.grid.as_ref().unwrap().cell(0, 0),
+        rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0),
         "keep this row"
     );
     assert!(rt.state.select_tab(first));
-    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 use datazen_ui::constants::{QUERY_EDITOR_HEIGHT_DEFAULT, QUERY_EDITOR_HEIGHT_KEY};
 
@@ -102,49 +102,49 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     let mut runtime = runtime();
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_query_tab("Query").unwrap();
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
 
     runtime.state.run_query();
-    assert_eq!(runtime.state.results.tabs.len(), 1);
-    let first = runtime.state.results.tabs[0].id;
-    assert_eq!(runtime.state.results.selected, Some(first));
+    assert_eq!(runtime.state.query.active_editor.results.tabs.len(), 1);
+    let first = runtime.state.query.active_editor.results.tabs[0].id;
+    assert_eq!(runtime.state.query.active_editor.results.selected, Some(first));
     assert!(
-        runtime.state.results.grid.is_some(),
+        runtime.state.query.active_editor.results.grid.is_some(),
         "first run produced a result"
     );
-    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
-    assert_eq!(runtime.state.results.tabs.len(), 2);
-    let second = runtime.state.results.tabs[1].id;
+    assert_eq!(runtime.state.query.active_editor.results.tabs.len(), 2);
+    let second = runtime.state.query.active_editor.results.tabs[1].id;
     assert_ne!(first, second);
-    assert_eq!(runtime.state.results.selected, Some(second));
+    assert_eq!(runtime.state.query.active_editor.results.selected, Some(second));
 
     assert!(runtime.state.select_query_result_tab(first));
-    assert_eq!(runtime.state.results.selected, Some(first));
-    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.query.active_editor.results.selected, Some(first));
+    assert_eq!(runtime.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     runtime.state.toggle_pin_query_result_tab(first);
     assert!(runtime
         .state
-        .results
+        .query.active_editor.results
         .tabs
         .iter()
         .any(|t| t.id == first && t.pinned));
 
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
     assert!(
         runtime
             .state
-            .results
+            .query.active_editor.results
             .tabs
             .iter()
             .any(|t| t.id == first && t.pinned),
         "pinned tab persists across runs"
     );
-    assert!(runtime.state.results.tabs.len() >= 3);
+    assert!(runtime.state.query.active_editor.results.tabs.len() >= 3);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn a3_query_workspace_renders_toolbar_sidebar_and_result_tabs() {
     let mut runtime = runtime();
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_query_tab("Query").unwrap();
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
     runtime.settle_all();
     runtime.frame(0.0);
@@ -207,8 +207,8 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
         .set_layout_size(QUERY_EDITOR_HEIGHT_KEY, 350)
         .unwrap();
     let sql = "SELECT 99;\nSELECT 1";
-    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
-    rt.state.sql.set_main_selection(11, sql.len());
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.state.query.active_editor.sql.set_main_selection(11, sql.len());
     rt.frame(0.1);
 
     let toolbar = query_rect(&rt, "query-toolbar");
@@ -251,12 +251,12 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     tap_query(&mut rt, "sql-run");
     let grid = rt
         .state
-        .results
+        .query.active_editor.results
         .grid
         .as_ref()
         .expect("toolbar executes the selected statement");
     assert_eq!(grid.cell(0, 0), "1");
-    assert_eq!(rt.state.sql.doc(), sql);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), sql);
     assert!(rt.find("query-idle-hint").is_none());
     assert_eq!(query_rect(&rt, "splitter:query-editor-height")[3], 6.0);
     let after_toolbar = query_rect(&rt, "query-toolbar");
@@ -280,7 +280,7 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     tap_query(&mut rt, "query-library-history-toggle");
     assert!(rt.find("query-sidebar-pane").is_none());
     tap_query(&mut rt, "query-result-close-1");
-    assert!(rt.state.results.grid.is_none());
+    assert!(rt.state.query.active_editor.results.grid.is_none());
     assert_eq!(query_rect(&rt, "query-editor-pane"), editor);
     assert_eq!(rt.state.layout_size(QUERY_EDITOR_HEIGHT_KEY), Some(350));
     assert!(rt.find("query-idle-hint").is_some());
@@ -292,16 +292,16 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
     rt.on_key = Some(datazen_ui::app_key);
     rt.state.workspace.connect("local").unwrap();
     rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("AβZ");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("AβZ");
     rt.frame(0.0);
     tap_query(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_selection(1, 3);
+    rt.state.query.active_editor.sql.set_main_selection(1, 3);
     let send = |rt: &mut Runtime<AppState>, key, mods| {
         rt.key(rune::KeyEvent { key, mods });
         rt.frame(0.0);
     };
     send(&mut rt, rune::Key::Text(" ".into()), rune::Mods::default());
-    assert_eq!(rt.state.sql.doc(), "A Z");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "A Z");
     send(
         &mut rt,
         rune::Key::Text(" ".into()),
@@ -310,8 +310,8 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
             ..Default::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), "A  Z");
-    assert_eq!(rt.state.sql.undo_stack.len(), 2);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "A  Z");
+    assert_eq!(rt.state.query.active_editor.sql.undo_stack.len(), 2);
     send(
         &mut rt,
         rune::Key::Command('z'),
@@ -320,7 +320,7 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
             ..Default::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), "A Z");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "A Z");
     send(
         &mut rt,
         rune::Key::Command('z'),
@@ -329,14 +329,14 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
             ..Default::default()
         },
     );
-    assert_eq!(rt.state.sql.doc(), "AβZ");
-    assert_eq!(rt.state.sql.selected_text(), "β");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "AβZ");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "β");
 
-    rt.state.sql.preedit("未提交");
+    rt.state.query.active_editor.sql.preedit("未提交");
     send(&mut rt, rune::Key::Text(" ".into()), rune::Mods::default());
-    assert_eq!(rt.state.sql.doc(), "AβZ");
-    assert_eq!(rt.state.sql.composition(), Some("未提交"));
-    rt.state.sql.preedit("");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "AβZ");
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("未提交"));
+    rt.state.query.active_editor.sql.preedit("");
 
     for (trigger, panel) in [
         ("query-library-history-toggle", "query-history-panel"),
@@ -353,7 +353,7 @@ fn focused_sql_canvas_takes_space_as_text_without_changing_library_button_activa
         );
     }
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         "AβZ",
         "toolbar Space never types behind it"
     );
@@ -399,7 +399,7 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
         .workspace
         .save_snippet("Supplier", "SELECT 42;")
         .unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("");
     rt.frame(0.1);
     let full = query_rect(&rt, "query-toolbar");
     let parent = query_rect(&rt, "query-tab");
@@ -501,14 +501,14 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
         }
     }
     tap_query(&mut rt, "query-snippet-0");
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
     assert!(
-        rt.state.results.grid.is_none(),
+        rt.state.query.active_editor.results.grid.is_none(),
         "insertion does not execute"
     );
     tap_query(&mut rt, "query-library-close");
     assert_closed(&rt);
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
     assert_eq!(
         rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY),
@@ -529,8 +529,8 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     rt.set_full_keyboard_access(true);
     rt.state.workspace.connect("local").unwrap();
     let query = rt.state.open_query_tab("Existing width").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT 42;");
-    rt.state.sql.set_main_caret(4);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT 42;");
+    rt.state.query.active_editor.sql.set_main_caret(4);
     rt.state
         .set_layout_size(QUERY_SIDEBAR_WIDTH_KEY, 288)
         .unwrap();
@@ -578,14 +578,14 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     rt.pointer_move(x - 32.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((QUERY_SIDEBAR_WIDTH_KEY.into(), 320))
     );
     assert_drawer(&rt, 320.0);
     assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(288));
     rt.pointer_up(x - 32.0, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.splitter_preview, None);
+    assert_eq!(rt.state.shell.splitter_preview, None);
     assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(320));
     settle(&mut rt);
     assert_drawer(&rt, 320.0);
@@ -600,7 +600,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     rt.pointer_up(x + 32.0, y);
     rt.frame(1.0 / 60.0);
     settle(&mut rt);
-    assert_eq!(rt.state.splitter_preview, None);
+    assert_eq!(rt.state.shell.splitter_preview, None);
     assert_eq!(rt.state.layout_size(QUERY_SIDEBAR_WIDTH_KEY), Some(320));
     assert_drawer(&rt, 320.0);
 
@@ -630,10 +630,10 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     tap_query(&mut rt, "query-library-favorites-toggle");
     assert_drawer(&rt, 319.0);
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(query));
-    assert_eq!(rt.state.sql.doc(), "SELECT 42;");
-    assert_eq!(rt.state.sql.main_head(), 4);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT 42;");
+    assert_eq!(rt.state.query.active_editor.sql.main_head(), 4);
     assert!(
-        rt.state.results.tabs.is_empty(),
+        rt.state.query.active_editor.results.tabs.is_empty(),
         "resizing or opening never executes"
     );
 
@@ -744,14 +744,14 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
 
     let mut rt = runtime();
     rt.state.open_query_tab("Font proof").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT '字号';\nSELECT 2;");
-    rt.state.sql.set_main_caret(3);
-    rt.state.sql.focus();
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("SELECT '字号';\nSELECT 2;");
+    rt.state.query.active_editor.sql.set_main_caret(3);
+    rt.state.query.active_editor.sql.focus();
     rt.frame(0.1);
     assert_eq!(rt.state.editor_font_size(), 13);
     let metrics = |rt: &mut Runtime<AppState>| {
         tap_query(rt, "query-code-editor");
-        rt.update(|state, _| state.sql.set_main_caret(3));
+        rt.update(|state, _| state.query.active_editor.sql.set_main_caret(3));
         rt.frame(0.1);
         rt.settle_all();
         let elements = rt.elements();
@@ -838,11 +838,11 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
 
     tap_query(&mut rt, "settings-back");
     assert_eq!(rt.state.active, Section::Workspace);
-    assert_eq!(rt.state.sql.main_head(), 3, "the route preserved the caret");
-    rt.update(|state, _| state.sql.focus());
+    assert_eq!(rt.state.query.active_editor.sql.main_head(), 3, "the route preserved the caret");
+    rt.update(|state, _| state.query.active_editor.sql.focus());
     rt.settle_all();
     rt.frame(0.0);
-    assert!(rt.state.sql.focused());
+    assert!(rt.state.query.active_editor.sql.focused());
     let after = metrics(&mut rt);
     assert!(
         after.0 > before.0 && after.1 > before.1,
@@ -853,8 +853,8 @@ fn mounted_editor_font_slider_resizes_sql_glyphs_caret_and_gutter() {
         after.3 > before.3 && after.4 > before.4,
         "caret {before:?} -> {after:?}"
     );
-    assert_eq!(rt.state.sql.doc(), "SELECT '字号';\nSELECT 2;");
-    assert_eq!(rt.state.sql.main_head(), 3);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT '字号';\nSELECT 2;");
+    assert_eq!(rt.state.query.active_editor.sql.main_head(), 3);
 }
 
 #[test]
@@ -909,19 +909,19 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
     let mut runtime = runtime();
     runtime.state.workspace.connect("local").unwrap();
     runtime.state.open_query_tab("Query").unwrap();
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
     let previous = runtime
         .state
-        .results
+        .query.active_editor.results
         .selected
         .expect("live demo result before worker loss");
     let attempted = Rc::new(Cell::new(0));
     runtime.state.desktop = Box::new(ClosedWorker(attempted.clone()));
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("select 2");
+    runtime.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 2");
     runtime.state.run_query();
     assert_eq!(attempted.get(), 1);
-    assert_eq!(runtime.state.results.selected, Some(previous));
-    assert_eq!(runtime.state.results.tabs.len(), 1);
-    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.query.active_editor.results.selected, Some(previous));
+    assert_eq!(runtime.state.query.active_editor.results.tabs.len(), 1);
+    assert_eq!(runtime.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }

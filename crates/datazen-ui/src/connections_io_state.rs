@@ -20,7 +20,7 @@ pub(crate) const SETTINGS_EXPORT_UNAVAILABLE: &str = "Table export is unavailabl
 
 fn export_picker_owner(state: &AppState) -> Option<(datazen_ui_api::native_grid_export::Page, u32)> {
     crate::data_grid::native_export::displayed_page(state)
-        .filter(|(page, _)| page.table == state.grid.table_label())
+        .filter(|(page, _)| page.table == state.table.active.grid.table_label())
 }
 
 pub(crate) struct ConnectionEdit {
@@ -730,11 +730,11 @@ impl AppState {
     }
 
     pub fn export_format(&self) -> &'static str {
-        Self::EXPORT_FORMATS[(self.export_format_index as usize) % Self::EXPORT_FORMATS.len()]
+        Self::EXPORT_FORMATS[(self.tools.export_format_index as usize) % Self::EXPORT_FORMATS.len()]
     }
     pub fn cycle_export_format(&mut self) {
-        self.export_format_index =
-            (self.export_format_index + 1) % Self::EXPORT_FORMATS.len() as u32;
+        self.tools.export_format_index =
+            (self.tools.export_format_index + 1) % Self::EXPORT_FORMATS.len() as u32;
     }
 
     pub(crate) fn settings_table_export_available(&self) -> bool {
@@ -742,9 +742,9 @@ impl AppState {
     }
 
     fn settings_export_unavailable(&mut self) {
-        self.export_job = None;
-        self.export_snapshot = None;
-        self.export_error = Some(SETTINGS_EXPORT_UNAVAILABLE.into());
+        self.tools.export_job = None;
+        self.tools.export_snapshot = None;
+        self.tools.export_error = Some(SETTINGS_EXPORT_UNAVAILABLE.into());
     }
 
     pub fn begin_export_form(&mut self, tx: &mut Tx) {
@@ -756,15 +756,15 @@ impl AppState {
             None
         } else {
             let Some(owner) = export_picker_owner(self) else {
-                self.export_error =
+                self.tools.export_error =
                     Some("Open a table before choosing an export destination.".into());
                 return;
             };
             Some(owner)
         };
-        let table = self.grid.table_label().to_owned();
+        let table = self.table.active.grid.table_label().to_owned();
         let format = self.export_format().to_owned();
-        let range = self.export_range.text.trim().to_owned();
+        let range = self.tools.export_range.text.trim().to_owned();
         let options = FileDialogOptions {
             title: format!("Export {table} as {format}"),
             file_name: Some(format!("export-{table}.{format}")),
@@ -783,7 +783,7 @@ impl AppState {
                 && owner.is_some()
                 && export_picker_owner(state).as_ref() != owner.as_ref()
             {
-                state.export_error = Some("The source table changed; nothing was written.".into());
+                state.tools.export_error = Some("The source table changed; nothing was written.".into());
                 return;
             }
             state.export_answered(table, format, range, result);
@@ -799,22 +799,22 @@ impl AppState {
         let path = match result {
             Ok(Some(path)) if path.is_absolute() => path,
             Ok(Some(_)) => {
-                self.export_error = Some("Choose an absolute export destination.".into());
+                self.tools.export_error = Some("Choose an absolute export destination.".into());
                 return;
             }
             Ok(None) => {
-                self.export_job = None;
-                self.export_error = Some("the export was cancelled; nothing was written".into());
+                self.tools.export_job = None;
+                self.tools.export_error = Some("the export was cancelled; nothing was written".into());
                 return;
             }
             Err(_) => {
-                self.export_error =
+                self.tools.export_error =
                     Some("The save dialog is unavailable; nothing was written.".into());
                 return;
             }
         };
         let Some(path) = path.to_str() else {
-            self.export_error = Some("The export destination cannot be represented.".into());
+            self.tools.export_error = Some("The export destination cannot be represented.".into());
             return;
         };
         if !self.settings_table_export_available() {
@@ -834,20 +834,20 @@ impl AppState {
                 return;
             }
             Err(error) => {
-                self.export_job = None;
-                self.export_error = Some(error);
+                self.tools.export_job = None;
+                self.tools.export_error = Some(error);
                 return;
             }
         };
         match job {
             Some(job) => {
-                self.export_job = Some(job);
-                self.export_error = None;
-                self.export_snapshot = self.job_progress(job);
+                self.tools.export_job = Some(job);
+                self.tools.export_error = None;
+                self.tools.export_snapshot = self.job_progress(job);
             }
             None => {
-                self.export_job = None;
-                self.export_error = Some("the export was not accepted".into());
+                self.tools.export_job = None;
+                self.tools.export_error = Some("the export was not accepted".into());
             }
         }
     }
@@ -867,8 +867,8 @@ impl AppState {
     }
 
     pub fn refresh_export_progress(&mut self) {
-        if let Some(job) = self.export_job {
-            self.export_snapshot = self.job_progress(job);
+        if let Some(job) = self.tools.export_job {
+            self.tools.export_snapshot = self.job_progress(job);
         }
     }
 }

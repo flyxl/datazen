@@ -52,8 +52,8 @@ impl AppState {
                 && target.database == database
                 && target.session != generation
         }) {
-            self.table_loading = None;
-            self.table_read_error = Some(error.clone());
+            self.table.table_loading = None;
+            self.table.table_read_error = Some(error.clone());
         }
         self.connection.finish_database_catalog_error(database, error);
     }

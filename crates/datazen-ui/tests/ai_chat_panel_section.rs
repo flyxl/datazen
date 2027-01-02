@@ -453,7 +453,7 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
             .is_some_and(|_| query_selected(&rt.state)),
         "a query tab is selected"
     );
-    rt.state.sql = SqlEditor::from_doc("SELECT id FROM customers");
+    rt.state.query.active_editor.sql = SqlEditor::from_doc("SELECT id FROM customers");
     let mut grid = DataGrid::new();
     grid.load_page(&datazen_ui_api::TablePage {
         table: "customers".into(),
@@ -470,7 +470,7 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
         primary_key: vec!["id".into()],
         read_only: None,
     });
-    rt.state.results.grid = Some(grid);
+    rt.state.query.active_editor.results.grid = Some(grid);
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -631,17 +631,17 @@ fn the_panel_fits_both_window_sizes_in_both_themes() {
 #[test]
 fn insert_ai_sql_replaces_the_query_editor_only_with_a_query_tab() {
     let mut state = AppState::default();
-    let before = state.sql.doc().to_owned();
+    let before = state.query.active_editor.sql.doc().to_owned();
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc(),
+        state.query.active_editor.sql.doc(),
         before,
         "no query tab: the editor is untouched"
     );
     let _ = state.open_query_tab("Query");
     state.insert_ai_sql("SELECT 1");
     assert_eq!(
-        state.sql.doc(),
+        state.query.active_editor.sql.doc(),
         "SELECT 1",
         "a query tab: the editor SQL is replaced, not appended to"
     );
@@ -652,7 +652,7 @@ fn open_ai_new_query_opens_a_tab_prefilled_with_the_code() {
     let mut state = AppState::default();
     state.open_ai_new_query("SELECT 2");
     assert!(query_selected(&state), "a query tab opened");
-    assert_eq!(state.sql.doc(), "SELECT 2", "the new tab is prefilled");
+    assert_eq!(state.query.active_editor.sql.doc(), "SELECT 2", "the new tab is prefilled");
 }
 
 #[test]
@@ -680,7 +680,7 @@ fn a_connection_change_rekeys_the_panel_session() {
         Some("default::"),
         "no connection: the 'default' owner"
     );
-    rt.state.desktop_connection = Some("conn-1".into());
+    rt.state.connection.desktop_connection = Some("conn-1".into());
     rt.frame(0.0);
     assert_eq!(
         rt.state.ai.ai_chat_panel.connection_id(),

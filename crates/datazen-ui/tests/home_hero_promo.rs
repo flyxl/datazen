@@ -204,7 +204,7 @@ fn mcp_copy_writes_the_command_and_arms_a_real_2000ms_wake() {
 
     let until = rt
         .state
-        .home_copied_until
+        .connection.home_copied_until
         .expect("copy press records a deadline in host state");
     let deadline = rt
         .wake_deadline()
@@ -218,7 +218,7 @@ fn mcp_copy_writes_the_command_and_arms_a_real_2000ms_wake() {
         "the copy wake must be ~2000ms after the press: before={before} wake={deadline}"
     );
     assert_eq!(
-        rt.state.home_copied_id.as_deref(),
+        rt.state.connection.home_copied_id.as_deref(),
         Some("__mcp__"),
         "the bar-level copy marker is armed"
     );
@@ -230,7 +230,7 @@ fn mcp_copy_writes_the_command_and_arms_a_real_2000ms_wake() {
 
     assert!(app_poll(&mut rt.state, until, &mut Tx::default()));
     refresh(&mut rt);
-    assert!(rt.state.home_copied_until.is_none(), "deadline clears the marker");
+    assert!(rt.state.connection.home_copied_until.is_none(), "deadline clears the marker");
     assert_eq!(
         element(&rt, "home-mcp-copy-button").label.as_deref(),
         Some(t("connWin.home.aiIntegration.copy")),

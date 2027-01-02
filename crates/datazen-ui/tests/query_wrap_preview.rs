@@ -75,11 +75,11 @@ fn check_live_query_drafts() {
                 state.desktop = Box::new(SoftWrapPolicy(init_preference));
                 state.workspace.connect("local").unwrap();
                 state.open_query_tab("Native Query A").unwrap();
-                state.sql = SqlEditor::from_doc(&initial_doc);
+                state.query.active_editor.sql = SqlEditor::from_doc(&initial_doc);
                 let end = initial_doc.len();
-                state.sql.set_main_selection(end, end);
-                state.sql.insert(" -- keep the undo");
-                state.sql.set_main_selection(7, 0);
+                state.query.active_editor.sql.set_main_selection(end, end);
+                state.query.active_editor.sql.insert(" -- keep the undo");
+                state.query.active_editor.sql.set_main_selection(7, 0);
                 state
             })
             .headless_runtime(
@@ -92,13 +92,13 @@ fn check_live_query_drafts() {
     rt.window_focus(true);
     settle(&mut rt);
     let a = rt.state.tabs.selected().unwrap().id;
-    let edited = rt.state.sql.doc().to_owned();
+    let edited = rt.state.query.active_editor.sql.doc().to_owned();
 
     let mut b_draft = SqlEditor::from_doc(&b_doc);
     b_draft.set_main_selection(8, 0);
     rt.update(move |state, _| {
         state.open_query_tab("Native Query B").unwrap();
-        state.sql = b_draft;
+        state.query.active_editor.sql = b_draft;
     });
     settle(&mut rt);
     let b = rt.state.tabs.selected().unwrap().id;
@@ -125,11 +125,11 @@ fn check_live_query_drafts() {
     });
     settle(&mut rt);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         a_doc,
         "Undo restores the pre-toggle draft"
     );
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 fn settle(rt: &mut Runtime<AppState>) {
@@ -163,11 +163,11 @@ fn toggle(rt: &mut Runtime<AppState>) {
 
 fn expect_draft(rt: &Runtime<AppState>, tab: u32, doc: &str, anchor: usize, wrapped: bool) {
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
-    assert_eq!(rt.state.sql.doc(), doc);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), doc);
     assert_eq!(
         (
-            rt.state.sql.selection().main().anchor,
-            rt.state.sql.main_head()
+            rt.state.query.active_editor.sql.selection().main().anchor,
+            rt.state.query.active_editor.sql.main_head()
         ),
         (anchor, 0)
     );
@@ -190,5 +190,5 @@ fn expect_draft(rt: &Runtime<AppState>, tab: u32, doc: &str, anchor: usize, wrap
         "gutter tracks visual lines: {numbers:?}"
     );
     assert_eq!(rt.presented("scroll-x").is_some(), !wrapped);
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }

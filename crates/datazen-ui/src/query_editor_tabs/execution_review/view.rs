@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let review = &s.query_editor_tabs.execution_review;
+    let review = &s.query.query_editor_tabs.execution_review;
     if let Some((token, notice)) = review
         .safe_notice
         .current()

@@ -157,7 +157,7 @@ impl AppState {
     }
 
     pub(crate) fn update_workflow_connections_from_inventory(&mut self, refresh_commands: bool) {
-        if let Some(profiles) = self.desktop_connections.as_deref() {
+        if let Some(profiles) = self.connection.desktop_connections.as_deref() {
             let options = workflow_connection_options(profiles.iter().cloned());
             if refresh_commands || options != self.workflow.workflow_form_connections {
                 self.replace_workflow_connection_options(options);
@@ -452,7 +452,7 @@ impl AppState {
                     .map(|(_, edit)| edit),
                 _ => None,
             })
-            .unwrap_or(&mut self.detached_input)
+            .unwrap_or(&mut self.shell.detached_input)
     }
 
 
@@ -569,7 +569,7 @@ impl AppState {
                         permission.and_then(|()| self.desktop.clear_native_workflow_history());
                     if result.is_ok() {
                         self.workflow_history_cleared();
-                        self.ai_workflow_history.clear();
+                        self.ai.ai_workflow_history.clear();
                     }
                     surface.set_error(self, result.err().map(|error| {
                         if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED {

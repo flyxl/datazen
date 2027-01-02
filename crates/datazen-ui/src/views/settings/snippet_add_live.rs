@@ -29,7 +29,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
         .map(|(index, _)| index)
         .collect();
     let busy = state.native_snippets_busy();
-    let epoch = state.native_snippet_add.epoch;
+    let epoch = state.query.native_snippet_add.epoch;
     let refresh = t("settings.nativeSnippet.refresh");
     let mut actions = row().gap(8.0).center_y();
     if state.native_snippet_list_recovery() {
@@ -48,7 +48,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
         add_button.disabled(true)
     } else {
         let open = move |s: &mut AppState, _: &mut rune::Tx| {
-            if s.native_snippet_add.epoch == epoch {
+            if s.query.native_snippet_add.epoch == epoch {
                 s.open_native_snippet_add();
             }
         };
@@ -146,7 +146,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             } else {
                 let selected = Arc::clone(&inventory);
                 let open = move |s: &mut AppState, _: &mut rune::Tx| {
-                    if s.native_snippet_add.epoch == epoch {
+                    if s.query.native_snippet_add.epoch == epoch {
                         s.open_native_snippet_edit(&selected[original]);
                     }
                 };
@@ -162,7 +162,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             } else {
                 let selected = Arc::clone(&inventory);
                 delete_button.on_press(move |s: &mut AppState| {
-                    if s.native_snippet_add.epoch == epoch {
+                    if s.query.native_snippet_add.epoch == epoch {
                         s.request_snippet_delete(&selected[original]);
                     }
                 })
@@ -251,7 +251,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             .key("snippet-list-pending")
             .role("status")
     });
-    card.push_some(state.snippet_error.as_ref(), |error| {
+    card.push_some(state.query.snippet_error.as_ref(), |error| {
         k.error_text(error.clone(), CAPTION)
             .key("snippet-error")
             .w_full()
@@ -261,7 +261,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
 }
 
 pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let draft = &state.native_snippet_add;
+    let draft = &state.query.native_snippet_add;
     if !state.on_editor_settings() || !draft.open {
         return;
     }
@@ -367,7 +367,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .pad_x(12.0)
                 .text_style(crate::ui::typography::BODY)
                 .disabled(writing)
-                .on_edit(|s: &mut AppState| &mut s.native_snippet_add.name)
+                .on_edit(|s: &mut AppState| &mut s.query.native_snippet_add.name)
                 .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
                 .build(dark),
             prefix_help,
@@ -397,15 +397,15 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         input.disabled(true)
     } else {
         input
-            .on_edit(|s: &mut AppState| &mut s.native_snippet_add.sql)
+            .on_edit(|s: &mut AppState| &mut s.query.native_snippet_add.sql)
             .on_input_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
             .on_submit(move |s: &mut AppState, _| {
                 if s.on_editor_settings()
-                    && s.native_snippet_add.open
-                    && s.native_snippet_add.epoch == epoch
+                    && s.query.native_snippet_add.open
+                    && s.query.native_snippet_add.epoch == epoch
                     && !s.native_snippet_write_pending()
                 {
-                    s.native_snippet_add.sql.insert("\n");
+                    s.query.native_snippet_add.sql.insert("\n");
                 }
             })
     };
@@ -425,7 +425,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                         .pad_x(12.0)
                         .text_style(crate::ui::typography::BODY)
                         .disabled(writing)
-                        .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
+                        .on_edit(|s: &mut AppState| &mut s.query.native_snippet_add.description)
                         .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
                         .build(dark)
                         .focus_within_ring(1.0, -1.0, k.c.border_focus),
@@ -506,7 +506,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
 }
 
 fn clear_form_error(state: &mut AppState, epoch: u64) {
-    let draft = &mut state.native_snippet_add;
+    let draft = &mut state.query.native_snippet_add;
     if draft.open && draft.epoch == epoch && !draft.may_refresh_after_error {
         draft.error = None;
     }
@@ -524,8 +524,8 @@ fn template_resize_grip(epoch: u64, height: f32, writing: bool, k: &Kit) -> El {
     const KEY: &str = "snippet-template-resize";
     let current = move |s: &AppState| {
         s.on_editor_settings()
-            && s.native_snippet_add.open
-            && s.native_snippet_add.epoch == epoch
+            && s.query.native_snippet_add.open
+            && s.query.native_snippet_add.epoch == epoch
             && s.supports_async_snippets()
             && !s.native_snippet_write_pending()
     };
@@ -548,7 +548,7 @@ fn template_resize_grip(epoch: u64, height: f32, writing: bool, k: &Kit) -> El {
             if !current(s) {
                 return;
             }
-            let draft = &mut s.native_snippet_add;
+            let draft = &mut s.query.native_snippet_add;
             match drag.phase {
                 rune::Phase::Down => {
                     drag.data = draft.template_height.unwrap_or(TEMPLATE_MIN_HEIGHT);
@@ -566,7 +566,7 @@ fn template_resize_grip(epoch: u64, height: f32, writing: bool, k: &Kit) -> El {
             if !current(s) || tx.focused() != Some(KEY) || event.mods != rune::Mods::default() {
                 return false;
             }
-            let draft = &mut s.native_snippet_add;
+            let draft = &mut s.query.native_snippet_add;
             let start = draft.template_height.unwrap_or(TEMPLATE_MIN_HEIGHT);
             draft.template_height = Some(match event.key {
                 rune::Key::Up => template_resize_height(start, -8.0),
@@ -602,11 +602,11 @@ fn snippet_help(
     layer: &mut Vec<El>,
 ) -> El {
     let current = move |s: &AppState| {
-        s.on_editor_settings() && s.native_snippet_add.open && s.native_snippet_add.epoch == epoch
+        s.on_editor_settings() && s.query.native_snippet_add.open && s.query.native_snippet_add.epoch == epoch
     };
     let toggle = move |s: &mut AppState| {
         if current(s) {
-            let draft = &mut s.native_snippet_add;
+            let draft = &mut s.query.native_snippet_add;
             draft.open_help = (draft.open_help != Some(key)).then_some(key);
         }
     };
@@ -622,9 +622,9 @@ fn snippet_help(
                 return;
             }
             if inside {
-                s.native_snippet_add.open_help = Some(key);
-            } else if tx.focused() != Some(key) && s.native_snippet_add.open_help == Some(key) {
-                s.native_snippet_add.open_help = None;
+                s.query.native_snippet_add.open_help = Some(key);
+            } else if tx.focused() != Some(key) && s.query.native_snippet_add.open_help == Some(key) {
+                s.query.native_snippet_add.open_help = None;
             }
         })
         .on_key(move |s: &mut AppState, event, tx| {
@@ -638,8 +638,8 @@ fn snippet_help(
                     }
                     true
                 }
-                rune::Key::Escape if s.native_snippet_add.open_help == Some(key) => {
-                    s.native_snippet_add.open_help = None;
+                rune::Key::Escape if s.query.native_snippet_add.open_help == Some(key) => {
+                    s.query.native_snippet_add.open_help = None;
                     true
                 }
                 _ => false,
@@ -650,7 +650,7 @@ fn snippet_help(
         .label(label)
         .text(hint)
         .placement(Placement::Top)
-        .open(state.native_snippet_add.open_help == Some(key))
+        .open(state.query.native_snippet_add.open_help == Some(key))
         .build(k, layer)
 }
 

@@ -17,7 +17,7 @@ pub fn with_query(
                     let mut state = AppState::default();
                     state.workspace.connect("local").unwrap();
                     state.open_query_tab("Query").unwrap();
-                    state.sql = SqlEditor::from_doc(&sql);
+                    state.query.active_editor.sql = SqlEditor::from_doc(&sql);
                     state
                 })
                 .headless_runtime(

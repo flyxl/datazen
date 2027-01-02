@@ -333,7 +333,7 @@ pub(super) fn overlay(
         .guarded_state(move |state: &mut AppState| {
             settings_for(&mut state.dashboard.native_dashboard_selection.widget_edit, serial)
                 .map(|settings| &mut settings.form)
-                .ok_or(&mut state.detached_input)
+                .ok_or(&mut state.shell.detached_input)
         })
         .on_close_tx(move |state, tx| state.cancel_widget_title_edit(serial, tx))
         .on_save_tx(move |state, _, tx| state.save_widget_title_edit(serial, tx))

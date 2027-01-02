@@ -608,7 +608,7 @@ mod tests {
         let mut state = AppState::default();
         let jobs = Rc::new(RefCell::new(Vec::new()));
         state.desktop = Box::new(Desktop(jobs.clone()));
-        state.desktop_connections = Some(
+        state.connection.desktop_connections = Some(
             ["source", "target"]
                 .into_iter()
                 .map(|id| ConnectionProfile {
@@ -730,7 +730,7 @@ mod tests {
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.desktop = Box::new(Desktop(jobs.clone()));
-        state.desktop_connections = Some(
+        state.connection.desktop_connections = Some(
             ["source", "target"]
                 .into_iter()
                 .map(|id| ConnectionProfile {

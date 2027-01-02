@@ -104,15 +104,15 @@ fn mounted_er_secondary_click_opens_the_bound_read_only_tab() {
     let mut s = AppState::default();
     s.desktop = Box::new(ReadOnly);
     s.active = Section::Workspace;
-    s.desktop_connection = Some("fixture".into());
-    s.navigator_value_search_session_generation = Some(7);
-    s.desktop_connections = Some(vec![ConnectionProfile {
+    s.connection.desktop_connection = Some("fixture".into());
+    s.connection.navigator_value_search_session_generation = Some(7);
+    s.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "fixture".into(),
         name: "Fixture".into(),
         engine: "test".into(),
         host: None,
     }]);
-    s.desktop_catalog = Some(Catalog {
+    s.connection.desktop_catalog = Some(Catalog {
         databases: vec![DatabaseNode {
             name: "fixture".into(),
             schemas: vec![SchemaNode {

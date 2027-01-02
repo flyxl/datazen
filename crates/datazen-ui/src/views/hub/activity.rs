@@ -30,13 +30,13 @@ impl AppState {
             return;
         };
         self.hub.visits.retain(|old| *old != id);
-        if tab.kind == TabKind::Table && self.create_table.tab != Some(id) {
-            let target = self.bound_table_tabs.get(&id).cloned();
+        if tab.kind == TabKind::Table && self.connection.create_table.tab != Some(id) {
+            let target = self.table.bound_table_tabs.get(&id).cloned();
             let entry = Closed {
                 id,
                 title: self.resource_title(tab),
                 connection: self.query_editor_current_connection().map(str::to_owned),
-                session: self.navigator_value_search_session_generation,
+                session: self.connection.navigator_value_search_session_generation,
                 table: tab.title.clone(),
                 target,
             };
@@ -57,11 +57,11 @@ impl AppState {
 
     pub(super) fn can_reopen(&self, entry: &Closed) -> bool {
         self.session_open()
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.query_editor_current_connection() == entry.connection.as_deref()
-            && self.navigator_value_search_session_generation == entry.session
+            && self.connection.navigator_value_search_session_generation == entry.session
             && entry.target.as_ref().is_none_or(|t| {
-                self.desktop_catalog
+                self.connection.desktop_catalog
                     .as_ref()
                     .is_some_and(|c| t.is_present_in(c))
             })
@@ -106,9 +106,9 @@ impl AppState {
         match tab.kind {
             TabKind::Query => self.unsaved_query(tab.id),
             TabKind::Table if self.tabs.selected().is_some_and(|t| t.id == tab.id) => {
-                self.grid.is_editing() || self.grid.dirty_cells() > 0
+                self.table.active.grid.is_editing() || self.table.active.grid.dirty_cells() > 0
             }
-            TabKind::Table => self.table_drafts.contains(tab.id),
+            TabKind::Table => self.table.table_drafts.contains(tab.id),
             _ => false,
         }
     }
@@ -144,16 +144,16 @@ impl AppState {
         if tab.kind == TabKind::Object {
             return None;
         }
-        self.bound_table_tabs
+        self.table.bound_table_tabs
             .get(&tab.id)
             .map(|v| v.connection.as_str())
             .or_else(|| {
-                self.query_database_targets
+                self.query.query_database_targets
                     .get(&tab.id)
                     .map(|v| v.connection_id.as_str())
             })
             .or_else(|| self.query_tab_connection(tab.id))
-            .or(self.desktop_connection.as_deref())
+            .or(self.connection.desktop_connection.as_deref())
             .or_else(|| self.workspace.session().map(|s| s.connection_id.as_str()))
     }
 
@@ -161,11 +161,11 @@ impl AppState {
         if tab.kind == TabKind::Object {
             return String::new();
         }
-        let target = self.bound_table_tabs.get(&tab.id);
-        let db = self.query_database_targets.get(&tab.id);
+        let target = self.table.bound_table_tabs.get(&tab.id);
+        let db = self.query.query_database_targets.get(&tab.id);
         let owner = self.resource_owner(tab);
         let profiles = self
-            .desktop_connections
+            .connection.desktop_connections
             .as_deref()
             .unwrap_or_else(|| self.workspace.connections());
         let mut parts = Vec::new();

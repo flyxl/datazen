@@ -413,7 +413,7 @@ pub fn first_run(
         .init(AppState::without_demo_data)
         .windowless()
         .on_close(|state, tx| {
-            if let Some(host) = state.wapp_page_surface_host.as_ref() {
+            if let Some(host) = state.wapp.wapp_page_surface_host.as_ref() {
                 host.release_window();
             }
             tx.quit();
@@ -425,14 +425,14 @@ pub fn first_run(
         .on_window(move |window| {
             let window = window.clone();
             bind_page_host.update(move |state, _| {
-                if let Some(host) = state.wapp_page_surface_host.as_ref() {
+                if let Some(host) = state.wapp.wapp_page_surface_host.as_ref() {
                     host.attach_window(window);
                 }
             });
         })
         .on_window_released(move |_| {
             release_page_host.update(|state, _| {
-                if let Some(host) = state.wapp_page_surface_host.as_ref() {
+                if let Some(host) = state.wapp.wapp_page_surface_host.as_ref() {
                     host.release_window();
                 }
             });
@@ -472,7 +472,7 @@ pub fn first_run(
                     owner.update(move |s, _| {
                         let (adapter, page_host) = adapter();
                         *s = crate::bootstrap::start_main_window(adapter);
-                        s.wapp_page_surface_host = page_host;
+                        s.wapp.wapp_page_surface_host = page_host;
                         s.set_native_app_handle(handle.clone());
                         #[cfg(target_os = "macos")]
                         crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
@@ -482,8 +482,8 @@ pub fn first_run(
                                 .any(|profile| profile.id == id && profile.engine == "sqlite")
                             {
                                 s.open_connection(&id);
-                                s.onboarding_sample_open = s
-                                    .connect_loading
+                                s.connection.onboarding_sample_open = s
+                                    .connection.connect_loading
                                     .map(|generation| (generation, id, prefill));
                             }
                         }
@@ -526,12 +526,12 @@ pub fn first_run(
 
 pub(crate) fn take_sample_open(state: &mut AppState, generation: u32, id: &str) -> Option<bool> {
     if state
-        .onboarding_sample_open
+        .connection.onboarding_sample_open
         .as_ref()
         .is_some_and(|(owned, _, _)| *owned == generation)
     {
         return state
-            .onboarding_sample_open
+            .connection.onboarding_sample_open
             .take()
             .and_then(|(_, owned_id, prefill)| (owned_id == id).then_some(prefill));
     }
@@ -540,7 +540,7 @@ pub(crate) fn take_sample_open(state: &mut AppState, generation: u32, id: &str) 
 
 pub(crate) fn prefill_sample(state: &mut AppState, id: &str) -> bool {
     if !state
-        .desktop_connection
+        .connection.desktop_connection
         .as_deref()
         .is_some_and(|current| current == id)
     {
@@ -557,9 +557,9 @@ pub(crate) fn prefill_sample(state: &mut AppState, id: &str) -> bool {
         return false;
     };
     if let Some(target) = target {
-        state.query_database_targets.insert(tab, target.current);
+        state.query.query_database_targets.insert(tab, target.current);
     }
-    state.sql = crate::sql_editor::SqlEditor::from_doc(SAMPLE_PRESET_SQL.to_owned());
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(SAMPLE_PRESET_SQL.to_owned());
     true
 }
 

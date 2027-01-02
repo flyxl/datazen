@@ -25,11 +25,11 @@ const COPY_KEY: &str = "confirm-dialog-copy-sql";
 
 pub fn running_execution_close_host(state: &AppState, dark: bool) -> Vec<El> {
     let mut layer = Vec::new();
-    if let Some(request) = &state.running_close_request {
+    if let Some(request) = &state.shell.running_close_request {
         running_close_dialog(
             request,
-            state.running_close_epoch,
-            state.running_close_sql_copied_until.is_some(),
+            state.shell.running_close_epoch,
+            state.shell.running_close_sql_copied_until.is_some(),
             state.running_close_targets_window(),
             dark,
         )
@@ -56,7 +56,7 @@ fn running_close_dialog(
 
     let return_focus = request.return_focus.clone();
     let cancel = move |state: &mut AppState, tx: &mut Tx| {
-        if state.running_close_epoch != epoch || state.running_close_request.is_none() {
+        if state.shell.running_close_epoch != epoch || state.shell.running_close_request.is_none() {
             return;
         }
         state.answer_running_execution_close(false);
@@ -95,7 +95,7 @@ fn running_close_dialog(
 
 fn answer(epoch: u64, confirm: bool) -> impl Fn(&mut AppState, &mut Tx) + Clone {
     move |state, _| {
-        if state.running_close_epoch == epoch {
+        if state.shell.running_close_epoch == epoch {
             state.answer_running_execution_close(confirm);
         }
     }
@@ -193,12 +193,12 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
         header = header.child(col().grow(1.0));
     }
     let copy = move |state: &mut AppState, tx: &mut Tx| {
-        if state.running_close_epoch != epoch {
+        if state.shell.running_close_epoch != epoch {
             return;
         }
-        if let Some(request) = &state.running_close_request {
+        if let Some(request) = &state.shell.running_close_request {
             tx.copy(request.sql.clone());
-            state.running_close_sql_copied_until = Some(tx.clock() + COPY_FEEDBACK.as_secs_f64());
+            state.shell.running_close_sql_copied_until = Some(tx.clock() + COPY_FEEDBACK.as_secs_f64());
             tx.wake_after(COPY_FEEDBACK);
         }
     };

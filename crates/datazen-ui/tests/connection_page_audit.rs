@@ -95,17 +95,17 @@ fn the_composed_root_still_routes_paste_to_the_grid() {
     rt.state.open_table_tab("customers").expect("a table tab");
     rt.frame(0.0);
     assert_eq!(rt.state.active, Section::Workspace);
-    assert!(rt.state.grid.has_page(), "the grid has a loaded page");
+    assert!(rt.state.table.active.grid.has_page(), "the grid has a loaded page");
 
     rt.paste("Z9\tY8");
     rt.frame(0.0);
     assert_eq!(
-        rt.state.grid.cell(0, 0),
+        rt.state.table.active.grid.cell(0, 0),
         "Z9",
         "root paste writes the first column of the focus cell"
     );
     assert_eq!(
-        rt.state.grid.cell(0, 1),
+        rt.state.table.active.grid.cell(0, 1),
         "Y8",
         "root paste writes the second column of the focus cell"
     );

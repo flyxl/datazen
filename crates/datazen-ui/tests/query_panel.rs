@@ -40,7 +40,7 @@ fn pane_routing_and_root_regions() {
         click(rt, "query-library-favorites-toggle");
         assert!(rt.find("query-sidebar-pane").is_none());
 
-        rt.update(|s, _| s.query_loading = Some(s.query_generation));
+        rt.update(|s, _| s.query.query_loading = Some(s.query.query_generation));
         settle(rt);
         for key in ["query-results-host", "query-loading", "sql-cancel"] {
             assert!(rt.presented(key).is_some(), "running: {key}");
@@ -53,19 +53,19 @@ fn pane_routing_and_root_regions() {
 #[test]
 fn execute_cancel_journey() {
     with_query("select 1", DESIGN, false, |rt| {
-        assert!(rt.state.results.grid.is_none());
-        assert!(rt.state.results.tabs.is_empty());
+        assert!(rt.state.query.active_editor.results.grid.is_none());
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
         let owner = rt.state.tabs.selected().unwrap().id;
         click(rt, "sql-run");
         assert_eq!(rt.state.tabs.selected().unwrap().id, owner);
-        assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
-        assert_eq!(rt.state.results.tabs.len(), 1);
+        assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
+        assert_eq!(rt.state.query.active_editor.results.tabs.len(), 1);
         assert!(rt.find("query-idle-hint").is_none());
         assert!(rt.presented("result-cell-0-0").is_some());
-        let generation = rt.state.query_generation;
+        let generation = rt.state.query.query_generation;
         click(rt, "sql-cancel");
-        assert_ne!(rt.state.query_generation, generation);
-        assert!(rt.state.query_loading.is_none());
+        assert_ne!(rt.state.query.query_generation, generation);
+        assert!(rt.state.query.query_loading.is_none());
         let late = rt
             .state
             .workspace
@@ -73,8 +73,8 @@ fn execute_cancel_journey() {
             .unwrap();
         rt.state.deliver_query_result(generation, late);
         settle(rt);
-        assert_eq!(rt.state.results.tabs.len(), 1);
-        assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+        assert_eq!(rt.state.query.active_editor.results.tabs.len(), 1);
+        assert_eq!(rt.state.query.active_editor.results.grid.as_ref().unwrap().cell(0, 0), "1");
         assert_eq!(rt.state.tabs.selected().unwrap().id, owner);
     });
 }
@@ -83,19 +83,19 @@ fn execute_cancel_journey() {
 fn error_and_running_states_replace_the_idle_hint_until_the_owning_tab_closes() {
     with_query("SELECT 1", MIN, false, |rt| {
         assert!(rt.find("query-idle-hint").is_some());
-        rt.update(|s, _| s.query_loading = Some(s.query_generation));
+        rt.update(|s, _| s.query.query_loading = Some(s.query.query_generation));
         settle(rt);
         assert!(rt.find("query-idle-hint").is_none());
         assert!(rt.find("query-loading").is_some());
-        rt.update(|s, _| s.query_loading = None);
+        rt.update(|s, _| s.query.query_loading = None);
         settle(rt);
         assert!(rt.find("query-idle-hint").is_some());
         click(rt, "sql-run");
         assert!(rt.find("query-idle-hint").is_none());
-        let selected = rt.state.results.selected.unwrap();
+        let selected = rt.state.query.active_editor.results.selected.unwrap();
         rt.update(move |s, _| {
             let tab = s
-                .results
+                .query.active_editor.results
                 .tabs
                 .iter_mut()
                 .find(|tab| tab.id == selected)
@@ -109,7 +109,7 @@ fn error_and_running_states_replace_the_idle_hint_until_the_owning_tab_closes() 
             assert!(s.close_query_result_tab(selected));
         });
         settle(rt);
-        assert!(rt.state.results.tabs.is_empty());
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
         assert!(rt.find("result-workspace-error").is_none());
         assert!(rt.find("query-idle-hint").is_some());
     });

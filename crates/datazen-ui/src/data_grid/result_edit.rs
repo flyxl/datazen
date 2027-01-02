@@ -5,8 +5,8 @@ use rune::{El, Key, TextEdit, Tx};
 use serde_json::Value;
 const EDITOR: &str = "query-result-cell-input";
 pub(crate) fn editable_type(state: &AppState, column: u32) -> Option<CellType> {
-    let grid = state.results.grid.as_ref()?;
-    let tab = state.results.selected()?;
+    let grid = state.query.active_editor.results.grid.as_ref()?;
+    let tab = state.query.active_editor.results.selected()?;
     if !state.query_result_writable() || tab.result_edits.running.is_some() {
         return None;
     }
@@ -30,29 +30,29 @@ pub(crate) fn start_edit(state: &mut AppState, tx: &mut Tx, row: u32, column: u3
     if editable_type(state, column).is_none() {
         return false;
     }
-    let Some(grid) = state.results.grid.as_ref().filter(|grid| row < grid.rows) else {
+    let Some(grid) = state.query.active_editor.results.grid.as_ref().filter(|grid| row < grid.rows) else {
         return true;
     };
     let value = pending_text(state, row, column).unwrap_or_else(|| grid.cell(row, column));
-    let Some(tab) = state.results.selected_mut() else {
+    let Some(tab) = state.query.active_editor.results.selected_mut() else {
         return true;
     };
     tab.result_edits.error = None;
     tab.result_edits.editor = Some((row, column));
     let mut edit = TextEdit::new(value);
     edit.set_selection(0, edit.text.len());
-    state.results.edit_input = edit;
-    state.results.focused = false;
-    state.sql.focused = false;
+    state.query.active_editor.results.edit_input = edit;
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focused = false;
     tx.instant();
     tx.focus(EDITOR, tx.by_keys());
     true
 }
 
 pub(crate) fn pending_text(state: &AppState, row: u32, column: u32) -> Option<String> {
-    let row = state.results.grid.as_ref()?.original_row(row);
+    let row = state.query.active_editor.results.grid.as_ref()?.original_row(row);
     state
-        .results
+        .query.active_editor.results
         .selected()?
         .result_edits
         .pending
@@ -82,7 +82,7 @@ pub(crate) fn stage(state: &mut AppState, row: usize, column: u32, value: &str) 
     let Some(kind) = editable_type(state, column) else {
         return;
     };
-    let Some(grid) = state.results.grid.as_ref() else {
+    let Some(grid) = state.query.active_editor.results.grid.as_ref() else {
         return;
     };
     let original = grid.unfiltered_cell(row, column);
@@ -94,7 +94,7 @@ pub(crate) fn stage(state: &mut AppState, row: usize, column: u32, value: &str) 
         _ => "cellEditor.invalidNumber",
     };
     let Some(edits) = state
-        .results
+        .query.active_editor.results
         .selected_mut()
         .map(|tab| &mut tab.result_edits)
     else {
@@ -122,39 +122,39 @@ pub(crate) fn editor(
     height: f32,
     dark: bool,
 ) -> Option<El> {
-    let tab = state.results.selected()?;
+    let tab = state.query.active_editor.results.selected()?;
     if tab.result_edits.editor != Some((row, column)) {
         return None;
     }
     let id = tab.id;
     Some(
-        crate::ui::field::TextField::new(EDITOR, &state.results.edit_input)
+        crate::ui::field::TextField::new(EDITOR, &state.query.active_editor.results.edit_input)
             .height(height - 4.0)
             .width((width - 16.0).max(24.0))
             .label(t("query.result"))
-            .on_edit(|state: &mut AppState| &mut state.results.edit_input)
+            .on_edit(|state: &mut AppState| &mut state.query.active_editor.results.edit_input)
             .on_key(move |state: &mut AppState, key, tx| {
                 if matches!(key.key, Key::Escape | Key::Tab) {
-                    if let Some(tab) = state.results.selected_mut().filter(|tab| tab.id == id) {
+                    if let Some(tab) = state.query.active_editor.results.selected_mut().filter(|tab| tab.id == id) {
                         tab.result_edits.editor = None;
                         tx.focus("result-data-grid-scroll", true);
-                        state.results.focused = true;
+                        state.query.active_editor.results.focused = true;
                     }
                     return key.key == Key::Escape;
                 }
                 false
             })
             .on_submit(move |state: &mut AppState, tx| {
-                let Some(grid) = state.results.grid.as_ref().filter(|grid| row < grid.rows) else {
+                let Some(grid) = state.query.active_editor.results.grid.as_ref().filter(|grid| row < grid.rows) else {
                     return;
                 };
                 let original_row = grid.original_row(row);
-                if let Some(tab) = state.results.selected_mut().filter(|tab| tab.id == id) {
+                if let Some(tab) = state.query.active_editor.results.selected_mut().filter(|tab| tab.id == id) {
                     tab.result_edits.editor = None;
-                    let value = std::mem::take(&mut state.results.edit_input.text);
+                    let value = std::mem::take(&mut state.query.active_editor.results.edit_input.text);
                     stage(state, original_row, column, &value);
                     tx.focus("result-data-grid-scroll", tx.by_keys());
-                    state.results.focused = true;
+                    state.query.active_editor.results.focused = true;
                 }
             })
             .build(dark),

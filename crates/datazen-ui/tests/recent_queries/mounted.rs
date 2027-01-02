@@ -134,12 +134,12 @@ pub(super) fn runtime(
     }));
     let mut state = AppState::default();
     state.desktop = Box::new(Adapter(probe.clone()));
-    state.desktop_connections = Some(vec![profile()]);
+    state.connection.desktop_connections = Some(vec![profile()]);
     if connected {
         state.workspace.connect("local").unwrap();
-        state.desktop_catalog = Some(state.workspace.catalog());
-        state.desktop_connection = Some("local".into());
-        state.navigator_value_search_session_generation = Some(7);
+        state.connection.desktop_catalog = Some(state.workspace.catalog());
+        state.connection.desktop_connection = Some("local".into());
+        state.connection.navigator_value_search_session_generation = Some(7);
         state.active = Section::Workspace;
     }
     let mut rt = Runtime::new(
@@ -219,6 +219,6 @@ pub(super) fn deliver(
 }
 
 pub(super) fn assert_no_query(rt: &Runtime<AppState>) {
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     assert!(rt.find("result-workspace").is_none());
 }

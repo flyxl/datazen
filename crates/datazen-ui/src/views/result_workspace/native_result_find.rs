@@ -23,8 +23,8 @@ impl AppState {
             return None;
         }
         let query = self.tabs.selected_query()?;
-        let tab = self.results.selected()?;
-        self.results
+        let tab = self.query.active_editor.results.selected()?;
+        self.query.active_editor.results
             .grid
             .as_ref()
             .filter(|grid| !grid.is_editable() && tab.error_key.is_none())
@@ -32,8 +32,8 @@ impl AppState {
     }
 
     pub(crate) fn native_result_find_open(&self) -> bool {
-        self.results.find.owner.is_some()
-            && self.native_result_find_scope() == self.results.find.owner
+        self.query.active_editor.results.find.owner.is_some()
+            && self.native_result_find_scope() == self.query.active_editor.results.find.owner
     }
 }
 
@@ -41,11 +41,11 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     let Some(scope) = state.native_result_find_scope() else {
         return;
     };
-    state.results.reset_find();
-    state.results.find.owner = Some(scope);
-    state.results.focused = false;
-    state.sql.completion_close();
-    state.sql.focused = false;
+    state.query.active_editor.results.reset_find();
+    state.query.active_editor.results.find.owner = Some(scope);
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.completion_close();
+    state.query.active_editor.sql.focused = false;
     tx.instant();
     tx.scroll_to_y(
         crate::ui::scrollbars::target_key("result-data-grid-scroll"),
@@ -58,9 +58,9 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     if !state.native_result_find_open() {
         return;
     }
-    state.results.reset_find();
-    state.results.focused = false;
-    state.sql.focus();
+    state.query.active_editor.results.reset_find();
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focus();
     tx.instant();
     tx.scroll_to_y(
         crate::ui::scrollbars::target_key("result-data-grid-scroll"),
@@ -132,11 +132,11 @@ pub(crate) fn panel(
         columns: (0..grid.cols)
             .filter_map(|col| grid.column_name(col).map(str::to_owned))
             .collect(),
-        query: state.results.find.query.clone(),
+        query: state.query.active_editor.results.find.query.clone(),
         matched_rows: grid.rows as usize,
         total_rows: grid.total_rows() as usize,
         can_replace,
-        replacement: state.results.find.replacement.text.clone(),
+        replacement: state.query.active_editor.results.find.replacement.text.clone(),
         plan: replace_plan(state, grid),
         replace_reason: Some(
             t(
@@ -148,8 +148,8 @@ pub(crate) fn panel(
             )
             .into(),
         ),
-        column_open: state.results.find.column_open,
-        operator_open: state.results.find.operator_open,
+        column_open: state.query.active_editor.results.find.column_open,
+        operator_open: state.query.active_editor.results.find.operator_open,
         ..Default::default()
     };
     Some(result_find_bar::build_with_input(
@@ -157,15 +157,15 @@ pub(crate) fn panel(
         dark,
         &FindHostPort {
             needle_edit: Some(Rc::new(|state: &mut AppState| {
-                &mut state.results.find.input
+                &mut state.query.active_editor.results.find.input
             })),
             replacement_edit: Some(Rc::new(|state: &mut AppState| {
-                &mut state.results.find.replacement
+                &mut state.query.active_editor.results.find.replacement
             })),
             on_action: Some(Rc::new(action)),
         },
-        &state.results.find.input,
-        Some(&state.results.find.replacement),
+        &state.query.active_editor.results.find.input,
+        Some(&state.query.active_editor.results.find.replacement),
         close,
         Some(layer),
     ))
@@ -180,43 +180,43 @@ fn action(state: &mut AppState, action: FindAction, tx: &mut Tx) {
         return;
     }
     if action == FindAction::ReplaceAll {
-        if let Some(grid) = &state.results.grid {
+        if let Some(grid) = &state.query.active_editor.results.grid {
             for item in replace_plan(state, grid) {
                 apply_replacement(state, item);
             }
         }
         return;
     }
-    let query = &mut state.results.find.query;
+    let query = &mut state.query.active_editor.results.find.query;
     match action {
         FindAction::SetNeedle(needle) => query.needle = needle,
         FindAction::SetReplacement(_) => return,
         FindAction::SetColumn(column) => {
             query.column = column;
-            state.results.find.column_open = false;
+            state.query.active_editor.results.find.column_open = false;
         }
         FindAction::SetOperator(operator) => {
             query.operator = operator;
-            state.results.find.operator_open = false;
+            state.query.active_editor.results.find.operator_open = false;
         }
         FindAction::ToggleMatchCase => query.match_case = !query.match_case,
         FindAction::ToggleColumnOptions => {
-            state.results.find.column_open = !state.results.find.column_open;
-            state.results.find.operator_open = false;
+            state.query.active_editor.results.find.column_open = !state.query.active_editor.results.find.column_open;
+            state.query.active_editor.results.find.operator_open = false;
             return;
         }
         FindAction::ToggleOperatorOptions => {
-            state.results.find.operator_open = !state.results.find.operator_open;
-            state.results.find.column_open = false;
+            state.query.active_editor.results.find.operator_open = !state.query.active_editor.results.find.operator_open;
+            state.query.active_editor.results.find.column_open = false;
             return;
         }
         _ => return,
     }
-    if let Some(tab) = state.results.selected_mut() {
+    if let Some(tab) = state.query.active_editor.results.selected_mut() {
         tab.result_edits.dismiss();
     }
-    if let Some(grid) = state.results.grid.as_mut() {
-        grid.set_result_row_filter(&state.results.find.query);
+    if let Some(grid) = state.query.active_editor.results.grid.as_mut() {
+        grid.set_result_row_filter(&state.query.active_editor.results.find.query);
     }
     tx.scroll_to_y(
         crate::ui::scrollbars::target_key("result-data-grid-scroll"),

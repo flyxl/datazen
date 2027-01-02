@@ -20,12 +20,12 @@ fn wait(rt: &mut Runtime<AppState>, label: &str, predicate: impl Fn(&Runtime<App
         assert!(
             Instant::now() < deadline,
             "timed out waiting for {label}; cell={:?}, rows={}, cols={}, dirty={}, table_loading={:?}, commit_loading={:?}, read_error={:?}, status_error={}, pending_commit={}, controls={}, tx_error={}, begin={}, commit={}, rollback={}",
-            rt.state.grid.cell(0, 1),
-            rt.state.grid.rows,
-            rt.state.grid.cols,
-            rt.state.grid.dirty_cells(),
-            rt.state.table_loading,
-            rt.state.commit_loading,
+            rt.state.table.active.grid.cell(0, 1),
+            rt.state.table.active.grid.rows,
+            rt.state.table.active.grid.cols,
+            rt.state.table.active.grid.dirty_cells(),
+            rt.state.table.table_loading,
+            rt.state.table.commit_loading,
             rt.elements().into_iter().find(|element| element.key.as_deref() == Some("table-read-error")).and_then(|element| element.text),
             rt.find("table-status-error").is_some(),
             rt.find("pending-commit").is_some(),
@@ -236,9 +236,9 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
         let mut rt = launch(profile.path(), config.clone());
         rt.update(|state, _| state.open_connection(&id));
         wait(&mut rt, "the isolated PostgreSQL catalog", |rt| {
-            rt.state.desktop_connection.as_deref() == Some(id.as_str())
-                && rt.state.connect_loading.is_none()
-                && rt.state.desktop_catalog.is_some()
+            rt.state.connection.desktop_connection.as_deref() == Some(id.as_str())
+                && rt.state.connection.connect_loading.is_none()
+                && rt.state.connection.desktop_catalog.is_some()
         });
         rt.update(|state, _| {
             state
@@ -246,9 +246,9 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
                 .expect("open the fixture table tab");
         });
         wait(&mut rt, "the Native table page", |rt| {
-            rt.state.grid.has_page()
-                && rt.state.grid.table_label() == table
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.has_page()
+                && rt.state.table.active.grid.table_label() == table
+                && rt.state.table.table_loading.is_none()
                 && rt.elements().into_iter().any(|element| {
                     !element.exiting
                         && element.key.as_deref() == Some("table-tx-begin")
@@ -257,7 +257,7 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
                 })
         });
         assert_eq!(
-            rt.state.grid.cell(0, 1),
+            rt.state.table.active.grid.cell(0, 1),
             "before",
             "the isolated row loaded"
         );
@@ -268,28 +268,28 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
         });
         rt.update(|state, _| state.reload_table_page());
         wait(&mut rt, "table page in the manual Runtime session", |rt| {
-            rt.state.grid.rows == 1
-                && rt.state.grid.cell(0, 1) == "before"
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.rows == 1
+                && rt.state.table.active.grid.cell(0, 1) == "before"
+                && rt.state.table.table_loading.is_none()
         });
         enter_value(&mut rt, "rolled_back");
-        assert_eq!(rt.state.grid.cell(0, 1), "rolled_back");
-        assert!(rt.state.grid.dirty_cells() > 0);
+        assert_eq!(rt.state.table.active.grid.cell(0, 1), "rolled_back");
+        assert!(rt.state.table.active.grid.dirty_cells() > 0);
         wait(&mut rt, "staged edit toolbar", |rt| {
             stable(rt, "pending-commit")
         });
         press(&mut rt, "pending-commit");
         wait(&mut rt, "staged edit inside transaction", |rt| {
-            rt.state.grid.cell(0, 1) == "rolled_back"
-                && rt.state.commit_loading.is_none()
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.cell(0, 1) == "rolled_back"
+                && rt.state.table.commit_loading.is_none()
+                && rt.state.table.table_loading.is_none()
                 && stable(rt, "table-tx-rollback")
         });
         assert_eq!(postgres_value(&config, &table), "before");
         press(&mut rt, "table-tx-rollback");
         wait(&mut rt, "manual transaction rollback", |rt| {
-            rt.state.grid.cell(0, 1) == "before"
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.cell(0, 1) == "before"
+                && rt.state.table.table_loading.is_none()
                 && stable(rt, "table-tx-begin")
         });
         assert_eq!(postgres_value(&config, &table), "before");
@@ -299,15 +299,15 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
             stable(rt, "table-tx-rollback")
         });
         enter_value(&mut rt, "committed");
-        assert_eq!(rt.state.grid.cell(0, 1), "committed");
+        assert_eq!(rt.state.table.active.grid.cell(0, 1), "committed");
         wait(&mut rt, "second staged edit toolbar", |rt| {
             stable(rt, "pending-commit")
         });
         press(&mut rt, "pending-commit");
         wait(&mut rt, "second staged edit", |rt| {
-            rt.state.grid.cell(0, 1) == "committed"
-                && rt.state.commit_loading.is_none()
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.cell(0, 1) == "committed"
+                && rt.state.table.commit_loading.is_none()
+                && rt.state.table.table_loading.is_none()
                 && stable(rt, "table-tx-commit")
         });
         assert_eq!(postgres_value(&config, &table), "before");
@@ -327,15 +327,15 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
             rt.find("table-status-error").is_some()
                 && stable(rt, "pending-commit")
                 && stable(rt, "table-tx-rollback")
-                && rt.state.commit_loading.is_none()
-                && rt.state.table_loading.is_none()
+                && rt.state.table.commit_loading.is_none()
+                && rt.state.table.table_loading.is_none()
         });
-        assert_eq!(rt.state.grid.cell(0, 1), "reject");
+        assert_eq!(rt.state.table.active.grid.cell(0, 1), "reject");
         assert_eq!(postgres_value(&config, &table), "committed");
         press(&mut rt, "table-tx-rollback");
         wait(&mut rt, "failed transaction rollback", |rt| {
-            rt.state.grid.cell(0, 1) == "committed"
-                && rt.state.table_loading.is_none()
+            rt.state.table.active.grid.cell(0, 1) == "committed"
+                && rt.state.table.table_loading.is_none()
                 && stable(rt, "table-tx-begin")
         });
         assert_eq!(postgres_value(&config, &table), "committed");

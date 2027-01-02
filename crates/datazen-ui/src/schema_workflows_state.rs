@@ -209,7 +209,7 @@ impl AppState {
         opener: String,
     ) -> Option<u32> {
         if self.active != Section::Workspace
-            || self.native_kv.is_some()
+            || self.connection.native_kv.is_some()
             || !self.er_database_scope_current(&owner, &scope)
         {
             return None;
@@ -243,9 +243,9 @@ impl AppState {
     }
 
     fn er_database_scope_current(&self, owner: &ErTabOwner, scope: &(String, String)) -> bool {
-        if self.connect_loading.is_some()
-            || self.native_kv.is_some()
-            || self.sql_close_request.is_some()
+        if self.connection.connect_loading.is_some()
+            || self.connection.native_kv.is_some()
+            || self.query.sql_close_request.is_some()
         {
             return false;
         }
@@ -253,22 +253,22 @@ impl AppState {
             ErTabOwner::File(owner) => {
                 self.active_file_catalog()
                     .is_some_and(|file| scope.0 == file.name && scope.1 == file.name)
-                    && self.desktop_connection.as_ref() == Some(&owner.connection_id)
-                    && self.navigator_value_search_session_generation
+                    && self.connection.desktop_connection.as_ref() == Some(&owner.connection_id)
+                    && self.connection.navigator_value_search_session_generation
                         == Some(owner.session_generation)
                     && self.desktop.native_sql_close_owner().as_ref() == Some(owner)
             }
             ErTabOwner::Navigator(owner) => {
                 owner.relation_reads
-                    && self.desktop_connection.as_ref() == Some(&owner.connection)
-                    && self.navigator_value_search_session_generation == Some(owner.generation)
+                    && self.connection.desktop_connection.as_ref() == Some(&owner.connection)
+                    && self.connection.navigator_value_search_session_generation == Some(owner.generation)
                     && self.desktop.native_navigator_objects_attachment().as_ref() == Some(owner)
                     && (owner.default_database.as_ref() == Some(&scope.0)
                         || owner.object_databases.contains(&scope.0))
             }
         };
         current_owner
-            && self.desktop_catalog.as_ref().is_some_and(|catalog| {
+            && self.connection.desktop_catalog.as_ref().is_some_and(|catalog| {
                 let mut databases = catalog
                     .databases
                     .iter()
@@ -312,7 +312,7 @@ impl AppState {
 
     pub(crate) fn activate_database_er_tab(&mut self, id: u32, lease: &std::rc::Rc<()>) -> bool {
         self.active == Section::Workspace
-            && self.native_kv.is_none()
+            && self.connection.native_kv.is_none()
             && self
                 .database_er_tab_lease(id)
                 .is_some_and(|current| std::rc::Rc::ptr_eq(&current, lease))
@@ -367,7 +367,7 @@ impl AppState {
 
     pub(crate) fn database_row_er_foreground(&self) -> bool {
         self.active == Section::Workspace
-            && self.native_kv.is_none()
+            && self.connection.native_kv.is_none()
             && self.schema.er_database_tab.as_ref().is_some_and(|tab| {
                 tab.mounted
                     && self
@@ -402,7 +402,7 @@ impl AppState {
     }
 
     pub(crate) fn visible_er_schema(&self) -> Option<&(String, String)> {
-        if self.active != Section::Workspace || self.native_kv.is_some() {
+        if self.active != Section::Workspace || self.connection.native_kv.is_some() {
             return None;
         }
         if self.schema.er_database_tab.as_ref().is_some_and(|tab| {
@@ -483,7 +483,7 @@ impl AppState {
         }) else {
             return;
         };
-        if self.active != Section::Workspace || self.native_kv.is_some() {
+        if self.active != Section::Workspace || self.connection.native_kv.is_some() {
             return;
         }
         let opener = tab.opener.clone();
@@ -595,37 +595,37 @@ impl AppState {
         WorkflowFormSlots {
             draft: AppState::workflow_draft,
             draft_mut: AppState::workflow_draft_mut,
-            open: |s: &AppState| s.workflow_form_open,
-            set_open: |s: &mut AppState, which| s.workflow_form_open = which,
-            input_edits: |s: &mut AppState| &mut s.workflow_form_input_edits,
-            input_edits_read: |s: &AppState| &s.workflow_form_input_edits,
+            open: |s: &AppState| s.workflow.workflow_form_open,
+            set_open: |s: &mut AppState, which| s.workflow.workflow_form_open = which,
+            input_edits: |s: &mut AppState| &mut s.workflow.workflow_form_input_edits,
+            input_edits_read: |s: &AppState| &s.workflow.workflow_form_input_edits,
             commands: AppState::workflow_command_definitions,
-            databases: |s: &AppState| &s.workflow_form_databases,
-            databases_loading: |s: &AppState| &s.workflow_form_databases_loading,
+            databases: |s: &AppState| &s.workflow.workflow_form_databases,
+            databases_loading: |s: &AppState| &s.workflow.workflow_form_databases_loading,
         }
     }
 
     pub fn reset_workflow_form_caches(&mut self) {
-        self.workflow_form_open = None;
-        self.workflow_form_input_edits.clear();
+        self.workflow.workflow_form_open = None;
+        self.workflow.workflow_form_input_edits.clear();
     }
 
     pub(crate) fn create_first_dashboard(&mut self, name: &str) {
         if self.active != Section::Dashboards {
             return;
         }
-        self.dashboard_create_error = self.desktop.create_first_native_dashboard(name).err();
+        self.dashboard.dashboard_create_error = self.desktop.create_first_native_dashboard(name).err();
     }
 
     pub(crate) fn begin_native_dashboard_report(&mut self) {
-        if self.active != Section::Dashboards || self.dashboard_report_open {
+        if self.active != Section::Dashboards || self.dashboard.dashboard_report_open {
             return;
         }
         let Ok(Some(board)) = self.desktop.native_dashboard_board() else {
             return;
         };
         self.clear_dashboard_report_draft();
-        self.dashboard_report_open = true;
+        self.dashboard.dashboard_report_open = true;
         if !self.uses_exact_dashboard_route()
             && self
                 .desktop
@@ -633,10 +633,10 @@ impl AppState {
         {
             use crate::views::dashboard::native_basic_sql_draft::Draft;
             match Draft::prepare(self, &board.id) {
-                Ok(draft) => self.basic_dashboard_sql_draft = Some(draft),
+                Ok(draft) => self.dashboard.basic_dashboard_sql_draft = Some(draft),
                 Err(_) => {
-                    self.stock_sql_prepare_failed = true;
-                    self.widget_error =
+                    self.dashboard.stock_sql_prepare_failed = true;
+                    self.dashboard.widget_error =
                         Some(crate::i18n::t("dashboard.reportNeedsConnection").into());
                 }
             }
@@ -646,27 +646,27 @@ impl AppState {
     }
 
     pub(crate) fn retire_dashboard_sql_drawer(&mut self) {
-        if self.stock_sql_prepare_failed
-            || self.basic_dashboard_sql_draft.is_some()
-            || self.dashboard_sql_add.is_some()
+        if self.dashboard.stock_sql_prepare_failed
+            || self.dashboard.basic_dashboard_sql_draft.is_some()
+            || self.dashboard.dashboard_sql_add.is_some()
         {
             self.cancel_native_dashboard_report();
         }
     }
 
     pub(crate) fn cancel_native_dashboard_report(&mut self) {
-        if self.active == Section::Dashboards && self.dashboard_report_open {
+        if self.active == Section::Dashboards && self.dashboard.dashboard_report_open {
             self.clear_dashboard_report_draft();
-            self.dashboard_report_open = false;
+            self.dashboard.dashboard_report_open = false;
         }
     }
 
     pub(crate) fn save_native_dashboard_report(&mut self) {
         if self.active != Section::Dashboards
-            || !self.dashboard_report_open
-            || self.stock_sql_prepare_failed
-            || self.dashboard_sql_add.is_some()
-            || self.basic_dashboard_sql_draft.is_some()
+            || !self.dashboard.dashboard_report_open
+            || self.dashboard.stock_sql_prepare_failed
+            || self.dashboard.dashboard_sql_add.is_some()
+            || self.dashboard.basic_dashboard_sql_draft.is_some()
             || !matches!(self.desktop.native_dashboard_board(), Ok(Some(_)))
             || !self.desktop.native_dashboard_report_session_open()
         {
@@ -674,32 +674,32 @@ impl AppState {
         }
         let saved = self
             .desktop
-            .save_dashboard_widget(self.widget_title.text.trim(), self.widget_query.text.trim());
+            .save_dashboard_widget(self.dashboard.widget_title.text.trim(), self.dashboard.widget_query.text.trim());
         if self.finish_dashboard_report_save(saved, false) {
-            self.dashboard_report_open = false;
+            self.dashboard.dashboard_report_open = false;
         }
     }
 
     fn clear_dashboard_report_draft(&mut self) {
-        self.stock_sql_prepare_failed = false;
-        if let Some(draft) = self.basic_dashboard_sql_draft.take() {
+        self.dashboard.stock_sql_prepare_failed = false;
+        if let Some(draft) = self.dashboard.basic_dashboard_sql_draft.take() {
             draft.cancel(self);
         }
-        if let Some(draft) = self.dashboard_sql_add.take() {
+        if let Some(draft) = self.dashboard.dashboard_sql_add.take() {
             self.desktop
                 .release_native_dashboard_sql_add(&draft.owner.lease);
         }
-        self.widget_error = None;
-        self.widget_title = TextEdit::new(String::new());
-        self.widget_query = TextEdit::new(String::new());
+        self.dashboard.widget_error = None;
+        self.dashboard.widget_title = TextEdit::new(String::new());
+        self.dashboard.widget_query = TextEdit::new(String::new());
     }
 
     pub fn save_widget_form(&mut self) {
         if self.active != Section::Dashboards {
             return;
         }
-        let title = self.widget_title.text.trim();
-        let query = self.widget_query.text.trim();
+        let title = self.dashboard.widget_title.text.trim();
+        let query = self.dashboard.widget_query.text.trim();
         let saved = match self.desktop.save_dashboard_widget(title, query) {
             Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
                 self.workspace.save_dashboard_widget(title, query)
@@ -723,7 +723,7 @@ impl AppState {
                 true
             }
             Err(error) => {
-                self.widget_error = Some(error);
+                self.dashboard.widget_error = Some(error);
                 false
             }
         }

@@ -37,8 +37,8 @@ pub(crate) struct Run {
 
 fn still_current(state: &AppState, target: &WorkspaceSqlFileTarget) -> bool {
     matches!(state.active, Section::Workspace | Section::Connections)
-        && state.desktop_connection.as_deref() == Some(&target.connection_id)
-        && state.connect_loading.is_none()
+        && state.connection.desktop_connection.as_deref() == Some(&target.connection_id)
+        && state.connection.connect_loading.is_none()
         && state
             .desktop
             .workspace_sql_file_target(&target.database)
@@ -47,7 +47,7 @@ fn still_current(state: &AppState, target: &WorkspaceSqlFileTarget) -> bool {
 }
 
 pub(crate) fn target(state: &AppState, id: &str, database: &str) -> Option<WorkspaceSqlFileTarget> {
-    if state.workspace_sql_file.is_some() {
+    if state.query.workspace_sql_file.is_some() {
         return None;
     }
     let target = state.desktop.workspace_sql_file_target(database)?;
@@ -65,7 +65,7 @@ pub(crate) fn open(
         return;
     }
     tx.focus(&origin, tx.focus_visible());
-    state.workspace_sql_file = Some(Run {
+    state.query.workspace_sql_file = Some(Run {
         target: selected.clone(),
         origin,
         language: state.builtin_language(),
@@ -83,17 +83,17 @@ pub(crate) fn open(
 
 fn close(state: &mut AppState) {
     if state
-        .workspace_sql_file
+        .query.workspace_sql_file
         .as_ref()
         .is_some_and(|run| !run.vm.state.running)
     {
-        state.workspace_sql_file = None;
+        state.query.workspace_sql_file = None;
     }
 }
 
 fn ask(state: &mut AppState, _: &mut Tx) {
     let Some(run) = state
-        .workspace_sql_file
+        .query.workspace_sql_file
         .as_ref()
         .filter(|run| matches!(run.phase, Phase::Ready))
     else {
@@ -102,7 +102,7 @@ fn ask(state: &mut AppState, _: &mut Tx) {
     if !still_current(state, &run.target) {
         return;
     }
-    if let Some(run) = state.workspace_sql_file.as_mut() {
+    if let Some(run) = state.query.workspace_sql_file.as_mut() {
         with_language(run.language, || {
             run.vm.state.begin(run.vm.database.as_deref())
         });
@@ -130,7 +130,7 @@ fn settle(run: &mut Run, tx: &mut Tx, result: Option<Result<(), String>>) {
 
 fn cancel_confirm(state: &mut AppState, tx: &mut Tx) {
     if let Some(run) = state
-        .workspace_sql_file
+        .query.workspace_sql_file
         .as_mut()
         .filter(|run| matches!(run.phase, Phase::Confirm))
     {
@@ -140,7 +140,7 @@ fn cancel_confirm(state: &mut AppState, tx: &mut Tx) {
 
 fn choose(state: &mut AppState, tx: &mut Tx) {
     let Some(run) = state
-        .workspace_sql_file
+        .query.workspace_sql_file
         .as_ref()
         .filter(|run| matches!(run.phase, Phase::Confirm))
     else {
@@ -153,7 +153,7 @@ fn choose(state: &mut AppState, tx: &mut Tx) {
     let port = state
         .desktop
         .open_workspace_sql_file_port(&run.target, &run.vm.connection_name);
-    let Some(run) = state.workspace_sql_file.as_mut() else {
+    let Some(run) = state.query.workspace_sql_file.as_mut() else {
         return;
     };
     match port {
@@ -170,7 +170,7 @@ fn choose(state: &mut AppState, tx: &mut Tx) {
     .filter("SQL", &["sql"]);
     tx.open_file(options, move |state: &mut AppState, result, tx| {
         let Some(run) = state
-            .workspace_sql_file
+            .query.workspace_sql_file
             .as_ref()
             .filter(|run| Rc::ptr_eq(&run.lease, &lease) && matches!(run.phase, Phase::Pick(_)))
         else {
@@ -179,7 +179,7 @@ fn choose(state: &mut AppState, tx: &mut Tx) {
         if !still_current(state, &run.target) {
             return;
         }
-        let Some(run) = state.workspace_sql_file.as_mut() else {
+        let Some(run) = state.query.workspace_sql_file.as_mut() else {
             return;
         };
         let Phase::Pick(mut port) = std::mem::replace(&mut run.phase, Phase::Ready) else {
@@ -207,16 +207,16 @@ fn choose(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let Some(current) = state.workspace_sql_file.as_ref() else {
+    let Some(current) = state.query.workspace_sql_file.as_ref() else {
         return false;
     };
     let attached = still_current(state, &current.target);
     if !attached && !matches!(current.phase, Phase::Run(_)) {
         tx.focus(&current.origin, true);
-        state.workspace_sql_file = None;
+        state.query.workspace_sql_file = None;
         return true;
     }
-    let Some(run) = state.workspace_sql_file.as_mut() else {
+    let Some(run) = state.query.workspace_sql_file.as_mut() else {
         return false;
     };
     match &mut run.phase {
@@ -262,7 +262,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(run) = state.workspace_sql_file.as_ref() else {
+    let Some(run) = state.query.workspace_sql_file.as_ref() else {
         return;
     };
     let host = ExecuteSqlFileHostPort {

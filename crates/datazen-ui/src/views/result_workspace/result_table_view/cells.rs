@@ -3,8 +3,8 @@ use crate::data_grid::result_edit;
 use crate::{data_grid::DataGrid, AppState};
 
 pub(crate) fn replace_plan(state: &AppState, grid: &DataGrid) -> Vec<PlanItemVm> {
-    let query = &state.results.find.query;
-    let replacement = &state.results.find.replacement.text;
+    let query = &state.query.active_editor.results.find.query;
+    let replacement = &state.query.active_editor.results.find.replacement.text;
     let mut plan = Vec::new();
     if query.needle.is_empty() || &query.needle == replacement || !state.query_result_writable() {
         return plan;
@@ -41,7 +41,7 @@ pub(crate) fn replace_plan(state: &AppState, grid: &DataGrid) -> Vec<PlanItemVm>
 
 pub(crate) fn apply_replacement(state: &mut AppState, item: PlanItemVm) {
     if let Some(column) = state
-        .results
+        .query.active_editor.results
         .grid
         .as_ref()
         .and_then(|grid| grid.column_index(&item.column))

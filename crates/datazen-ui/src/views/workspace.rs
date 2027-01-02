@@ -49,7 +49,7 @@ pub fn page_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Ve
 }
 
 pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
-    if let Some(workbench) = &state.native_kv {
+    if let Some(workbench) = &state.connection.native_kv {
         return super::native_kv::workbench_view(state, workbench, theme, dark);
     }
     crate::data_grid::freeze::mount_menu(state, dark, layer, super::native_table_import::grid_item);
@@ -67,7 +67,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     } else if query_selected(state) {
         query_workspace(state, theme, dark, layer)
     } else if let Some(error) = state
-        .table_read_error
+        .table.table_read_error
         .as_ref()
         .filter(|_| table_selected && !state.selected_bound_view())
     {
@@ -86,7 +86,7 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         } else {
             super::notice_row("bound-table-stale", t("ddl.loadFailed"), theme)
         }
-    } else if table_selected && state.grid.has_page() {
+    } else if table_selected && state.table.active.grid.has_page() {
         table_workspace(state, theme, dark, layer)
     } else if let Some(home) =
         super::connection_workspace_home::connected_sql_home(state, theme, dark)
@@ -141,13 +141,13 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .map(|tab| tab.title.clone())
         .unwrap_or_default();
     let bound = state.selected_bound_table().is_some();
-    let body = match state.table_view {
+    let body = match state.table.table_view {
         TableView::Columns if state.selected_bound_view() => {
             super::structure_view::bound_view(state, &title, dark)
         }
         TableView::Columns if bound => super::bound_columns_view(state, theme),
-        TableView::Data if state.selected_bound_view() && state.table_read_error.is_some() => {
-            let error = state.table_read_error.as_deref().unwrap_or_default();
+        TableView::Data if state.selected_bound_view() && state.table.table_read_error.is_some() => {
+            let error = state.table.table_read_error.as_deref().unwrap_or_default();
             crate::ui::layout::full_column("table-read-error")
                 .grow(1.0)
                 .center()
@@ -193,7 +193,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     };
     let workspace = crate::ui::layout::full_column("table-workspace");
     let workspace = if matches!(
-        state.table_view,
+        state.table.table_view,
         TableView::Data | TableView::Ddl | TableView::Columns | TableView::Indexes
     ) || state.selected_bound_view()
     {
@@ -225,7 +225,7 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
             continue;
         }
         let mounted_owner = bound.cloned();
-        let active = state.table_view == view;
+        let active = state.table.table_view == view;
         let activate = move |state: &mut AppState, _: &mut Tx| {
             state.set_mounted_table_view(selected, mounted_owner.as_ref(), view);
         };
@@ -292,19 +292,19 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         splitter::splitter_size(state, QUERY_EDITOR_HEIGHT_KEY, QUERY_EDITOR_HEIGHT_DEFAULT) as f32;
     let explicit_split = state.layout_size(QUERY_EDITOR_HEIGHT_KEY).is_some()
         || state
-            .splitter_preview
+            .shell.splitter_preview
             .as_ref()
             .is_some_and(|(region, _)| region == QUERY_EDITOR_HEIGHT_KEY);
     let running = state.query_loading_for_editor() || state.native_query_selected();
 
-    let notice = state.results.notice.as_ref().map(|msg| {
+    let notice = state.query.active_editor.results.notice.as_ref().map(|msg| {
         crate::ui::layout::full_row("query-notice")
             .h(20.0)
             .center_y()
             .child(typography::secondary_label(theme, msg.clone()))
     });
 
-    let selected_result = state.results.selected();
+    let selected_result = state.query.active_editor.results.selected();
     let execution_stats = selected_result.and_then(|tab| tab.execution_stats);
     let selected_error = selected_result.and_then(|tab| {
         tab.error_key.map(|key| {
@@ -321,7 +321,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .and_then(|stats| stats.affected_rows.map(|count| (count, stats.elapsed_ms)));
     let explain_owner = native_explain::selected_owner(state);
     let explain = native_explain::panel(state, theme, dark);
-    let tab_strip_height = if state.results.tabs.len() > 1 {
+    let tab_strip_height = if state.query.active_editor.results.tabs.len() > 1 {
         29.0
     } else {
         0.0
@@ -344,14 +344,14 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         && command_stats.is_none()
         && explain.is_none()
         && state.effective_result_view() == ResultView::Table
-        && state.results.grid.is_some();
+        && state.query.active_editor.results.grid.is_some();
     let uses_chart_result = selected_error.is_none()
         && command_stats.is_none()
         && explain.is_none()
         && state.effective_result_view() == ResultView::Chart
-        && state.results.grid.is_some();
+        && state.query.active_editor.results.grid.is_some();
     let live_table =
-        uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
+        uses_table_result && selected_result.is_some() && state.connection.desktop_connection.is_some();
     let adaptive_table = live_table || (uses_table_result && explicit_split);
     let auto_table = live_table && !explicit_split;
     let result_body = if running {
@@ -361,7 +361,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             explain_owner.is_some(),
             selected_error,
             command_stats,
-            &state.results.grid,
+            &state.query.active_editor.results.grid,
         ) {
             (true, ..) => None,
             (false, Some((tab, key, copied, message)), _, _) => {
@@ -400,7 +400,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
 
     let result_body = if !running
         && explain_owner.is_none()
-        && (state.results.grid.is_none() || selected_error.is_some() || command_stats.is_some())
+        && (state.query.active_editor.results.grid.is_none() || selected_error.is_some() || command_stats.is_some())
     {
         if let Some(export) = published_query_export::mount(state, dark) {
             Some(
@@ -419,7 +419,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
 
     let split = running
         || state.native_query_selected()
-        || !state.results.tabs.is_empty()
+        || !state.query.active_editor.results.tabs.is_empty()
         || explain.is_some()
         || result_body.is_some();
     let editor = crate::ui::layout::flexible_column("query-editor-pane")
@@ -528,7 +528,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 tabs,
                 result_body,
             ));
-        } else if let Some(grid) = state.results.grid.as_ref().filter(|_| adaptive_table) {
+        } else if let Some(grid) = state.query.active_editor.results.grid.as_ref().filter(|_| adaptive_table) {
             main = main.child(query_result_layout::table_host(
                 state,
                 grid,
@@ -803,7 +803,7 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 && activate_owner
                     .as_ref()
                     .is_some_and(|owner| owner.owns_current_query(state))
-                && state.sql.composition().is_none()
+                && state.query.active_editor.sql.composition().is_none()
             {
                 activate_favorite.open(state, tx);
             }
@@ -815,7 +815,7 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 as std::rc::Rc<dyn Fn(&mut AppState)>
         });
         let context = move |state: &mut AppState, press| {
-            if let Some((owner, connection)) = &owner.clone().zip(state.desktop_connection.clone()) {
+            if let Some((owner, connection)) = &owner.clone().zip(state.connection.desktop_connection.clone()) {
                 query_favorite_ui::open_menu(state, owner, connection, &favorite, press);
             }
         };
@@ -845,9 +845,9 @@ fn open_toolbar_favorite(
     if state.tabs.selected().map(|tab| tab.id) != Some(id) {
         return;
     }
-    state.sql = crate::sql_editor::SqlEditor::from_doc(favorite.sql);
-    state.results.focused = false;
-    state.sql.focus();
+    state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(favorite.sql);
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focus();
     tx.focus("sql-editor-scroll", tx.by_keys());
 }
 

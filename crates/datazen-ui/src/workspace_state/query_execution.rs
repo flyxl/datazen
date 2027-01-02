@@ -13,7 +13,7 @@ impl AppState {
                 return None;
             }
             let current = self.desktop.native_from_catalog_target()?;
-            let databases = &self.desktop_catalog.as_ref()?.databases;
+            let databases = &self.connection.desktop_catalog.as_ref()?.databases;
             if databases.len() < 2 || !databases.iter().any(|db| db.name == current.database) {
                 return None;
             }
@@ -28,12 +28,12 @@ impl AppState {
         }
         let tab = self.tabs.selected_query()?;
         let mut context = self.query_database_context()?;
-        if self.desktop_connection.as_deref() != Some(context.current.connection_id.as_str())
-            || self.connect_loading.is_some()
+        if self.connection.desktop_connection.as_deref() != Some(context.current.connection_id.as_str())
+            || self.connection.connect_loading.is_some()
         {
             return None;
         }
-        if let Some(target) = self.query_database_targets.get(&tab.id) {
+        if let Some(target) = self.query.query_database_targets.get(&tab.id) {
             context.current = target.clone();
         }
         Some((tab.id, context))
@@ -43,18 +43,18 @@ impl AppState {
         &self,
     ) -> Option<crate::sql_editor::CompletionScope> {
         if self.active != Section::Workspace
-            || self.connect_loading.is_some()
-            || self.desktop_catalog.is_none()
+            || self.connection.connect_loading.is_some()
+            || self.connection.desktop_catalog.is_none()
             || !self.query_editor_matches_connection()
         {
             return None;
         }
         let tab = self.tabs.selected_query()?;
         let default = self.desktop.native_from_catalog_target()?;
-        if self.desktop_connection.as_deref() != Some(default.connection_id.as_str()) {
+        if self.connection.desktop_connection.as_deref() != Some(default.connection_id.as_str()) {
             return None;
         }
-        let target = if let Some(target) = self.query_database_targets.get(&tab.id) {
+        let target = if let Some(target) = self.query.query_database_targets.get(&tab.id) {
             let context = self.query_database_context()?;
             if target.connection_id != default.connection_id
                 || context.current.connection_id != default.connection_id
@@ -68,17 +68,17 @@ impl AppState {
         };
         Some(crate::sql_editor::CompletionScope {
             tab_id: tab.id,
-            session_generation: self.navigator_value_search_session_generation?,
+            session_generation: self.connection.navigator_value_search_session_generation?,
             target,
         })
     }
 
     pub(crate) fn catalog_completion_current(&self) -> bool {
-        self.sql
+        self.query.active_editor.sql
             .alias_completion_serial()
             .is_none_or(|serial| self.alias_completion_current(serial))
             && self
-                .sql
+                .query.active_editor.sql
                 .completion_scope()
                 .is_none_or(|old| self.native_from_completion_scope().as_ref() == Some(old))
     }
@@ -101,25 +101,25 @@ impl AppState {
             return;
         }
         if let Some(scope) = self.native_from_completion_scope() {
-            if let Some(catalog) = self.desktop_catalog.as_ref() {
+            if let Some(catalog) = self.connection.desktop_catalog.as_ref() {
                 let policy = self
                     .native_completion_has_verified_catalog_dialect(&scope)
                     .then(|| self.editor_completion_quote_policy());
-                self.sql
+                self.query.active_editor.sql
                     .refresh_from_catalog_with_policy(scope, catalog, policy);
             }
         }
     }
 
     pub(crate) fn query_completion_refresh_connection(&self) -> Option<&str> {
-        let connection = self.desktop_connection.as_deref()?;
+        let connection = self.connection.desktop_connection.as_deref()?;
         (self.active == Section::Workspace
             && self.query_editor_matches_connection()
-            && self.connect_loading.is_none()
-            && self.query_loading.is_none()
-            && self.native_query.is_none()
+            && self.connection.connect_loading.is_none()
+            && self.query.query_loading.is_none()
+            && self.query.native_query.is_none()
             && self
-                .desktop_catalog
+                .connection.desktop_catalog
                 .as_ref()
                 .is_some_and(|catalog| !catalog.databases.is_empty()))
         .then_some(connection)
@@ -129,27 +129,27 @@ impl AppState {
         let Some(connection) = self.query_completion_refresh_connection() else {
             return;
         };
-        let Some(serial) = self.query_completion_refresh_serial.checked_add(1) else {
+        let Some(serial) = self.query.query_completion_refresh_serial.checked_add(1) else {
             let _ = self
-                .query_completion_refresh
+                .query.query_completion_refresh
                 .apply_refresh(Err("The metadata refresh could not be started.".into()));
             return;
         };
-        if !self.query_completion_refresh.can_begin(Some(connection)) {
+        if !self.query.query_completion_refresh.can_begin(Some(connection)) {
             return;
         }
         let connection_id = connection.to_owned();
-        if !self.query_completion_refresh.begin_refresh(&connection_id) {
+        if !self.query.query_completion_refresh.begin_refresh(&connection_id) {
             return;
         }
-        self.query_completion_refresh_serial = serial;
-        self.results.notice = None;
+        self.query.query_completion_refresh_serial = serial;
+        self.query.active_editor.results.notice = None;
         if !self.desktop.begin_job(AdapterJob::RefreshQueryCompletion {
             serial,
             connection_id,
         }) {
             let _ = self
-                .query_completion_refresh
+                .query.query_completion_refresh
                 .apply_refresh(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
         }
     }
@@ -163,8 +163,8 @@ impl AppState {
             .as_ref()
             .filter(|scope| self.native_completion_has_verified_catalog_dialect(scope))
             .map(|_| self.editor_completion_quote_policy());
-        self.sql
-            .request_completion_with_policy(scope.zip(self.desktop_catalog.as_ref()), policy);
+        self.query.active_editor.sql
+            .request_completion_with_policy(scope.zip(self.connection.desktop_catalog.as_ref()), policy);
     }
 
     pub(crate) fn query_database_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
@@ -186,12 +186,12 @@ impl AppState {
         &mut self,
         ask_owner: Option<crate::query_editor_tabs::execution_ask::AskOwner>,
     ) {
-        if self.connect_loading.is_some() || !self.desktop.supports_native_query_script() {
+        if self.connection.connect_loading.is_some() || !self.desktop.supports_native_query_script() {
             return;
         }
-        if self.query_database_switch.busy()
-            || self.native_query.is_some()
-            || self.query_loading.is_some()
+        if self.query.query_database_switch.busy()
+            || self.query.native_query.is_some()
+            || self.query.query_loading.is_some()
         {
             self.query_action_notice("A query is still running.");
             return;
@@ -203,7 +203,7 @@ impl AppState {
             return;
         }
         let prepared =
-            match crate::sql_editor::bind_params::prepare_for_execution(self, self.sql.doc()) {
+            match crate::sql_editor::bind_params::prepare_for_execution(self, self.query.active_editor.sql.doc()) {
                 Ok(prepared) => prepared,
                 Err(missing) => {
                     let notice = crate::i18n::t("query.editor.param.missingValue")
@@ -217,7 +217,7 @@ impl AppState {
         let history_values = prepared.history_values;
         let display_sql = history_sql.as_deref().unwrap_or(&sql).to_owned();
         let generation = self.next_query_generation();
-        self.query_database_picker_tab = None;
+        self.query.query_database_picker_tab = None;
         let started = if let Some(owner) = ask_owner {
             self.desktop.begin_owned_native_query_with_history(
                 tab_id,
@@ -245,10 +245,10 @@ impl AppState {
         if started {
             crate::sql_editor::bind_params::record_history(self, &history_values);
             crate::app::dropped_sql::mark_run(self, generation, true);
-            self.results.notice = None;
-            self.query_loading = Some(generation);
+            self.query.active_editor.results.notice = None;
+            self.query.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
-            self.native_query = Some(crate::native_query_close::NativeQuery::new(
+            self.query.native_query = Some(crate::native_query_close::NativeQuery::new(
                 generation,
                 tab_id,
                 display_sql,
@@ -267,7 +267,7 @@ impl AppState {
             return;
         };
         let executed = self
-            .native_query
+            .query.native_query
             .as_ref()
             .filter(|query| query.generation == generation)
             .and_then(|query| {
@@ -285,10 +285,10 @@ impl AppState {
             .unwrap_or_default();
         let mut statements = executed.into_iter();
         self.finish_running_query(generation, false);
-        if self.query_loading == Some(generation) {
-            self.query_loading = None;
+        if self.query.query_loading == Some(generation) {
+            self.query.query_loading = None;
         }
-        if generation != self.query_generation {
+        if generation != self.query.query_generation {
             return;
         }
         let Some((session, next_id)) = self.query.result_slot(slot)
@@ -371,8 +371,8 @@ impl AppState {
         opener: crate::query_editor_tabs::execution_ask::Opener,
     ) {
         if self.query_review_pending()
-            || self.query_database_switch.busy()
-            || self.connect_loading.is_some()
+            || self.query.query_database_switch.busy()
+            || self.connection.connect_loading.is_some()
             || !self.bind_query_editor_for_execution()
         {
             return;
@@ -381,7 +381,7 @@ impl AppState {
             return;
         };
         let native = self.desktop.supports_native_query_stop();
-        if native && self.native_query.is_some() {
+        if native && self.query.native_query.is_some() {
             self.query_action_notice("A query is still running.");
             return;
         }
@@ -393,8 +393,8 @@ impl AppState {
             }
         };
         let canonical_only = ask_owner.is_some() || review_owner.is_some();
-        self.results.notice = None;
-        let sql = match self.sql.query_execution_text(|doc| {
+        self.query.active_editor.results.notice = None;
+        let sql = match self.query.active_editor.sql.query_execution_text(|doc| {
             let answer = self.desktop.editor_statement_ranges(doc);
             if canonical_only {
                 Some(crate::query_editor_tabs::execution_ask::canonical_ranges(
@@ -448,7 +448,7 @@ impl AppState {
         if self.reject_quoted_literal(&sql) {
             return;
         }
-        let previous_selected = self.results.selected;
+        let previous_selected = self.query.active_editor.results.selected;
         let generation = self.next_query_generation();
         let target = ask_owner
             .as_ref()
@@ -457,17 +457,17 @@ impl AppState {
         let owner_target = target
             .clone()
             .or_else(|| self.desktop.native_from_catalog_target());
-        self.results.notice = None;
+        self.query.active_editor.results.notice = None;
         let tab_id = self
-            .results
-            .mount(Some(generation), self.query_editor_tabs.result_ids());
-        if let Some(tab) = self.results.selected_mut() {
+            .query.active_editor.results
+            .mount(Some(generation), self.query.query_editor_tabs.result_ids());
+        if let Some(tab) = self.query.active_editor.results.selected_mut() {
             tab.executed_sql.clone_from(&display_sql);
             tab.owner_editor_tab = Some(editor_tab);
             tab.owner_target.clone_from(&owner_target);
         }
-        self.results.focused = false;
-        self.query_database_picker_tab = None;
+        self.query.active_editor.results.focused = false;
+        self.query.query_database_picker_tab = None;
         let notice_owner = ask_owner.clone();
         let demo = !canonical_only && target.is_none() && !native && self.demo_fallback_allowed();
         let demo_sql = demo.then(|| sql.clone());
@@ -498,14 +498,14 @@ impl AppState {
         if started {
             crate::sql_editor::bind_params::record_history(self, &history_values);
             crate::app::dropped_sql::mark_run(self, generation, false);
-            self.query_loading = Some(generation);
+            self.query.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
             if native {
                 if let (Some(owner), Some(scope)) = (notice_owner, read_only_notice) {
                     self.arm_query_read_only_flight(editor_tab, generation, owner, scope);
                 }
                 if let Some(tab) = self.tabs.selected() {
-                    self.native_query = Some(crate::native_query_close::NativeQuery::new(
+                    self.query.native_query = Some(crate::native_query_close::NativeQuery::new(
                         generation,
                         tab.id,
                         display_sql,
@@ -519,10 +519,10 @@ impl AppState {
                 self.deliver_query_result(generation, page);
                 return;
             }
-            self.query_loading = None;
+            self.query.query_loading = None;
         }
         let _ = self.close_query_result_tab(tab_id);
-        if self.results.selected != previous_selected {
+        if self.query.active_editor.results.selected != previous_selected {
             if let Some(prev) = previous_selected {
                 let _ = self.select_query_result_tab(prev);
             }

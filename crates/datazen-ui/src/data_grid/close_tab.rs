@@ -115,9 +115,9 @@ mod tests {
     fn loaded_page(read_only: Option<&str>, total_rows: u32, rows: Vec<Vec<String>>) -> AppState {
         let mut state = AppState::default();
         state.desktop = Box::new(QueuedRead);
-        state.desktop_connection = Some("fixture".into());
-        state.navigator_value_search_session_generation = Some(7);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_connection = Some("fixture".into());
+        state.connection.navigator_value_search_session_generation = Some(7);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![DatabaseNode {
                 name: "db".into(),
                 schemas: vec![SchemaNode {
@@ -206,7 +206,7 @@ mod tests {
             state.table.table_loading = Some(lease.2);
             assert_eq!(target(&state, Some(focus_key.as_str())), None);
             state.table.table_loading = None;
-            state.navigator_value_search_session_generation = Some(lease.1 + 1);
+            state.connection.navigator_value_search_session_generation = Some(lease.1 + 1);
             assert_eq!(target(&state, Some(focus_key.as_str())), None);
 
             let nonempty = loaded_with_read_only(read_only);
@@ -306,9 +306,9 @@ mod tests {
         ] {
             assert_eq!(target(&state, focus), None);
         }
-        state.navigator_value_search_session_generation = Some(8);
+        state.connection.navigator_value_search_session_generation = Some(8);
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
-        state.navigator_value_search_session_generation = Some(7);
+        state.connection.navigator_value_search_session_generation = Some(7);
         state.tabs.open(TabKind::Table, "b").unwrap();
         assert_eq!(target(&state, Some("data-grid-scroll")), None);
     }

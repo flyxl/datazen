@@ -136,15 +136,15 @@ fn fixture() -> AppState {
     state.desktop = Box::new(OrdinaryAdapter(attachment.clone()));
     state.active = Section::Workspace;
     state.table.table_view = TableView::Data;
-    state.desktop_connection = Some("fixture".into());
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connection = Some("fixture".into());
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "fixture".into(),
         name: "Fixture".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    state.navigator_value_search_session_generation = Some(18);
-    state.desktop_catalog = Some(Catalog {
+    state.connection.navigator_value_search_session_generation = Some(18);
+    state.connection.desktop_catalog = Some(Catalog {
         databases: vec![DatabaseNode {
             name: "catalog-db".into(),
             schemas: vec![SchemaNode {

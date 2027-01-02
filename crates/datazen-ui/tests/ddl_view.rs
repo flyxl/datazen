@@ -59,7 +59,7 @@ fn copied_label_uses_the_actual_table_deadline_and_empty_definition_never_copies
     click(&mut rt, "table-ddl-copy");
     let deadline = rt
         .state
-        .home_copied_until
+        .connection.home_copied_until
         .expect("actual table copied deadline");
     assert_eq!(
         element(&rt, "table-ddl-copy").label.as_deref(),
@@ -67,7 +67,7 @@ fn copied_label_uses_the_actual_table_deadline_and_empty_definition_never_copies
     );
     assert!(!home_copy_tick(&mut rt.state, deadline - 0.001));
     assert!(home_copy_tick(&mut rt.state, deadline));
-    assert!(rt.state.home_copied_until.is_none());
+    assert!(rt.state.connection.home_copied_until.is_none());
     let mut s = scene(ObjectKind::Trigger, None);
     s.definition.apply_ddl(Ok(String::new()));
     let mut rt = object_rt(s, DESIGN, true);

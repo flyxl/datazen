@@ -47,9 +47,9 @@ impl Tool {
 
     fn slot(self, parent: &mut AppState) -> &mut Option<OpenWindow> {
         match self {
-            Self::Sync => &mut parent.native_sync_window,
-            Self::Schema => &mut parent.native_schema_window,
-            Self::Transfer => &mut parent.native_transfer_window,
+            Self::Sync => &mut parent.shell.native_sync_window,
+            Self::Schema => &mut parent.shell.native_schema_window,
+            Self::Transfer => &mut parent.shell.native_transfer_window,
         }
     }
 
@@ -135,7 +135,7 @@ fn open_embedded(parent: &mut AppState, tool: Tool, prefill: Option<SourcePrefil
         Tool::Schema => shell_menu::open_embedded_schema_diff(parent),
         Tool::Transfer => shell_menu::open_embedded_data_transfer(parent),
     }
-    if parent.active == Section::Tools && parent.native_transfer.tool == tool.body() {
+    if parent.active == Section::Tools && parent.tools.native_transfer.tool == tool.body() {
         apply_prefill(parent, prefill);
     }
 }
@@ -213,7 +213,7 @@ fn open_tool(
     .titlebar(Titlebar::new(wizard::TITLEBAR_HEIGHT))
     .init(move || {
         let mut state = AppState::without_demo_data();
-        state.native_sync_child_lifetime = Some(guard);
+        state.shell.native_sync_child_lifetime = Some(guard);
         state.desktop = port;
         state.active = Section::Tools;
         state.show_native_transfer_tool(tool.body());
@@ -228,13 +228,13 @@ fn open_tool(
         state
     })
     .on_quit(|state, _| {
-        if let Some(lifetime) = &mut state.native_sync_child_lifetime {
+        if let Some(lifetime) = &mut state.shell.native_sync_child_lifetime {
             lifetime.opener = None;
         }
     })
     .on_close(|state, _| {
         state.desktop = Box::new(datazen_ui_api::UnimplementedAdapter);
-        if let Some(lifetime) = state.native_sync_child_lifetime.take() {
+        if let Some(lifetime) = state.shell.native_sync_child_lifetime.take() {
             let previous = lifetime.life.replace(Life::Closed);
             if previous == Life::Open {
                 if let Some(opener) = &lifetime.opener {
@@ -289,8 +289,8 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
             let origin = window.origin;
             let prefill = window.prefill.clone();
             let restore_embedded = parent.active == origin
-                && !parent.connection_dialog_open
-                && !parent.import_dialog_open
+                && !parent.connection.connection_dialog_open
+                && !parent.connection.import_dialog_open
                 && !parent.native_object_search_is_current();
             *tool.slot(parent) = None;
             if restore_embedded {
@@ -306,7 +306,7 @@ fn poll_tool(parent: &mut AppState, tx: &mut Tx, tool: Tool) -> bool {
 
 fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     let deliveries = state.desktop.poll_jobs();
-    let dirty = !deliveries.is_empty() | state.native_transfer.tick_operation_error_copy(now);
+    let dirty = !deliveries.is_empty() | state.tools.native_transfer.tick_operation_error_copy(now);
     for delivery in deliveries {
         state.deliver_host_job(delivery);
     }
@@ -315,7 +315,7 @@ fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.restore_transfer_mapping_focus(tx);
     state.restore_database_transfer_focus(tx);
     state.restore_formal_sync_focus(tx);
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     if transfer.previewing_sync
         || transfer.comparing_schema
         || transfer.source.loading
@@ -340,7 +340,7 @@ fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     with_language(state.builtin_language(), || {
         let dark = state.theme_mode().resolve_dark(|| cx.system_dark());
-        let tool = state.native_transfer.tool;
+        let tool = state.tools.native_transfer.tool;
         let root = match tool {
             NativeTool::SchemaDiff => "native-schema-diff-window",
             NativeTool::SyncPreview => "native-data-sync-window",

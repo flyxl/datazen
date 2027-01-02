@@ -33,7 +33,7 @@ fn press_and_type(rt: &mut Runtime<AppState>, key: &str, x_off: f32, y_off: f32,
     rt.paste(expected);
     rt.frame(0.0);
     assert_eq!(
-        text_of(&rt.state.connection_search),
+        text_of(&rt.state.connection.connection_search),
         expected,
         "a press at ({x_off}, {y_off}) inside a {key} field must focus it and take input"
     );
@@ -42,10 +42,10 @@ fn press_and_type(rt: &mut Runtime<AppState>, key: &str, x_off: f32, y_off: f32,
 #[test]
 fn top_padding_press_focuses_and_takes_input() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-top", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-top", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), probe, (400.0, 160.0), probe_env());
@@ -55,10 +55,10 @@ fn top_padding_press_focuses_and_takes_input() {
 #[test]
 fn bottom_padding_press_focuses_and_takes_input() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-bottom", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-bottom", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), probe, (400.0, 160.0), probe_env());
@@ -68,10 +68,10 @@ fn bottom_padding_press_focuses_and_takes_input() {
 #[test]
 fn right_padding_press_focuses_and_takes_input() {
     fn probe(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-right", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-right", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), probe, (400.0, 160.0), probe_env());
@@ -81,17 +81,17 @@ fn right_padding_press_focuses_and_takes_input() {
 #[test]
 fn box_padding_press_focuses_a_36pt_field() {
     fn top(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-top36", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-top36", &state.connection.connection_search)
             .height(36.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     fn bottom(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-bottom36", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-bottom36", &state.connection.connection_search)
             .height(36.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), top, (400.0, 160.0), probe_env());
@@ -108,17 +108,17 @@ fn line_stays_centred_in_28_and_36_point_boxes() {
             .items_start()
             .gap(12.0)
             .child(
-                datazen_ui::ui::field::TextField::new("audit-c28", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("audit-c28", &state.connection.connection_search)
                     .height(28.0)
                     .width(220.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
             .child(
-                datazen_ui::ui::field::TextField::new("audit-c36", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("audit-c36", &state.connection.connection_search)
                     .height(36.0)
                     .width(220.0)
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
     }
@@ -156,7 +156,7 @@ fn line_stays_centred_in_28_and_36_point_boxes() {
 #[should_panic(expected = "a text field without on_edit cannot take focus")]
 fn a_field_without_on_edit_trips_the_guard() {
     let state = AppState::default();
-    let _ = datazen_ui::ui::field::TextField::new("audit-unbound", &state.connection_search)
+    let _ = datazen_ui::ui::field::TextField::new("audit-unbound", &state.connection.connection_search)
         .height(28.0)
         .build(true);
 }
@@ -167,10 +167,10 @@ fn grow_field_takes_the_row_remainder() {
         rune::row()
             .w_full()
             .child(
-                datazen_ui::ui::field::TextField::new("audit-grow", &state.connection_search)
+                datazen_ui::ui::field::TextField::new("audit-grow", &state.connection.connection_search)
                     .height(28.0)
                     .grow()
-                    .on_edit(|state: &mut AppState| &mut state.connection_search)
+                    .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                     .build(true),
             )
             .child(rune::el().w(100.0))
@@ -189,9 +189,9 @@ fn grow_field_takes_the_row_remainder() {
 fn default_field_fills_its_parent() {
     fn col(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col().w_full().items_start().child(
-            datazen_ui::ui::field::TextField::new("audit-full", &state.connection_search)
+            datazen_ui::ui::field::TextField::new("audit-full", &state.connection.connection_search)
                 .height(28.0)
-                .on_edit(|state: &mut AppState| &mut state.connection_search)
+                .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                 .build(true),
         )
     }
@@ -208,13 +208,13 @@ fn caller_chrome_survives_the_kit_shell() {
     const FILL: rune::Color = rune::Color::WHITE;
     fn field(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col().w_full().items_start().child(
-            datazen_ui::ui::field::TextField::new("audit-chrome", &state.connection_search)
+            datazen_ui::ui::field::TextField::new("audit-chrome", &state.connection.connection_search)
                 .height(36.0)
                 .width(200.0)
                 .radius(8.0)
                 .fill(FILL)
                 .border(1.0, rune::Color::BLACK)
-                .on_edit(|state: &mut AppState| &mut state.connection_search)
+                .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                 .build(true),
         )
     }
@@ -233,10 +233,10 @@ fn caller_chrome_survives_the_kit_shell() {
 #[test]
 fn plain_field_has_no_kit_shell() {
     fn field(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
-        datazen_ui::ui::field::TextField::new("audit-plain", &state.connection_search)
+        datazen_ui::ui::field::TextField::new("audit-plain", &state.connection.connection_search)
             .height(28.0)
             .width(220.0)
-            .on_edit(|state: &mut AppState| &mut state.connection_search)
+            .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
             .build(true)
     }
     let mut rt = Runtime::new(AppState::default(), field, (400.0, 120.0), probe_env());
@@ -253,11 +253,11 @@ fn ink_parameter_reaches_the_editor_text_colour() {
     const INK: rune::Color = rune::Color::WHITE;
     fn field(state: &AppState, _cx: &mut rune::Cx<AppState>) -> rune::El {
         rune::col().w_full().items_start().child(
-            datazen_ui::ui::field::TextField::new("audit-ink", &state.connection_search)
+            datazen_ui::ui::field::TextField::new("audit-ink", &state.connection.connection_search)
                 .height(28.0)
                 .width(220.0)
                 .ink(INK)
-                .on_edit(|state: &mut AppState| &mut state.connection_search)
+                .on_edit(|state: &mut AppState| &mut state.connection.connection_search)
                 .build(true),
         )
     }

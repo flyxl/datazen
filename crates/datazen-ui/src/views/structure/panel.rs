@@ -15,9 +15,9 @@ pub(super) fn owns_table(state: &AppState, title: &str, panel: TableView) -> boo
     state.active == Section::Workspace
         && state.table.table_view == panel
         && state.selected_bound_table().is_none()
-        && state.desktop_connection.is_some()
-        && state.navigator_value_search_session_generation.is_some()
-        && state.connect_loading.is_none()
+        && state.connection.desktop_connection.is_some()
+        && state.connection.navigator_value_search_session_generation.is_some()
+        && state.connection.connect_loading.is_none()
         && state.table.active.grid.has_page()
         && state.table.active.grid.table_label() == title
         && state
@@ -25,7 +25,7 @@ pub(super) fn owns_table(state: &AppState, title: &str, panel: TableView) -> boo
             .selected_table()
             .is_some_and(|tab| tab.title == title)
         && state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .is_some_and(|catalog| TableMatch::OnlyRelation.locate(catalog, title).is_some())
 }
@@ -148,7 +148,7 @@ mod tests {
         state.active = Section::Workspace;
         state.open_table_tab("customers").unwrap();
         assert!(state.table.active.grid.has_page());
-        state.desktop_connection = Some("local".into());
+        state.connection.desktop_connection = Some("local".into());
         let schema = SchemaNode {
             name: "public".into(),
             tables: vec!["customers".into()],
@@ -167,8 +167,8 @@ mod tests {
         ] {
             state.table.table_view = panel;
             let owns = |state: &AppState| owns_table(state, "customers", panel);
-            state.desktop_catalog = Some(catalog.clone());
-            state.navigator_value_search_session_generation = Some(7);
+            state.connection.desktop_catalog = Some(catalog.clone());
+            state.connection.navigator_value_search_session_generation = Some(7);
             assert!(owns(&state));
             assert!(!owns_table(&state, "orders", panel));
 
@@ -177,21 +177,21 @@ mod tests {
                 name: "other".into(),
                 ..schema.clone()
             });
-            state.desktop_catalog = Some(ambiguous);
+            state.connection.desktop_catalog = Some(ambiguous);
             assert!(!owns(&state));
 
             let mut collision = catalog.clone();
             collision.databases[0].schemas[0]
                 .views
                 .push("customers".into());
-            state.desktop_catalog = Some(collision.clone());
+            state.connection.desktop_catalog = Some(collision.clone());
             assert!(!owns(&state));
             collision.databases[0].schemas[0].tables.clear();
-            state.desktop_catalog = Some(collision);
+            state.connection.desktop_catalog = Some(collision);
             assert!(!owns(&state), "a view alone is not a table");
 
-            state.desktop_catalog = Some(catalog.clone());
-            state.navigator_value_search_session_generation = None;
+            state.connection.desktop_catalog = Some(catalog.clone());
+            state.connection.navigator_value_search_session_generation = None;
             assert!(!owns(&state));
         }
     }

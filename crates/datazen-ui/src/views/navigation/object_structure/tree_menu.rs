@@ -102,7 +102,7 @@ fn open_query_history(state: &mut AppState, new_target: Option<NativeQueryDataba
     }
     if created {
         if let (Some(tab), Some(target)) = (state.tabs.selected().map(|tab| tab.id), new_target) {
-            state.query_database_targets.insert(tab, target);
+            state.query.query_database_targets.insert(tab, target);
         }
     }
     state.select_query_sidebar(QuerySidebarPanel::History);
@@ -147,9 +147,9 @@ pub(super) fn actions(
                     return;
                 };
                 if let Some(target) = target {
-                    state.query_database_targets.insert(tab, target);
+                    state.query.query_database_targets.insert(tab, target);
                 }
-                state.sql.focus();
+                state.query.active_editor.sql.focus();
                 tx.focus("sql-editor-scroll", tx.by_keys());
             }),
         );

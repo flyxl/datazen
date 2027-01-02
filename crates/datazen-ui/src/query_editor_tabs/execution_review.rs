@@ -128,7 +128,7 @@ impl EditorLease {
             owner,
             editor_tab,
             generation,
-            editor: EditorSnapshot::capture(&s.sql),
+            editor: EditorSnapshot::capture(&s.query.active_editor.sql),
             opener,
         })
     }
@@ -144,8 +144,8 @@ impl EditorLease {
     fn owns(&self, s: &AppState) -> bool {
         self.same_focus_owner(s)
             && s.query_review_ready()
-            && s.query_generation == self.generation
-            && self.editor.matches(&s.sql)
+            && s.query.query_generation == self.generation
+            && self.editor.matches(&s.query.active_editor.sql)
     }
 }
 
@@ -260,7 +260,7 @@ impl AppState {
         ask: Option<&AskOwner>,
     ) -> Result<Option<ReviewOwner>, &'static str> {
         let attached = self.desktop.native_navigator_objects_attachment();
-        let id = self.desktop_connection.as_deref();
+        let id = self.connection.desktop_connection.as_deref();
         let engine = match attached.as_ref() {
             Some(live) if id == Some(live.connection.as_str()) => Some(live.engine.as_str()),
             _ if self.desktop.supports_native_query_stop() => self
@@ -285,25 +285,25 @@ impl AppState {
     }
 
     fn query_review_ready(&self) -> bool {
-        !self.query_database_switch.busy()
-            && self.connect_loading.is_none()
-            && self.query_loading.is_none()
-            && self.native_query.is_none()
-            && self.sql.composition().is_none()
+        !self.query.query_database_switch.busy()
+            && self.connection.connect_loading.is_none()
+            && self.query.query_loading.is_none()
+            && self.query.native_query.is_none()
+            && self.query.active_editor.sql.composition().is_none()
             && !self.database_row_er_foreground()
     }
 
     pub(crate) fn query_review_pending(&self) -> bool {
-        self.query_editor_tabs
+        self.query.query_editor_tabs
             .execution_review
             .pending
             .current()
             .is_some()
-            || self.native_query_transactions.blocks_execution(self)
+            || self.query.native_query_transactions.blocks_execution(self)
     }
 
     pub(crate) fn query_safety_notice_active(&self) -> bool {
-        self.query_editor_tabs
+        self.query.query_editor_tabs
             .execution_review
             .safe_notice
             .current()
@@ -319,7 +319,7 @@ impl AppState {
     }
 
     fn review_execution_text(&self) -> Result<Option<String>, String> {
-        self.sql.review_execution_text(|doc| {
+        self.query.active_editor.sql.review_execution_text(|doc| {
             execution_ask::canonical_ranges(doc, self.desktop.editor_statement_ranges(doc))
         })
     }
@@ -335,7 +335,7 @@ impl AppState {
             return;
         }
         let Some(lease) =
-            EditorLease::capture(self, owner, editor_tab, self.query_generation, opener)
+            EditorLease::capture(self, owner, editor_tab, self.query.query_generation, opener)
         else {
             return;
         };
@@ -366,8 +366,8 @@ impl AppState {
         let (decision, display) = self.query_evaluation(&p.sql);
         match decision {
             Disposition::Block if display.proven_safe_mode_block => {
-                self.results.notice = None;
-                self.query_editor_tabs.execution_review.arm_safe_notice(p);
+                self.query.active_editor.results.notice = None;
+                self.query.query_editor_tabs.execution_review.arm_safe_notice(p);
             }
             Disposition::Block => self.query_action_notice(
                 "Safe Mode blocked this statement or its execution risk could not be verified.",
@@ -388,7 +388,7 @@ impl AppState {
                 };
                 p.sql = review_sql;
                 p.display = display;
-                self.query_editor_tabs.execution_review.arm(p);
+                self.query.query_editor_tabs.execution_review.arm(p);
             }
         }
     }
@@ -405,7 +405,7 @@ impl AppState {
             || self.query_ask_owner().as_ref() != Some(&owner)
             || !self.tabs.selected().is_some_and(|tab| tab.id == editor_tab)
             || self.database_row_er_foreground()
-            || self.sql.composition().is_some()
+            || self.query.active_editor.sql.composition().is_some()
         {
             return;
         }
@@ -417,14 +417,14 @@ impl AppState {
             copied_until: None,
             read_only: true,
         };
-        self.query_editor_tabs.execution_review.read_only_flight = Some(ReadOnlyFlight {
+        self.query.query_editor_tabs.execution_review.read_only_flight = Some(ReadOnlyFlight {
             notice,
             delivered: false,
         });
     }
 
     pub(crate) fn retire_query_read_only_flight(&mut self) {
-        self.query_editor_tabs.execution_review.read_only_flight = None;
+        self.query.query_editor_tabs.execution_review.read_only_flight = None;
     }
 
     pub(crate) fn stage_query_read_only_receipt(
@@ -433,7 +433,7 @@ impl AppState {
         reason: Option<NativeQueryBlockReason>,
     ) {
         let Some(flight) = self
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .read_only_flight
             .as_mut()
@@ -454,7 +454,7 @@ impl AppState {
 
     pub(crate) fn settle_query_read_only_notice(&mut self, tx: &mut Tx) -> bool {
         let Some(flight) = self
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .read_only_flight
             .as_ref()
@@ -462,9 +462,9 @@ impl AppState {
             return false;
         };
         let same_owner = flight.notice.lease.same_focus_owner(self)
-            && self.query_generation == flight.notice.lease.generation
-            && flight.notice.lease.editor.matches(&self.sql)
-            && self.sql.composition().is_none();
+            && self.query.query_generation == flight.notice.lease.generation
+            && flight.notice.lease.editor.matches(&self.query.active_editor.sql)
+            && self.query.active_editor.sql.composition().is_none();
         let is_delivered = flight.delivered;
         if !same_owner {
             self.retire_query_read_only_flight();
@@ -474,7 +474,7 @@ impl AppState {
             return false;
         }
         let Some(flight) = self
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .read_only_flight
             .take()
@@ -490,22 +490,22 @@ impl AppState {
             || !flight.notice.lease.owns(self)
             || crate::app::workspace_fallback_keys_blocked(self)
             || self.query_review_pending()
-            || self.running_close_request.is_some()
-            || self.connection_dialog_open
-            || self.import_dialog_open
-            || self.connection_rename.is_some()
+            || self.shell.running_close_request.is_some()
+            || self.connection.connection_dialog_open
+            || self.connection.import_dialog_open
+            || self.connection.connection_rename.is_some()
             || self.toolbar_history_clear_dialog().is_some()
-            || self.query_database_picker_tab.is_some()
-            || self.results.export_dialog.is_some()
+            || self.query.query_database_picker_tab.is_some()
+            || self.query.active_editor.results.export_dialog.is_some()
             || self.native_object_search_is_current()
             || self.navigator_value_search_is_current()
             || crate::views::native_table_import::active(self)
-            || self.ai_write_proposal.current().is_some()
-            || self.sql.has_completion()
+            || self.ai.ai_write_proposal.current().is_some()
+            || self.query.active_editor.sql.has_completion()
         {
             return false;
         }
-        let review = &mut self.query_editor_tabs.execution_review;
+        let review = &mut self.query.query_editor_tabs.execution_review;
         review.epoch = review.epoch.wrapping_add(1);
         review.safe_notice.arm(flight.notice);
         tx.focus(SAFE_NOTICE_OK, false);
@@ -513,7 +513,7 @@ impl AppState {
     }
 
     pub(crate) fn focus_new_query_review(&mut self, tx: &mut Tx) {
-        let review = &mut self.query_editor_tabs.execution_review;
+        let review = &mut self.query.query_editor_tabs.execution_review;
         if std::mem::take(&mut review.focus) {
             tx.focus(
                 if review.safe_notice.current().is_some() {
@@ -528,7 +528,7 @@ impl AppState {
 
     pub(crate) fn retire_stale_query_review(&mut self, tx: &mut Tx) -> bool {
         if let Some((token, notice)) = self
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .safe_notice
             .current()
@@ -539,7 +539,7 @@ impl AppState {
                 return true;
             }
         }
-        let review = &mut self.query_editor_tabs.execution_review;
+        let review = &mut self.query.query_editor_tabs.execution_review;
         if review
             .safe_notice
             .current_mut()
@@ -551,7 +551,7 @@ impl AppState {
         {
             return true;
         }
-        let Some((_, old)) = self.query_editor_tabs.execution_review.pending.current() else {
+        let Some((_, old)) = self.query.query_editor_tabs.execution_review.pending.current() else {
             return false;
         };
         if old.lease.owns(self) {
@@ -560,7 +560,7 @@ impl AppState {
         let restore = old.lease.same_focus_owner(self)
             && matches!(tx.focused(), Some(CLOSE | CANCEL | CONFIRM | COPY));
         let opener = old.lease.opener;
-        self.query_editor_tabs.execution_review.clear();
+        self.query.query_editor_tabs.execution_review.clear();
         if restore {
             self.restore_ask_opener(tx, opener);
         }
@@ -569,7 +569,7 @@ impl AppState {
 
     fn dismiss_safe_notice(&mut self, tx: &mut Tx, token: &Rc<()>) {
         let Some(notice) = self
-            .query_editor_tabs
+            .query.query_editor_tabs
             .execution_review
             .take_safe_notice(token)
         else {
@@ -581,7 +581,7 @@ impl AppState {
     }
 
     fn copy_safe_notice(&mut self, tx: &mut Tx, token: &Rc<()>) {
-        let review = &self.query_editor_tabs.execution_review;
+        let review = &self.query.query_editor_tabs.execution_review;
         if !review
             .safe_notice
             .get(token)
@@ -589,7 +589,7 @@ impl AppState {
         {
             return;
         }
-        let review = &mut self.query_editor_tabs.execution_review;
+        let review = &mut self.query.query_editor_tabs.execution_review;
         if let Some(notice) = review.safe_notice.current_mut() {
             tx.copy(t(notice.text_key()).to_owned());
             let until = tx.clock() + 1.5;
@@ -599,7 +599,7 @@ impl AppState {
     }
 
     fn copy_query_review(&mut self, tx: &mut Tx, token: &Rc<()>) {
-        let review = &self.query_editor_tabs.execution_review;
+        let review = &self.query.query_editor_tabs.execution_review;
         if !review
             .pending
             .get(token)
@@ -607,7 +607,7 @@ impl AppState {
         {
             return;
         }
-        let review = &mut self.query_editor_tabs.execution_review;
+        let review = &mut self.query.query_editor_tabs.execution_review;
         if let Some(pending) = review.pending.current_mut() {
             let until = tx.clock() + 2.0;
             pending.copied_until = Some(until);
@@ -618,7 +618,7 @@ impl AppState {
 
     #[cfg(test)]
     fn with_query_review_sql(&self, token: &Rc<()>, copy: impl FnOnce(&str)) {
-        let Some((current, pending)) = self.query_editor_tabs.execution_review.pending.current()
+        let Some((current, pending)) = self.query.query_editor_tabs.execution_review.pending.current()
         else {
             return;
         };
@@ -628,7 +628,7 @@ impl AppState {
     }
 
     fn finish_query_review(&mut self, tx: &mut Tx, token: &Rc<()>, approved: bool) {
-        let Some(p) = self.query_editor_tabs.execution_review.take(token) else {
+        let Some(p) = self.query.query_editor_tabs.execution_review.take(token) else {
             return;
         };
         let owns = p.lease.owns(self);

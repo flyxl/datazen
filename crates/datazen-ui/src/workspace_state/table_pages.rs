@@ -14,10 +14,10 @@ impl AppState {
         if self.active != crate::types::Section::Workspace
             || !self.desktop.supports_native_table_transactions()
             || self.selected_bound_table().is_some()
-            || self.native_kv.is_some()
+            || self.connection.native_kv.is_some()
             || self.schema.er_schema.is_some()
-            || self.ai_chat_open
-            || self.desktop_catalog.is_none()
+            || self.ai.ai_chat_open
+            || self.connection.desktop_catalog.is_none()
         {
             return false;
         }
@@ -33,7 +33,7 @@ impl AppState {
     }
 
     pub(super) fn table_page_size_owner(&self, title: &str) -> Option<TablePageSizeOwner> {
-        if self.connect_loading.is_some() || self.native_kv.is_some() {
+        if self.connection.connect_loading.is_some() || self.connection.native_kv.is_some() {
             return None;
         }
         let tab = self.tabs.selected_table()?;
@@ -53,11 +53,11 @@ impl AppState {
             );
         }
         let (database, schema) =
-            TableMatch::OneSchema.locate(self.desktop_catalog.as_ref()?, title)?;
+            TableMatch::OneSchema.locate(self.connection.desktop_catalog.as_ref()?, title)?;
         Some(TablePageSizeOwner {
             tab: tab.id,
-            connection: self.desktop_connection.clone()?,
-            session: self.navigator_value_search_session_generation?,
+            connection: self.connection.desktop_connection.clone()?,
+            session: self.connection.navigator_value_search_session_generation?,
             database: database.into(),
             schema: schema.into(),
             table: title.to_owned(),
@@ -375,8 +375,8 @@ impl AppState {
         owner: &datazen_ui_api::NativeStructureTarget,
     ) -> bool {
         use super::catalog_deferred::DeferredDatabase;
-        if self.navigator_value_search_session_generation == Some(owner.session)
-            || self.connect_loading.is_some()
+        if self.connection.navigator_value_search_session_generation == Some(owner.session)
+            || self.connection.connect_loading.is_some()
         {
             return false;
         }
@@ -421,7 +421,7 @@ impl AppState {
                     .is_some_and(|probe| probe.exhausted && probe.still_scoped(self))
                     && self.table.table_loading.is_none()
                     && self.table.table_read_error.is_none()
-                    && self.connect_loading.is_none()
+                    && self.connection.connect_loading.is_none()
                     && self.effective_table_page_size(self.table.active.grid.table_label())
                         == self.table.active.grid.page_size()
                     && self
@@ -445,7 +445,7 @@ impl AppState {
         let mut probe = TableNextProbe {
             generation: self.table.read_generation,
             tab_id: tab.id,
-            connection: self.desktop_connection.clone(),
+            connection: self.connection.desktop_connection.clone(),
             table: tab.title.clone(),
             from: self.table.active.grid.page(),
             page_size: self.table.active.grid.page_size(),
@@ -475,7 +475,7 @@ impl AppState {
     }
 
     pub(crate) fn manual_sort_for_table(&self, title: &str) -> Option<&ColumnSort> {
-        if self.connect_loading.is_some() {
+        if self.connection.connect_loading.is_some() {
             return None;
         }
         self.tabs
@@ -497,7 +497,7 @@ impl AppState {
 
     pub(crate) fn can_cycle_table_sort(&self) -> bool {
         self.active == Section::Workspace
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && self.table.active.grid.has_page()
             && self
                 .tabs
@@ -557,7 +557,7 @@ impl AppState {
 
     pub fn commit_staged_edits(&mut self) {
         if self.table.table_loading.is_some()
-            || self.connect_loading.is_some()
+            || self.connection.connect_loading.is_some()
             || self.table.active.grid.read_only_reason().is_some()
             || self.try_commit_reviewed_cells()
         {

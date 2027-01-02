@@ -300,9 +300,9 @@ fn open_mode(
         return false;
     }
     let slot = if restore {
-        &parent.restore_window
+        &parent.shell.restore_window
     } else {
-        &parent.backup_window
+        &parent.shell.backup_window
     };
     if let Some(window) = slot.as_ref() {
         match window.life.get() {
@@ -324,7 +324,7 @@ fn open_mode(
     };
     let prefill = requested_prefill.or_else(|| {
         parent
-            .desktop_connection
+            .connection.desktop_connection
             .clone()
             .map(|connection_id| (connection_id, None::<String>))
     });
@@ -397,16 +397,16 @@ fn open_mode(
         life,
     };
     if restore {
-        parent.restore_window = Some(window);
+        parent.shell.restore_window = Some(window);
     } else {
-        parent.backup_window = Some(window);
+        parent.shell.backup_window = Some(window);
     }
     tx.wake_after(POLL);
     true
 }
 
 pub(crate) fn poll_backup_window(parent: &mut AppState, tx: &mut Tx) -> bool {
-    if let Some(window) = &parent.restore_window {
+    if let Some(window) = &parent.shell.restore_window {
         if window.life.get() == Life::Opening {
             if window.app.window_error().is_some() {
                 window.life.set(Life::Failed);
@@ -415,10 +415,10 @@ pub(crate) fn poll_backup_window(parent: &mut AppState, tx: &mut Tx) -> bool {
             }
         }
         if matches!(window.life.get(), Life::Closed | Life::Failed) {
-            parent.restore_window = None;
+            parent.shell.restore_window = None;
         }
     }
-    let Some(window) = parent.backup_window.as_ref() else {
+    let Some(window) = parent.shell.backup_window.as_ref() else {
         return false;
     };
     if window.life.get() == Life::Opening {
@@ -432,16 +432,16 @@ pub(crate) fn poll_backup_window(parent: &mut AppState, tx: &mut Tx) -> bool {
     match window.life.get() {
         Life::Failed => {
             let restore_embedded = parent.active == crate::types::Section::Tools
-                && !parent.connection_dialog_open
-                && !parent.import_dialog_open
+                && !parent.connection.connection_dialog_open
+                && !parent.connection.import_dialog_open
                 && !parent.native_object_search_is_current();
-            parent.backup_window = None;
+            parent.shell.backup_window = None;
             if restore_embedded {
                 parent.open_native_backup_tool();
                 return true;
             }
         }
-        Life::Closed => parent.backup_window = None,
+        Life::Closed => parent.shell.backup_window = None,
         Life::Opening | Life::Open => {}
     }
     false

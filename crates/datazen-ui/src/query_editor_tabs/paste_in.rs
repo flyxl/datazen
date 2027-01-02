@@ -64,7 +64,7 @@ fn valid_envelope(doc: &str, selection: &Range<usize>, plan: &PasteInEdit) -> bo
 
 impl AppState {
     fn editor_features(&self) -> Option<&dyn NativeEditorFeatures> {
-        self.query_tool.provider.as_ref()?.editor_features()
+        self.query.query_tool.provider.as_ref()?.editor_features()
     }
 
     pub(crate) fn paste_in_labels(&self) -> Option<PasteInLabels> {
@@ -89,17 +89,17 @@ impl AppState {
     }
 
     pub(crate) fn cancel_paste_in(&mut self) {
-        self.query_editor_tabs.paste_in.pending.clear();
+        self.query.query_editor_tabs.paste_in.pending.clear();
     }
 
     pub(crate) fn refresh_paste_in_menu(&mut self) {
         self.cancel_paste_in();
-        self.query_editor_tabs.paste_in.menu_enabled =
+        self.query.query_editor_tabs.paste_in.menu_enabled =
             self.paste_in_scope().is_some() && self.paste_in_available();
     }
 
     pub(crate) fn refresh_paste_in_setting(&mut self) {
-        self.query_editor_tabs.paste_in.setting = self
+        self.query.query_editor_tabs.paste_in.setting = self
             .editor_features()
             .and_then(|_| self.paste_in_preference());
     }
@@ -111,7 +111,7 @@ impl AppState {
         self.cancel_paste_in();
         let result = self.desktop.write_native_editor_feature(FEATURE, enabled);
         self.refresh_paste_in_setting();
-        self.settings_error = result.err().and_then(|_| {
+        self.settings.settings_error = result.err().and_then(|_| {
             self.paste_in_labels()
                 .map(|labels| labels.unavailable.to_owned())
         });
@@ -152,7 +152,7 @@ impl AppState {
             return true;
         }
         if !tx.key_repeat() {
-            self.start_paste_in_checked(self.query_editor_tabs.paste_in.last_mode, tx);
+            self.start_paste_in_checked(self.query.query_editor_tabs.paste_in.last_mode, tx);
         }
         true
     }
@@ -174,18 +174,18 @@ impl AppState {
         let Some(viewport) = self.query_editor_viewport() else {
             return;
         };
-        if self.sql.selection().len() != 1 || self.sql.composition().is_some() {
+        if self.query.active_editor.sql.selection().len() != 1 || self.query.active_editor.sql.composition().is_some() {
             self.notice_paste_in_refused();
             return;
         }
         let pending = Pending {
             scope,
             viewport,
-            snapshot: EditorSnapshot::capture(&self.sql),
+            snapshot: EditorSnapshot::capture(&self.query.active_editor.sql),
             mode,
         };
-        self.query_editor_tabs.paste_in.pending.arm(pending);
-        let Some((token, _)) = self.query_editor_tabs.paste_in.pending.current() else {
+        self.query.query_editor_tabs.paste_in.pending.arm(pending);
+        let Some((token, _)) = self.query.query_editor_tabs.paste_in.pending.current() else {
             return;
         };
         let token = Rc::clone(token);
@@ -195,14 +195,14 @@ impl AppState {
     }
 
     fn finish_paste_in(&mut self, token: &Rc<()>, clipboard: &str, tx: &mut Tx) {
-        let Some(pending) = self.query_editor_tabs.paste_in.pending.take(token) else {
+        let Some(pending) = self.query.query_editor_tabs.paste_in.pending.take(token) else {
             return;
         };
         if !pending.viewport.owns_current_query(self)
-            || !pending.snapshot.matches(&self.sql)
+            || !pending.snapshot.matches(&self.query.active_editor.sql)
             || self.paste_in_scope().as_ref() != Some(&pending.scope)
             || !self.owns_query_document_shortcut(tx)
-            || self.query_database_switch.busy()
+            || self.query.query_database_switch.busy()
             || self.app_approval_active()
             || crate::app::shell_dialog_blocks_keys(self)
             || crate::app::workspace_fallback_keys_blocked(self)
@@ -211,11 +211,11 @@ impl AppState {
         {
             return;
         }
-        let main = self.sql.selection().main();
+        let main = self.query.active_editor.sql.selection().main();
         let selection = main.from()..main.to();
         let input = PasteInInput {
             scope: &pending.scope,
-            document: self.sql.doc(),
+            document: self.query.active_editor.sql.doc(),
             selection: selection.clone(),
             clipboard,
             mode: pending.mode,
@@ -223,14 +223,14 @@ impl AppState {
         let plan = self
             .editor_features()
             .and_then(|features| features.plan_paste_in(input).ok());
-        let Some(plan) = plan.filter(|plan| valid_envelope(self.sql.doc(), &selection, plan))
+        let Some(plan) = plan.filter(|plan| valid_envelope(self.query.active_editor.sql.doc(), &selection, plan))
         else {
             self.notice_paste_in_refused();
             return;
         };
-        if self.sql.apply_query_paste_in(plan) {
-            self.query_editor_tabs.paste_in.last_mode = pending.mode;
-            crate::sql_editor::reveal_query_byte(self, tx, self.sql.main_head(), false);
+        if self.query.active_editor.sql.apply_query_paste_in(plan) {
+            self.query.query_editor_tabs.paste_in.last_mode = pending.mode;
+            crate::sql_editor::reveal_query_byte(self, tx, self.query.active_editor.sql.main_head(), false);
         }
     }
 }

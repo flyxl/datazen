@@ -22,9 +22,9 @@ fn toggle(state: &mut AppState, tx: &mut Tx) {
     };
     state.refresh_remote_snippets();
     state.set_query_snippet_menu_owner(Some(owner));
-    state.sql.focused = false;
-    state.sql.completion_close();
-    state.results.focused = false;
+    state.query.active_editor.sql.focused = false;
+    state.query.active_editor.sql.completion_close();
+    state.query.active_editor.results.focused = false;
     tx.instant();
     tx.focus(FIRST, tx.by_keys());
 }
@@ -82,15 +82,15 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     let Some(item) = builtin_sql_snippets().get(index) else {
                         return;
                     };
-                    if !builtin_snippets::insert(&mut state.sql, &item.template) {
+                    if !builtin_snippets::insert(&mut state.query.active_editor.sql, &item.template) {
                         return;
                     }
                 }
             }
 
             state.set_query_snippet_menu_owner(None);
-            state.sql.focus();
-            state.results.focused = false;
+            state.query.active_editor.sql.focus();
+            state.query.active_editor.results.focused = false;
             tx.instant();
             tx.focus(crate::sql_editor::QUERY_EDITOR, false);
         }),

@@ -41,7 +41,7 @@ fn connected_demo_table_has_no_unrequested_connection_dialogs() {
             state.workspace.connect("local").unwrap();
             state.active = Section::Workspace;
             state.open_table_tab("customers").unwrap();
-            assert_eq!(state.grid.total_rows(), 40);
+            assert_eq!(state.table.active.grid.total_rows(), 40);
             assert_unrequested_dialogs_absent(state, size, dark);
         }
     }

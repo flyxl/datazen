@@ -73,46 +73,46 @@ fn page_home_and_end_move_the_focus_and_it_stays_in_the_model() {
     let mut runtime = customers_runtime();
     runtime.on_key = Some(app_key);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.focus(), (0, 0));
+    assert_eq!(runtime.state.table.active.grid.focus(), (0, 0));
 
     key(&mut runtime, Key::PageDown);
     assert_eq!(
-        runtime.state.grid.focus(),
+        runtime.state.table.active.grid.focus(),
         (24, 0),
         "one page down lands on the last row"
     );
     key(&mut runtime, Key::PageDown);
     assert_eq!(
-        runtime.state.grid.focus(),
+        runtime.state.table.active.grid.focus(),
         (24, 0),
         "the clamp keeps the focus inside the model"
     );
 
     key(&mut runtime, Key::PageUp);
-    assert_eq!(runtime.state.grid.focus(), (0, 0));
+    assert_eq!(runtime.state.table.active.grid.focus(), (0, 0));
 
     key(&mut runtime, Key::End);
     let (_, cols) = {
-        let grid = &runtime.state.grid;
+        let grid = &runtime.state.table.active.grid;
         (grid.rows, grid.cols)
     };
     assert_eq!(
-        runtime.state.grid.focus(),
+        runtime.state.table.active.grid.focus(),
         (0, cols - 1),
         "End is the last column"
     );
     key(&mut runtime, Key::Home);
     assert_eq!(
-        runtime.state.grid.focus(),
+        runtime.state.table.active.grid.focus(),
         (0, 0),
         "Home is the first column"
     );
 
     let (rows, cols) = {
-        let grid = &runtime.state.grid;
+        let grid = &runtime.state.table.active.grid;
         (grid.rows, grid.cols)
     };
-    let (r, c) = runtime.state.grid.focus();
+    let (r, c) = runtime.state.table.active.grid.focus();
     assert!(r < rows && c < cols, "the focus stays in the model");
 }
 
@@ -135,7 +135,7 @@ fn the_grid_reads_its_shape_and_current_cell_to_the_accessibility_tree() {
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Down);
     key(&mut runtime, Key::Right);
-    assert_eq!(runtime.state.grid.focus(), (2, 1));
+    assert_eq!(runtime.state.table.active.grid.focus(), (2, 1));
     let tree = runtime.accessibility_json();
     let grid = find(&tree, "data-grid-scroll").unwrap();
     assert_eq!(
@@ -172,11 +172,11 @@ fn twenty_thousand_rows_mount_a_window_and_two_hundred_columns_build_one_window_
         primary_key: Vec::new(),
         read_only: None,
     };
-    runtime.update(|state, _| state.grid.load_page(&page));
+    runtime.update(|state, _| state.table.active.grid.load_page(&page));
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.rows, 20_000);
-    assert_eq!(runtime.state.grid.cols, 200);
-    assert!(runtime.state.grid.has_page());
+    assert_eq!(runtime.state.table.active.grid.rows, 20_000);
+    assert_eq!(runtime.state.table.active.grid.cols, 200);
+    assert!(runtime.state.table.active.grid.has_page());
 
     let tree = runtime.accessibility_json();
     let scroll = find(&tree, "data-grid-scroll").expect("the grid is in the tree");
@@ -266,7 +266,7 @@ fn the_migrated_wapps_area_shows_real_content_with_no_pending_notice() {
     let unavailable = runtime.accessibility_json();
     assert!(find(&unavailable, "extension-page-error").is_some());
     assert!(find(&unavailable, "extension-page-empty").is_none());
-    runtime.update(|state, _| state.wapps_loaded(Vec::new()));
+    runtime.update(|state, _| state.wapp.wapps_loaded(Vec::new()));
     runtime.settle_all();
     runtime.frame(0.0);
     let tree = runtime.accessibility_json();
@@ -352,14 +352,14 @@ fn a_chinese_grid_cell_is_not_a_box_under_the_apps_fonts() {
     runtime.state.open_table_tab("customers").unwrap();
     runtime.frame(0.0);
 
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor = rune::TextEdit::new(String::new());
-    runtime.state.grid.editor.insert("中文");
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor = rune::TextEdit::new(String::new());
+    runtime.state.table.active.grid.editor.insert("中文");
     runtime.state.commit_grid_edit();
     runtime.frame(0.0);
 
-    assert_eq!(runtime.state.grid.cell(0, 1), "中文");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "中文");
     let mut probe = rune::text::TextSystem::new(APP_FONTS, APP_FONT_FAMILIES);
     let ids = glyph_ids(&mut probe, "中文");
     assert!(ids.iter().all(|id| *id != 0), "tofu: {ids:?}");
@@ -425,7 +425,7 @@ fn connections_home_shows_hero_cards_and_recent_queries_section() {
 fn connections_home_without_connections_centers_the_empty_state() {
     let mut rt = runtime();
     rt.frame(0.0);
-    rt.state.desktop_connections = Some(Vec::new());
+    rt.state.connection.desktop_connections = Some(Vec::new());
     rt.settle_all();
     rt.frame(0.0);
     assert!(
@@ -479,7 +479,7 @@ fn the_home_filter_takes_a_caret_from_a_click() {
     rt.settle_all();
     rt.frame(0.0);
     assert_eq!(
-        rt.state.connection_search.display().0,
+        rt.state.connection.connection_search.display().0,
         "replica",
         "a click puts a caret in the header filter and typing reaches it"
     );
@@ -498,7 +498,7 @@ fn connections_home_filters_and_pages_the_card_list() {
     let mut rt = runtime();
     rt.frame(0.0);
 
-    rt.state.connection_search = rune::TextEdit::new("replica");
+    rt.state.connection.connection_search = rune::TextEdit::new("replica");
     rt.settle_all();
     rt.frame(0.0);
     assert!(
@@ -510,7 +510,7 @@ fn connections_home_filters_and_pages_the_card_list() {
         "the filter drops non-matches"
     );
 
-    rt.state.connection_search = rune::TextEdit::new("zzz");
+    rt.state.connection.connection_search = rune::TextEdit::new("zzz");
     rt.settle_all();
     rt.frame(0.0);
     assert!(
@@ -532,9 +532,9 @@ fn connections_home_filters_and_pages_the_card_list() {
         engine: "postgres".into(),
         host: None,
     });
-    rt.state.desktop_connections = Some(many);
-    rt.state.connection_search = rune::TextEdit::new(String::new());
-    rt.state.connections_show_all = false;
+    rt.state.connection.desktop_connections = Some(many);
+    rt.state.connection.connection_search = rune::TextEdit::new(String::new());
+    rt.state.connection.connections_show_all = false;
     rt.settle_all();
     rt.frame(0.0);
     let cards = |rt: &Runtime<AppState>| {
@@ -558,7 +558,7 @@ fn connection_cards_open_directly_without_idle_status_or_nested_buttons() {
     let mut rt = runtime();
     for connected in [false, true] {
         if connected {
-            rt.state.desktop_connection = Some("local".into());
+            rt.state.connection.desktop_connection = Some("local".into());
         }
         rt.invalidate();
         rt.frame(0.);
@@ -672,7 +672,7 @@ fn a_workspace_without_a_tab_or_a_loaded_page_is_not_the_demo_grid() {
 fn sql_editor_scrolls_a_surface_wider_than_the_viewport() {
     let mut rt = runtime();
     rt.state.open_query_tab("Query").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc(&"x".repeat(300));
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(&"x".repeat(300));
     rt.frame(0.0);
 
     let field = query_editor_input(&rt).unwrap();
@@ -706,19 +706,19 @@ fn chinese_ime_is_not_part_of_the_document_until_commit() {
         "the native field exposes its IME cursor"
     );
 
-    let before = rt.state.sql.doc().to_owned();
+    let before = rt.state.query.active_editor.sql.doc().to_owned();
     rt.ime(Ime::Preedit("中".into(), None, Vec::new()));
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), before);
-    assert_eq!(rt.state.sql.composition(), Some("中"));
+    assert_eq!(rt.state.query.active_editor.sql.doc(), before);
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("中"));
 
     rt.ime(Ime::Commit("中文".into()));
     rt.frame(0.0);
-    assert!(rt.state.sql.composition().is_none());
-    assert_eq!(rt.state.sql.doc(), format!("中文{before}"));
+    assert!(rt.state.query.active_editor.sql.composition().is_none());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), format!("中文{before}"));
 
     key(&mut rt, Key::Text("Q".into()));
-    assert_eq!(rt.state.sql.doc(), format!("中文Q{before}"));
+    assert_eq!(rt.state.query.active_editor.sql.doc(), format!("中文Q{before}"));
 }
 
 #[test]
@@ -743,7 +743,7 @@ fn data_grid_mounts_a_row_window_and_a_column_window() {
         primary_key: Vec::new(),
         read_only: None,
     };
-    runtime.update(|state, _| state.grid.load_page(&page));
+    runtime.update(|state, _| state.table.active.grid.load_page(&page));
     runtime.frame(0.0);
 
     assert!(runtime.find("grid-row-0").is_some());
@@ -768,11 +768,11 @@ fn data_grid_mounts_a_row_window_and_a_column_window() {
 
     runtime
         .state
-        .grid
+        .table.active.grid
         .scroll_x()
         .set(datazen_ui::data_grid::COL_W * 50.0);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.origin_col(), 50);
+    assert_eq!(runtime.state.table.active.grid.origin_col(), 50);
     assert!(runtime.find("cell-0-0").is_some(), "frozen column");
     assert!(runtime.find("cell-0-50").is_some());
     assert!(runtime.find("cell-0-11").is_none());
@@ -786,7 +786,7 @@ fn data_grid_edits_a_cell_and_copies_the_selection() {
     runtime.on_key = Some(|state, ev, tx| {
         state.active == Section::Workspace
             && !query_selected(state)
-            && on_key(&mut state.grid, ev, tx)
+            && on_key(&mut state.table.active.grid, ev, tx)
     });
     runtime.frame(0.0);
     let (x, y) = runtime.find("connection-local").expect("connection row");
@@ -812,16 +812,16 @@ fn data_grid_edits_a_cell_and_copies_the_selection() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.focus(), (0, 1));
+    assert_eq!(runtime.state.table.active.grid.focus(), (0, 1));
 
     key(&mut runtime, Key::Enter);
-    assert!(runtime.state.grid.is_editing());
+    assert!(runtime.state.table.active.grid.is_editing());
     key(&mut runtime, Key::Enter);
-    assert!(!runtime.state.grid.is_editing());
+    assert!(!runtime.state.table.active.grid.is_editing());
 
-    runtime.state.grid.paste_tsv("A\tB");
-    assert_eq!(runtime.state.grid.cell(0, 1), "A");
-    assert_eq!(runtime.state.grid.cell(0, 2), "B");
+    runtime.state.table.active.grid.paste_tsv("A\tB");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "A");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 2), "B");
     key(&mut runtime, Key::Command('c'));
     let copied = runtime
         .copy_request
@@ -840,11 +840,11 @@ fn opening_a_connection_loads_the_table_page_into_the_grid() {
     runtime.frame(0.0);
 
     assert_eq!(runtime.state.active, Section::Workspace);
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-0");
-    assert_eq!(runtime.state.grid.column_name(1), Some("name"));
-    runtime.state.grid.select(0, 1);
-    runtime.state.grid.begin_edit();
-    runtime.state.grid.editor.insert("-edited");
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-0");
+    assert_eq!(runtime.state.table.active.grid.column_name(1), Some("name"));
+    runtime.state.table.active.grid.select(0, 1);
+    runtime.state.table.active.grid.begin_edit();
+    runtime.state.table.active.grid.editor.insert("-edited");
     runtime.state.commit_grid_edit();
     assert_eq!(
         runtime
@@ -862,7 +862,7 @@ fn opening_a_table_loads_the_first_page_of_the_table() {
     let mut runtime = customers_runtime();
     runtime.frame(0.0);
 
-    let grid = &runtime.state.grid;
+    let grid = &runtime.state.table.active.grid;
     assert_eq!(grid.page(), 0);
     assert_eq!(grid.page_size(), TABLE_PAGE_SIZE);
     assert_eq!(grid.total_rows(), 40);
@@ -888,7 +888,7 @@ fn the_footer_pages_through_the_table_and_stops_at_the_edges() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.page(),
+        runtime.state.table.active.grid.page(),
         0,
         "prev on the first page is a no-op"
     );
@@ -897,16 +897,16 @@ fn the_footer_pages_through_the_table_and_stops_at_the_edges() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.page(), 1);
-    assert_eq!(runtime.state.grid.rows, 15);
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-25");
+    assert_eq!(runtime.state.table.active.grid.page(), 1);
+    assert_eq!(runtime.state.table.active.grid.rows, 15);
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-25");
 
     let (x, y) = runtime.find("page-next").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.page(),
+        runtime.state.table.active.grid.page(),
         1,
         "next on the last page is a no-op"
     );
@@ -915,8 +915,8 @@ fn the_footer_pages_through_the_table_and_stops_at_the_edges() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.page(), 0);
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-0");
+    assert_eq!(runtime.state.table.active.grid.page(), 0);
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-0");
     assert!(
         runtime.find("cell-0-1").is_some(),
         "the frozen column is still built"
@@ -930,21 +930,21 @@ fn clicking_a_header_cycles_none_ascending_descending() {
 
     runtime.state.next_table_page();
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.page(), 1);
+    assert_eq!(runtime.state.table.active.grid.page(), 1);
 
     let (x, y) = runtime.find("head-1").expect("name header");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.grid.page(),
+        runtime.state.table.active.grid.page(),
         0,
         "sorting returns to the first page"
     );
-    assert_eq!(runtime.state.grid.sort(), Some((1, false)));
-    assert_eq!(runtime.state.grid.cell(0, 1), "customer-0");
+    assert_eq!(runtime.state.table.active.grid.sort(), Some((1, false)));
+    assert_eq!(runtime.state.table.active.grid.cell(0, 1), "customer-0");
     assert_eq!(
-        runtime.state.grid.cell(2, 1),
+        runtime.state.table.active.grid.cell(2, 1),
         "customer-10",
         "lexicographic ascending order"
     );
@@ -953,21 +953,21 @@ fn clicking_a_header_cycles_none_ascending_descending() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.sort(), Some((1, true)));
+    assert_eq!(runtime.state.table.active.grid.sort(), Some((1, true)));
     assert_eq!(
-        runtime.state.grid.cell(0, 1),
+        runtime.state.table.active.grid.cell(0, 1),
         "customer-9",
         "descending starts at the max"
     );
-    assert_eq!(runtime.state.grid.cell(6, 1), "customer-39");
+    assert_eq!(runtime.state.table.active.grid.cell(6, 1), "customer-39");
 
     let (x, y) = runtime.find("head-1").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.grid.sort(), None);
+    assert_eq!(runtime.state.table.active.grid.sort(), None);
     assert_eq!(
-        runtime.state.grid.cell(2, 1),
+        runtime.state.table.active.grid.cell(2, 1),
         "customer-2",
         "storage order returns"
     );
@@ -976,8 +976,8 @@ fn clicking_a_header_cycles_none_ascending_descending() {
 #[test]
 fn last_column_fills_the_grid_after_resize_without_changing_saved_widths() {
     let mut rt = customers_runtime();
-    let last = rt.state.grid.cols - 1;
-    let widths = rt.state.grid.column_widths();
+    let last = rt.state.table.active.grid.cols - 1;
+    let widths = rt.state.table.active.grid.column_widths();
     for width in [1600., 1250., 1700.] {
         rt.set_viewport((width, 900.), 1.);
         rt.frame(0.);
@@ -997,19 +997,19 @@ fn last_column_fills_the_grid_after_resize_without_changing_saved_widths() {
         assert!((head[0] - x).abs() < 1. && (head[2] - w).abs() < 1.);
         if width == 1250. {
             assert!(x + w > left + viewport, "narrow tables must scroll");
-            assert_eq!(w, rt.state.grid.col_w(last));
-            assert_eq!(rt.state.grid.column_widths(), widths);
+            assert_eq!(w, rt.state.table.active.grid.col_w(last));
+            assert_eq!(rt.state.table.active.grid.column_widths(), widths);
             continue;
         }
         assert!(
             (left + viewport - x - w).abs() < 1.,
             "{left} {viewport} {x} {w}"
         );
-        assert!(w > rt.state.grid.col_w(last));
+        assert!(w > rt.state.table.active.grid.col_w(last));
         rt.pointer_down(x + w - 6., y + h / 2.);
         rt.pointer_up(x + w - 6., y + h / 2.);
         rt.frame(0.);
-        assert_eq!(rt.state.grid.focus(), (0, last));
-        assert_eq!(rt.state.grid.column_widths(), widths);
+        assert_eq!(rt.state.table.active.grid.focus(), (0, last));
+        assert_eq!(rt.state.table.active.grid.column_widths(), widths);
     }
 }

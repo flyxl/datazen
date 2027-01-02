@@ -27,13 +27,13 @@ impl crate::AppState {
 
     pub fn insert_ai_sql(&mut self, sql: &str) {
         if query_selected(self) {
-            self.sql = SqlEditor::from_doc(sql);
+            self.query.active_editor.sql = SqlEditor::from_doc(sql);
         }
     }
 
     pub fn open_ai_new_query(&mut self, sql: &str) {
         if self.open_query_tab("Query").is_some() {
-            self.sql = SqlEditor::from_doc(sql);
+            self.query.active_editor.sql = SqlEditor::from_doc(sql);
         }
     }
 
@@ -65,11 +65,11 @@ impl crate::AppState {
         }
 
         let connection_before = self.ai.ai_chat_panel.connection_id().map(str::to_string);
-        if connection_before != self.desktop_connection {
+        if connection_before != self.connection.desktop_connection {
             self.ai.ai_chat_panel.cancel_in_flight();
         }
         self.ai.ai_chat_panel
-            .set_connection_id(self.desktop_connection.clone());
+            .set_connection_id(self.connection.desktop_connection.clone());
         if self.ai.ai_chat_panel.connection_id().map(str::to_string) != connection_before {
             changed = true;
         }
@@ -175,13 +175,13 @@ impl crate::AppState {
         if self.active != Section::Workspace || !query_selected(self) {
             return None;
         }
-        let editor_sql = self.sql.doc().trim();
+        let editor_sql = self.query.active_editor.sql.doc().trim();
         let editor_sql = if editor_sql.is_empty() {
             None
         } else {
             Some(editor_sql.to_string())
         };
-        let selection = self.sql.selected_text();
+        let selection = self.query.active_editor.sql.selected_text();
         let selection = selection.trim();
         let selection = if selection.is_empty() {
             None
@@ -190,13 +190,13 @@ impl crate::AppState {
         };
         let owned = self.selected_native_result_owner();
         let demo_grid = self.demo_fallback_allowed()
-            && self.results.selected().is_none_or(|tab| {
+            && self.query.active_editor.results.selected().is_none_or(|tab| {
                 tab.owner_editor_tab.is_none() && tab.owner_target.is_none()
             });
         let successful = owned.filter(|tab| tab.error_key.is_none());
         let result_preview = (!self.query_loading_for_editor()
             && (successful.is_some() || demo_grid))
-            .then(|| self.results.grid.as_ref())
+            .then(|| self.query.active_editor.results.grid.as_ref())
             .flatten()
             .and_then(|grid| {
                 let mut preview = grid.ai_chat_preview_head(

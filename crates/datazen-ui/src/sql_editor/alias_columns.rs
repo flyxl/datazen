@@ -204,14 +204,14 @@ impl Lease {
     }
 
     fn matches(&self, state: &AppState) -> bool {
-        self.draft_matches(&state.sql)
+        self.draft_matches(&state.query.active_editor.sql)
             && state.native_from_completion_scope().as_ref() == Some(&self.scope)
             && state
-                .desktop_catalog
+                .connection.desktop_catalog
                 .as_ref()
                 .is_some_and(|catalog| self.target.is_present_in(catalog))
             && state.editor_completion_include_table_prefix() == self.include_table_prefix
-            && !state.results.focused
+            && !state.query.active_editor.results.focused
             && state.query_snippet_menu_owner().is_none()
     }
 }
@@ -232,41 +232,41 @@ impl Controller {
 impl AppState {
     pub(crate) fn retire_alias_columns(&mut self, owns_focus: bool) -> bool {
         let pending_stale = self
-            .query_alias_columns
+            .query.query_alias_columns
             .pending
             .as_ref()
             .is_some_and(|lease| !owns_focus || !lease.matches(self));
         if pending_stale {
-            self.query_alias_columns.pending = None;
+            self.query.query_alias_columns.pending = None;
         }
         let popup_stale = self
-            .query_alias_columns
+            .query.query_alias_columns
             .shown
             .as_ref()
             .is_some_and(|lease| !owns_focus || !lease.matches(self));
         if popup_stale {
-            self.query_alias_columns.shown = None;
-            if self.sql.alias_completion_serial().is_some() {
-                self.sql.completion_close();
+            self.query.query_alias_columns.shown = None;
+            if self.query.active_editor.sql.alias_completion_serial().is_some() {
+                self.query.active_editor.sql.completion_close();
             }
         }
         popup_stale
     }
 
     pub(crate) fn cancel_pending_alias_columns(&mut self) {
-        self.query_alias_columns.pending = None;
+        self.query.query_alias_columns.pending = None;
     }
 
     pub(crate) fn request_alias_columns(&mut self, explicit: bool) -> bool {
-        self.query_alias_columns.pending = None;
-        self.query_alias_columns.shown = None;
+        self.query.query_alias_columns.pending = None;
+        self.query.query_alias_columns.shown = None;
         let Some(scope) = self
             .native_from_completion_scope()
             .filter(|scope| self.native_completion_has_verified_catalog_dialect(scope))
         else {
             return false;
         };
-        let editor = &self.sql;
+        let editor = &self.query.active_editor.sql;
         let caret = editor.main_head();
         if editor.selection().len() != 1
             || editor.selection().main().anchor != caret
@@ -281,8 +281,8 @@ impl AppState {
         if request.prefix.is_empty() && !explicit {
             return false;
         }
-        self.sql.completion_close();
-        let Some(catalog) = &self.desktop_catalog else {
+        self.query.active_editor.sql.completion_close();
+        let Some(catalog) = &self.connection.desktop_catalog else {
             return true;
         };
         let mut tables = catalog
@@ -317,11 +317,11 @@ impl AppState {
             table: table.clone(),
         };
         drop(tables);
-        let Some(serial) = self.query_alias_columns.serial.checked_add(1) else {
+        let Some(serial) = self.query.query_alias_columns.serial.checked_add(1) else {
             return true;
         };
         let include_table_prefix = self.editor_completion_include_table_prefix();
-        self.query_alias_columns.serial = serial;
+        self.query.query_alias_columns.serial = serial;
         if self
             .desktop
             .begin_job(AdapterJob::ReadQueryCompletionColumns {
@@ -329,10 +329,10 @@ impl AppState {
                 target: target.clone(),
             })
         {
-            self.query_alias_columns.pending = Some(Lease {
+            self.query.query_alias_columns.pending = Some(Lease {
                 serial,
-                identity: self.sql.identity.clone(),
-                revision: self.sql.document_revision,
+                identity: self.query.active_editor.sql.identity.clone(),
+                revision: self.query.active_editor.sql.document_revision,
                 caret,
                 scope,
                 target,
@@ -349,7 +349,7 @@ impl AppState {
         target: NativeStructureTarget,
         result: Result<Vec<String>, String>,
     ) {
-        let Some(lease) = self.query_alias_columns.take_matching(serial, &target) else {
+        let Some(lease) = self.query.query_alias_columns.take_matching(serial, &target) else {
             return;
         };
         if !lease.matches(self) {
@@ -363,7 +363,7 @@ impl AppState {
             .include_table_prefix
             .then(|| lease.request.table_qualifier.as_deref())
             .flatten();
-        self.sql.show_alias_columns(
+        self.query.active_editor.sql.show_alias_columns(
             serial,
             lease.scope.clone(),
             lease.request.start,
@@ -372,11 +372,11 @@ impl AppState {
             policy,
             table_prefix,
         );
-        self.query_alias_columns.shown = Some(lease);
+        self.query.query_alias_columns.shown = Some(lease);
     }
 
     pub(crate) fn alias_completion_current(&self, serial: u64) -> bool {
-        self.query_alias_columns
+        self.query.query_alias_columns
             .shown
             .as_ref()
             .is_some_and(|lease| lease.serial == serial && lease.matches(self))

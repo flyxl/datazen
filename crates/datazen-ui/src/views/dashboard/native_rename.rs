@@ -178,7 +178,7 @@ pub(in crate::views) fn title(
                     .as_mut()
                     .filter(|_| rename.epoch == epoch)
                     .map(|d| &mut d.name)
-                    .unwrap_or(&mut s.detached_input)
+                    .unwrap_or(&mut s.shell.detached_input)
             })
             .on_key(move |state: &mut AppState, event, tx| {
                 if !tx.by_keys()

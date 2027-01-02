@@ -327,7 +327,7 @@ fn the_edit_structure_port_navigates_with_the_table_name() {
         let before = mounted.rt.state.tabs.selected_table().unwrap().id;
         let generation = mounted.generation();
         mounted.press(key);
-        assert_eq!(mounted.rt.state.table_view, TableView::Columns);
+        assert_eq!(mounted.rt.state.table.table_view, TableView::Columns);
         let selected = mounted.rt.state.tabs.selected_table().unwrap();
         assert_eq!(selected.id, before);
         assert_eq!(selected.title, TABLE);

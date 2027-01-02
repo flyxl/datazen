@@ -12,15 +12,15 @@ fn owned_result() -> (crate::AppState, u32, NativeQueryDatabase) {
         connection_id: "fixture-connection".into(),
         database: "fixture-db".into(),
     };
-    state.desktop_connection = Some(target.connection_id.clone());
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connection = Some(target.connection_id.clone());
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: target.connection_id.clone(),
         name: "Disposable SQLite".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    state.query_database_targets.insert(editor, target.clone());
-    state.sql = SqlEditor::from_doc("SELECT id, note FROM fixture");
+    state.query.query_database_targets.insert(editor, target.clone());
+    state.query.active_editor.sql = SqlEditor::from_doc("SELECT id, note FROM fixture");
     let generation = state.next_query_generation();
     state.deliver_query_result(
         generation,
@@ -30,12 +30,12 @@ fn owned_result() -> (crate::AppState, u32, NativeQueryDatabase) {
         ),
     );
     state
-        .results
+        .query.active_editor.results
         .grid
         .as_mut()
         .unwrap()
         .set_result_nulls(vec![vec![false, true], vec![false, false]]);
-    let result = state.results.selected_mut().unwrap();
+    let result = state.query.active_editor.results.selected_mut().unwrap();
     result.owner_editor_tab = Some(editor);
     result.owner_target = Some(target.clone());
     result.executed_sql = "SELECT id, note FROM fixture".into();
@@ -73,13 +73,13 @@ fn only_the_same_live_editor_and_target_supply_completed_preview_metadata() {
             ]
         ]
     );
-    state.sql = SqlEditor::from_doc("  \n  ");
+    state.query.active_editor.sql = SqlEditor::from_doc("  \n  ");
     let blank = state.ai_chat_snapshot().unwrap();
     assert!(blank.editor_sql.is_none() && blank.selection.is_none());
     assert_eq!(blank.result_preview.as_ref(), Some(&preview));
-    state.sql = SqlEditor::from_doc("SELECT id, note FROM fixture");
+    state.query.active_editor.sql = SqlEditor::from_doc("SELECT id, note FROM fixture");
 
-    state.query_database_targets.insert(
+    state.query.query_database_targets.insert(
         editor,
         NativeQueryDatabase {
             database: "other-db".into(),
@@ -87,9 +87,9 @@ fn only_the_same_live_editor_and_target_supply_completed_preview_metadata() {
         },
     );
     assert!(state.ai_chat_snapshot().unwrap().result_preview.is_none());
-    state.query_database_targets.insert(editor, target);
+    state.query.query_database_targets.insert(editor, target);
     assert!(state.ai_chat_snapshot().unwrap().result_preview.is_some());
-    state.results.selected_mut().unwrap().owner_editor_tab = Some(editor + 1);
+    state.query.active_editor.results.selected_mut().unwrap().owner_editor_tab = Some(editor + 1);
     assert!(state.ai_chat_snapshot().unwrap().result_preview.is_none());
     state.active = Section::Connections;
     assert!(state.ai_chat_snapshot().is_none());
@@ -98,7 +98,7 @@ fn only_the_same_live_editor_and_target_supply_completed_preview_metadata() {
 #[test]
 fn only_the_owned_terminal_failure_supplies_a_safe_error_and_no_stale_rows() {
     let (mut state, editor, target) = owned_result();
-    let result = state.results.selected_mut().unwrap();
+    let result = state.query.active_editor.results.selected_mut().unwrap();
     result.error_key = Some("query.nativeStatementRejected");
     result.error_message = Some("password=fixture-secret".into());
     let snapshot = state.ai_chat_snapshot().unwrap();
@@ -108,7 +108,7 @@ fn only_the_owned_terminal_failure_supplies_a_safe_error_and_no_stale_rows() {
     );
     assert!(!snapshot.last_error.unwrap().contains("fixture-secret"));
     assert!(snapshot.result_preview.is_none());
-    state.query_database_targets.insert(
+    state.query.query_database_targets.insert(
         editor,
         NativeQueryDatabase {
             database: "other-db".into(),

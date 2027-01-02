@@ -20,7 +20,7 @@ impl AppState {
             || self.table.table_view != crate::types::TableView::Data
             || self.selected_bound_table().is_some()
             || self.table.table_loading.is_some()
-            || self.connect_loading.is_some()
+            || self.connection.connect_loading.is_some()
             || self.table.commit_loading.is_some()
             || self.table_commit_confirmation_active()
             || self.cell_preview_loading()

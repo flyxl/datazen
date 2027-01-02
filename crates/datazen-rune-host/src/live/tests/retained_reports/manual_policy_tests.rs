@@ -51,13 +51,13 @@ fn on_open_chart_runs_on_mount_but_manual_chart_waits_for_refresh() {
     );
     rt.state.desktop = Box::new(adapter);
     rt.poll = Some(app_poll);
-    let generation_before = rt.state.widget_bars_generation;
+    let generation_before = rt.state.dashboard.widget_bars_generation;
     report_click(&mut rt, "rail-dashboards");
     report_wait(&mut rt, &format!("widget-chart-{automatic}"));
-    assert!(rt.state.widget_bars_generation > generation_before);
-    assert_eq!(rt.state.widget_bars.len(), 1);
+    assert!(rt.state.dashboard.widget_bars_generation > generation_before);
+    assert_eq!(rt.state.dashboard.widget_bars.len(), 1);
     assert_eq!(
-        rt.state.widget_bars[&automatic].bars.as_deref(),
+        rt.state.dashboard.widget_bars[&automatic].bars.as_deref(),
         Some(&[("On-open".into(), 39)][..])
     );
     assert!(
@@ -65,7 +65,7 @@ fn on_open_chart_runs_on_mount_but_manual_chart_waits_for_refresh() {
             .iter()
             .any(|e| { !e.exiting && e.text.as_deref() == Some("On-open 39") })
     );
-    assert!(!rt.state.widget_bars.contains_key(&manual));
+    assert!(!rt.state.dashboard.widget_bars.contains_key(&manual));
     assert!(rt.find(&format!("widget-chart-notice-{manual}")).is_some());
     assert!(rt.find(&format!("widget-chart-{manual}")).is_none());
     assert_eq!(std::fs::read(&db).unwrap(), original);
@@ -78,7 +78,7 @@ fn on_open_chart_runs_on_mount_but_manual_chart_waits_for_refresh() {
     report_click(&mut rt, "widget-refresh");
     report_wait(&mut rt, &format!("widget-chart-{manual}"));
     assert_eq!(
-        rt.state.widget_bars[&manual].bars.as_deref(),
+        rt.state.dashboard.widget_bars[&manual].bars.as_deref(),
         Some(&[("Manual row".into(), 85)][..])
     );
     assert!(

@@ -25,7 +25,7 @@ struct Lease {
 impl Lease {
     fn current(state: &AppState) -> Option<Self> {
         let owner = Owner::active_read_grid(state)?;
-        if state.connect_loading.is_some()
+        if state.connection.connect_loading.is_some()
             || state.table.table_loading.is_some()
             || state.table.commit_loading.is_some()
             || state.table.active.grid.is_editing()

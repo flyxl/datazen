@@ -241,7 +241,7 @@ impl AppState {
                         state.finish_query_file_save(id, false, tx);
                     } else {
                         let ok = state.workspace.session().is_some()
-                            && state.desktop_connection.is_none()
+                            && state.connection.desktop_connection.is_none()
                             && save_demo_sql(path, &request.sql).is_ok();
                         state.finish_query_file_save(id, ok, tx);
                     }

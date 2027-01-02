@@ -41,8 +41,8 @@ fn nav_rt(size: (f32, f32), dark: bool, n: usize) -> Runtime<AppState> {
         },
     );
     rt.state.write_ui_setting(Setting::Theme { dark }).ok();
-    rt.state.desktop_connections = Some(connections(n));
-    rt.state.desktop_catalog = Some(catalog());
+    rt.state.connection.desktop_connections = Some(connections(n));
+    rt.state.connection.desktop_catalog = Some(catalog());
     settle(&mut rt);
     rt
 }
@@ -177,7 +177,7 @@ fn group_headers_toggle_by_press_and_keyboard_and_filter_auto_expands() {
 
     press_key(&mut rt, "nav-group-all");
     assert_eq!(element(&rt, "nav-group-all").expanded, Some(false));
-    rt.state.navigator_filter = rune::TextEdit::new("Local 03".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("Local 03".to_owned());
     settle(&mut rt);
     assert!(!has(&rt, "nav-group-recent"));
     assert!(!has(&rt, "nav-group-all"));
@@ -205,7 +205,7 @@ fn filter_flattens_and_narrows_connection_rows() {
         "React omits a Recent section with no history"
     );
 
-    rt.state.navigator_filter = rune::TextEdit::new("Local 05".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("Local 05".to_owned());
     settle(&mut rt);
     assert!(has(&rt, "nav-conn-c05"), "name match stays");
     for i in [0, 1, 2, 3, 4, 6, 7] {
@@ -215,21 +215,21 @@ fn filter_flattens_and_narrows_connection_rows() {
         );
     }
 
-    rt.state.navigator_filter = rune::TextEdit::new("postgres".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("postgres".to_owned());
     settle(&mut rt);
     assert!(has(&rt, "nav-conn-c01"), "engine match stays");
     assert!(!has(&rt, "nav-conn-c00"), "SQLite row filtered out");
 
-    rt.state.navigator_filter = rune::TextEdit::new("c07".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("c07".to_owned());
     settle(&mut rt);
     assert!(!has(&rt, "nav-conn-c07"));
 
-    rt.state.navigator_filter = rune::TextEdit::new("zzz-no-match".to_owned());
+    rt.state.connection.navigator_filter = rune::TextEdit::new("zzz-no-match".to_owned());
     settle(&mut rt);
     assert!(!has(&rt, "nav-group-all"));
     assert!(!has(&rt, "nav-conn-c00"));
 
-    rt.state.navigator_filter = rune::TextEdit::new(String::new());
+    rt.state.connection.navigator_filter = rune::TextEdit::new(String::new());
     settle(&mut rt);
     assert!(has(&rt, "nav-group-all"));
     assert!(has(&rt, "nav-conn-c00"));
@@ -258,7 +258,7 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     rt.poll = Some(datazen_ui::app_poll);
     press_key(&mut rt, "nav-conn-c00");
     assert_eq!(
-        rt.state.recent_connection_ids.first().map(String::as_str),
+        rt.state.connection.recent_connection_ids.first().map(String::as_str),
         Some("c00"),
         "pressing a row records it as recent"
     );
@@ -291,7 +291,7 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     });
     settle(&mut rt);
     assert_eq!(
-        rt.state.recent_connection_ids.first().map(String::as_str),
+        rt.state.connection.recent_connection_ids.first().map(String::as_str),
         Some("c01"),
         "Enter presses the focused row"
     );
@@ -308,7 +308,7 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
     });
     settle(&mut rt);
     assert_eq!(
-        rt.state.recent_connection_ids.first().map(String::as_str),
+        rt.state.connection.recent_connection_ids.first().map(String::as_str),
         Some("c02"),
         "Space presses the focused row"
     );
@@ -328,7 +328,7 @@ fn tree_selects_by_keyboard_and_reveals_an_externally_selected_row() {
 
     rt.pointer_leave();
     settle(&mut rt);
-    rt.state.desktop_connection = Some("c40".into());
+    rt.state.connection.desktop_connection = Some("c40".into());
     settle(&mut rt);
     let (active, selected) = a11y_cursor(&rt);
     assert_eq!(
@@ -421,7 +421,7 @@ fn every_named_target_is_hittable_at_its_key_position() {
     );
     press_key(&mut rt, "nav-conn-recent-c02");
     assert_eq!(
-        rt.state.recent_connection_ids.first().map(String::as_str),
+        rt.state.connection.recent_connection_ids.first().map(String::as_str),
         Some("c02"),
         "key-resolved click on a Recent row selects it"
     );
@@ -472,7 +472,7 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
             }
             assert_no_horizontal_overflow(&rt, w, &where_);
 
-            rt.state.navigator_filter = rune::TextEdit::new("c1".to_owned());
+            rt.state.connection.navigator_filter = rune::TextEdit::new("c1".to_owned());
             settle(&mut rt);
             assert_no_horizontal_overflow(&rt, w, &format!("{where_} filtered"));
         }
@@ -521,7 +521,7 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
     }
     let create_runtime = || {
         let mut state = AppState::default();
-        state.desktop_connections = Some(profiles.clone());
+        state.connection.desktop_connections = Some(profiles.clone());
         let mut rt = Runtime::new(
             state,
             view,
@@ -540,8 +540,8 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
 
     let assert_disconnected = |rt: &Runtime<AppState>| {
         assert!(!rt.state.session_open());
-        assert!(rt.state.desktop_connection.is_none());
-        assert!(rt.state.connect_loading.is_none());
+        assert!(rt.state.connection.desktop_connection.is_none());
+        assert!(rt.state.connection.connect_loading.is_none());
         assert_eq!(rt.state.active, Section::Connections);
     };
     let menu = "navigator-connection-context-menu";
@@ -578,7 +578,7 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         let (x, y) = rt.find(item).expect("old popup position");
         rt.pointer_down(x, y);
         settle(&mut rt);
-        let profiles = rt.state.desktop_connections.as_mut().unwrap();
+        let profiles = rt.state.connection.desktop_connections.as_mut().unwrap();
         match edge {
             "renamed" => profiles[1].name = "changed".into(),
             "removed" => {
@@ -663,18 +663,18 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
 
     let workspace = || {
         let mut rt = nav_rt((1440.0, 900.0), false, 2);
-        rt.state.desktop_connection = Some("c01".into());
-        rt.state.navigator_value_search_session_generation = Some(17);
+        rt.state.connection.desktop_connection = Some("c01".into());
+        rt.state.connection.navigator_value_search_session_generation = Some(17);
         rt.state.active = Section::Workspace;
         let draft = rt.state.open_query_tab("Original draft").unwrap();
-        rt.state.query_database_targets.insert(
+        rt.state.query.query_database_targets.insert(
             draft,
             NativeQueryDatabase {
                 connection_id: "c01".into(),
                 database: "selected".into(),
             },
         );
-        rt.state.sql = sql_editor::SqlEditor::from_doc("select 123;");
+        rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 123;");
         settle(&mut rt);
         rt.state.desktop = Box::new(CatalogOnly);
         (rt, draft)
@@ -696,13 +696,13 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
         ("test-unsupported", "common.copyName"),
     ] {
         let (mut rt, draft) = workspace();
-        rt.state.desktop_connections.as_mut().unwrap()[1].engine = engine.into();
+        rt.state.connection.desktop_connections.as_mut().unwrap()[1].engine = engine.into();
         rt.invalidate();
         settle(&mut rt);
         open(&mut rt, "c01");
         assert_eq!(row_text(&rt, item).as_deref(), Some(t(title)));
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
-        assert_eq!(rt.state.sql.doc(), "select 123;");
+        assert_eq!(rt.state.query.active_editor.sql.doc(), "select 123;");
     }
 
     let (mut rt, draft) = workspace();
@@ -718,15 +718,15 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     assert_eq!(tab.kind, TabKind::Query);
     assert_ne!(tab.id, draft);
     assert_eq!(
-        rt.state.query_database_targets.get(&tab.id),
+        rt.state.query.query_database_targets.get(&tab.id),
         Some(&NativeQueryDatabase {
             connection_id: "c01".into(),
             database: "selected".into()
         })
     );
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
     assert!(rt.state.select_tab(draft));
-    assert_eq!(rt.state.sql.doc(), "select 123;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "select 123;");
 
     let (mut rt, draft) = workspace();
     open(&mut rt, "c00");
@@ -737,11 +737,11 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
     open(&mut rt, "c01");
     let (x, y) = rt.find(item).expect("original Query action position");
     rt.pointer_down(x, y);
-    rt.state.navigator_value_search_session_generation = Some(18);
+    rt.state.connection.navigator_value_search_session_generation = Some(18);
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
-    assert_eq!(rt.state.sql.doc(), "select 123;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "select 123;");
 }
 
 #[test]
@@ -815,10 +815,10 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     let mut rt = nav_rt((1440.0, 900.0), false, 2);
     rt.state.desktop = Box::new(Port(port.clone()));
     rt.state.active = Section::Workspace;
-    rt.state.desktop_connection = Some(owner.connection_id.clone());
-    rt.state.navigator_value_search_session_generation = Some(owner.session_generation);
+    rt.state.connection.desktop_connection = Some(owner.connection_id.clone());
+    rt.state.connection.navigator_value_search_session_generation = Some(owner.session_generation);
     rt.state.open_query_tab("Draft").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc("select 'unsaved'");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 'unsaved'");
     settle(&mut rt);
     assert!(!has(&rt, "navigator-actions"));
     assert!(!has(&rt, "navigator-disconnect"));
@@ -834,16 +834,16 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         port.borrow().requests.is_empty(),
         "a dirty draft prevents dispatch"
     );
-    assert_eq!(rt.state.sql.doc(), "select 'unsaved'");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "select 'unsaved'");
     assert!(has(&rt, "disconnect-notice"));
 
-    rt.state.sql = sql_editor::SqlEditor::from_doc("");
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("");
     settle(&mut rt);
     disconnect(&mut rt);
     assert_eq!(port.borrow().requests.len(), 1);
     let request = port.borrow().requests[0].clone();
     assert_eq!(request.owner, owner);
-    assert!(rt.state.desktop_catalog.is_some());
+    assert!(rt.state.connection.desktop_catalog.is_some());
     assert!(has(&rt, "sql-disconnect-pending"));
     port.borrow_mut().replies.push_back(Delivery {
         request: Request {
@@ -855,7 +855,7 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     datazen_ui::app_poll(&mut rt.state, 1.0, &mut rune::Tx::default());
     settle(&mut rt);
     assert!(
-        rt.state.desktop_catalog.is_some(),
+        rt.state.connection.desktop_catalog.is_some(),
         "a foreign acknowledgement is ignored"
     );
 
@@ -866,11 +866,11 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     });
     datazen_ui::app_poll(&mut rt.state, 2.0, &mut rune::Tx::default());
     settle(&mut rt);
-    assert!(rt.state.desktop_catalog.is_none());
-    assert!(rt.state.desktop_connection.is_none());
+    assert!(rt.state.connection.desktop_catalog.is_none());
+    assert!(rt.state.connection.desktop_connection.is_none());
     assert!(!has(&rt, "sql-disconnect-pending"));
     assert_eq!(
-        rt.state.desktop_connections.as_ref().unwrap().len(),
+        rt.state.connection.desktop_connections.as_ref().unwrap().len(),
         2,
         "saved profiles stay visible"
     );
@@ -881,9 +881,9 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         ..owner
     };
     port.borrow_mut().owner = Some(successor.clone());
-    rt.state.desktop_catalog = Some(catalog());
-    rt.state.desktop_connection = Some(successor.connection_id.clone());
-    rt.state.navigator_value_search_session_generation = Some(successor.session_generation);
+    rt.state.connection.desktop_catalog = Some(catalog());
+    rt.state.connection.desktop_connection = Some(successor.connection_id.clone());
+    rt.state.connection.navigator_value_search_session_generation = Some(successor.session_generation);
     port.borrow_mut().replies.push_back(Delivery {
         request,
         outcome: Outcome::Closed,
@@ -891,11 +891,11 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     datazen_ui::app_poll(&mut rt.state, 3.0, &mut rune::Tx::default());
     settle(&mut rt);
     assert_eq!(
-        rt.state.desktop_connection.as_deref(),
+        rt.state.connection.desktop_connection.as_deref(),
         Some(successor.connection_id.as_str())
     );
     assert!(
-        rt.state.desktop_catalog.is_some(),
+        rt.state.connection.desktop_catalog.is_some(),
         "late old receipt cannot close a reopened workspace"
     );
 
@@ -911,7 +911,7 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
     });
     datazen_ui::app_poll(&mut rt.state, 4.0, &mut rune::Tx::default());
     settle(&mut rt);
-    assert!(rt.state.desktop_catalog.is_some());
+    assert!(rt.state.connection.desktop_catalog.is_some());
     assert!(!has(&rt, "sql-disconnect-pending"));
 }
 
@@ -981,11 +981,11 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
     }));
     rt.state.desktop = Box::new(Port(owner.clone()));
     rt.state.active = Section::Workspace;
-    rt.state.desktop_connection = Some("c00".into());
-    rt.state.navigator_value_search_session_generation = Some(17);
+    rt.state.connection.desktop_connection = Some("c00".into());
+    rt.state.connection.navigator_value_search_session_generation = Some(17);
     let mut catalog = catalog();
     catalog.databases[0].schemas[0].name = "app".into();
-    rt.state.desktop_catalog = Some(catalog.clone());
+    rt.state.connection.desktop_catalog = Some(catalog.clone());
     settle(&mut rt);
 
     let secondary = |rt: &mut Runtime<AppState>| {
@@ -1007,7 +1007,7 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
     assert!(rt.state.tabs.selected().is_none());
 
     catalog.databases[0].schemas[0].views.push("users".into());
-    rt.state.desktop_catalog = Some(catalog);
+    rt.state.connection.desktop_catalog = Some(catalog);
     settle(&mut rt);
     secondary(&mut rt);
     assert!(!has(&rt, key));

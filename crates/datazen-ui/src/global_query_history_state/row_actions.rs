@@ -13,10 +13,10 @@ fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
 
 impl AppState {
     pub(super) fn open_history_row(&mut self, epoch: u64, id: String) {
-        if !self.history_epoch_active(epoch) || self.connect_loading.is_some() {
+        if !self.history_epoch_active(epoch) || self.connection.connect_loading.is_some() {
             return;
         }
-        let h = &self.global_query_history;
+        let h = &self.query.global_query_history;
         if h.clear.is_some() || h.vm.loading {
             return;
         }
@@ -38,23 +38,23 @@ impl AppState {
             Some(_) => None,
         };
         if let Some(message) = blocked {
-            self.global_query_history.vm.notice_key = Some(message);
+            self.query.global_query_history.vm.notice_key = Some(message);
             return;
         }
 
-        if self.desktop_connection.as_deref() == Some(row.connection_id.as_str())
-            && self.native_kv.is_none()
+        if self.connection.desktop_connection.as_deref() == Some(row.connection_id.as_str())
+            && self.connection.native_kv.is_none()
         {
             if self.open_history_editor(row) {
                 self.close_global_query_history();
             } else {
-                self.global_query_history.vm.notice_key = Some(HISTORY_TARGET_UNSUPPORTED);
+                self.query.global_query_history.vm.notice_key = Some(HISTORY_TARGET_UNSUPPORTED);
             }
             return;
         }
         self.open_connection(&row.connection_id);
-        if let Some(generation) = self.connect_loading {
-            self.global_query_history.pending_open = Some((generation, row));
+        if let Some(generation) = self.connection.connect_loading {
+            self.query.global_query_history.pending_open = Some((generation, row));
             self.close_global_query_history();
         }
     }
@@ -80,9 +80,9 @@ impl AppState {
             return false;
         };
         if let Some(context) = target {
-            self.query_database_targets.insert(tab, context.current);
+            self.query.query_database_targets.insert(tab, context.current);
         }
-        self.sql = crate::sql_editor::SqlEditor::from_doc(row.record.sql);
+        self.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(row.record.sql);
         self.active = Section::Workspace;
         true
     }
@@ -94,14 +94,14 @@ impl AppState {
         success: bool,
     ) -> bool {
         if self
-            .global_query_history
+            .query.global_query_history
             .pending_open
             .as_ref()
             .is_none_or(|(g, _)| *g != generation)
         {
             return false;
         }
-        let Some((_, row)) = self.global_query_history.pending_open.take() else {
+        let Some((_, row)) = self.query.global_query_history.pending_open.take() else {
             return false;
         };
         success
@@ -114,7 +114,7 @@ impl AppState {
         if !self.history_epoch_active(epoch) {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if h.clear.is_some()
             || h.deleting.is_some()
             || h.vm.loading
@@ -137,7 +137,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_history_row_delete(&mut self, request: u64, result: Result<u64, String>) {
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if !h.deleting.as_ref().is_some_and(|d| d.0 == request) {
             return;
         }
@@ -149,11 +149,11 @@ impl AppState {
         }
         if result.is_ok() {
             if self.history_epoch_active(epoch) {
-                self.global_query_history.vm.selected.retain(|v| v != &id);
+                self.query.global_query_history.vm.selected.retain(|v| v != &id);
             }
             self.read_global_query_history();
         } else if self.history_epoch_active(epoch) {
-            self.global_query_history.vm.notice_key = Some("query.historyLoadFailed");
+            self.query.global_query_history.vm.notice_key = Some("query.historyLoadFailed");
         }
     }
 
@@ -161,7 +161,7 @@ impl AppState {
         if !self.history_epoch_active(epoch) {
             return;
         }
-        let h = &mut self.global_query_history;
+        let h = &mut self.query.global_query_history;
         if h.clear.is_some() || h.favorited.contains(&id) {
             return;
         }

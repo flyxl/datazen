@@ -37,7 +37,7 @@ impl Owner {
     fn capture(s: &AppState) -> Option<Self> {
         if s.active != Section::Workspace
             || super::super::query_selected(s)
-            || s.connect_loading.is_some()
+            || s.connection.connect_loading.is_some()
             || s.schema.er_auto_fit_pending
             || !s.desktop.supports_native_er_export()
         {
@@ -47,7 +47,7 @@ impl Owner {
         let attachment = s.desktop.native_navigator_objects_attachment()?;
         let owns_database = attachment.default_database.as_deref() == Some(database.as_str())
             || attachment.object_databases.contains(&database);
-        if s.desktop_connection.as_ref() != Some(&attachment.connection) || !owns_database {
+        if s.connection.desktop_connection.as_ref() != Some(&attachment.connection) || !owns_database {
             return None;
         }
         Some(Self {

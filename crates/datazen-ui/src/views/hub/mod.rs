@@ -171,7 +171,7 @@ fn tab_item(state: &AppState, tab: &datazen_ui_api::Tab, dark: bool) -> El {
         TabKind::Table => (&ICON_TABLE, if dirty { "hub.staged" } else { "hub.table" }),
         TabKind::Object => (&ICON_FOLDER, "hub.object"),
     };
-    let session = state.query_editor_tabs.tab_session.clone();
+    let session = state.query.query_editor_tabs.tab_session.clone();
     item(
         format!("hub-tab-{id}"),
         glyph,
@@ -180,9 +180,9 @@ fn tab_item(state: &AppState, tab: &datazen_ui_api::Tab, dark: bool) -> El {
         dirty,
         dark,
         move |s, _| {
-            if !Rc::ptr_eq(&session, &s.query_editor_tabs.tab_session)
-                || s.connect_loading.is_some()
-                || s.native_kv.is_some()
+            if !Rc::ptr_eq(&session, &s.query.query_editor_tabs.tab_session)
+                || s.connection.connect_loading.is_some()
+                || s.connection.native_kv.is_some()
             {
                 return;
             }
@@ -246,7 +246,7 @@ pub(super) fn home_activity(state: &AppState, dark: bool) -> Option<El> {
     if state.hub.home_list == HomeList::Closed {
         for entry in state.hub.closed.iter().filter(|e| state.can_reopen(e)) {
             let id = entry.id;
-            let lease = state.query_editor_tabs.tab_session.clone();
+            let lease = state.query.query_editor_tabs.tab_session.clone();
             rows = rows.child(item(
                 format!("hub-reopen-{id}"),
                 &ICON_HISTORY,
@@ -255,7 +255,7 @@ pub(super) fn home_activity(state: &AppState, dark: bool) -> Option<El> {
                 false,
                 dark,
                 move |s, _| {
-                    if Rc::ptr_eq(&lease, &s.query_editor_tabs.tab_session) {
+                    if Rc::ptr_eq(&lease, &s.query.query_editor_tabs.tab_session) {
                         s.reopen(id)
                     }
                 },

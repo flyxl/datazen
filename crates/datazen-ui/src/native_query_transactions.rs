@@ -39,11 +39,11 @@ impl UnclosedRequest {
                 .tabs
                 .selected()
                 .is_some_and(|tab| tab.id == self.editor_tab)
-            && state.query_generation == self.generation
-            && state.query_loading.is_none()
-            && state.native_query.is_none()
+            && state.query.query_generation == self.generation
+            && state.query.query_loading.is_none()
+            && state.query.native_query.is_none()
             && state.query_database_target().as_ref() == Some(&self.target)
-            && self.editor.matches(&state.sql)
+            && self.editor.matches(&state.query.active_editor.sql)
             && self
                 .ask_owner
                 .as_ref()
@@ -60,8 +60,8 @@ struct AbortedRequest {
 
 impl AbortedRequest {
     fn context_current(&self, state: &AppState) -> bool {
-        Rc::ptr_eq(&self.workspace, &state.query_editor_tabs.tab_session)
-            && state.desktop_connection.as_deref() == Some(self.target.connection_id.as_str())
+        Rc::ptr_eq(&self.workspace, &state.query.query_editor_tabs.tab_session)
+            && state.connection.desktop_connection.as_deref() == Some(self.target.connection_id.as_str())
             && state
                 .tabs
                 .get(self.editor_tab)
@@ -78,7 +78,7 @@ impl AbortedRequest {
     fn editor_visible(&self, state: &AppState) -> bool {
         self.context_current(state)
             && state.active == Section::Workspace
-            && state.native_kv.is_none()
+            && state.connection.native_kv.is_none()
             && state.query_editor_matches_connection()
             && state
                 .tabs
@@ -135,7 +135,7 @@ impl AppState {
             self.query_action_notice(format!("{action} is not available in this host"));
             return;
         }
-        if self.query_loading.is_some() || self.native_query.is_some() {
+        if self.query.query_loading.is_some() || self.query.native_query.is_some() {
             self.query_action_notice("A query is still running.");
             return;
         }
@@ -177,7 +177,7 @@ impl AppState {
     ) -> bool {
         if !self.desktop.supports_native_query_stop()
             || !datazen_ui_api::analyze_transaction_sql(&sql).has_unclosed_begin
-            || self.native_query_transactions.blocks_execution(self)
+            || self.query.native_query_transactions.blocks_execution(self)
         {
             return false;
         }
@@ -194,8 +194,8 @@ impl AppState {
         let request = UnclosedRequest {
             viewport,
             editor_tab,
-            generation: self.query_generation,
-            editor: EditorSnapshot::capture(&self.sql),
+            generation: self.query.query_generation,
+            editor: EditorSnapshot::capture(&self.query.active_editor.sql),
             target,
             sql,
             ask_owner,
@@ -203,7 +203,7 @@ impl AppState {
         if !request.current(self) {
             return false;
         }
-        self.native_query_transactions.unclosed.arm(request);
+        self.query.native_query_transactions.unclosed.arm(request);
         true
     }
 
@@ -219,8 +219,8 @@ impl AppState {
         {
             return;
         }
-        self.native_query_transactions.aborted.arm(AbortedRequest {
-            workspace: Rc::clone(&self.query_editor_tabs.tab_session),
+        self.query.native_query_transactions.aborted.arm(AbortedRequest {
+            workspace: Rc::clone(&self.query.query_editor_tabs.tab_session),
             editor_tab,
             target,
             detail,
@@ -228,13 +228,13 @@ impl AppState {
     }
 
     fn restore_query_transaction_focus(&mut self, tx: &mut Tx) {
-        self.results.focused = false;
-        self.sql.focus();
+        self.query.active_editor.results.focused = false;
+        self.query.active_editor.sql.focus();
         tx.focus("sql-editor-scroll", false);
     }
 
     fn handle_transaction_modal_action(&mut self, token: &Rc<()>, action: Action, tx: &mut Tx) {
-        if let Some(request) = self.native_query_transactions.unclosed.take(token) {
+        if let Some(request) = self.query.native_query_transactions.unclosed.take(token) {
             if !request.current(self) {
                 return;
             }
@@ -245,7 +245,7 @@ impl AppState {
             return;
         }
 
-        let Some(request) = self.native_query_transactions.aborted.get(token) else {
+        let Some(request) = self.query.native_query_transactions.aborted.get(token) else {
             return;
         };
         if !request.visible(self) {
@@ -253,13 +253,13 @@ impl AppState {
         }
         match action {
             Action::AbortedSkip => {
-                if self.native_query_transactions.rollback.is_none() {
-                    self.native_query_transactions.aborted.clear();
+                if self.query.native_query_transactions.rollback.is_none() {
+                    self.query.native_query_transactions.aborted.clear();
                     self.restore_query_transaction_focus(tx);
                 }
             }
             Action::AbortedRollback => {
-                if self.native_query_transactions.rollback.is_some() {
+                if self.query.native_query_transactions.rollback.is_some() {
                     return;
                 }
                 match self
@@ -267,11 +267,11 @@ impl AppState {
                     .rollback_native_query_transaction(request.editor_tab, &request.target)
                 {
                     Some(reply) => {
-                        self.native_query_transactions.rollback = Some(reply);
+                        self.query.native_query_transactions.rollback = Some(reply);
                         tx.wake_after(std::time::Duration::from_millis(25));
                     }
                     None => {
-                        if let Some(request) = self.native_query_transactions.aborted.current_mut()
+                        if let Some(request) = self.query.native_query_transactions.aborted.current_mut()
                         {
                             request.detail = "Unable to roll back the transaction.".into();
                         }
@@ -285,43 +285,43 @@ impl AppState {
     pub(crate) fn poll_native_query_transactions(&mut self, tx: &mut Tx) -> bool {
         let mut dirty = false;
         if self
-            .native_query_transactions
+            .query.native_query_transactions
             .unclosed
             .current()
             .is_some_and(|(_, request)| !request.current(self))
         {
-            self.native_query_transactions.unclosed.clear();
+            self.query.native_query_transactions.unclosed.clear();
             dirty = true;
         }
         if self
-            .native_query_transactions
+            .query.native_query_transactions
             .aborted
             .current()
             .is_some_and(|(_, request)| {
-                self.native_query_transactions.rollback.is_none() && !request.owner_exists(self)
+                self.query.native_query_transactions.rollback.is_none() && !request.owner_exists(self)
             })
         {
-            self.native_query_transactions.aborted.clear();
-            self.native_query_transactions.rollback = None;
+            self.query.native_query_transactions.aborted.clear();
+            self.query.native_query_transactions.rollback = None;
             dirty = true;
         }
-        if let Some(reply) = self.native_query_transactions.rollback.as_ref() {
+        if let Some(reply) = self.query.native_query_transactions.rollback.as_ref() {
             match reply.try_recv() {
                 Err(TryRecvError::Empty) => tx.wake_after(std::time::Duration::from_millis(25)),
                 result => {
                     let restore_focus = self
-                        .native_query_transactions
+                        .query.native_query_transactions
                         .aborted
                         .current()
                         .is_some_and(|(_, request)| request.editor_visible(self));
-                    self.native_query_transactions.rollback = None;
+                    self.query.native_query_transactions.rollback = None;
                     if matches!(result, Ok(true)) {
-                        self.native_query_transactions.aborted.clear();
+                        self.query.native_query_transactions.aborted.clear();
                         if restore_focus {
                             self.restore_query_transaction_focus(tx);
                         }
                     } else if let Some(request) =
-                        self.native_query_transactions.aborted.current_mut()
+                        self.query.native_query_transactions.aborted.current_mut()
                     {
                         request.detail = "Unable to roll back the transaction.".into();
                     }
@@ -335,12 +335,12 @@ impl AppState {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let unclosed = state
-        .native_query_transactions
+        .query.native_query_transactions
         .unclosed
         .current()
         .filter(|(_, request)| request.current(state));
     let aborted = state
-        .native_query_transactions
+        .query.native_query_transactions
         .aborted
         .current()
         .filter(|(_, request)| request.visible(state));
@@ -362,7 +362,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if let Some((_, request)) = aborted {
         query_transaction_modals::build_aborted(
             &request.detail,
-            state.native_query_transactions.rollback.is_some(),
+            state.query.native_query_transactions.rollback.is_some(),
             dark,
             layer,
             live_action,

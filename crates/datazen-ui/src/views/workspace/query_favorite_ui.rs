@@ -51,7 +51,7 @@ impl Lease {
             .desktop
             .native_toolbar_favorites_owner()
             .filter(|owner| {
-                state.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
+                state.connection.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
             })?;
         Some(Self { editor, owner })
     }
@@ -115,9 +115,9 @@ impl<'a> Rows<'a> {
 }
 
 pub(crate) fn retire_dock(state: &mut AppState) {
-    state.query_favorite_menu.clear();
-    let generation = state.toolbar_favorites_read.generation.wrapping_add(1);
-    state.toolbar_favorites_read = ScopedRead {
+    state.query.query_favorite_menu.clear();
+    let generation = state.query.toolbar_favorites_read.generation.wrapping_add(1);
+    state.query.toolbar_favorites_read = ScopedRead {
         generation,
         ..ScopedRead::default()
     };
@@ -134,7 +134,7 @@ fn showing(state: &AppState) -> bool {
 }
 
 fn snapshot(state: &AppState) -> Option<&ToolbarFavoritesSnapshot> {
-    let read = &state.toolbar_favorites_read;
+    let read = &state.query.toolbar_favorites_read;
     let lease = read.lease.as_ref()?;
     let live = Lease::live(state)?;
     if !showing(state) || !lease.current(state) || lease.owner != live.owner {
@@ -149,12 +149,12 @@ pub(crate) fn rows(state: &AppState) -> Rows<'_> {
     }
     if let Some(snapshot) = snapshot(state) {
         return Rows::Scoped {
-            generation: state.toolbar_favorites_read.generation,
+            generation: state.query.toolbar_favorites_read.generation,
             root: snapshot.root_instance,
             rows: &snapshot.rows,
         };
     }
-    let read = &state.toolbar_favorites_read;
+    let read = &state.query.toolbar_favorites_read;
     if read.pending || (read.lease.is_none() && Lease::live(state).is_some()) {
         Rows::Pending
     } else {
@@ -167,7 +167,7 @@ pub(super) fn can_refresh(state: &AppState) -> bool {
 }
 
 pub(super) fn manual_refresh(state: &mut AppState) {
-    if !state.toolbar_favorites_read.pending {
+    if !state.query.toolbar_favorites_read.pending {
         refresh(state);
     }
 }
@@ -180,12 +180,12 @@ pub(crate) fn refresh(state: &mut AppState) {
     let Some(lease) = Lease::live(state) else {
         return;
     };
-    let generation = state.toolbar_favorites_read.generation;
+    let generation = state.query.toolbar_favorites_read.generation;
     let pending = state.desktop.begin_job(AdapterJob::ReadToolbarFavorites {
         generation,
         owner: lease.owner.clone(),
     });
-    let read = &mut state.toolbar_favorites_read;
+    let read = &mut state.query.toolbar_favorites_read;
     read.lease = Some(lease);
     read.pending = pending;
     if !pending {
@@ -198,7 +198,7 @@ pub(crate) fn deliver(
     generation: u64,
     result: Result<ToolbarFavoritesSnapshot, ToolbarFavoritesError>,
 ) {
-    let read = &state.toolbar_favorites_read;
+    let read = &state.query.toolbar_favorites_read;
     if !read.pending || read.generation != generation {
         return;
     }
@@ -213,7 +213,7 @@ pub(crate) fn deliver(
         retire_dock(state);
         return;
     }
-    let read = &mut state.toolbar_favorites_read;
+    let read = &mut state.query.toolbar_favorites_read;
     read.pending = false;
     read.result = Some(match result {
         Ok(snapshot) if live.as_ref().is_some_and(|l| snapshot.owner == l.owner) => Ok(snapshot),
@@ -235,7 +235,7 @@ impl FavoriteRow {
                 root,
                 artifact,
                 version,
-            } if scoped(state) && *generation == state.toolbar_favorites_read.generation => {
+            } if scoped(state) && *generation == state.query.toolbar_favorites_read.generation => {
                 let snapshot =
                     snapshot(state).filter(|snapshot| &snapshot.root_instance == root)?;
                 snapshot
@@ -261,12 +261,12 @@ impl FavoriteRow {
         let refresh_scoped = scoped(state);
         match state.desktop.delete_favorite(&saved.id) {
             Ok(()) => {
-                state.favorite_error = None;
+                state.query.favorite_error = None;
                 if refresh_scoped {
                     refresh(state);
                 }
             }
-            Err(_) => state.favorite_error = Some(t("common.error").to_owned()),
+            Err(_) => state.query.favorite_error = Some(t("common.error").to_owned()),
         }
     }
 }
@@ -281,9 +281,9 @@ struct Request {
 impl Request {
     fn owns(&self, state: &AppState) -> bool {
         self.owner.owns_current_query(state)
-            && state.desktop_connection.as_deref() == Some(self.connection.as_str())
+            && state.connection.desktop_connection.as_deref() == Some(self.connection.as_str())
             && state.query_sidebar_shows(QuerySidebarPanel::Favorites)
-            && state.sql.composition().is_none()
+            && state.query.active_editor.sql.composition().is_none()
     }
 
     fn saved(&self, state: &AppState) -> Option<FavoriteSpec> {
@@ -331,19 +331,19 @@ pub(super) fn open_menu(
     }
     state.dismiss_query_point_menus();
     state.set_query_snippet_menu_owner(None);
-    state.query_favorite_menu.current = Some(Rc::new(request));
+    state.query.query_favorite_menu.current = Some(Rc::new(request));
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
     state
-        .query_favorite_menu
+        .query.query_favorite_menu
         .current
         .as_ref()
         .is_some_and(|request| request.owns(state))
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let read = &state.toolbar_favorites_read;
+    let read = &state.query.toolbar_favorites_read;
     let live = if scoped(state) && showing(state) {
         Lease::live(state)
     } else {
@@ -361,14 +361,14 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             retire_dock(state);
         }
     }
-    if state.toolbar_favorites_read.pending {
+    if state.query.toolbar_favorites_read.pending {
         tx.wake_after(std::time::Duration::from_millis(40));
     }
-    let stale = state.query_favorite_menu.current.is_some() && !active(state);
+    let stale = state.query.query_favorite_menu.current.is_some() && !active(state);
     if stale {
-        state.query_favorite_menu.clear();
+        state.query.query_favorite_menu.clear();
     }
-    if let Some(request) = state.query_favorite_menu.restore.take() {
+    if let Some(request) = state.query.query_favorite_menu.restore.take() {
         if tx.by_keys() && request.owns(state) {
             tx.focus(TRIGGER, true);
         }
@@ -378,12 +378,12 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn dismiss(state: &mut AppState, request: &Rc<Request>) {
-    if !state.query_favorite_menu.matches(request) {
+    if !state.query.query_favorite_menu.matches(request) {
         return;
     }
-    state.query_favorite_menu.current = None;
+    state.query.query_favorite_menu.current = None;
     if request.owns(state) {
-        state.query_favorite_menu.restore = Some(Rc::clone(request));
+        state.query.query_favorite_menu.restore = Some(Rc::clone(request));
     }
 }
 
@@ -397,13 +397,13 @@ enum Action {
 pub(crate) fn can_apply(state: &AppState) -> bool {
     state.session_open()
         && state.can_apply_toolbar_history()
-        && state.connect_loading.is_none()
-        && !state.connection_dialog_open
-        && !state.import_dialog_open
-        && state.sql_close_request.is_none()
-        && state.running_close_request.is_none()
-        && state.query_database_picker_tab.is_none()
-        && !state.query_database_switch.busy()
+        && state.connection.connect_loading.is_none()
+        && !state.connection.connection_dialog_open
+        && !state.connection.import_dialog_open
+        && state.query.sql_close_request.is_none()
+        && state.shell.running_close_request.is_none()
+        && state.query.query_database_picker_tab.is_none()
+        && !state.query.query_database_switch.busy()
         && !state.query_review_pending()
         && !state.global_query_history_active()
 }
@@ -412,24 +412,24 @@ fn apply_to_editor(state: &mut AppState, tx: &mut Tx, sql: &str) {
     if !can_apply(state) {
         return;
     }
-    if state.sql.doc() != sql {
-        let end = state.sql.doc().len();
-        state.sql.push_history();
-        state.sql.replace_range(0, end, sql);
-        state.sql.set_main_caret(sql.len());
+    if state.query.active_editor.sql.doc() != sql {
+        let end = state.query.active_editor.sql.doc().len();
+        state.query.active_editor.sql.push_history();
+        state.query.active_editor.sql.replace_range(0, end, sql);
+        state.query.active_editor.sql.set_main_caret(sql.len());
     }
     state.remember_saved_query(sql);
-    state.results.focused = false;
-    state.sql.focus();
+    state.query.active_editor.results.focused = false;
+    state.query.active_editor.sql.focus();
     tx.focus("sql-editor-scroll", tx.by_keys());
 }
 
 fn select(state: &mut AppState, tx: &mut Tx, request: &Rc<Request>, action: Action) {
-    if !state.query_favorite_menu.matches(request) {
+    if !state.query.query_favorite_menu.matches(request) {
         return;
     }
     let saved = request.saved(state);
-    state.query_favorite_menu.clear();
+    state.query.query_favorite_menu.clear();
     let Some(saved) = saved else { return };
     match action {
         Action::Open => super::open_toolbar_favorite(state, tx, saved),
@@ -443,7 +443,7 @@ fn select(state: &mut AppState, tx: &mut Tx, request: &Rc<Request>, action: Acti
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(request) = state
-        .query_favorite_menu
+        .query.query_favorite_menu
         .current
         .as_ref()
         .filter(|r| r.owns(state))

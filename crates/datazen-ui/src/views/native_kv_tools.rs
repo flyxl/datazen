@@ -346,7 +346,7 @@ fn tool_input<'a>(
             s.connection.native_kv
                 .as_mut()
                 .map(|vm| edit(&mut vm.tools))
-                .unwrap_or(&mut s.detached_input)
+                .unwrap_or(&mut s.shell.detached_input)
         })
 }
 

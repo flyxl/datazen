@@ -24,8 +24,8 @@ pub(super) fn owns_visual_query_step_keys(state: &AppState) -> bool {
         && state.workflow.workflow_confirm_request.is_none()
         && state.workflow.workflow_context_menu.is_none()
         && !state.workflow.workflow_add_dashboard.dialog.open
-        && !state.connection_dialog_open
-        && !state.import_dialog_open
+        && !state.connection.connection_dialog_open
+        && !state.connection.import_dialog_open
 }
 
 const POLL_DELAY: Duration = Duration::from_millis(25);

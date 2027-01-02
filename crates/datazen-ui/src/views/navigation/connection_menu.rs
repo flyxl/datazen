@@ -76,14 +76,14 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
         || state.connection.desktop_catalog.is_none()
         || state.connection.desktop_connection.as_deref() != Some(id)
         || state.connection.connect_loading.is_some()
-        || state.running_close_request.is_some()
+        || state.shell.running_close_request.is_some()
         || state.connection.connection_dialog_open
         || state.connection.import_dialog_open
-        || state.query_database_picker_tab.is_some()
+        || state.query.query_database_picker_tab.is_some()
         || state.native_object_search_is_current()
         || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some()
-        || state.sql.composition().is_some()
+        || state.query.active_editor.sql.composition().is_some()
     {
         return None;
     }
@@ -353,7 +353,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if query_is_current(state, request) {
         let query = request.action(t("common.newQuery"), |state, request, _| {
             if query_is_current(state, &request) && state.new_query_in_current_database() {
-                state.sql.focus();
+                state.query.active_editor.sql.focus();
             }
         });
         menu = menu.item(query).separator();

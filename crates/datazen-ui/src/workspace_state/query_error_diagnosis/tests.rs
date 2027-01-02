@@ -12,18 +12,18 @@ fn failed_query() -> (AppState, u32, u32) {
         connection_id: "fixture-connection".into(),
         database: "datazen_e2e".into(),
     };
-    state.desktop_connection = Some(target.connection_id.clone());
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connection = Some(target.connection_id.clone());
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: target.connection_id.clone(),
         name: "Disposable PostgreSQL".into(),
         engine: "postgresql".into(),
         host: Some("127.0.0.1".into()),
     }]);
-    state.query_database_targets.insert(editor, target.clone());
+    state.query.query_database_targets.insert(editor, target.clone());
     let result = state.add_query_result_tab(None);
-    state.results.selected = Some(result);
+    state.query.active_editor.results.selected = Some(result);
     let tab = state
-        .results
+        .query.active_editor.results
         .tabs
         .iter_mut()
         .find(|tab| tab.id == result)
@@ -72,7 +72,7 @@ fn stale_result_cannot_replace_the_active_editor_with_suggested_sql() {
     let (mut state, _, result) = failed_query();
     state.open_query_tab("Different query");
     state.apply_query_error_diagnosis_sql(result, "SELECT 2");
-    assert_ne!(state.sql.doc(), "SELECT 2");
+    assert_ne!(state.query.active_editor.sql.doc(), "SELECT 2");
 }
 
 #[derive(Default)]
@@ -174,7 +174,7 @@ fn explicit_cold_diagnosis_refreshes_saved_profile_once_and_rejects_removed_or_s
         ..Default::default()
     }));
     state.desktop = Box::new(ProfileHost(probe.clone()));
-    assert!(!state.native_ai_profiles.configured());
+    assert!(!state.ai.native_ai_profiles.configured());
     assert!(state.query_error_owner(result).unwrap().can_diagnose());
     assert_eq!(
         probe.borrow().reads,
@@ -182,8 +182,8 @@ fn explicit_cold_diagnosis_refreshes_saved_profile_once_and_rejects_removed_or_s
         "availability does not read profiles"
     );
     state.open_query_error_diagnosis(result);
-    assert!(state.query_error_diagnosis.panel.is_configured);
-    assert!(state.query_error_diagnosis.panel.is_diagnosing);
+    assert!(state.query.query_error_diagnosis.panel.is_configured);
+    assert!(state.query.query_error_diagnosis.panel.is_diagnosing);
     {
         let observed = probe.borrow();
         assert_eq!(observed.reads, 1);
@@ -197,8 +197,8 @@ fn explicit_cold_diagnosis_refreshes_saved_profile_once_and_rejects_removed_or_s
     }
     probe.borrow_mut().configured = false;
     state.start_query_error_diagnosis(result);
-    assert!(!state.query_error_diagnosis.panel.is_configured);
-    assert!(!state.query_error_diagnosis.panel.is_diagnosing);
+    assert!(!state.query.query_error_diagnosis.panel.is_configured);
+    assert!(!state.query.query_error_diagnosis.panel.is_diagnosing);
     assert_eq!(probe.borrow().reads, 2);
     assert_eq!(probe.borrow().requests.len(), 1);
     assert_eq!(probe.borrow().cancelled.as_slice(), &["fixture-diagnosis"]);
@@ -221,11 +221,11 @@ fn unreadable_profile_snapshot_cannot_dispatch_with_cached_configuration() {
     }));
     state.desktop = Box::new(ProfileHost(probe.clone()));
     state.open_query_error_diagnosis(result);
-    assert!(state.native_ai_profiles.configured());
+    assert!(state.ai.native_ai_profiles.configured());
     probe.borrow_mut().unreadable = true;
     state.start_query_error_diagnosis(result);
-    assert!(!state.native_ai_profiles.configured());
-    assert!(!state.query_error_diagnosis.panel.is_configured);
+    assert!(!state.ai.native_ai_profiles.configured());
+    assert!(!state.query.query_error_diagnosis.panel.is_configured);
     assert_eq!(probe.borrow().reads, 2);
     assert_eq!(probe.borrow().requests.len(), 1);
     assert_eq!(probe.borrow().cancelled.as_slice(), &["fixture-diagnosis"]);

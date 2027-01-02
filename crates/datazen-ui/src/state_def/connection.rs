@@ -57,23 +57,23 @@ mod tests {
     fn retired_dialog_cannot_replace_the_next_probe_or_its_draft() {
         let mut state = AppState::default();
         state.open_connection_dialog();
-        let old = state.connection_dialog_epoch;
-        state.kv_draft.probe = ProbeState::Pending;
-        state.kv_draft.tls = true;
-        state.kv_draft.master = TextEdit::new("first");
+        let old = state.connection.connection_dialog_epoch;
+        state.connection.kv_draft.probe = ProbeState::Pending;
+        state.connection.kv_draft.tls = true;
+        state.connection.kv_draft.master = TextEdit::new("first");
         state.close_connection_dialog();
         let done = |epoch| AdapterDelivery::KvProbed {
             epoch,
             result: Ok(()),
         };
         state.deliver_host_job(done(old));
-        assert_eq!(state.kv_draft.probe, ProbeState::Idle);
+        assert_eq!(state.connection.kv_draft.probe, ProbeState::Idle);
         state.open_connection_dialog();
-        assert_eq!(state.kv_draft.options(), KvConnectionOptions::default());
-        state.kv_draft.probe = ProbeState::Pending;
+        assert_eq!(state.connection.kv_draft.options(), KvConnectionOptions::default());
+        state.connection.kv_draft.probe = ProbeState::Pending;
         state.deliver_host_job(done(old));
-        assert_eq!(state.kv_draft.probe, ProbeState::Pending);
-        state.deliver_host_job(done(state.connection_dialog_epoch));
-        assert_eq!(state.kv_draft.probe, ProbeState::Finished(Ok(())));
+        assert_eq!(state.connection.kv_draft.probe, ProbeState::Pending);
+        state.deliver_host_job(done(state.connection.connection_dialog_epoch));
+        assert_eq!(state.connection.kv_draft.probe, ProbeState::Finished(Ok(())));
     }
 }

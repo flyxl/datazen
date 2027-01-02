@@ -21,7 +21,7 @@ impl PlanOwner {
                 .tabs
                 .selected()
                 .is_some_and(|tab| tab.id == self.tab_id)
-            && state.query_plan.as_ref().is_some_and(|plan| {
+            && state.query.query_plan.as_ref().is_some_and(|plan| {
                 (plan.tab_id, plan.generation) == (self.tab_id, self.generation)
             })
     }
@@ -30,13 +30,13 @@ impl PlanOwner {
         if !self.is_selected(state) {
             return false;
         }
-        state.query_plan = None;
+        state.query.query_plan = None;
         true
     }
 }
 
 pub(super) fn selected_owner(state: &AppState) -> Option<PlanOwner> {
-    let plan = state.query_plan.as_ref()?;
+    let plan = state.query.query_plan.as_ref()?;
     let owner = PlanOwner {
         tab_id: plan.tab_id,
         generation: plan.generation,
@@ -46,14 +46,14 @@ pub(super) fn selected_owner(state: &AppState) -> Option<PlanOwner> {
 
 fn overrides(state: &AppState) -> &ExpandOverrides {
     static EMPTY: OnceLock<ExpandOverrides> = OnceLock::new();
-    match state.query_plan.as_ref() {
+    match state.query.query_plan.as_ref() {
         Some(plan) => &plan.tree_overrides,
         None => EMPTY.get_or_init(ExpandOverrides::new),
     }
 }
 
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El> {
-    let plan = state.query_plan.as_ref()?;
+    let plan = state.query.query_plan.as_ref()?;
     let owner = selected_owner(state)?;
     let bar = row()
         .gap(8.0)
@@ -99,7 +99,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
                         if !owner.is_selected(state) {
                             return;
                         }
-                        if let Some(plan) = state.query_plan.as_mut() {
+                        if let Some(plan) = state.query.query_plan.as_mut() {
                             toggle_node(&mut plan.tree_overrides, id);
                         }
                     },
@@ -186,8 +186,8 @@ mod tests {
             state.deliver_query_result(result_generation, page);
         }
         let generation = 19;
-        state.query_generation = generation;
-        state.query_plan = Some(NativeExplainState {
+        state.query.query_generation = generation;
+        state.query.query_plan = Some(NativeExplainState {
             tab_id: first,
             generation,
             outcome: None,
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(second));
         assert!(rt.find(raw).is_none());
         assert!(
-            rt.state.query_plan.is_some(),
+            rt.state.query.query_plan.is_some(),
             "switching tabs preserves the owner's plan"
         );
         click(&mut rt, &format!("tab-{first}"));
@@ -296,7 +296,7 @@ mod tests {
         let (mut rt, first, _) =
             fixture_at(Some(node("root", branches)), raw, (960.0, 640.0), true);
 
-        let result = rt.state.results.selected.expect("retained result tab");
+        let result = rt.state.query.active_editor.results.selected.expect("retained result tab");
         assert!(
             rt.find("result-cell-0-0").is_none(),
             "only Explain is the visible output"
@@ -343,7 +343,7 @@ mod tests {
         rt.update(|_, tx| tx.focus("query-explain-close", true));
         rt.frame(0.0);
         assert!(element(&rt, "query-explain-close").focused);
-        let details = rt.state.query_detail_open;
+        let details = rt.state.query.query_detail_open;
         rt.key(KeyEvent {
             key: Key::Text(" ".into()),
             mods: Mods::default(),
@@ -351,13 +351,13 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.settle_all();
         assert!(rt.find("query-explain-panel").is_none());
-        assert_eq!(rt.state.query_detail_open, details);
+        assert_eq!(rt.state.query.query_detail_open, details);
         assert!(element(&rt, "sql-explain").focused);
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(first));
-        assert_eq!(rt.state.results.selected, Some(result));
+        assert_eq!(rt.state.query.active_editor.results.selected, Some(result));
         assert_eq!(
             rt.state
-                .results
+                .query.active_editor.results
                 .grid
                 .as_ref()
                 .expect("retained grid")

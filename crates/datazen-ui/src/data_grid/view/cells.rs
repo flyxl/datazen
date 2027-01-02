@@ -98,10 +98,10 @@ pub(super) fn paint_row(
             .child(text(num.to_string()).font(label_style()).color(number_ink));
         if slot == GridSlot::Result {
             gutter = gutter.on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                if let Some(grid) = state.results.grid.as_mut() {
+                if let Some(grid) = state.query.active_editor.results.grid.as_mut() {
                     grid.select_row(row_index);
-                    state.results.focused = true;
-                    state.sql.focused = false;
+                    state.query.active_editor.results.focused = true;
+                    state.query.active_editor.sql.focused = false;
                     tx.focus("result-data-grid-scroll", tx.by_keys());
                 }
             });
@@ -287,7 +287,7 @@ fn result_column_resize(column: u32, name: String, highlight: rune::Color) -> El
         .label(name)
         .hover(highlight.alpha(0.45))
         .on_drag(move |state: &mut crate::AppState, drag, _| {
-            let Some(grid) = state.results.grid.as_mut() else {
+            let Some(grid) = state.query.active_editor.results.grid.as_mut() else {
                 return;
             };
             match drag.phase {
@@ -475,10 +475,10 @@ fn cell(
         let edge = k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY);
         box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], edge).on_press(
             move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                if let Some(grid) = state.results.grid.as_mut() {
+                if let Some(grid) = state.query.active_editor.results.grid.as_mut() {
                     grid.click_cell(row_index, col_index, tx.mods().shift);
-                    state.results.focused = true;
-                    state.sql.focused = false;
+                    state.query.active_editor.results.focused = true;
+                    state.query.active_editor.sql.focused = false;
                     tx.focus("result-data-grid-scroll", false);
                 }
             },

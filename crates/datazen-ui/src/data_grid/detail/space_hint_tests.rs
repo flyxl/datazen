@@ -11,15 +11,15 @@ fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
     state.desktop = Box::new(crate::data_grid::tests::FileGrid);
     state.active = Section::Workspace;
     state.table.table_view = TableView::Data;
-    state.desktop_connection = Some("fixture".into());
-    state.navigator_value_search_session_generation = Some(10);
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connection = Some("fixture".into());
+    state.connection.navigator_value_search_session_generation = Some(10);
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "fixture".into(),
         name: "Fixture".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_catalog = Some(Catalog {
         databases: vec![DatabaseNode {
             name: "db".into(),
             schemas: vec![SchemaNode {

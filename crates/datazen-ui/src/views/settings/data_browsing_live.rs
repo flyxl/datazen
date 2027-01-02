@@ -305,7 +305,7 @@ fn workflow_step_order_row(state: &AppState, k: &Kit, overlays: &mut Vec<El>) ->
             if let Some(order) = WorkflowStepResultOrder::from_wire(value) {
                 state.settings.settings_error = state.save_workflow_step_order(order).err();
                 if state.settings.settings_error.is_none() {
-                    state.workflow_step_order_error = None;
+                    state.workflow.workflow_step_order_error = None;
                 }
             }
         });

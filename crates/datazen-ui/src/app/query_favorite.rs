@@ -30,28 +30,28 @@ pub(crate) struct FavoriteDraft {
 impl FavoriteDraft {
     pub(crate) fn still_current(&self, state: &AppState) -> bool {
         self.owner.owns_current_query(state)
-            && state.desktop_connection.as_deref() == Some(self.connection.as_str())
-            && state.navigator_value_search_session_generation == Some(self.session_generation)
+            && state.connection.desktop_connection.as_deref() == Some(self.connection.as_str())
+            && state.connection.navigator_value_search_session_generation == Some(self.session_generation)
     }
 }
 
 impl AppState {
     pub(crate) fn has_query_favorite_shortcut_context(&self) -> bool {
         self.has_query_shortcut_context()
-            && self.desktop_catalog.is_some()
-            && self.desktop_connection.is_some()
-            && self.navigator_value_search_session_generation.is_some()
+            && self.connection.desktop_catalog.is_some()
+            && self.connection.desktop_connection.is_some()
+            && self.connection.navigator_value_search_session_generation.is_some()
     }
 
     pub(crate) fn native_query_favorite_active(&self) -> bool {
-        self.native_query_favorite
+        self.query.native_query_favorite
             .pending
             .as_ref()
             .is_some_and(|draft| draft.still_current(self))
     }
 
     pub(super) fn retire_stale_query_favorite(&mut self) -> bool {
-        if self.native_query_favorite.pending.is_some() && !self.native_query_favorite_active() {
+        if self.query.native_query_favorite.pending.is_some() && !self.native_query_favorite_active() {
             self.close_query_favorite();
             return true;
         }
@@ -59,26 +59,26 @@ impl AppState {
     }
 
     fn close_query_favorite(&mut self) {
-        self.native_query_favorite.pending = None;
-        self.native_query_favorite.name = TextEdit::default();
-        self.native_query_favorite.save_failed = false;
+        self.query.native_query_favorite.pending = None;
+        self.query.native_query_favorite.name = TextEdit::default();
+        self.query.native_query_favorite.save_failed = false;
     }
 
     fn favorite_draft(&self, sql: &str) -> Option<FavoriteDraft> {
-        if sql.is_empty() || self.native_query_favorite.pending.is_some() {
+        if sql.is_empty() || self.query.native_query_favorite.pending.is_some() {
             return None;
         }
         let draft = FavoriteDraft {
             owner: self.query_editor_viewport()?,
-            connection: self.desktop_connection.clone()?,
-            session_generation: self.navigator_value_search_session_generation?,
+            connection: self.connection.desktop_connection.clone()?,
+            session_generation: self.connection.navigator_value_search_session_generation?,
             sql: sql.to_owned(),
         };
         draft.still_current(self).then_some(draft)
     }
 
     pub(crate) fn open_query_favorite(&mut self) {
-        if let Some(draft) = self.favorite_draft(self.sql.doc().trim()) {
+        if let Some(draft) = self.favorite_draft(self.query.active_editor.sql.doc().trim()) {
             self.open_captured_query_favorite(draft);
         }
     }
@@ -87,11 +87,11 @@ impl AppState {
         use crate::components::sql_editor::format_editor_document::context_statement_text;
         use datazen_ui_api::native_sql_format::trim_like_react;
 
-        if !self.has_query_favorite_shortcut_context() || self.sql.composition().is_some() {
+        if !self.has_query_favorite_shortcut_context() || self.query.active_editor.sql.composition().is_some() {
             return None;
         }
-        let doc = self.sql.doc();
-        let main = self.sql.selection().main();
+        let doc = self.query.active_editor.sql.doc();
+        let main = self.query.active_editor.sql.selection().main();
         let sql = if main.from() < main.to() {
             doc.get(main.from()..main.to())?
         } else {
@@ -101,12 +101,12 @@ impl AppState {
     }
 
     pub(crate) fn open_captured_query_favorite(&mut self, draft: FavoriteDraft) {
-        if self.native_query_favorite.pending.is_none() && draft.still_current(self) {
-            self.native_query_favorite.name = TextEdit::default();
-            self.native_query_favorite.name.focused = true;
-            self.native_query_favorite.epoch = self.native_query_favorite.epoch.wrapping_add(1);
-            self.native_query_favorite.save_failed = false;
-            self.native_query_favorite.pending = Some(draft);
+        if self.query.native_query_favorite.pending.is_none() && draft.still_current(self) {
+            self.query.native_query_favorite.name = TextEdit::default();
+            self.query.native_query_favorite.name.focused = true;
+            self.query.native_query_favorite.epoch = self.query.native_query_favorite.epoch.wrapping_add(1);
+            self.query.native_query_favorite.save_failed = false;
+            self.query.native_query_favorite.pending = Some(draft);
         }
     }
 
@@ -118,25 +118,25 @@ impl AppState {
     ) {
         use QueryTransactionModalAction::{FavoriteCancel, FavoriteSave};
 
-        if self.native_query_favorite.epoch != epoch || !self.native_query_favorite_active() {
+        if self.query.native_query_favorite.epoch != epoch || !self.native_query_favorite_active() {
             return;
         }
         let closed = match action {
             FavoriteCancel => true,
-            FavoriteSave if can_save_favorite(&self.native_query_favorite.name.text) => {
-                let Some(draft) = self.native_query_favorite.pending.as_ref() else {
+            FavoriteSave if can_save_favorite(&self.query.native_query_favorite.name.text) => {
+                let Some(draft) = self.query.native_query_favorite.pending.as_ref() else {
                     return;
                 };
                 let result = self.desktop.save_favorite(
                     &draft.connection,
-                    self.native_query_favorite.name.text.trim(),
+                    self.query.native_query_favorite.name.text.trim(),
                     &draft.sql,
                 );
                 if result.is_ok() {
                     crate::views::workspace::query_favorite_ui::refresh(self);
                     true
                 } else {
-                    self.native_query_favorite.save_failed = true;
+                    self.query.native_query_favorite.save_failed = true;
                     false
                 }
             }
@@ -146,13 +146,13 @@ impl AppState {
             return;
         }
 
-        let restore = !self.results.focused
+        let restore = !self.query.active_editor.results.focused
             && tx
                 .focused()
                 .is_none_or(|key| key == "input" || key.starts_with("query-favorite-"));
         self.close_query_favorite();
         if restore {
-            self.sql.focus();
+            self.query.active_editor.sql.focus();
             tx.focus("sql-editor-scroll", tx.by_keys() || tx.focus_visible());
         }
     }
@@ -172,7 +172,7 @@ pub(super) fn shortcut(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let form = &state.native_query_favorite;
+    let form = &state.query.native_query_favorite;
     let Some(draft) = form
         .pending
         .as_ref()
@@ -184,7 +184,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     build_favorite(
         &form.name,
         &draft.sql,
-        Rc::new(|s: &mut AppState| &mut s.native_query_favorite.name),
+        Rc::new(|s: &mut AppState| &mut s.query.native_query_favorite.name),
         epoch,
         form.save_failed,
         dark,

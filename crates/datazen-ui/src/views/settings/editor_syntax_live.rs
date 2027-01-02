@@ -132,7 +132,7 @@ pub(super) fn completion_include_table_prefix_row(
 pub(super) fn paste_in_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {
     use datazen_ui_api::NativeEditorFeaturePreference as Preference;
     let labels = state.paste_in_labels()?;
-    let content = match state.query_editor_tabs.paste_in.setting {
+    let content = match state.query.query_editor_tabs.paste_in.setting {
         Some(preference @ (Preference::Missing | Preference::Value(_))) => {
             return Some(settings_ui::toggle_row(
                 kit,

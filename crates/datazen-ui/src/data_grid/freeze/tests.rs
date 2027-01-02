@@ -18,15 +18,15 @@ fn customer_table_with_copy_data(typed: bool) -> AppState {
     let mut state = AppState::default();
     state.desktop = Box::new(crate::data_grid::tests::FileGrid);
     state.active = Section::Workspace;
-    state.desktop_connection = Some("profile".into());
-    state.navigator_value_search_session_generation = Some(10);
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connection = Some("profile".into());
+    state.connection.navigator_value_search_session_generation = Some(10);
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "profile".into(),
         name: "Fixture".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_catalog = Some(Catalog {
         databases: vec![DatabaseNode {
             name: "fixture".into(),
             schemas: vec![SchemaNode {
@@ -118,7 +118,7 @@ fn action_is_bound_to_the_open_popup_and_keeps_raw_prefix_and_selection() {
     assert!(!blocks_grid_keys(&state));
     assert!(state.tabs.close(same_name));
     assert_eq!(frozen_columns(&state), Some(2));
-    state.navigator_value_search_session_generation = Some(11);
+    state.connection.navigator_value_search_session_generation = Some(11);
     assert_eq!(frozen_columns(&state), Some(0));
 }
 
@@ -173,7 +173,7 @@ fn scope_rejects_inline_edits_loading_and_out_of_scope_routes() {
     assert!(retire_stale_menu(&mut state));
     assert_eq!(frozen_columns(&state), None);
     state.table.table_view = TableView::Data;
-    state.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
+    state.connection.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
     assert!(header_lease(&state).is_none());
 }
 
@@ -187,13 +187,13 @@ fn file_grid_requires_the_current_profile_and_a_matching_file_capability() {
         ("SQLITE", false),
         ("sqlite", true),
     ] {
-        state.desktop_connections.as_mut().unwrap()[0].engine = engine.into();
+        state.connection.desktop_connections.as_mut().unwrap()[0].engine = engine.into();
         assert_eq!(state.has_file_table_profile(), supported, "{engine}");
         assert_eq!(header_lease(&state).is_some(), supported, "{engine}");
     }
-    state.desktop_connection = Some("other".into());
+    state.connection.desktop_connection = Some("other".into());
     assert!(header_lease(&state).is_none());
-    state.desktop_connection = Some("profile".into());
+    state.connection.desktop_connection = Some("profile".into());
     state.desktop = Box::new(datazen_ui_api::UnimplementedAdapter);
     assert!(header_lease(&state).is_none());
 }

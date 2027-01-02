@@ -265,7 +265,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
                     return &mut vm.zip_pattern.input;
                 }
             }
-            &mut s.detached_input
+            &mut s.shell.detached_input
         })
         .on_change(move |s: &mut AppState, _| {
             if change_owner.mounted(s) {

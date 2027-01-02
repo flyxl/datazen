@@ -8,7 +8,7 @@ impl AppState {
         let table = self.table.active.grid.table_label().to_owned();
         let column = self.table.active.grid.column_name(self.table.active.grid.focus().1)?.to_owned();
         let structure = if let Some(target) = self.selected_bound_table() {
-            self.desktop_connections.as_ref()?.iter().find(|profile| {
+            self.connection.desktop_connections.as_ref()?.iter().find(|profile| {
                 profile.id == target.connection
                     && matches!(profile.engine.as_str(), "postgresql" | "mysql")
             })?;

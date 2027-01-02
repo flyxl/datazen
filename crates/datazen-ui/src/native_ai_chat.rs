@@ -61,7 +61,7 @@ impl AppState {
                     .collect();
                 let request = NativeAiChatRequest {
                     language: self.builtin_language(),
-                    connection_id: self.desktop_connection.clone(),
+                    connection_id: self.connection.desktop_connection.clone(),
                     target: self.query_database_target(),
                     agent: message.agent_mode == AiAgentMode::Agent,
                     messages,

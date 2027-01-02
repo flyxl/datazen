@@ -7,7 +7,7 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
     let mut state = AppState::default();
     state.active = crate::types::Section::Workspace;
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("history-owner".into());
+    state.connection.desktop_connection = Some("history-owner".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
     let record = ToolbarQueryHistoryEntry {
@@ -22,9 +22,9 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
         execution_time_ms: 5,
         rows_affected: Some(1),
     };
-    state.query_history.search = rune::TextEdit::new("absent statement");
-    state.query_history.pending = false;
-    state.query_history.result = Some(Ok(QueryHistorySnapshot {
+    state.query.query_history.search = rune::TextEdit::new("absent statement");
+    state.query.query_history.pending = false;
+    state.query.query_history.result = Some(Ok(QueryHistorySnapshot {
         current_database: None,
         entries: vec![record.clone()],
         total: 80,
@@ -56,7 +56,7 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
 
     rt.update(|state, _| {
         state
-            .query_history
+            .query.query_history
             .result
             .as_mut()
             .unwrap()
@@ -69,10 +69,10 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
     assert!(rt.find("query-history-truncated").is_none());
 
     rt.update(|state, _| {
-        let retired = state.query_history.generation;
-        state.query_history.reset();
-        state.query_history.pending = true;
-        state.query_history.deliver(
+        let retired = state.query.query_history.generation;
+        state.query.query_history.reset();
+        state.query.query_history.pending = true;
+        state.query.query_history.deliver(
             retired,
             Ok(QueryHistorySnapshot {
                 current_database: None,
@@ -87,8 +87,8 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
     assert!(rt.find("query-history-search").is_some());
 
     rt.update(|state, _| {
-        state.query_history.pending = false;
-        state.query_history.result = Some(Err("synthetic read failure".into()));
+        state.query.query_history.pending = false;
+        state.query.query_history.result = Some(Err("synthetic read failure".into()));
     });
     rt.frame(0.0);
     assert!(rt.find("query-history-error").is_some());
@@ -96,7 +96,7 @@ fn no_match_retains_the_loaded_snapshot_truncation_notice() {
     assert!(rt.find("query-history-search").is_some());
 
     rt.update(|state, _| {
-        state.query_history.result = Some(Ok(QueryHistorySnapshot {
+        state.query.query_history.result = Some(Ok(QueryHistorySnapshot {
             current_database: None,
             entries: Vec::new(),
             total: 0,
@@ -123,10 +123,10 @@ fn typed_no_matches_does_not_report_unfiltered_inventory_as_hidden_matches() {
     use datazen_ui_api::{ToolbarQueryHistoryGroup, ToolbarQueryHistorySearchPage};
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("history-owner".into());
+    state.connection.desktop_connection = Some("history-owner".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
-    state.query_history.search = rune::TextEdit::new("does not match");
+    state.query.query_history.search = rune::TextEdit::new("does not match");
     state.install_toolbar_history_search_fixture(Ok(ToolbarQueryHistorySearchPage {
         effective_scope: ToolbarQueryHistoryEffectiveScope::Current("main".into()),
         groups: vec![ToolbarQueryHistoryGroup {
@@ -219,11 +219,11 @@ fn metadata_preserves_reported_zero_and_omits_unknown_and_unexpected_timestamp()
 fn delayed_history_dismissal_cannot_close_its_successor() {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("history-owner".into());
+    state.connection.desktop_connection = Some("history-owner".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
-    state.query_history.pending = false;
-    state.query_history.result = Some(Ok(QueryHistorySnapshot {
+    state.query.query_history.pending = false;
+    state.query.query_history.result = Some(Ok(QueryHistorySnapshot {
         current_database: None,
         total: 1,
         entries: vec![ToolbarQueryHistoryEntry {
@@ -241,7 +241,7 @@ fn delayed_history_dismissal_cannot_close_its_successor() {
     }));
     let point = PointerPress { x: 10.0, y: 20.0 };
     let owner = state.query_editor_viewport().unwrap();
-    let generation = state.query_history.generation;
+    let generation = state.query.query_history.generation;
     let request = || HistoryMenu {
         owner: owner.clone(),
         generation,
@@ -249,32 +249,32 @@ fn delayed_history_dismissal_cannot_close_its_successor() {
         connection: "history-owner".into(),
         id: "actual-history-id".into(),
     };
-    state.query_history.row_epoch = 5;
-    state.query_history.row_menu = Some(request());
+    state.query.query_history.row_epoch = 5;
+    state.query.query_history.row_menu = Some(request());
     assert!(state.active_history_menu().is_some());
     let delayed = |s: &mut AppState| dismiss(s, 5);
     state.dismiss_query_point_menus();
-    state.query_editor_tabs.context_point = Some(point);
+    state.query.query_editor_tabs.context_point = Some(point);
     delayed(&mut state);
-    assert_eq!(state.query_editor_tabs.context_point, Some(point));
+    assert_eq!(state.query.query_editor_tabs.context_point, Some(point));
 
     state.dismiss_query_point_menus();
-    state.query_history.row_epoch = 6;
-    state.query_history.row_menu = Some(request());
+    state.query.query_history.row_epoch = 6;
+    state.query.query_history.row_menu = Some(request());
     delayed(&mut state);
     assert!(state.active_history_menu().is_some());
     dismiss(&mut state, 6);
-    assert!(state.query_history.row_menu.is_none());
+    assert!(state.query.query_history.row_menu.is_none());
 }
 
 #[test]
 fn duplicate_adapter_history_ids_remain_unactionable() {
     let mut state = AppState::default();
     state.workspace.connect("local").unwrap();
-    state.desktop_connection = Some("history-owner".into());
+    state.connection.desktop_connection = Some("history-owner".into());
     state.open_query_tab("Query").unwrap();
     state.select_query_sidebar(crate::types::QuerySidebarPanel::History);
-    state.query_history.pending = false;
+    state.query.query_history.pending = false;
     let row = |sql: &str| ToolbarQueryHistoryEntry {
         record: QueryHistoryRecord {
             id: "duplicate".into(),
@@ -287,14 +287,14 @@ fn duplicate_adapter_history_ids_remain_unactionable() {
         execution_time_ms: 0,
         rows_affected: None,
     };
-    state.query_history.result = Some(Ok(QueryHistorySnapshot {
+    state.query.query_history.result = Some(Ok(QueryHistorySnapshot {
         current_database: None,
         total: 2,
         entries: vec![row("SELECT 1"), row("SELECT 2")],
     }));
     let owner = state.query_editor_viewport().unwrap();
-    let generation = state.query_history.generation;
-    let before = state.sql.doc().to_owned();
+    let generation = state.query.query_history.generation;
+    let before = state.query.active_editor.sql.doc().to_owned();
     assert!(state.history_record_sql("duplicate").is_none());
     assert!(!state.apply_toolbar_history(
         &owner,
@@ -303,7 +303,7 @@ fn duplicate_adapter_history_ids_remain_unactionable() {
         "duplicate",
         &mut Tx::default()
     ));
-    assert_eq!(state.sql.doc(), before);
+    assert_eq!(state.query.active_editor.sql.doc(), before);
     assert!(!state.owns_history_row(&HistoryMenu {
         owner,
         generation,

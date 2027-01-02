@@ -39,7 +39,7 @@ fn titlebar_file_items_open_real_dialog_and_preserve_settings_return_route() {
     assert!(has(&rt, "menu-bar-file-menu"));
     assert!(!has(&rt, "menu-bar-file-item5"), "no inert File entries");
     click(&mut rt, "menu-bar-file-item0");
-    assert!(rt.state.connection_dialog_open);
+    assert!(rt.state.connection.connection_dialog_open);
     assert!(!has(&rt, "menu-bar-file-menu"));
     rt.state.close_connection_dialog();
     rt.invalidate();
@@ -125,14 +125,14 @@ fn file_shortcuts_use_the_same_actions_without_resetting_an_open_draft() {
         mods: ctrl,
     });
     settle(&mut rt);
-    assert!(rt.state.connection_dialog_open);
-    let opened = rt.state.connection_dialog_epoch;
+    assert!(rt.state.connection.connection_dialog_open);
+    let opened = rt.state.connection.connection_dialog_epoch;
     rt.key(KeyEvent {
         key: Key::Command('n'),
         mods: ctrl,
     });
     settle(&mut rt);
-    assert_eq!(rt.state.connection_dialog_epoch, opened);
+    assert_eq!(rt.state.connection.connection_dialog_epoch, opened);
 }
 
 #[test]
@@ -167,15 +167,15 @@ fn titlebar_import_file_opens_the_real_share_dialog_without_submitting() {
     click(&mut rt, parent);
     assert!(has(&rt, leaf));
     assert!(!has(&rt, "menu-bar-file-item2-sub-item1"), "unsupported importers stay hidden");
-    assert!(!rt.state.import_dialog_open);
+    assert!(!rt.state.connection.import_dialog_open);
     click(&mut rt, leaf);
     assert!(!has(&rt, "menu-bar-file-menu"));
-    assert!(rt.state.import_dialog_open);
+    assert!(rt.state.connection.import_dialog_open);
     assert!(has(&rt, "connection-share-dialog-primary"));
     assert!(!has(&rt, "import-selected-file"));
     assert!(rt.file_dialog().is_none());
     click(&mut rt, "connection-share-dialog-cancel");
-    assert!(!rt.state.import_dialog_open);
+    assert!(!rt.state.connection.import_dialog_open);
     assert!(!has(&rt, "connection-share-dialog-primary"));
     assert!(rt.elements().iter().any(|element| {
         element.focused && element.key.as_deref() == Some("menu-bar-file-trigger")

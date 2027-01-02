@@ -10,10 +10,10 @@ use datazen_ui_api::SslMode;
 use rune::El;
 
 pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Option<El> {
-    let edit = state.connection_edit.as_ref()?;
-    let meta = db_meta(state.connection_engine.text.trim());
+    let edit = state.connection.connection_edit.as_ref()?;
+    let meta = db_meta(state.connection.connection_engine.text.trim());
     let mut groups = vec![(String::new(), t("main.ungrouped").to_owned())];
-    if let Some(inventory) = &state.native_folders.view {
+    if let Some(inventory) = &state.connection.native_folders.view {
         groups.extend(
             inventory
                 .names
@@ -58,7 +58,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
 }
 
 fn apply(state: &mut AppState, action: AdvancedAction) {
-    let Some(edit) = state.connection_edit.as_mut() else {
+    let Some(edit) = state.connection.connection_edit.as_mut() else {
         return;
     };
     match action {

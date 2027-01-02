@@ -159,8 +159,8 @@ pub(crate) struct Lease {
 fn available(state: &AppState) -> bool {
     state.snippet_edit_owner().is_some()
         && state.query_snippet_menu_owner().is_none()
-        && !state.results.focused
-        && !state.sql.find_open
+        && !state.query.active_editor.results.focused
+        && !state.query.active_editor.sql.find_open
 }
 
 pub(super) fn open_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -174,23 +174,23 @@ pub(super) fn open_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool
         let Some(draft) = state.query_editor_viewport() else {
             return false;
         };
-        let head = state.sql.selection().main().head;
-        let Some(before) = state.sql.doc().get(..head) else {
+        let head = state.query.active_editor.sql.selection().main().head;
+        let Some(before) = state.query.active_editor.sql.doc().get(..head) else {
             return true;
         };
         let value = (1 + before.bytes().filter(|&b| b == b'\n').count()).to_string();
         let len = value.len();
-        state.sql.goto_input = rune::TextEdit::new(value);
-        state.sql.goto_input.anchor = 0;
-        state.sql.goto_input.focus = len;
-        state.sql.goto_lease = Some(Lease {
+        state.query.active_editor.sql.goto_input = rune::TextEdit::new(value);
+        state.query.active_editor.sql.goto_input.anchor = 0;
+        state.query.active_editor.sql.goto_input.focus = len;
+        state.query.active_editor.sql.goto_lease = Some(Lease {
             draft,
-            revision: state.sql.document_revision,
+            revision: state.query.active_editor.sql.document_revision,
             head,
             identity: Rc::new(()),
         });
-        state.sql.completion_close();
-        state.sql.focused = false;
+        state.query.active_editor.sql.completion_close();
+        state.query.active_editor.sql.focused = false;
         tx.instant();
         tx.focus(INPUT, tx.by_keys());
     }
@@ -202,42 +202,42 @@ fn owned(lease: &Lease, state: &AppState) -> bool {
 }
 
 pub(crate) fn holds_focus(state: &AppState, tx: &Tx) -> bool {
-    state.sql.goto_lease.is_some() && matches!(tx.focused(), Some(INPUT | GO | CLOSE))
+    state.query.active_editor.sql.goto_lease.is_some() && matches!(tx.focused(), Some(INPUT | GO | CLOSE))
 }
 
 pub(crate) fn retire_invalid(state: &mut AppState) -> bool {
     if state
-        .sql
+        .query.active_editor.sql
         .goto_lease
         .as_ref()
         .is_some_and(|lease| !owned(lease, state))
     {
-        state.sql.goto_lease = None;
+        state.query.active_editor.sql.goto_lease = None;
         return true;
     }
     false
 }
 
 fn finish(state: &mut AppState, tx: &mut Tx, identity: &Rc<()>, submit: bool) {
-    let Some(lease) = state.sql.goto_lease.as_ref() else {
+    let Some(lease) = state.query.active_editor.sql.goto_lease.as_ref() else {
         return;
     };
     if !Rc::ptr_eq(identity, &lease.identity) {
         return;
     }
     let owner = owned(lease, state);
-    let at = (owner && submit && lease.revision == state.sql.document_revision)
-        .then(|| target(state.sql.doc(), lease.head, &state.sql.goto_input.text))
+    let at = (owner && submit && lease.revision == state.query.active_editor.sql.document_revision)
+        .then(|| target(state.query.active_editor.sql.doc(), lease.head, &state.query.active_editor.sql.goto_input.text))
         .flatten();
-    state.sql.goto_lease = None;
+    state.query.active_editor.sql.goto_lease = None;
     if !owner {
         return;
     }
-    state.sql.focus();
+    state.query.active_editor.sql.focus();
     tx.instant();
     tx.focus(super::QUERY_EDITOR, false);
     if let Some(at) = at {
-        state.sql.set_main_caret(at);
+        state.query.active_editor.sql.set_main_caret(at);
         super::reveal_query_byte(state, tx, at, true);
     }
 }
@@ -291,7 +291,7 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
                 .width(120.0)
                 .label(label)
                 .text_style(editor_font())
-                .on_edit(|state: &mut AppState| &mut state.sql.goto_input)
+                .on_edit(|state: &mut AppState| &mut state.query.active_editor.sql.goto_input)
                 .on_key(move |state: &mut AppState, ev, tx| {
                     if ev.key == Key::Enter && ev.mods == Mods::default() {
                         finish(state, tx, &input, true);

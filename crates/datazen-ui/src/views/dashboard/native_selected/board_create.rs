@@ -36,11 +36,11 @@ impl AppState {
             || selection.deletion.has_prompt()
             || selection.query_refresh.has_pending()
             || self.dashboard.widget_bars.values().any(|bars| bars.loading)
-            || self.connection_dialog_open
-            || self.connection_rename.is_some()
-            || self.import_dialog_open
-            || self.install_wapp_open
-            || self.wapp_remove_request.is_some()
+            || self.connection.connection_dialog_open
+            || self.connection.connection_rename.is_some()
+            || self.connection.import_dialog_open
+            || self.wapp.install_wapp_open
+            || self.wapp.wapp_remove_request.is_some()
             || self.workflow.workflow_confirm_request.is_some()
             || self.global_query_history_active()
             || super::super::native_attach::active(self)

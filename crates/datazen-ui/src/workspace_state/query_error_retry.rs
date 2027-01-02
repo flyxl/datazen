@@ -22,14 +22,14 @@ struct Pending {
 impl AppState {
     fn query_error_retry_available(&self, result_id: u32) -> Option<FailedQueryOwner<'_>> {
         if self.active != Section::Workspace
-            || self.connect_loading.is_some()
-            || self.query_loading.is_some()
-            || self.native_query.is_some()
-            || self.sql.composition().is_some()
+            || self.connection.connect_loading.is_some()
+            || self.query.query_loading.is_some()
+            || self.query.native_query.is_some()
+            || self.query.active_editor.sql.composition().is_some()
             || self.app_approval_active()
             || self.query_review_pending()
-            || self.query_database_switch.busy()
-            || self.results.selected != Some(result_id)
+            || self.query.query_database_switch.busy()
+            || self.query.active_editor.results.selected != Some(result_id)
             || !self.desktop.supports_native_query_stop()
             || !self.tabs.selected_query().is_some()
         {
@@ -40,7 +40,7 @@ impl AppState {
             return None;
         }
         let sql = self
-            .sql
+            .query.active_editor.sql
             .query_execution_text(|source| self.desktop.editor_statement_ranges(source))
             .ok()??;
         (sql == owner.sql).then_some(owner)
@@ -54,37 +54,37 @@ impl AppState {
         let Some(owner) = self.query_error_retry_available(result_id) else {
             return;
         };
-        self.query_error_retry.pending = Some(Pending {
+        self.query.query_error_retry.pending = Some(Pending {
             result_id,
             editor_tab: owner.editor_tab,
             target: owner.target.clone(),
             database_type: owner.database_type.trim().to_owned(),
             sql: owner.sql.to_owned(),
         });
-        self.query_error_retry.confirm_open = true;
+        self.query.query_error_retry.confirm_open = true;
     }
 
     fn query_error_retry_confirmation_valid(&self) -> bool {
-        let Some(pending) = self.query_error_retry.pending.as_ref() else {
+        let Some(pending) = self.query.query_error_retry.pending.as_ref() else {
             return false;
         };
         self.query_error_retry_confirmation_valid_for(pending)
     }
 
     pub(crate) fn query_error_retry_confirmation_open(&self) -> bool {
-        self.query_error_retry.confirm_open
+        self.query.query_error_retry.confirm_open
     }
 
     pub(crate) fn retire_query_error_retry(&mut self) {
-        self.query_error_retry = State::default();
+        self.query.query_error_retry = State::default();
     }
 
     pub(crate) fn confirm_query_error_retry(&mut self, tx: &mut Tx) {
-        let Some(pending) = self.query_error_retry.pending.take() else {
-            self.query_error_retry.confirm_open = false;
+        let Some(pending) = self.query.query_error_retry.pending.take() else {
+            self.query.query_error_retry.confirm_open = false;
             return;
         };
-        self.query_error_retry.confirm_open = false;
+        self.query.query_error_retry.confirm_open = false;
         if self.query_error_retry_confirmation_valid_for(&pending) {
             self.run_query_from(
                 tx,
@@ -109,7 +109,7 @@ impl AppState {
     }
 
     pub(crate) fn sync_query_error_retry(&mut self) -> bool {
-        if !self.query_error_retry.confirm_open {
+        if !self.query.query_error_retry.confirm_open {
             return false;
         }
         if self.query_error_retry_confirmation_valid() {
@@ -190,23 +190,23 @@ mod tests {
             .open_query_tab("Failed query")
             .unwrap_or_else(|| panic!("query tab opens"));
         let sql = "SELECT * FROM missing_table";
-        state.sql = crate::sql_editor::SqlEditor::from_doc(sql);
-        state.sql.set_main_caret(sql.len());
+        state.query.active_editor.sql = crate::sql_editor::SqlEditor::from_doc(sql);
+        state.query.active_editor.sql.set_main_caret(sql.len());
         let target = NativeQueryDatabase {
             connection_id: "fixture-connection".into(),
             database: "datazen_e2e".into(),
         };
-        state.desktop_connection = Some(target.connection_id.clone());
-        state.desktop_connections = Some(vec![ConnectionProfile {
+        state.connection.desktop_connection = Some(target.connection_id.clone());
+        state.connection.desktop_connections = Some(vec![ConnectionProfile {
             id: target.connection_id.clone(),
             name: "Disposable SQLite".into(),
             engine: "sqlite".into(),
             host: None,
         }]);
-        state.query_database_targets.insert(editor, target.clone());
+        state.query.query_database_targets.insert(editor, target.clone());
         let result = state.add_query_result_tab(None);
-        state.results.selected = Some(result);
-        if let Some(tab) = state.results.tabs.iter_mut().find(|tab| tab.id == result) {
+        state.query.active_editor.results.selected = Some(result);
+        if let Some(tab) = state.query.active_editor.results.tabs.iter_mut().find(|tab| tab.id == result) {
             tab.executed_sql = "SELECT * FROM missing_table".into();
             tab.owner_editor_tab = Some(editor);
             tab.owner_target = Some(target);
@@ -221,8 +221,8 @@ mod tests {
         state.open_query_error_retry(result);
         assert!(state.query_error_retry_confirmation_open());
         state
-            .sql
-            .replace_range(0, state.sql.doc().len(), "SELECT 2");
+            .query.active_editor.sql
+            .replace_range(0, state.query.active_editor.sql.doc().len(), "SELECT 2");
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());
     }
@@ -231,7 +231,7 @@ mod tests {
     fn retry_confirmation_is_not_available_after_switching_result() {
         let (mut state, result) = failed_query();
         state.open_query_error_retry(result);
-        state.results.selected = None;
+        state.query.active_editor.results.selected = None;
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());
     }
@@ -242,7 +242,7 @@ mod tests {
         state.open_query_error_retry(result);
         assert!(state.query_error_retry_confirmation_open());
         let tab = state
-            .results
+            .query.active_editor.results
             .tabs
             .iter_mut()
             .find(|tab| tab.id == result)
@@ -251,7 +251,7 @@ mod tests {
         let mut replacement = tab.owner_target.clone().unwrap();
         replacement.database = "other_database".into();
         tab.owner_target = Some(replacement.clone());
-        state.query_database_targets.insert(editor, replacement);
+        state.query.query_database_targets.insert(editor, replacement);
         assert!(state.can_retry_query_error(result));
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());
@@ -262,12 +262,12 @@ mod tests {
         let (mut state, result) = failed_query();
         state.open_query_error_retry(result);
         assert!(state.query_error_retry_confirmation_open());
-        state.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
+        state.connection.desktop_connections.as_mut().unwrap()[0].engine = "postgresql".into();
         assert!(state.can_retry_query_error(result));
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());
         state
-            .results
+            .query.active_editor.results
             .tabs
             .iter_mut()
             .find(|tab| tab.id == result)

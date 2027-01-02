@@ -39,7 +39,7 @@ pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, tex
 pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
     state.has_query_shortcut_context()
         && state.connection.connect_loading.is_none()
-        && !state.ai_chat_open
+        && !state.ai.ai_chat_open
         && state.connection.desktop_catalog.is_some()
         && state.current_desktop_profile().is_some()
 }
@@ -63,7 +63,7 @@ impl AppState {
             return true;
         }
         self.tabs.clear_selection();
-        self.query_database_picker_tab = None;
+        self.query.query_database_picker_tab = None;
         self.sync_query_tool_target();
         self.sync_grid_to_selected_tab();
         true
@@ -407,7 +407,7 @@ fn connected_recent_panel_owner<'a>(
     match kind {
         TabKind::Query => state.query_tab_connection(id),
         TabKind::Table => state
-            .bound_table_tabs
+            .table.bound_table_tabs
             .get(&id)
             .map(|target| target.connection.as_str())
             .or_else(|| {

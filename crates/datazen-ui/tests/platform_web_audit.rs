@@ -90,20 +90,20 @@ fn injected_adapter_changes_sync_result() {
     let mut state = AppState::default();
     state.sync_desktop_connections();
     assert_eq!(
-        state.desktop_error.as_deref(),
+        state.connection.desktop_error.as_deref(),
         Some(DESKTOP_NOT_IMPLEMENTED),
         "default AppState must start unwired and surface the fixed error"
     );
-    assert!(state.desktop_connections.is_none());
+    assert!(state.connection.desktop_connections.is_none());
 
     state.desktop = Box::new(SnippetHostAdapter::default());
     state.sync_desktop_connections();
     assert!(
-        state.desktop_connections.is_some(),
+        state.connection.desktop_connections.is_some(),
         "the injected adapter's list must reach the state via the port"
     );
     assert!(
-        state.desktop_error.is_none(),
+        state.connection.desktop_error.is_none(),
         "a wired adapter clears the not-implemented error"
     );
 }

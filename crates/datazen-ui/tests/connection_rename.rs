@@ -108,7 +108,7 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
         attempts: Rc::clone(&attempts),
         revokes: Rc::clone(&revokes),
     });
-    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+    rt.state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "rename-fixture".into(),
         name: "Before".into(),
         engine: "sqlite".into(),
@@ -117,7 +117,7 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
     rt.frame(0.0);
     open_rename(&mut rt);
     assert!(rt.find("connection-rename-dialog").is_some());
-    assert!(!rt.state.connection_dialog_open);
+    assert!(!rt.state.connection.connection_dialog_open);
     click(&mut rt, "connection-rename-cancel");
     assert!(rt.find("connection-rename-dialog").is_none());
     assert_eq!(attempts.get(), 0);
@@ -129,7 +129,7 @@ fn mounted_rename_cancel_never_saves_and_failure_keeps_dialog() {
     assert!(rt.find("connection-rename-error").is_some());
     assert!(rt.find("connection-rename-dialog").is_some());
     assert_eq!(
-        rt.state.desktop_connections.as_ref().unwrap()[0].name,
+        rt.state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Before"
     );
     click(&mut rt, "connection-rename-cancel");
@@ -146,7 +146,7 @@ fn sidebar_rename_does_not_connect_and_escape_revokes_exact_review() {
         attempts: Rc::clone(&attempts),
         revokes: Rc::clone(&revokes),
     });
-    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+    rt.state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "rename-fixture".into(),
         name: "Before".into(),
         engine: "sqlite".into(),
@@ -196,13 +196,13 @@ fn rename_revoke_on_delayed_connect_or_owner_navigation_never_saves() {
         attempts: Rc::clone(&attempts),
         revokes: Rc::clone(&revokes),
     });
-    rt.state.desktop_connections = Some(vec![ConnectionProfile {
+    rt.state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "rename-fixture".into(),
         name: "Before".into(),
         engine: "sqlite".into(),
         host: None,
     }]);
-    rt.state.connect_loading = Some(1);
+    rt.state.connection.connect_loading = Some(1);
     rt.frame(0.0);
     assert!(!rt.state.session_open());
     open_connection_menu(&mut rt);
@@ -212,16 +212,16 @@ fn rename_revoke_on_delayed_connect_or_owner_navigation_never_saves() {
         mods: rune::Mods::default(),
     });
     rt.frame(0.0);
-    rt.state.connect_loading = None;
+    rt.state.connection.connect_loading = None;
     rt.invalidate();
     open_rename(&mut rt);
     assert!(rt.find("connection-rename-dialog").is_some());
-    rt.state.connect_loading = Some(2);
+    rt.state.connection.connect_loading = Some(2);
     click(&mut rt, "connection-rename-save");
     assert!(rt.find("connection-rename-dialog").is_none());
     assert_eq!(revokes.get(), 1);
 
-    rt.state.connect_loading = None;
+    rt.state.connection.connect_loading = None;
     rt.invalidate();
     open_rename(&mut rt);
     rt.state.open_settings(None);

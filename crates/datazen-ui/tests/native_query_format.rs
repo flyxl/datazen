@@ -105,10 +105,10 @@ fn mounted(
     rt.poll = Some(app_poll);
     rt.state.desktop = Box::new(Adapter(Rc::clone(&wire)));
     rt.state.workspace.connect("local").unwrap();
-    rt.state.desktop_connection = Some("local".into());
-    rt.state.navigator_value_search_session_generation = Some(7);
+    rt.state.connection.desktop_connection = Some("local".into());
+    rt.state.connection.navigator_value_search_session_generation = Some(7);
     let a = rt.state.open_query_tab("Formatter A").unwrap();
-    rt.state.sql = sql_editor::SqlEditor::from_doc(doc);
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(doc);
     rt.frame(0.0);
     (rt, wire, a)
 }
@@ -165,8 +165,8 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     tap(&mut rt, "sql-editor-scroll");
     let from = before.find("select 'q").unwrap();
     let to = before.rfind("\r\n").unwrap();
-    rt.update(|state, _| state.sql.set_main_selection(to, from));
-    let selection = rt.state.sql.selection().clone();
+    rt.update(|state, _| state.query.active_editor.sql.set_main_selection(to, from));
+    let selection = rt.state.query.active_editor.sql.selection().clone();
     rt.frame(0.0);
     tap(&mut rt, "sql-format");
     let generation = {
@@ -184,8 +184,8 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
         assert_eq!(job.options.lines_between_queries, 2);
         job.generation
     };
-    assert_eq!(rt.state.sql.doc(), before, "no edit while job is pending");
-    assert_eq!(rt.state.sql.selection(), &selection);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), before, "no edit while job is pending");
+    assert_eq!(rt.state.query.active_editor.sql.selection(), &selection);
     reply(
         &wire,
         generation,
@@ -193,20 +193,20 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     );
     rt.frame(1.0 / 25.0);
     let expected = "select 1;\r\n    select\n        'q;z',\n        lower('M')\n    where\n        true and\n        false;\r\nselect 3;";
-    assert_eq!(rt.state.sql.doc(), expected);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), expected);
     assert_eq!(
-        rt.state.sql.selection().main(),
+        rt.state.query.active_editor.sql.selection().main(),
         sql_editor::Sel {
             anchor: from,
             head: expected.rfind("\r\n").unwrap(),
         }
     );
-    assert_eq!(rt.state.sql.undo_stack.len(), 1);
+    assert_eq!(rt.state.query.active_editor.sql.undo_stack.len(), 1);
     key(&mut rt, Key::Command('z'), primary());
-    assert_eq!(rt.state.sql.doc(), before);
-    assert_eq!(rt.state.sql.selection(), &selection);
-    assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.results.tabs.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), before);
+    assert_eq!(rt.state.query.active_editor.sql.selection(), &selection);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
     let before = "select 1;\nselect 2;";
     let (mut rt, wire, a) = mounted(before, json!({}), "Mod-Alt-F8");
     tap(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_caret(before.rfind("2").unwrap());
+    rt.state.query.active_editor.sql.set_main_caret(before.rfind("2").unwrap());
     let custom = |rt: &mut Runtime<AppState>| {
         key(
             rt,
@@ -244,8 +244,8 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
     let formatted = "SELECT\n  1;\n\nSELECT\n  2;";
     reply(&wire, generations[1], Ok(formatted.to_owned()));
     rt.frame(1.0 / 25.0);
-    assert_eq!(rt.state.sql.doc(), formatted);
-    assert_eq!(rt.state.sql.main_head(), formatted.rfind("SELECT").unwrap());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), formatted);
+    assert_eq!(rt.state.query.active_editor.sql.main_head(), formatted.rfind("SELECT").unwrap());
 
     custom(&mut rt);
     let stale = wire.borrow().requests.last().unwrap().generation;
@@ -255,15 +255,15 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
     reply(&wire, stale, Ok("MUST NOT HIT B".to_owned()));
     rt.frame(1.0 / 25.0);
     assert_eq!(rt.state.tabs.selected().unwrap().id, b);
-    assert_eq!(rt.state.sql.doc(), "");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "");
     assert!(rt.state.select_tab(a));
     rt.frame(0.0);
     assert_eq!(
-        rt.state.sql.doc(),
+        rt.state.query.active_editor.sql.doc(),
         formatted,
         "no late editing of a parked draft"
     );
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
 }
 
 #[test]
@@ -278,11 +278,11 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
     reply(&wire, old, Ok("STALE".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
-    assert_eq!(rt.state.sql.composition(), Some("候"));
+    assert_eq!(rt.state.query.active_editor.sql.composition(), Some("候"));
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), source);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
@@ -295,26 +295,26 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
     reply(&wire, old, Ok("STALE SETTING".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
-    assert_eq!(rt.state.sql.doc(), source);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
 
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    rt.state.sql = sql_editor::SqlEditor::from_doc(source);
-    rt.state.sql.focus();
+    rt.state.query.active_editor.sql = sql_editor::SqlEditor::from_doc(source);
+    rt.state.query.active_editor.sql.focus();
     reply(&wire, old, Ok("STALE IDENTITY".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
-    assert_eq!(rt.state.sql.doc(), source);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
 
     tap(&mut rt, "sql-editor-scroll");
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    rt.state.navigator_value_search_session_generation = Some(8);
+    rt.state.connection.navigator_value_search_session_generation = Some(8);
     reply(&wire, old, Ok("STALE SESSION".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
-    assert_eq!(rt.state.sql.doc(), source);
-    assert!(rt.state.sql.undo_stack.is_empty());
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
+    assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn native_query_format_unsupported_docks_noop_and_output_limit_do_not_edit() {
         wire.borrow().requests.is_empty(),
         "focused search cannot format the editor"
     );
-    assert_eq!(rt.state.sql.doc(), source);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
 
     tap(&mut rt, "sql-editor-scroll");
     for response in [
@@ -340,14 +340,14 @@ fn native_query_format_unsupported_docks_noop_and_output_limit_do_not_edit() {
         let live = wire.borrow().requests.last().unwrap().generation;
         reply(&wire, live, response);
         rt.frame(1.0 / 25.0);
-        assert_eq!(rt.state.sql.doc(), source);
-        assert!(rt.state.sql.undo_stack.is_empty());
+        assert_eq!(rt.state.query.active_editor.sql.doc(), source);
+        assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
     }
     let accepted = wire.borrow().requests.len();
     wire.borrow_mut().context = None;
     tap(&mut rt, "sql-format");
     assert_eq!(
-        rt.state.results.notice.as_deref(),
+        rt.state.query.active_editor.results.notice.as_deref(),
         Some("Format is not available in this host")
     );
     assert_eq!(wire.borrow().requests.len(), accepted);
@@ -361,14 +361,14 @@ fn native_query_format_explicit_printable_custom_binding_precedes_its_insertion_
     key(&mut rt, Key::Text("k".into()), Mods::default());
     let generation = wire.borrow().requests.last().unwrap().generation;
     assert_eq!(wire.borrow().requests.len(), 1);
-    assert_eq!(rt.state.sql.doc(), source);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), source);
     reply(&wire, generation, Ok("SELECT\n  2".to_owned()));
     rt.frame(1.0 / 25.0);
-    assert_eq!(rt.state.sql.doc(), "SELECT\n  2");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "SELECT\n  2");
 
     wire.borrow_mut().context = None;
     key(&mut rt, Key::Text("k".into()), Mods::default());
-    assert!(rt.state.sql.doc().starts_with("kSELECT"));
+    assert!(rt.state.query.active_editor.sql.doc().starts_with("kSELECT"));
     assert_eq!(wire.borrow().requests.len(), 1);
 }
 
@@ -384,7 +384,7 @@ fn native_query_format_keeps_a_saved_close_tab_chord_in_the_focused_editor() {
             rt.state.tabs.selected().map(|selected| selected.id),
             Some(tab)
         );
-        assert_eq!(rt.state.sql.doc(), source);
+        assert_eq!(rt.state.query.active_editor.sql.doc(), source);
         let state = wire.borrow();
         if source.is_empty() {
             assert!(state.requests.is_empty());
@@ -400,8 +400,8 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
     let source = "select 1";
     let (mut rt, wire, _) = mounted(source, json!({}), "Mod-Shift-f");
     tap(&mut rt, "sql-editor-scroll");
-    rt.state.sql.set_main_selection(8, 0);
-    let select = rt.state.sql.selection().clone();
+    rt.state.query.active_editor.sql.set_main_selection(8, 0);
+    let select = rt.state.query.active_editor.sql.selection().clone();
     for (error, notice) in [
         (
             NativeSqlFormatError::Limit,
@@ -417,26 +417,26 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
         let accepted = wire.borrow().requests.last().unwrap().generation;
         reply(&wire, accepted, Err(error));
         rt.frame(1.0 / 25.0);
-        assert_eq!(rt.state.results.notice.as_deref(), Some(notice));
+        assert_eq!(rt.state.query.active_editor.results.notice.as_deref(), Some(notice));
 
-        rt.state.results.notice = None;
+        rt.state.query.active_editor.results.notice = None;
         wire.borrow_mut().begin_error = Some(error);
         let before_count = wire.borrow().requests.len();
         stock_format(&mut rt);
-        assert_eq!(rt.state.results.notice.as_deref(), Some(notice));
+        assert_eq!(rt.state.query.active_editor.results.notice.as_deref(), Some(notice));
         assert_eq!(wire.borrow().requests.len(), before_count);
-        assert_eq!(rt.state.sql.doc(), source);
-        assert_eq!(rt.state.sql.selection(), &select);
-        assert!(rt.state.sql.undo_stack.is_empty());
-        assert!(rt.state.sql.redo_stack.is_empty());
-        assert!(rt.state.results.tabs.is_empty());
+        assert_eq!(rt.state.query.active_editor.sql.doc(), source);
+        assert_eq!(rt.state.query.active_editor.sql.selection(), &select);
+        assert!(rt.state.query.active_editor.sql.undo_stack.is_empty());
+        assert!(rt.state.query.active_editor.sql.redo_stack.is_empty());
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
     }
 }
 
 fn start_context_format(rt: &mut Runtime<AppState>, original: &str, selected: &str) {
     let from = original.find(selected).unwrap();
     tap(rt, "sql-editor-scroll");
-    rt.update(|state, _| state.sql.set_main_selection(from, original.len()));
+    rt.update(|state, _| state.query.active_editor.sql.set_main_selection(from, original.len()));
     rt.frame(0.0);
     let (x, y) = rt.find("sql-editor-scroll").unwrap();
     rt.secondary_down(x, y);
@@ -444,7 +444,7 @@ fn start_context_format(rt: &mut Runtime<AppState>, original: &str, selected: &s
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.find("query-document-context-item7").is_some());
-    assert_eq!(rt.state.sql.selected_text(), selected);
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), selected);
     tap(rt, "query-document-context-item7");
     rt.frame(0.05);
 }
@@ -463,15 +463,15 @@ fn real_secondary_menu_format_dispatches_only_the_selected_owned_sql() {
         assert_eq!(wire.requests[0].target.database, "main");
         wire.requests[0].generation
     };
-    assert_eq!(rt.state.sql.doc(), before, "worker has not returned");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), before, "worker has not returned");
     reply(&wire, generation, Ok("SELECT\n  2;".into()));
     rt.frame(0.05);
-    assert_eq!(rt.state.sql.doc(), "select 1;\nSELECT\n  2;");
-    assert_eq!(rt.state.sql.selected_text(), "SELECT\n  2;");
+    assert_eq!(rt.state.query.active_editor.sql.doc(), "select 1;\nSELECT\n  2;");
+    assert_eq!(rt.state.query.active_editor.sql.selected_text(), "SELECT\n  2;");
     assert!(query_editor_has_focus(&rt));
-    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.state.query.active_editor.results.tabs.is_empty());
     key(&mut rt, Key::Command('z'), primary());
-    assert_eq!(rt.state.sql.doc(), before);
+    assert_eq!(rt.state.query.active_editor.sql.doc(), before);
 }
 
 #[test]
@@ -489,17 +489,17 @@ fn context_format_focus_handoff_does_not_accept_a_changed_selection_or_draft_own
         if owner_change {
             rt.update(|state, _| {
                 state.open_query_tab("Other query").unwrap();
-                state.sql = sql_editor::SqlEditor::from_doc("select 'other';");
+                state.query.active_editor.sql = sql_editor::SqlEditor::from_doc("select 'other';");
             });
         } else {
-            rt.update(|state, _| state.sql.set_main_selection(0, 8));
+            rt.update(|state, _| state.query.active_editor.sql.set_main_selection(0, 8));
         }
         rt.frame(0.05);
         reply(&wire, generation, Ok("SELECT\n  2;".into()));
         rt.frame(0.05);
         assert!(wire.borrow().cancelled.contains(&generation));
         assert_eq!(
-            rt.state.sql.doc(),
+            rt.state.query.active_editor.sql.doc(),
             if owner_change { "select 'other';" } else { original }
         );
         if owner_change {
@@ -507,8 +507,8 @@ fn context_format_focus_handoff_does_not_accept_a_changed_selection_or_draft_own
                 state.select_tab(a);
             });
             rt.frame(0.05);
-            assert_eq!(rt.state.sql.doc(), original, "late menu reply also leaves parked owner untouched");
+            assert_eq!(rt.state.query.active_editor.sql.doc(), original, "late menu reply also leaves parked owner untouched");
         }
-        assert!(rt.state.results.tabs.is_empty());
+        assert!(rt.state.query.active_editor.results.tabs.is_empty());
     }
 }

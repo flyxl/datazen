@@ -9,7 +9,7 @@ use rune::tok::type_;
 use rune::{Align, Cx};
 
 pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    state.system_dark.set(cx.system_dark());
+    state.shell.system_dark.set(cx.system_dark());
     let dark = state.dark_theme();
     let theme = crate::ui::theme::app_theme(dark);
     cx.caption_color(crate::ui::theme::colors(dark).titlebar_fg_muted);
@@ -25,15 +25,15 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             .on_paste(|state: &mut AppState, text, _| {
                 if state.active == Section::Workspace
                     && !query_selected(state)
-                    && state.grid.has_page()
-                    && state.grid.is_editable()
+                    && state.table.active.grid.has_page()
+                    && state.table.active.grid.is_editable()
                 {
-                    state.grid.paste_tsv(text);
+                    state.table.active.grid.paste_tsv(text);
                 } else if query_selected(state)
                     && !state.query_tool_mounted()
-                    && state.sql.focused()
+                    && state.query.active_editor.sql.focused()
                 {
-                    state.sql.insert(text);
+                    state.query.active_editor.sql.insert(text);
                 }
             })
             .child(main_titlebar(
@@ -58,9 +58,9 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
 }
 
 fn main_load_failed(state: &AppState) -> bool {
-    state.connections_load_error.is_some()
+    state.connection.connections_load_error.is_some()
         && state
-            .desktop_connections
+            .connection.desktop_connections
             .as_ref()
             .map_or(true, |list| list.is_empty())
 }
@@ -86,7 +86,7 @@ fn main_titlebar(
 }
 
 fn main_load_error_body(state: &AppState, dark: bool) -> El {
-    let sentence = state.connections_load_error.clone().unwrap_or_default();
+    let sentence = state.connection.connections_load_error.clone().unwrap_or_default();
     let retry = |state: &mut AppState, _: &mut rune::Tx| state.sync_desktop_connections();
     col()
         .key("main-load-error")

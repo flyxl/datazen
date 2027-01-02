@@ -2477,7 +2477,7 @@ fn workflow_four_point_divider_works_at_its_edges_and_preserves_keyboard_and_can
     press(&mut rt, Key::Escape);
     rt.pointer_up(x + 40.0, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.splitter_preview, None);
+    assert_eq!(rt.state.shell.splitter_preview, None);
     assert_eq!(
         rt.state.layout_size(WIDTH_KEY),
         Some(280),
@@ -2533,14 +2533,14 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     rt.pointer_down(x, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((WIDTH_KEY.to_owned(), 256)),
         "the press seeds the preview at the start size"
     );
     rt.pointer_move(x + 100.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((WIDTH_KEY.to_owned(), 356)),
         "the move previews 256 + 100"
     );
@@ -2553,7 +2553,7 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     rt.pointer_move(x - 600.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((WIDTH_KEY.to_owned(), 180)),
         "React 213: the min bound clamps the live preview"
     );
@@ -2562,7 +2562,7 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     rt.pointer_move(x + 2000.0, y);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview,
+        rt.state.shell.splitter_preview,
         Some((WIDTH_KEY.to_owned(), 420)),
         "React 214: the max bound clamps the live preview"
     );
@@ -2579,7 +2579,7 @@ fn the_sidebar_drag_previews_live_and_the_release_keeps_the_clamped_width() {
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.splitter_preview, None,
+        rt.state.shell.splitter_preview, None,
         "the release clears the preview"
     );
     assert_eq!(

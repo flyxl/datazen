@@ -133,7 +133,7 @@ fn widget_input(
         (edit.serial == serial)
             .then_some(edit)
             .and_then(&project)
-            .unwrap_or(&mut state.detached_input)
+            .unwrap_or(&mut state.shell.detached_input)
     }
 }
 

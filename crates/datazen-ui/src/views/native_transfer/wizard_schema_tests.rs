@@ -16,7 +16,7 @@ fn schema(step: MigrationStep) -> (AppState, Requests) {
         schema_deploy: true,
         ..WindowAdapter::default()
     });
-    s.desktop_connections = Some(vec![
+    s.connection.desktop_connections = Some(vec![
         ConnectionProfile {
             id: "source".into(),
             name: "Source database".into(),

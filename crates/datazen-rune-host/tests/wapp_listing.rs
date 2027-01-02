@@ -131,7 +131,7 @@ fn stock_empty_registry_is_genuine_and_does_not_consult_the_tauri_profile() {
     press(&mut rt, "rail-wapps");
     until(&mut rt, "extension-page-empty");
     assert_eq!(rt.state.active, Section::Wapps);
-    assert!(rt.state.wapps.is_empty());
+    assert!(rt.state.wapp.wapps.is_empty());
     assert!(
         !native.join("wapps").exists(),
         "a missing registry stays missing"
@@ -189,7 +189,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     until(&mut rt, "extension-card-test.workspace");
     assert_eq!(
         rt.state
-            .wapps
+            .wapp.wapps
             .iter()
             .map(|wapp| wapp.id.as_str())
             .collect::<Vec<_>>(),
@@ -212,7 +212,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         std::thread::sleep(Duration::from_millis(5));
         rt.frame(1.0 / 60.0);
     }
-    assert!(!rt.state.wapps[0].enabled);
+    assert!(!rt.state.wapp.wapps[0].enabled);
     press(&mut rt, toggle);
     let deadline = Instant::now() + Duration::from_secs(5);
     while !enabled.join(".enabled").exists() || !toggle_ready(&rt) {
@@ -220,7 +220,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         std::thread::sleep(Duration::from_millis(5));
         rt.frame(1.0 / 60.0);
     }
-    assert!(rt.state.wapps[0].enabled);
+    assert!(rt.state.wapp.wapps[0].enabled);
     let open = visible(&rt, "extension-card-test.workspace-open").unwrap();
     assert!(!open.focusable, "page execution is unavailable in Native");
     let uninstall = "extension-card-test.dual-uninstall";
@@ -230,12 +230,12 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     press(&mut rt, "extension-remove-cancel");
     assert!(root.join("wapps/test.dual").exists());
     assert_eq!(rt.state.active, Section::Wapps);
-    assert!(rt.state.wapp_remove_request.is_none());
+    assert!(rt.state.wapp.wapp_remove_request.is_none());
     assert!(!rt.state.open_wapp_page("test.workspace"));
 
     press(&mut rt, "extension-filter-theme");
     until(&mut rt, "extension-card-test.theme");
-    assert!(!rt.state.wapps[2].enabled);
+    assert!(!rt.state.wapp.wapps[2].enabled);
     assert!(
         visible(&rt, "extension-card-test.theme-theme-hint").is_some(),
         "managed theme packages retain the Settings hint"
@@ -263,7 +263,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
         rt.frame(1.0 / 60.0);
     }
     let deadline = Instant::now() + Duration::from_secs(5);
-    while rt.state.wapps.iter().any(|wapp| wapp.id == "test.dual") {
+    while rt.state.wapp.wapps.iter().any(|wapp| wapp.id == "test.dual") {
         assert!(
             Instant::now() < deadline,
             "uninstalled row was not refreshed"
@@ -276,7 +276,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     until(&mut rt, "install-wapp-dialog");
     press(&mut rt, "extension-install-cancel");
     assert!(
-        !rt.state.install_wapp_open,
+        !rt.state.wapp.install_wapp_open,
         "existing local dialog can still be cancelled"
     );
 
@@ -301,7 +301,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     assert!(visible(&rt, "extension-card-test.workspace").is_some());
     assert!(visible(&rt, "extension-card-test.corrupt").is_none());
     assert_eq!(
-        rt.state.wapps.len(),
+        rt.state.wapp.wapps.len(),
         2,
         "failed refresh did not replace good rows"
     );
@@ -328,7 +328,7 @@ fn refresh_reads_registry_changes_without_leaving_extensions() {
     press(&mut rt, "rail-wapps");
     until(&mut rt, "extension-page-empty");
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !rt.state.wapps_loaded {
+    while !rt.state.wapp.wapps_loaded {
         assert!(
             Instant::now() < deadline,
             "empty registry read did not finish"
@@ -456,7 +456,7 @@ fn selected_zip_review_installs_only_after_confirmation_and_rejects_bad_packages
     fs::write(&picked, b"the picked source changed after the review").unwrap();
     press(&mut rt, "extension-install-confirm");
     let deadline = Instant::now() + Duration::from_secs(5);
-    while rt.state.install_wapp_open {
+    while rt.state.wapp.install_wapp_open {
         assert!(
             Instant::now() < deadline,
             "confirmed package install did not finish"
@@ -479,7 +479,7 @@ fn selected_zip_review_installs_only_after_confirmation_and_rejects_bad_packages
         press(&mut rt, "extension-install-browse-zip");
         rt.resolve_file_dialog(Some(bad)).unwrap();
         until(&mut rt, "extension-install-error-text");
-        assert!(rt.state.install_wapp_preview.is_none());
+        assert!(rt.state.wapp.install_wapp_preview.is_none());
         assert_eq!(
             fs::read(installed.join("manifest.json")).unwrap(),
             original_manifest
