@@ -545,7 +545,7 @@ fn submit(state: &mut AppState, request: ExportRequest, tx: &mut Tx) {
     if !export.vm.open
         || export.vm.status != BatchExportStatus::Form
         || request.selected_tables.is_empty()
-        || (request.data_format == DataFormat::SqlUpdate
+        || (request.data_format == datazen_ui_api::native_batch_export::DataFormat::SqlUpdate
             && !export.vm.verified_sql_update_available)
     {
         return;
