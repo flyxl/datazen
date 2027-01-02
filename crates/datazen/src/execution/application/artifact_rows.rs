@@ -45,6 +45,10 @@ pub fn encode_owned_result_rows(rows: Vec<Vec<Option<Value>>>) -> Result<Json, s
         .map(|row| {
             row.into_iter()
                 .map(|cell| match cell {
+                    None | Some(Value::Null) => Ok(Json::Null),
+                    Some(Value::Bool(value)) => Ok(Json::Bool(value)),
+                    Some(Value::Integer(value)) => Ok(Json::Number(value.into())),
+                    Some(Value::Float(value)) => Ok(Json::from(value)),
                     Some(Value::String(text) | Value::Timestamp(text)) => Ok(Json::String(text)),
                     Some(Value::Json(value)) => Ok(value),
                     other => serde_json::to_value(other),
