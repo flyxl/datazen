@@ -260,6 +260,8 @@ mod startup_diagnostics_port_tests;
 mod native_locale_refresh;
 
 mod session_lifecycle;
+mod profile_mutation_worker;
+mod kv_worker;
 #[cfg(unix)]
 use session_lifecycle::object_filter_session;
 use session_lifecycle::{close_owned_sql, csv_opened_identity, file_close_owner, retire_edited_connection, saved_sql_close_owner};
@@ -944,60 +946,15 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::SavedDelete(request, reply) => {
-                            use datazen_ui_api::native_saved_delete::Outcome;
-                            #[cfg(unix)]
-                            let outcome = saved_delete.as_mut().map_or(Outcome::Unavailable, |controller| {
-                                // The main live attachment is owned by this FIFO; no
-                                // open/close/worker job can overtake this check and commit.
-                                use datazen_ui_api::native_saved_delete::Request;
-                                match request {
-                                    Request::PrepareConnected { owner, id, expected_name, live } => {
-                                        if !worker_session.lock().is_ok_and(|session| saved_delete_owner(&session).as_ref()==Some(&live)) {
-                                            Outcome::Stale
-                                        } else if let Some((bound, opened)) = opened_profile.as_ref().or(opened_other_delete_profile.as_ref()) {
-                                            if bound != &live { Outcome::Stale }
-                                            else {
-                                                let updated = recent.delete_ticket();
-                                                controller.prepare_connected(owner, id, expected_name, live, updated.as_ref().unwrap_or(opened))
-                                            }
-                                        } else {
-                                            Outcome::Stale
-                                        }
-                                    }
-                                    Request::ConfirmConnected { owner, id, live } => {
-                                        let exact = live.clone();
-                                        let profile_id = id.clone();
-                                        let outcome = runtime.block_on(controller.confirm_connected(owner, id, live,
-                                            || close_saved_delete_owner(&worker_session, &worker_schemas, &exact)));
-                                        if matches!(&outcome, Outcome::ConnectedFinished {
-                                            close: datazen_ui_api::native_sql_close::Outcome::Closed
-                                                | datazen_ui_api::native_sql_close::Outcome::DetachedCleanupUnconfirmed,
-                                            ..
-                                        }) {
-                                            runtime.block_on(worker_runtime.close_sessions_for_connection(
-                                                crate::host_request_context(),
-                                                &datazen::shared::id::ConnectionId::new(profile_id),
-                                            ));
-                                        }
-                                        outcome
-                                    }
-                                    disconnected => controller.run(disconnected, |id| worker_session.lock().is_ok_and(|session| {
-                                        session.connection.as_deref() != Some(id)
-                                    })),
-                                }
-                            });
-                            #[cfg(not(unix))]
-                            let outcome = { drop(request); Outcome::Unavailable };
-                            if let Outcome::Removed { id } = &outcome {
-                                if runtime.block_on(retained.invalidate(&worker_session, id)).is_err() {
-                                    tracing::warn!("Could not retire the removed {} connection", "key-value");
-                                }
-                                runtime.block_on(worker_runtime.close_sessions_for_connection(
-                                    crate::host_request_context(),
-                                    &datazen::shared::id::ConnectionId::new(id.clone()),
-                                ));
-                            }
-                            let _ = reply.send(outcome);
+                            profile_mutation_worker::delete(
+                                &runtime, &worker_runtime, &worker_session,
+                                #[cfg(unix)] &worker_schemas,
+                                #[cfg(unix)] &mut saved_delete,
+                                #[cfg(unix)] &opened_profile,
+                                #[cfg(unix)] &opened_other_delete_profile,
+                                #[cfg(unix)] &recent,
+                                &mut retained, request, reply,
+                            );
                             continue;
                         }
                         HostJob::CancelSavedDelete(owner) => {
@@ -1011,27 +968,10 @@ impl LiveAdapter {
                         }
                         #[cfg(unix)]
                         HostJob::SavedObjectFilter(request, reply) => {
-                            use datazen_ui_api::native_saved_object_filter::Outcome;
-                            let (owner, target) = request.scope();
-                            let target = target.clone();
-                            let current = worker_session.lock().map(|live| object_filter_session(&live));
-                            let outcome = match (worker_delete_repository.as_deref(), current) {
-                                (Some(repo), Ok(current)) => {
-                                    let outcome = object_filter.run(repo, &mut opened_profile, current.as_ref(), request);
-                                    if let Outcome::Saved(prefs) = &outcome {
-                                        if target.session.as_ref().is_some_and(|session| session.connection_id == target.id) {
-                                            if let Ok(mut live) = worker_session.lock() {
-                                                if object_filter_session(&live) == current {
-                                                    live.object_filter = Some(prefs.clone());
-                                                }
-                                            }
-                                        }
-                                    }
-                                    outcome
-                                }
-                                _ => Outcome::Unavailable,
-                            };
-                            object_filter.deliver(owner, &target, reply, outcome);
+                            profile_mutation_worker::save_filter(
+                                &worker_session, &worker_delete_repository, &mut opened_profile,
+                                &mut object_filter, request, reply,
+                            );
                             continue;
                         }
                         #[cfg(unix)]
@@ -1145,33 +1085,8 @@ impl LiveAdapter {
                             let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery { request, result });
                             continue;
                         }
-                        HostJob::ReadKv(activation, request) => {
-                            use datazen_ui_api::native_kv::KvReadKind;
-                            let result = match activation {
-                                Some(activation) if Some(activation) == retained_kv::activation(
-                                    &worker_session, &request.connection_id, request.session_generation,
-                                ) => match &request.kind {
-                                    KvReadKind::OverviewRecent(op) => Ok(KvReply::OverviewRecent(
-                                        recent.execute(&request, activation, op),
-                                    )),
-                                    KvReadKind::OverviewDetail { key } => {
-                                        recent.begin_detail();
-                                        let result = runtime.block_on(native_kv::read(&worker_session, &request));
-                                        if let Ok(KvReply::Detail(detail)) = &result {
-                                            recent.observe(&worker_session, &request, activation, key, detail);
-                                        }
-                                        result
-                                    }
-                                    KvReadKind::Detail { .. } => {
-                                        recent.begin_detail();
-                                        runtime.block_on(native_kv::read(&worker_session, &request))
-                                    }
-                                    _ => runtime.block_on(native_kv::read(&worker_session, &request)),
-                                },
-                                _ => Err(format!("This {} request belongs to an earlier activation.", "key-value")),
-                            };
-                            Deliver(AdapterDelivery::KvRead { request, result })
-                        }
+                        HostJob::ReadKv(activation, request) =>
+                            kv_worker::read_delivery(&runtime, &worker_session, &mut recent, activation, request),
                         HostJob::RefreshQueryCompletion { serial, connection_id, session } => {
                             let result = runtime.block_on(query_catalog_refresh::refresh(
                                 &worker_session,
