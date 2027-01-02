@@ -10,7 +10,22 @@ fn fixture() -> (
     Rc<RefCell<Vec<AdapterJob>>>,
     NativeStructureTarget,
 ) {
+    fixture_with_view(false)
+}
+
+fn fixture_with_view(
+    view: bool,
+) -> (
+    Runtime<AppState>,
+    Rc<RefCell<Vec<AdapterJob>>>,
+    NativeStructureTarget,
+) {
     let (mut state, jobs) = filter_table();
+    if view {
+        let schema = &mut state.desktop_catalog.as_mut().unwrap().databases[0].schemas[0];
+        assert_eq!(schema.tables, ["customers"]);
+        schema.views = std::mem::take(&mut schema.tables);
+    }
     let target = NativeStructureTarget {
         connection: "profile".into(),
         session: 10,
@@ -150,4 +165,113 @@ fn wrong_page_filters_and_same_name_other_namespace_never_offer_a_live_preview()
     rt.frame(0.0);
     click(&mut rt, "filter-preview-sql");
     assert_eq!(jobs.borrow().len(), 2);
+}
+
+fn mounted_bound_view_filter() -> (
+    Runtime<AppState>,
+    Rc<RefCell<Vec<AdapterJob>>>,
+    NativeStructureTarget,
+    (u32, u32),
+) {
+    let (mut rt, jobs, target) = fixture_with_view(true);
+    deliver(&mut rt, &target, true);
+    assert!(rt.state.selected_bound_view());
+    assert_eq!(rt.state.selected_bound_table(), Some(&target));
+    assert!(rt.state.bound_preview_plan().is_some());
+    click(&mut rt, "table-filter-toggle");
+    let owner = filter_sql::panel_owner(&rt.state).expect("the accepted bound view owns the grid");
+    assert!(filter_sql::panel_open(&rt.state));
+    assert!(rt.find("filter-mode-structured").is_some());
+    assert!(rt.find("filter-mode-anyColumn").is_some());
+    assert!(rt.find("filter-mode-rawSql").is_none());
+    click(&mut rt, "filter-chip-0-edit");
+    assert_eq!(rt.state.grid.filter_editing, Some(0));
+    assert!(rt.find("filter-condition-column-trigger").is_some());
+    (rt, jobs, target, owner)
+}
+
+#[test]
+fn bound_view_rejects_raw_mode_from_current_and_retired_owner_without_mutation() {
+    use crate::components::filter_editor::FilterPanelMode;
+    let (mut rt, jobs, target, owner) = mounted_bound_view_filter();
+    click(&mut rt, "filter-condition-column-trigger");
+    let picker = rt.state.grid.filter_picker;
+    assert_eq!(picker, Some(filter_sql::Picker::Column(0)));
+    rt.state.grid.filter_editor_host.raw_where_edit = rune::TextEdit::new("id = 1");
+    let generation = rt.state.read_generation;
+    let request_id = rt.state.filter_sql_request_id;
+    let applied = rt.state.filter.clone();
+    let draft = filter_sql::draft(&rt.state);
+    let job_count = jobs.borrow().len();
+
+    let retired = (owner.0, owner.1.wrapping_add(1));
+    for attempted_owner in [retired, owner] {
+        filter_sql::set_mode(&mut rt.state, attempted_owner, FilterPanelMode::RawSql);
+        assert_eq!(rt.state.grid.filter_mode, FilterPanelMode::Structured);
+        assert_eq!(rt.state.grid.filter_picker, picker);
+        assert_eq!(rt.state.grid.filter_editing, Some(0));
+        assert_eq!(filter_sql::draft(&rt.state), draft);
+        assert_eq!(rt.state.filter, applied);
+        assert_eq!(rt.state.grid.filter_editor_host.raw_where_edit.text, "id = 1");
+        assert_eq!(rt.state.read_generation, generation);
+        assert_eq!(rt.state.filter_sql_request_id, request_id);
+        assert_eq!(rt.state.selected_bound_table(), Some(&target));
+        assert_eq!(jobs.borrow().len(), job_count);
+    }
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find("filter-mode-rawSql").is_none());
+    assert!(rt.find("raw-where-preview").is_none());
+    assert!(rt.find("filter-condition-column-trigger").is_some());
+}
+
+#[test]
+fn stale_raw_mode_on_bound_view_renders_the_actual_structured_owner_and_never_previews() {
+    use crate::components::filter_editor::FilterPanelMode;
+    let (mut rt, jobs, target, owner) = mounted_bound_view_filter();
+    rt.state.grid.filter_editor_host.raw_where_edit = rune::TextEdit::new("id = 1");
+    let generation = rt.state.read_generation;
+    let request_id = rt.state.filter_sql_request_id;
+    let applied = rt.state.filter.clone();
+    let draft = filter_sql::draft(&rt.state);
+    let job_count = jobs.borrow().len();
+
+    rt.state.grid.filter_mode = FilterPanelMode::RawSql;
+    filter_sql::preview_raw(
+        &mut rt.state,
+        owner,
+        "id = 1".to_owned(),
+        filter_sql::PreviewOpener::RawButton,
+    );
+    assert_eq!(jobs.borrow().len(), job_count);
+    assert_eq!(rt.state.filter_sql_request_id, request_id);
+    assert!(rt.state.grid.filter_sql_menu.is_none());
+
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find("filter-mode-rawSql").is_none());
+    assert!(rt.find("raw-where-preview").is_none());
+    assert!(rt.find("filter-condition-column-trigger").is_some());
+    assert_eq!(rt.state.grid.filter_editing, Some(0));
+
+    rt.state.grid.filter_mode = FilterPanelMode::RawSql;
+    assert!(filter_sql::retire_stale(&mut rt.state, 0.0));
+    assert_eq!(rt.state.grid.filter_mode, FilterPanelMode::Structured);
+    assert_eq!(rt.state.grid.filter_editor_host.raw_where_edit.text, "id = 1");
+    assert_eq!(filter_sql::draft(&rt.state), draft);
+    assert_eq!(rt.state.filter, applied);
+    assert_eq!(rt.state.read_generation, generation);
+    assert_eq!(rt.state.filter_sql_request_id, request_id);
+    assert_eq!(rt.state.selected_bound_table(), Some(&target));
+    assert_eq!(jobs.borrow().len(), job_count);
+
+    rt.invalidate();
+    rt.frame(0.0);
+    click(&mut rt, "filter-preview-sql");
+    assert_eq!(jobs.borrow().len(), job_count + 1);
+    assert!(matches!(
+        jobs.borrow().last(),
+        Some(AdapterJob::PreviewTableRead { bound: Some(actual), raw_preview: None, .. })
+            if actual == &target
+    ));
 }
