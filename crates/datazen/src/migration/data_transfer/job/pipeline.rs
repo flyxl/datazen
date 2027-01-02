@@ -445,6 +445,7 @@ pub async fn execute_bounded_table(
             }
         };
         let page_len = prepared.rows.len();
+        let page_requested = prepared.requested_rows as usize;
         let converted_bytes = prepared.converted_bytes;
         progress.read = Counter::new(progress.read.get().saturating_add(page_len as u64));
         progress.converted = Counter::new(
@@ -691,6 +692,24 @@ pub async fn execute_bounded_table(
                 }
 
                 // 提交确认 → 版本化边界 + checkpoint advance。
+                rows_inserted = rows_inserted.saturating_add(affected);
+                if truncate_this_batch {
+                    truncate_applied = true;
+                    target_effect_committed = true;
+                }
+                progress.committed =
+                    Counter::new(progress.committed.get().saturating_add(affected));
+                boundaries.push(commit_boundary(
+                    context.clock,
+                    "data",
+                    &format!("{}#b{}", context.table.source_table, batch_index),
+                    &payload_digest(&params, truncate_this_batch),
+                    affected,
+                    "target-commit-ack",
+                    &format!("sha256:{source_fingerprint}"),
+                    None,
+                ));
+                batch_index += 1;
                 let next_rows_seen = saved.rows_seen.saturating_add(page_len as u64);
                 if let Err(error) = context.checkpoint.advance_table(
                     &context.table.source_table,
@@ -701,8 +720,8 @@ pub async fn execute_bounded_table(
                     budget.release(converted_bytes + param_bytes);
                     let source_close =
                         rollback_source_snapshot(context.source_driver, snapshot).await;
-                    let confirmed_rows = rows_inserted.saturating_add(affected);
-                    let scope_finished = page_len < limit as usize
+                    let confirmed_rows = rows_inserted;
+                    let scope_finished = page_len < page_requested
                         || row_limit.is_some_and(|total_limit| next_rows_seen >= total_limit);
                     let outcome = if scope_finished {
                         TableExecutionOutcome::Committed
@@ -731,24 +750,6 @@ pub async fn execute_bounded_table(
                         max_buffer_bytes: budget.max_used(),
                     });
                 }
-                rows_inserted = rows_inserted.saturating_add(affected);
-                if truncate_this_batch {
-                    truncate_applied = true;
-                    target_effect_committed = true;
-                }
-                progress.committed =
-                    Counter::new(progress.committed.get().saturating_add(affected));
-                boundaries.push(commit_boundary(
-                    context.clock,
-                    "data",
-                    &format!("{}#b{}", context.table.source_table, batch_index),
-                    &payload_digest(&params, truncate_this_batch),
-                    affected,
-                    "target-commit-ack",
-                    &format!("sha256:{source_fingerprint}"),
-                    None,
-                ));
-                batch_index += 1;
                 // 提交后释放该批账；在途未提交批期间字节持续占用（背压）。
                 budget.release(converted_bytes + param_bytes);
                 saved.cursor = Some(next_cursor);
