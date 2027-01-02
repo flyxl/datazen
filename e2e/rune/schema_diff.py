@@ -250,6 +250,110 @@ class SchemaDiffJourney:
                     expected,
                 )
 
+    def test_sqlite_schema_object_picker_keeps_scoped_catalogs_and_selections_read_only(self):
+        target = self.root / "schema-object-picker-target.sqlite"
+        fixtures = (("source", self.db, 2), ("target", target, 3))
+
+        def readback(side, path):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
+                return (
+                    database.execute("SELECT id, label FROM z_equal ORDER BY id").fetchall(),
+                    database.execute(f"SELECT id, label FROM {side}_catalog_view ORDER BY id").fetchall(),
+                    database.execute(
+                        "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+                    ).fetchall(),
+                )
+
+        before = {}
+        for side, path, row_id in fixtures:
+            with closing(sqlite3.connect(path)) as database:
+                self.assertEqual(database.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                database.execute("CREATE TABLE z_equal (id INTEGER PRIMARY KEY, label TEXT NOT NULL)")
+                database.execute("INSERT INTO z_equal VALUES (?, ?)", (row_id, f"{side} row"))
+                database.execute(f"CREATE VIEW {side}_catalog_view AS SELECT id, label FROM z_equal")
+                database.execute(
+                    f"CREATE TRIGGER {side}_catalog_trigger AFTER INSERT ON z_equal "
+                    "BEGIN SELECT NEW.id; END"
+                )
+                database.commit()
+            observed = readback(side, path)
+            self.assertEqual(observed[0], [(row_id, f"{side} row")])
+            self.assertEqual(observed[1], observed[0])
+            self.assertEqual([row[:3] for row in observed[2]], [
+                ("table", "z_equal", "z_equal"),
+                ("trigger", f"{side}_catalog_trigger", "z_equal"),
+                ("view", f"{side}_catalog_view", f"{side}_catalog_view"),
+            ])
+            before[side] = (path.read_bytes(), observed)
+        self.store.write_text(json.dumps({"connections": [
+            {"id": "source", "name": "A Source", "databaseType": "sqlite",
+             "database": str(self.db)},
+            {"id": "target", "name": "B Target", "databaseType": "sqlite",
+             "database": str(target)},
+        ]}), encoding="utf-8")
+        self.store.chmod(0o600)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME}, "safeMode": False},
+                       separators=(",", ":")), encoding="utf-8",
+        )
+        actions = [
+            *open_tool_steps(.5, 1.2, "schema-diff"),
+            tap(2.4, "schema-diff-source-connection-field-trigger"), tap(2.6, "option0"),
+            tap(3.6, "schema-diff-target-connection-field-trigger"), tap(4.2, "option1"),
+            tap(6, "schema-diff-next"),
+            tap(8, "schema-diff-object-kind-toggle-source-trigger"),
+            tap(8.8, "schema-diff-object-kind-toggle-target-trigger"),
+            tap(10.2, "schema-diff-object-row-source-view-0"),
+            tap(10.8, "schema-diff-object-row-target-trigger-0"),
+            tap(12, "schema-diff-object-select-all-source"),
+            tap(12.7, "schema-diff-object-select-all-target"),
+            tap(14, "schema-diff-object-select-none-source"),
+            tap(14.6, "schema-diff-object-select-none-target"),
+            tap(15.2, "schema-diff-objects-select-all"),
+            tap(15.8, "schema-diff-objects-select-none"),
+            tap(17.5, "native-schema-compare"),
+        ]
+        rendered = self.replay(
+            actions, until=19, checkpoints=(9.6, 11.6, 13.6, 16.8),
+            desktop=desktop_backdrop(self.root), window="schema-diff-singleton",
+            size="1440x900", theme=THEME,
+        )
+        catalog, individually_selected, all_selected, cleared = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(4)
+        ]
+
+        def expect_counts(tree, count):
+            for side in ("source", "target"):
+                self.expect_rendered(tree, text=f"{count} of 2 objects selected",
+                                     within=f"schema-diff-object-side-head-{side}")
+
+        self.expect_rendered(catalog, key="schema-diff-unified-object-picker")
+        self.assertFalse(visible(catalog, key="schema-diff-object-partial-load"))
+        self.assertFalse(visible(catalog, key="schema-diff-unified-object-picker-loading"))
+        self.assertFalse(visible(catalog, key="schema-diff-object-retry"))
+        for side, other in (("source", "target"), ("target", "source")):
+            view = f"{side}_catalog_view"
+            trigger = f"{side}_catalog_trigger → z_equal"
+            within = f"schema-diff-object-side-{side}"
+            self.expect_rendered(catalog, key=f"schema-diff-object-row-{side}-view-0", within=within)
+            self.expect_rendered(catalog, key=f"schema-diff-object-row-{side}-trigger-0", within=within)
+            self.expect_rendered(catalog, text=view, within=within)
+            self.expect_rendered(catalog, text=trigger, within=within)
+            self.assertFalse(visible(catalog, text=f"{other}_catalog_view", within=within))
+            self.assertFalse(visible(catalog, text=f"{other}_catalog_trigger → z_equal", within=within))
+        expect_counts(catalog, 0)
+        expect_counts(individually_selected, 1)
+        expect_counts(all_selected, 2)
+        expect_counts(cleared, 0)
+        self.expect_rendered(cleared, key="schema-diff-objects-count", text="0 of 1 tables selected")
+        self.expect_rendered(rendered, key="schema-diff-objects-panel")
+        self.expect_rendered(rendered, key="native-schema-compare")
+        self.expect_rendered(rendered, text="Select at least one table or schema object to migrate")
+        self.assertFalse(visible(rendered, key="schema-diff-detail-panel"))
+        for side, path, _ in fixtures:
+            self.assertEqual(readback(side, path), before[side][1])
+            self.assertEqual(path.read_bytes(), before[side][0])
+
     def test_sqlite_schema_diff_reports_real_columns_without_writing_either_file(self):
         target = self.root / "schema-target.sqlite"
         alias = self.root / "schema-alias.sqlite"
