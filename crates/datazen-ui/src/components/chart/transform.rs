@@ -1,5 +1,5 @@
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use crate::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartDataPoint, ChartSort, ChartType, ChartValue,
@@ -196,7 +196,7 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
     let mut group_values: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for point in flat {
-        let g_val = value_display(point.get(GROUP_KEY));
+        let g_val = value_display(point.get(GROUP_KEY)).into_owned();
         if seen.insert(g_val.clone()) {
             group_values.push(g_val);
         }
@@ -213,10 +213,7 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
     let mut pivot_order: Vec<String> = Vec::new();
     let mut pivot: HashMap<String, ChartDataPoint> = HashMap::new();
     for point in flat {
-        let x_val = match point.get(&x_key) {
-            Some(value) => value_display(Some(value)),
-            None => String::new(),
-        };
+        let x_val = value_display(point.get(&x_key)).into_owned();
         if !pivot.contains_key(&x_val) {
             let mut row = ChartDataPoint::new();
             if let Some(x) = point.get(&x_key) {
@@ -255,11 +252,11 @@ fn pivot_by_group(flat: &[ChartDataPoint], config: &ChartConfig) -> TransformRes
     }
 }
 
-fn value_display(value: Option<&ChartValue>) -> String {
+fn value_display(value: Option<&ChartValue>) -> Cow<'_, str> {
     match value {
-        Some(ChartValue::Text(s)) => s.clone(),
-        Some(ChartValue::Number(n)) => js_string(*n),
-        Some(ChartValue::Null) | None => String::new(),
+        Some(ChartValue::Text(s)) => Cow::Borrowed(s),
+        Some(ChartValue::Number(n)) => Cow::Owned(js_string(*n)),
+        Some(ChartValue::Null) | None => Cow::Borrowed(""),
     }
 }
 
@@ -297,23 +294,22 @@ fn sort_data(data: Vec<ChartDataPoint>, config: &ChartConfig) -> Vec<ChartDataPo
     if config.sort_by == ChartSort::None {
         return data;
     }
-    let x_key = config
-        .x_axis
-        .clone()
-        .unwrap_or_else(|| INDEX_KEY.to_owned());
-    let Some(y_key) = config.y_axes.first().cloned() else {
+    let x_key = config.x_axis.as_deref().unwrap_or(INDEX_KEY);
+    let Some(y_key) = config.y_axes.first() else {
         return data;
     };
 
-    let x_of = |point: &ChartDataPoint| value_display(point.get(&x_key));
+    let compare_x = |a: &ChartDataPoint, b: &ChartDataPoint| {
+        value_display(a.get(x_key)).cmp(&value_display(b.get(x_key)))
+    };
     let y_of = |point: &ChartDataPoint| {
-        to_number(point.get(&y_key).unwrap_or(&ChartValue::Null)).unwrap_or(0.0)
+        to_number(point.get(y_key).unwrap_or(&ChartValue::Null)).unwrap_or(0.0)
     };
 
     let mut data = data;
     match config.sort_by {
-        ChartSort::XAsc => data.sort_by(|a, b| x_of(a).cmp(&x_of(b))),
-        ChartSort::XDesc => data.sort_by(|a, b| x_of(b).cmp(&x_of(a))),
+        ChartSort::XAsc => data.sort_by(compare_x),
+        ChartSort::XDesc => data.sort_by(|a, b| compare_x(b, a)),
         ChartSort::YAsc => data.sort_by(|a, b| {
             y_of(a)
                 .partial_cmp(&y_of(b))
@@ -369,6 +365,7 @@ mod transform_tests {
             .get("x")
             .map(|v| value_display(Some(v)))
             .unwrap_or_default()
+            .into_owned()
     }
 
     #[test]
@@ -622,3 +619,6 @@ mod transform_tests {
 
 #[cfg(test)]
 mod aggregate_tests;
+
+#[cfg(test)]
+mod sort_tests;
