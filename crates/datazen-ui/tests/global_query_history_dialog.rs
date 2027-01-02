@@ -13,7 +13,7 @@ use datazen_ui::components::history::global_query_history_dialog::{
     GlobalHistoryEntry, GlobalHistoryVm, GlobalQueryHistoryDialog, HistoryPageVm,
 };
 use datazen_ui::components::history::{
-    HistoryConnectionOption, HistoryEntryVm, HistoryFilterOpen, HistoryQueryState,
+    HistoryConnectionOption, HistoryFilterOpen, HistoryQueryState,
 };
 use datazen_ui::i18n::t;
 
@@ -82,17 +82,17 @@ impl Default for Scene {
 fn entry(id: &str, connection: &str, success: bool) -> GlobalHistoryEntry {
     GlobalHistoryEntry {
         connection_id: connection.to_string(),
-        entry: HistoryEntryVm {
+        record: datazen_ui_api::QueryHistoryRecord {
             id: id.to_string(),
             success,
             database: Some("appdb".to_string()),
-            schema: Some("public".to_string()),
-            execution_time_ms: 42,
-            rows_affected: Some(7),
             executed_at: "2026-11-17 10:00:00".to_string(),
             sql: format!("select * from {id};"),
             error_message: None,
         },
+        schema: Some("public".to_string()),
+        execution_time_ms: 42,
+        rows_affected: Some(7),
     }
 }
 
@@ -123,9 +123,7 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
         .on_filter_open(|s: &mut Scene, which| s.filter_history.push(which))
         .on_toggle_select(|s: &mut Scene, id| s.toggles.push(id))
         .on_toggle_all(|s: &mut Scene| s.toggle_all += 1)
-        .on_action(|s: &mut Scene, action, id| {
-            s.actions.push((action.as_str().to_string(), id))
-        })
+        .on_action(|s: &mut Scene, action, id| s.actions.push((action.as_str().to_string(), id)))
         .on_copy(|s: &mut Scene, id, _tx: &mut Tx| s.copies.push(id))
         .on_export(|s: &mut Scene| s.exports += 1)
         .on_clear(|s: &mut Scene| {
@@ -141,11 +139,7 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
         })
         .on_search_edit(|s: &mut Scene| &mut s.search)
         .build(scene.dark, &mut layer);
-    col()
-        .key("history-page")
-        .w_full()
-        .h_full()
-        .children(layer)
+    col().key("history-page").w_full().h_full().children(layer)
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
@@ -173,9 +167,7 @@ fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
 }
 
 fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
-    maybe(rt, key)
-        .and_then(|e| e.text)
-        .unwrap_or_default()
+    maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
 /// Kit buttons/rows put their visible text in a keyed child, so read any
@@ -267,7 +259,10 @@ fn the_dialog_mounts_its_shell_and_closes_on_escape() {
     ] {
         assert!(has(&rt, k), "expected key mounted: {k}");
     }
-    assert_eq!(text_of(&rt, &format!("{KEY}-title")), t("query.historyTitle"));
+    assert_eq!(
+        text_of(&rt, &format!("{KEY}-title")),
+        t("query.historyTitle")
+    );
     assert_eq!(element(&rt, KEY).role, "dialog");
     assert_eq!(rt.state.closes, 0);
 
@@ -327,7 +322,8 @@ fn the_filter_bar_is_wired_and_emits_query_changes() {
     // Choosing a connection from the select reaches the on_set_connection hook.
     press(&mut rt, "history-filter-bar-connection-trigger");
     assert!(
-        rt.state.filter_history
+        rt.state
+            .filter_history
             .contains(&HistoryFilterOpen::Connection),
         "select toggle reached the VM: {:?}",
         rt.state.filter_history
@@ -336,8 +332,14 @@ fn the_filter_bar_is_wired_and_emits_query_changes() {
     if has(&rt, option) {
         press(&mut rt, option);
         let last = rt.state.queries.last().expect("a query was emitted");
-        assert_eq!(last.connection_id, "c1", "connection choice rewrote the query");
-        assert!(last.database.is_empty(), "database resets with the connection");
+        assert_eq!(
+            last.connection_id, "c1",
+            "connection choice rewrote the query"
+        );
+        assert!(
+            last.database.is_empty(),
+            "database resets with the connection"
+        );
     }
 }
 
@@ -393,15 +395,16 @@ fn select_all_count_export_copy_and_open_are_wired() {
     assert_eq!(rt.state.exports, 1, "export callback reached");
 
     press(&mut rt, "history-entry-card-h0-action-copy");
-    assert_eq!(rt.state.copies, vec!["h0"], "copy callback reached the row id");
+    assert_eq!(
+        rt.state.copies,
+        vec!["h0"],
+        "copy callback reached the row id"
+    );
 
     press(&mut rt, "history-entry-card-h1-action-open");
     assert_eq!(rt.state.opened, vec!["h1"], "open reached on_select_query");
     assert_eq!(
-        rt.state.actions
-            .iter()
-            .filter(|(a, _)| a == "open")
-            .count(),
+        rt.state.actions.iter().filter(|(a, _)| a == "open").count(),
         0,
         "Open is not double-forwarded to the generic action hook"
     );
@@ -427,7 +430,10 @@ fn notice_and_clear_confirmation_are_wired() {
 
     press(&mut rt, &format!("{KEY}-clear"));
     assert_eq!(rt.state.clears, 1, "clear enters the confirmation");
-    assert!(!has(&rt, &format!("{KEY}-clear")), "clear button is replaced");
+    assert!(
+        !has(&rt, &format!("{KEY}-clear")),
+        "clear button is replaced"
+    );
 
     // Drive the confirm branch through a fresh scene with confirm_clear set.
     let mut confirming = populated(2, 2);
@@ -474,19 +480,28 @@ fn truncation_notice_is_honest_and_pagination_requests_pages() {
 fn empty_loading_and_error_branches_render_distinct_states() {
     let empty = runtime(populated(0, 0), (1440.0, 816.0));
     assert!(has(&empty, &format!("{KEY}-empty-text")));
-    assert_eq!(text_of(&empty, &format!("{KEY}-empty-text")), t("query.noHistory"));
+    assert_eq!(
+        text_of(&empty, &format!("{KEY}-empty-text")),
+        t("query.noHistory")
+    );
     assert!(!has(&empty, &format!("{KEY}-loading")));
 
     let mut no_match = populated(0, 8);
     no_match.vm.query.search = "zzz".into();
     let rt = runtime(no_match, (1440.0, 816.0));
-    assert_eq!(text_of(&rt, &format!("{KEY}-empty-text")), t("query.noHistoryMatch"));
+    assert_eq!(
+        text_of(&rt, &format!("{KEY}-empty-text")),
+        t("query.noHistoryMatch")
+    );
 
     let mut loading = populated(0, 0);
     loading.vm.loading = true;
     let rt = runtime(loading, (1440.0, 816.0));
     assert!(has(&rt, &format!("{KEY}-loading")));
-    assert_eq!(text_of(&rt, &format!("{KEY}-loading")), t("query.historyLoading"));
+    assert_eq!(
+        text_of(&rt, &format!("{KEY}-loading")),
+        t("query.historyLoading")
+    );
 
     let mut failed = populated(0, 0);
     failed.vm.error = Some("backend exploded".to_string());
@@ -507,10 +522,7 @@ fn empty_loading_and_error_branches_render_distinct_states() {
 fn the_dialog_stays_inside_both_windows_in_both_themes_and_keys_are_unique() {
     for dark in [true, false] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-            for (label, scene) in [
-                ("populated", populated(4, 4)),
-                ("empty", populated(0, 0)),
-            ] {
+            for (label, scene) in [("populated", populated(4, 4)), ("empty", populated(0, 0))] {
                 let mut scene = scene;
                 scene.dark = dark;
                 let rt = runtime(scene, (w, h));

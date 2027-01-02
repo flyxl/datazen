@@ -41,9 +41,9 @@ fn view(s: &Scene, cx: &mut Cx<Scene>) -> El {
 
 fn scene(borrowed: bool) -> Scene {
     let mut row = sample_entry();
-    row.sql = "  SELECT '你好';\n".into();
-    row.success = false;
-    row.error_message = Some("executionFailed".into());
+    row.record.sql = "  SELECT '你好';\n".into();
+    row.record.success = false;
+    row.record.error_message = Some("executionFailed".into());
     row.rows_affected = None;
     Scene {
         row,
@@ -81,7 +81,7 @@ fn borrowed_real_history_row_keeps_paint_text_and_id_actions() {
                 ]
                 .map(|kind| (kind, "audit-h1".to_owned()))
             );
-            assert_eq!(rt.state.row.sql, "  SELECT '你好';\n");
+            assert_eq!(rt.state.row.record.sql, "  SELECT '你好';\n");
         }
     }
 }
@@ -137,8 +137,8 @@ fn measure(run: impl FnOnce() -> El) -> (usize, usize) {
 #[test]
 fn borrowed_card_avoids_copying_the_entire_retained_record_before_paint() {
     let mut state = scene(true);
-    state.row.sql = "SELECT 'long retained statement';".repeat(2_000);
-    state.row.error_message = Some("retained error".repeat(500));
+    state.row.record.sql = "SELECT 'long retained statement';".repeat(2_000);
+    state.row.record.error_message = Some("retained error".repeat(500));
     // These two paths share the new card painter. The owned path still
     // includes the whole record clone previously required before rendering.
     let owned = || {
@@ -152,7 +152,7 @@ fn borrowed_card_avoids_copying_the_entire_retained_record_before_paint() {
     drop(borrowed());
     let old = measure(owned);
     let new = measure(borrowed);
-    eprintln!("actual retained-history card ({} SQL bytes): owned={} allocations/{}B borrowed={} allocations/{}B", state.row.sql.len(), old.0, old.1, new.0, new.1);
+    eprintln!("actual retained-history card ({} SQL bytes): owned={} allocations/{}B borrowed={} allocations/{}B", state.row.record.sql.len(), old.0, old.1, new.0, new.1);
     assert!(old.0 > new.0);
-    assert!(old.1 >= new.1 + state.row.sql.len());
+    assert!(old.1 >= new.1 + state.row.record.sql.len());
 }

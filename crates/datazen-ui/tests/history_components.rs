@@ -3,8 +3,8 @@
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
 use datazen_ui::components::history::{
-    HistoryConnectionOption, HistoryEntryCard, HistoryEntryVm,
-    HistoryFilterBar, HistoryFilterOpen, HistoryQueryState,
+    HistoryConnectionOption, HistoryEntryCard, HistoryEntryVm, HistoryFilterBar, HistoryFilterOpen,
+    HistoryQueryState,
 };
 use datazen_ui::i18n::t;
 
@@ -50,15 +50,18 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 
 fn sample_entry() -> HistoryEntryVm {
     HistoryEntryVm {
-        id: "h1".to_string(),
-        success: true,
-        database: Some("appdb".to_string()),
+        connection_id: "fixture".into(),
+        record: datazen_ui_api::QueryHistoryRecord {
+            id: "h1".to_string(),
+            success: true,
+            database: Some("appdb".to_string()),
+            executed_at: "2026-11-17 10:00:00".to_string(),
+            sql: "select * from users;".to_string(),
+            error_message: None,
+        },
         schema: Some("public".to_string()),
         execution_time_ms: 42,
         rows_affected: Some(7),
-        executed_at: "2026-11-17 10:00:00".to_string(),
-        sql: "select * from users;".to_string(),
-        error_message: None,
     }
 }
 
@@ -94,8 +97,8 @@ fn card_view(state: &CardState, _cx: &mut Cx<CardState>) -> El {
 
 fn card_selected_error_view(_state: &CardState, _cx: &mut Cx<CardState>) -> El {
     let mut entry = sample_entry();
-    entry.success = false;
-    entry.error_message = Some("boom".to_string());
+    entry.record.success = false;
+    entry.record.error_message = Some("boom".to_string());
     col().w_full().h_full().padding(16.0).child(
         HistoryEntryCard::<CardState>::new(entry, "Local PG")
             .selected(true)
@@ -107,7 +110,7 @@ fn card_selected_error_view(_state: &CardState, _cx: &mut Cx<CardState>) -> El {
 
 fn card_long_sql_view(_state: &CardState, _cx: &mut Cx<CardState>) -> El {
     let mut entry = sample_entry();
-    entry.sql = "select ".to_string() + &"very_long_identifier_".repeat(40) + " from t;";
+    entry.record.sql = "select ".to_string() + &"very_long_identifier_".repeat(40) + " from t;";
     col().w_full().h_full().padding(16.0).child(
         HistoryEntryCard::<CardState>::new(entry, "Local PG")
             .selected(false)
@@ -158,15 +161,11 @@ fn history_entry_card_renders_expected_keys_and_meta() {
         element(&rt, "history-entry-card-h1-schema").text.as_deref(),
         Some("public")
     );
-    let sql_text = rt
-        .elements()
-        .iter()
-        .find_map(|e| {
-            let t = e.text.as_deref()?;
-            (e.key.as_deref() == Some("history-entry-card-h1-sql")
-                || t == "select * from users;")
-                .then_some(t.to_string())
-        });
+    let sql_text = rt.elements().iter().find_map(|e| {
+        let t = e.text.as_deref()?;
+        (e.key.as_deref() == Some("history-entry-card-h1-sql") || t == "select * from users;")
+            .then_some(t.to_string())
+    });
     assert_eq!(
         sql_text.as_deref(),
         Some("select * from users;"),

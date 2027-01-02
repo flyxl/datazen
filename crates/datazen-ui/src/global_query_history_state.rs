@@ -17,8 +17,7 @@ use crate::components::history::{
     global_query_history_dialog::{
         GlobalHistoryEntry, GlobalHistoryVm, GlobalQueryHistoryDialog, HistoryPageVm,
     },
-    HistoryConnectionOption, HistoryEntryVm, HistoryFilterOpen, HistoryQueryState, HistoryRange,
-    HistorySort,
+    HistoryConnectionOption, HistoryFilterOpen, HistoryQueryState, HistoryRange, HistorySort,
 };
 use crate::{state_def::AppState, types::Section};
 
@@ -114,7 +113,7 @@ impl GlobalQueryHistoryState {
         let entries = &self.vm.page.entries;
         let status = self.vm.query.status;
         let selected = &mut self.vm.selected;
-        let visible = || visible_rows(entries, status).map(|r| r.entry.id.as_str());
+        let visible = || visible_rows(entries, status).map(|r| r.record.id.as_str());
         if let Some(id) = id {
             if !visible().any(|v| v == id.as_str()) {
                 return;
@@ -136,9 +135,8 @@ impl GlobalQueryHistoryState {
     }
 
     fn export_snapshot(&self) -> Option<(usize, String)> {
-        let rows = visible_entries(&self.vm)
-            .filter(|row| self.vm.selected.contains(&row.entry.id))
-            .map(|row| &row.entry);
+        let rows =
+            visible_entries(&self.vm).filter(|row| self.vm.selected.contains(&row.record.id));
         let exported = build_sql_export_from_rows(rows, None);
         (exported.0 != 0).then_some(exported)
     }
@@ -299,24 +297,7 @@ impl GlobalQueryHistoryState {
         match result {
             Ok(page) => {
                 self.vm.page.total = usize::try_from(page.total).unwrap_or(usize::MAX);
-                self.vm.page.entries = page
-                    .entries
-                    .into_iter()
-                    .map(|row| GlobalHistoryEntry {
-                        connection_id: row.connection_id,
-                        entry: HistoryEntryVm {
-                            id: row.record.id,
-                            executed_at: row.record.executed_at,
-                            database: row.record.database,
-                            schema: row.schema,
-                            sql: row.record.sql,
-                            success: row.record.success,
-                            error_message: row.record.error_message,
-                            execution_time_ms: row.execution_time_ms,
-                            rows_affected: row.rows_affected,
-                        },
-                    })
-                    .collect();
+                self.vm.page.entries = page.entries;
             }
             Err(_) => self.vm.error_key = Some("query.historyLoadFailed"),
         }
@@ -329,10 +310,9 @@ const HISTORY_TARGET_UNSUPPORTED: &str = "query.historyOpenTargetUnsupported";
 fn history_schema_supported(row: &GlobalHistoryEntry) -> bool {
     // A Native query draft cannot pin a schema except for the already-supported
     // explicit SQLite main/main case. Never fall back to an unpinned draft.
-    row.entry
-        .schema
+    row.schema
         .as_deref()
-        .is_none_or(|schema| schema == "main" && row.entry.database.as_deref() == Some("main"))
+        .is_none_or(|schema| schema == "main" && row.record.database.as_deref() == Some("main"))
 }
 
 impl AppState {
@@ -499,7 +479,7 @@ impl AppState {
         if h.clear.is_some() || h.vm.loading {
             return;
         }
-        let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id).cloned() else {
+        let Some(row) = visible_entries(&h.vm).find(|r| r.record.id == id).cloned() else {
             return;
         };
         let blocked = match self.visible_profile(&row.connection_id) {
@@ -507,7 +487,7 @@ impl AppState {
             Some(c)
                 if c.uses_kv_workbench()
                     || !history_schema_supported(&row)
-                    || row.entry.database.as_deref().is_some_and(|database| {
+                    || row.record.database.as_deref().is_some_and(|database| {
                         self.file_catalog(&c.engine)
                             .is_some_and(|file| database != file.name)
                     }) =>
@@ -524,7 +504,7 @@ impl AppState {
         if self.desktop_connection.as_deref() == Some(row.connection_id.as_str())
             && self.native_kv.is_none()
         {
-            if self.open_history_editor(&row) {
+            if self.open_history_editor(row) {
                 self.close_global_query_history();
             } else {
                 self.global_query_history.vm.notice_key = Some(HISTORY_TARGET_UNSUPPORTED);
@@ -538,8 +518,8 @@ impl AppState {
         }
     }
 
-    fn open_history_editor(&mut self, row: &GlobalHistoryEntry) -> bool {
-        let database = row.entry.database.as_deref();
+    fn open_history_editor(&mut self, row: GlobalHistoryEntry) -> bool {
+        let database = row.record.database.as_deref();
         let mut target = self.desktop.native_query_database_context();
         if let Some(context) = target.as_mut() {
             if context.current.connection_id != row.connection_id {
@@ -552,7 +532,7 @@ impl AppState {
                 context.current.database = database.to_owned();
             }
         }
-        if !history_schema_supported(row) {
+        if !history_schema_supported(&row) {
             return false;
         }
         let Some(tab) = self.open_query_tab("Query") else {
@@ -561,7 +541,7 @@ impl AppState {
         if let Some(context) = target {
             self.query_database_targets.insert(tab, context.current);
         }
-        self.sql = crate::sql_editor::SqlEditor::from_doc(row.entry.sql.clone());
+        self.sql = crate::sql_editor::SqlEditor::from_doc(row.record.sql);
         self.active = Section::Workspace;
         true
     }
@@ -586,7 +566,7 @@ impl AppState {
         success
             && self.active == Section::Workspace
             && row.connection_id == connection_id
-            && self.open_history_editor(&row)
+            && self.open_history_editor(row)
     }
 
     fn delete_history_row(&mut self, epoch: u64, id: String) {
@@ -597,7 +577,7 @@ impl AppState {
         if h.clear.is_some()
             || h.deleting.is_some()
             || h.vm.loading
-            || !visible_entries(&h.vm).any(|r| r.entry.id == id)
+            || !visible_entries(&h.vm).any(|r| r.record.id == id)
         {
             return;
         }
@@ -644,7 +624,7 @@ impl AppState {
         if h.clear.is_some() || h.favorited.contains(&id) {
             return;
         }
-        let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id) else {
+        let Some(row) = visible_entries(&h.vm).find(|r| r.record.id == id) else {
             return;
         };
         let name =
@@ -654,7 +634,7 @@ impl AppState {
                 .map_or(row.connection_id.as_str(), |c| c.name.as_str());
         let saved = self
             .desktop
-            .save_favorite(&row.connection_id, name, &row.entry.sql);
+            .save_favorite(&row.connection_id, name, &row.record.sql);
         h.vm.exported_count = None;
         h.vm.notice_key = Some(match saved {
             Ok(_) => {
@@ -1019,10 +999,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .on_copy(move |s, id, tx| {
                 if s.history_epoch_active(open_epoch) {
                     let h = &s.global_query_history;
-                    let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id) else {
+                    let Some(row) = visible_entries(&h.vm).find(|r| r.record.id == id) else {
                         return;
                     };
-                    tx.copy(row.entry.sql.clone());
+                    tx.copy(row.record.sql.clone());
                     s.global_query_history.vm.copied_id = Some(id);
                     s.global_query_history.copied_until = Some(tx.clock() + 2.0);
                     tx.wake_after(std::time::Duration::from_secs(2));

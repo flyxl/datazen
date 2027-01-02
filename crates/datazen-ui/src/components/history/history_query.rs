@@ -135,7 +135,8 @@ pub(crate) fn build_sql_export_from_rows<'a>(
 ) -> (usize, String) {
     let mut output = String::new();
     let mut count = 0;
-    for e in entries {
+    for row in entries {
+        let e = &row.record;
         if count != 0 {
             output.push('\n');
         } else if let Some(name) = connection_name {
@@ -151,9 +152,9 @@ pub(crate) fn build_sql_export_from_rows<'a>(
         let _ = write!(
             output,
             "-- {} · {} · {}ms · {}",
-            e.executed_at, database, e.execution_time_ms, status
+            e.executed_at, database, row.execution_time_ms, status
         );
-        if let Some(rows) = e.rows_affected {
+        if let Some(rows) = row.rows_affected {
             let _ = write!(output, ", {rows} rows");
         }
         output.push('\n');
@@ -183,15 +184,18 @@ pub mod tests {
 
     fn entry(sql: &str) -> HistoryEntryVm {
         HistoryEntryVm {
-            id: "h1".to_owned(),
-            success: true,
-            database: Some("app".to_owned()),
+            connection_id: "fixture".into(),
+            record: datazen_ui_api::QueryHistoryRecord {
+                id: "h1".to_owned(),
+                success: true,
+                database: Some("app".to_owned()),
+                executed_at: "2026-01-01T00:00:00Z".to_owned(),
+                sql: sql.to_owned(),
+                error_message: None,
+            },
             schema: None,
             execution_time_ms: 12,
             rows_affected: Some(3),
-            executed_at: "2026-01-01T00:00:00Z".to_owned(),
-            sql: sql.to_owned(),
-            error_message: None,
         }
     }
 
@@ -270,26 +274,28 @@ pub mod tests {
     fn status_filter_keeps_successes_failures_or_everything() {
         let rows = vec![
             entry("a"),
-            HistoryEntryVm {
-                success: false,
-                ..entry("b")
+            {
+                let mut row = entry("b");
+                row.record.success = false;
+                row
             },
             entry("c"),
         ];
         assert_eq!(
-            apply_status_filter(&rows, HistoryStatus::All, |e| e.success).len(),
+            apply_status_filter(&rows, HistoryStatus::All, |e| e.record.success).len(),
             3
         );
         let success_sql: Vec<&str> =
-            apply_status_filter(&rows, HistoryStatus::Success, |e| e.success)
+            apply_status_filter(&rows, HistoryStatus::Success, |e| e.record.success)
                 .iter()
-                .map(|e| e.sql.as_str())
+                .map(|e| e.record.sql.as_str())
                 .collect();
         assert_eq!(success_sql, vec!["a", "c"]);
-        let failed: Vec<&str> = apply_status_filter(&rows, HistoryStatus::Failed, |e| e.success)
-            .iter()
-            .map(|e| e.sql.as_str())
-            .collect();
+        let failed: Vec<&str> =
+            apply_status_filter(&rows, HistoryStatus::Failed, |e| e.record.success)
+                .iter()
+                .map(|e| e.record.sql.as_str())
+                .collect();
         assert_eq!(failed, vec!["b"]);
     }
 
@@ -307,13 +313,15 @@ pub mod tests {
     fn sql_export_terminates_annotates_and_preserves_order() {
         assert_eq!(build_sql_export(&[], None), "");
         let rows = vec![
-            HistoryEntryVm {
-                executed_at: "2026-01-02T00:00:00Z".to_owned(),
-                ..entry("SELECT 1")
+            {
+                let mut row = entry("SELECT 1");
+                row.record.executed_at = "2026-01-02T00:00:00Z".to_owned();
+                row
             },
-            HistoryEntryVm {
-                executed_at: "2026-01-01T00:00:00Z".to_owned(),
-                ..entry("SELECT 2")
+            {
+                let mut row = entry("SELECT 2");
+                row.record.executed_at = "2026-01-01T00:00:00Z".to_owned();
+                row
             },
         ];
         let sql = build_sql_export(&rows, Some("local-pg"));
@@ -330,16 +338,12 @@ pub mod tests {
         // The inner `;?` only matches the very end: ` ;` keeps its space.
         assert!(build_sql_export(&[entry("SELECT 1 ;")], None).contains("SELECT 1 ;"));
         // A failed statement is marked, not dropped.
-        let failed = HistoryEntryVm {
-            success: false,
-            ..entry("SELECT bad")
-        };
+        let mut failed = entry("SELECT bad");
+        failed.record.success = false;
         assert!(build_sql_export(&[failed], None).contains("FAILED"));
         // No database falls back to the named placeholder.
-        let no_db = HistoryEntryVm {
-            database: Some(String::new()),
-            ..entry("SELECT 1")
-        };
+        let mut no_db = entry("SELECT 1");
+        no_db.record.database = Some(String::new());
         assert!(build_sql_export(&[no_db], None).contains("default"));
         // No connection name: the header line is the first entry's.
         assert!(build_sql_export(&[entry("SELECT 1")], None).starts_with("-- 2026-01-01"));

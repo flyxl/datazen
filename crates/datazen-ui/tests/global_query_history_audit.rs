@@ -14,7 +14,7 @@ use datazen_ui::components::history::global_query_history_dialog::{
     GlobalHistoryEntry, GlobalHistoryVm, GlobalQueryHistoryDialog, HistoryPageVm,
 };
 use datazen_ui::components::history::history_filter_bar::HistoryStatus;
-use datazen_ui::components::history::{HistoryConnectionOption, HistoryEntryVm, HistoryFilterOpen};
+use datazen_ui::components::history::{HistoryConnectionOption, HistoryFilterOpen};
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 
@@ -70,17 +70,17 @@ impl Default for AuditState {
 fn entry(id: &str, connection: &str, success: bool) -> GlobalHistoryEntry {
     GlobalHistoryEntry {
         connection_id: connection.to_string(),
-        entry: HistoryEntryVm {
+        record: datazen_ui_api::QueryHistoryRecord {
             id: id.to_string(),
             success,
             database: Some("appdb".to_string()),
-            schema: Some("public".to_string()),
-            execution_time_ms: 42,
-            rows_affected: Some(7),
             executed_at: "2026-11-17 10:00:00".to_string(),
             sql: format!("select * from {id};"),
             error_message: None,
         },
+        schema: Some("public".to_string()),
+        execution_time_ms: 42,
+        rows_affected: Some(7),
     }
 }
 
@@ -159,11 +159,7 @@ fn dialog_view(scene: &AuditState, _cx: &mut Cx<AuditState>) -> El {
         })
         .on_search_edit(|s: &mut AuditState| &mut s.search)
         .build(scene.dark, &mut layer);
-    col()
-        .key("history-page")
-        .w_full()
-        .h_full()
-        .children(layer)
+    col().key("history-page").w_full().h_full().children(layer)
 }
 
 /// A focus probe: a real trigger opens the modal, so Rune's modal-focus stack
@@ -227,9 +223,7 @@ fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
 }
 
 fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
-    maybe(rt, key)
-        .and_then(|e| e.text)
-        .unwrap_or_default()
+    maybe(rt, key).and_then(|e| e.text).unwrap_or_default()
 }
 
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -352,8 +346,14 @@ fn the_status_filter_shows_only_matching_rows() {
     let rt = dialog_rt(success, (1440.0, 816.0));
     assert!(has(&rt, "history-entry-card-h0"), "success row stays");
     assert!(has(&rt, "history-entry-card-h2"), "success row stays");
-    assert!(!has(&rt, "history-entry-card-h1"), "failed row hidden under Success");
-    assert!(!has(&rt, "history-entry-card-h3"), "failed row hidden under Success");
+    assert!(
+        !has(&rt, "history-entry-card-h1"),
+        "failed row hidden under Success"
+    );
+    assert!(
+        !has(&rt, "history-entry-card-h3"),
+        "failed row hidden under Success"
+    );
 
     let mut failed = base_scene();
     failed.vm.page = mixed_page();
@@ -361,8 +361,14 @@ fn the_status_filter_shows_only_matching_rows() {
     let rt = dialog_rt(failed, (1440.0, 816.0));
     assert!(has(&rt, "history-entry-card-h1"), "failed row stays");
     assert!(has(&rt, "history-entry-card-h3"), "failed row stays");
-    assert!(!has(&rt, "history-entry-card-h0"), "success row hidden under Failed");
-    assert!(!has(&rt, "history-entry-card-h2"), "success row hidden under Failed");
+    assert!(
+        !has(&rt, "history-entry-card-h0"),
+        "success row hidden under Failed"
+    );
+    assert!(
+        !has(&rt, "history-entry-card-h2"),
+        "success row hidden under Failed"
+    );
 }
 
 // ---- pagination footer (Rune extension) --------------------------------------
@@ -389,7 +395,10 @@ fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
     // Next loads page 1 and the cards actually change.
     press(&mut rt, &format!("{KEY}-page-next"));
     assert_eq!(rt.state.pages, vec![1], "next requests page index 1");
-    assert!(has(&rt, "history-entry-card-p1e0"), "page 1 entries rendered");
+    assert!(
+        has(&rt, "history-entry-card-p1e0"),
+        "page 1 entries rendered"
+    );
     assert!(!has(&rt, "history-entry-card-p0e0"), "page 0 entries gone");
     assert_eq!(
         text_of(&rt, &format!("{KEY}-page-label")),
@@ -421,7 +430,10 @@ fn pagination_bounds_are_respected_and_page_changes_swap_entries() {
 fn a_zero_total_dialog_has_no_movement_but_still_mounts_the_footer() {
     let scene = base_scene();
     let rt = dialog_rt(scene, (1440.0, 816.0));
-    assert!(has(&rt, &format!("{KEY}-pagination")), "footer still present");
+    assert!(
+        has(&rt, &format!("{KEY}-pagination")),
+        "footer still present"
+    );
     assert_eq!(
         text_of(&rt, &format!("{KEY}-page-label")),
         t("pagination.pageOnly").replace("{page}", "1")
@@ -436,7 +448,10 @@ fn a_warm_reload_keeps_cards_visible_instead_of_spinning() {
     scene.vm.loading = true;
     scene.vm.page = single("h0", "c1", true);
     let rt = dialog_rt(scene, (1440.0, 816.0));
-    assert!(has(&rt, "history-entry-card-h0"), "rows remain during a refilter");
+    assert!(
+        has(&rt, "history-entry-card-h0"),
+        "rows remain during a refilter"
+    );
     assert!(
         !has(&rt, &format!("{KEY}-loading")),
         "spinner is only for a cold, empty list"
@@ -451,7 +466,10 @@ fn an_empty_error_falls_back_to_common_error_and_outranks_loading() {
     let rt = dialog_rt(scene, (1440.0, 816.0));
     assert!(has(&rt, &format!("{KEY}-error")));
     assert_eq!(element(&rt, &format!("{KEY}-error")).role, "alert");
-    assert!(!has(&rt, &format!("{KEY}-loading")), "error outranks loading");
+    assert!(
+        !has(&rt, &format!("{KEY}-loading")),
+        "error outranks loading"
+    );
     assert!(
         rt.elements()
             .iter()
@@ -497,7 +515,8 @@ fn row_and_bar_callbacks_fire_exactly_once() {
 
     press(&mut rt, "history-entry-card-h0-action-favorite");
     assert_eq!(
-        rt.state.actions
+        rt.state
+            .actions
             .iter()
             .filter(|(a, _)| a == "favorite")
             .count(),
@@ -523,10 +542,13 @@ fn the_port_reuses_the_shared_ports_and_uses_no_raw_colour_literals() {
         "reuses the shared filter bar"
     );
     assert!(
-        src.contains("HistoryEntryCard::<S>::borrowed(&row.entry, name)"),
+        src.contains("HistoryEntryCard::<S>::borrowed(row, name)"),
         "reuses the shared entry card"
     );
-    assert!(src.contains("Dialog::new("), "builds on the ui::dialog base");
+    assert!(
+        src.contains("Dialog::new("),
+        "builds on the ui::dialog base"
+    );
     assert!(
         src.contains("t(\"query.historyTitle\")"),
         "header title goes through i18n"
@@ -544,7 +566,9 @@ fn a_busy_dialog_fits_both_windows_in_both_themes() {
             scene.vm.notice = Some(t("query.historyFavoriteSaved").to_string());
             scene.vm.page = mk_page(0, 42, 5); // truncation notice + pagination footer
             scene.vm.confirm_clear = true; // extra confirm row in the action bar
-            scene.vm.page.entries[0].entry.sql = "select a_very_long_column_name from some_schema.some_table where id in (1,2,3); ".repeat(8);
+            scene.vm.page.entries[0].record.sql =
+                "select a_very_long_column_name from some_schema.some_table where id in (1,2,3); "
+                    .repeat(8);
             let rt = dialog_rt(scene, (w, h));
             assert_in_window(&rt, w, h, &format!("busy dark={dark} {w}x{h}"));
             assert_eq!(element(&rt, KEY).role, "dialog");
@@ -564,13 +588,19 @@ fn duplicate_profile_labels_still_use_the_last_option_and_unknown_ids_stay_visib
     });
     let first = format!(
         "history-entry-card-{}-connection",
-        state.vm.page.entries[0].entry.id
+        state.vm.page.entries[0].record.id
     );
     let second = format!(
         "history-entry-card-{}-connection",
-        state.vm.page.entries[1].entry.id
+        state.vm.page.entries[1].record.id
     );
     let rt = dialog_rt(state, (1440.0, 816.0));
-    assert_eq!(element(&rt, &first).text.as_deref(), Some("Renamed connection"));
-    assert_eq!(element(&rt, &second).text.as_deref(), Some("missing-profile"));
+    assert_eq!(
+        element(&rt, &first).text.as_deref(),
+        Some("Renamed connection")
+    );
+    assert_eq!(
+        element(&rt, &second).text.as_deref(),
+        Some("missing-profile")
+    );
 }

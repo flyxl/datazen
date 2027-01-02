@@ -48,19 +48,15 @@ use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::components::history::history_filter_bar::HistoryStatus;
 use crate::components::history::{
-    HistoryConnectionOption, HistoryEntryAction, HistoryEntryCard, HistoryEntryVm,
-    HistoryFilterBar, HistoryFilterOpen, HistoryQueryState, HistoryRange, HistorySort,
+    HistoryConnectionOption, HistoryEntryAction, HistoryEntryCard, HistoryFilterBar,
+    HistoryFilterOpen, HistoryQueryState, HistoryRange, HistorySort,
 };
 use crate::icons::{ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOCK, ICON_TRASH, ICON_X};
 use crate::ui::banner::Banner;
 use crate::ui::dialog::Dialog;
 
-/// One paged row plus the connection id React uses for the display name.
-#[derive(Clone, Debug)]
-pub struct GlobalHistoryEntry {
-    pub connection_id: String,
-    pub entry: HistoryEntryVm,
-}
+/// Retain the actual host row, including exact connection and record identity.
+pub use datazen_ui_api::GlobalQueryHistoryEntry as GlobalHistoryEntry;
 
 /// The paged result. `total` is the backend's honest count, so a short page is
 /// never presented as the whole list.
@@ -393,7 +389,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         let k = kit(dark);
         let key = self.key;
         let selected_count = visible_entries(self.vm)
-            .filter(|row| self.vm.selected.iter().any(|id| id == &row.entry.id))
+            .filter(|row| self.vm.selected.iter().any(|id| id == &row.record.id))
             .count();
 
         let select_all = button::small(t("query.historySelectAll"), ButtonVariant::Ghost)
@@ -507,12 +503,12 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
         let names = connection_names(&self.vm.connections);
         for row in visible {
-            let id = &row.entry.id;
+            let id = &row.record.id;
             let name = names
                 .get(row.connection_id.as_str())
                 .copied()
                 .unwrap_or(row.connection_id.as_str());
-            let mut card = HistoryEntryCard::<S>::borrowed(&row.entry, name)
+            let mut card = HistoryEntryCard::<S>::borrowed(row, name)
                 .selected(self.vm.selected.iter().any(|selected| selected == id))
                 .copied(self.vm.copied_id.as_deref() == Some(id.as_str()))
                 .can_open(self.vm.can_open || self.callbacks.on_select_query.is_some());
@@ -597,7 +593,7 @@ pub(crate) fn visible_rows(
 ) -> impl Iterator<Item = &GlobalHistoryEntry> {
     entries
         .iter()
-        .filter(move |row| super::history_query::status_matches(status, || row.entry.success))
+        .filter(move |row| super::history_query::status_matches(status, || row.record.success))
 }
 
 /// React's `truncationNotice`: the backend had more matches than it returned

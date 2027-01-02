@@ -64,7 +64,9 @@ fn history_reopens_sql_without_running_it_from_every_entry_point() {
         h.vm.loading = true;
         h.deliver(h.epoch, Ok(preview_page(&[("local", "prior")])));
         let generation = state.read_generation;
-        h.pending_open = Some((generation, h.vm.page.entries[0].clone()));
+        let row = h.vm.page.entries[0].clone();
+        let sql_ptr = row.record.sql.as_ptr();
+        h.pending_open = Some((generation, row));
         h.vm.open = false;
         state.deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation,
@@ -73,6 +75,11 @@ fn history_reopens_sql_without_running_it_from_every_entry_point() {
         });
         assert_eq!(state.active, Section::Workspace);
         assert_eq!(state.sql.doc(), "SELECT 'prior'");
+        assert_eq!(
+            state.sql.doc().as_ptr(),
+            sql_ptr,
+            "move the already-owned pending SQL into the editor"
+        );
         assert!(state.query_loading.is_none());
         assert!(state.global_query_history.pending_open.is_none());
     }
@@ -132,7 +139,7 @@ fn home_read_is_exact_and_modal_stays_independent_during_owner_switch() {
         modal,
         Ok(preview_page(&[("all", "modal-row")])),
     );
-    assert_eq!(h.vm.page.entries[0].entry.id, "modal-row");
+    assert_eq!(h.vm.page.entries[0].record.id, "modal-row");
     assert!(
         matches!(h.visible_home_rows(&b), Some(HomeRecentRows::Loaded(rows)) if rows.len() == 3)
     );
@@ -231,6 +238,27 @@ fn painted_global_clear_dispatch_rejects_reopened_and_replaced_reviews() {
 }
 
 #[test]
+fn modal_delivery_retains_the_exact_owned_page_and_row_allocations() {
+    let mut h = GlobalQueryHistoryState::default();
+    h.vm.open = true;
+    h.vm.loading = true;
+    let mut page = preview_page(&[("fixture-a", "first"), ("fixture-b", "second")]);
+    page.entries[0].record.sql = " SELECT '雪' FROM t; ".repeat(4000);
+    page.entries[0].rows_affected = Some(u64::MAX);
+    page.entries[1].record.success = false;
+    page.entries[1].record.error_message = Some("actual failure".into());
+    page.entries[1].schema = Some("exact".into());
+    page.entries[1].rows_affected = None;
+    let expected = page.entries.clone();
+    let vec_ptr = page.entries.as_ptr();
+    let sql_ptr = page.entries[0].record.sql.as_ptr();
+    h.deliver(h.epoch, Ok(page));
+    assert_eq!(h.vm.page.entries, expected);
+    assert_eq!(h.vm.page.entries.as_ptr(), vec_ptr);
+    assert_eq!(h.vm.page.entries[0].record.sql.as_ptr(), sql_ptr);
+}
+
+#[test]
 fn preserves_full_native_metric_range_and_unknown_rows() {
     use datazen_ui_api::{GlobalQueryHistoryEntry, QueryHistoryRecord};
 
@@ -259,12 +287,9 @@ fn preserves_full_native_metric_range_and_unknown_rows() {
             total: 2,
         }),
     );
-    assert_eq!(history.vm.page.entries[0].entry.execution_time_ms, u64::MAX);
-    assert_eq!(
-        history.vm.page.entries[0].entry.rows_affected,
-        Some(u64::MAX)
-    );
-    assert_eq!(history.vm.page.entries[1].entry.rows_affected, None);
+    assert_eq!(history.vm.page.entries[0].execution_time_ms, u64::MAX);
+    assert_eq!(history.vm.page.entries[0].rows_affected, Some(u64::MAX));
+    assert_eq!(history.vm.page.entries[1].rows_affected, None);
 }
 
 #[test]
@@ -329,9 +354,8 @@ fn selection_and_export_borrow_visible_history_in_original_order() {
         h.export_snapshot(),
         Some((
             1,
-            "-- 2026-11-29T00:00:00Z · main · 7ms · FAILED\n  SELECT '失败';\n"
-                .to_owned(),
+            "-- 2026-11-29T00:00:00Z · main · 7ms · FAILED\n  SELECT '失败';\n".to_owned(),
         ))
     );
-    assert_eq!(h.vm.page.entries[1].entry.sql, "  SELECT '失败'; \r\n");
+    assert_eq!(h.vm.page.entries[1].record.sql, "  SELECT '失败'; \r\n");
 }

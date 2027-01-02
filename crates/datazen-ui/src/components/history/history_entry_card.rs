@@ -52,20 +52,9 @@ crate::state_macros::named_enum! {
     pub fn as_str;
 }
 
-/// Minimal view model for one history entry row.
-#[derive(Clone, Debug)]
-pub struct HistoryEntryVm {
-    pub id: String,
-    pub success: bool,
-    pub database: Option<String>,
-    pub schema: Option<String>,
-    pub execution_time_ms: u64,
-    pub rows_affected: Option<u64>,
-    /// Preformatted display string (React uses `toLocaleString()`; caller provides display text).
-    pub executed_at: String,
-    pub sql: String,
-    pub error_message: Option<String>,
-}
+/// The authoritative history row already supplied by the host. Keeping the
+/// old component-facing name does not create another DTO.
+pub use datazen_ui_api::GlobalQueryHistoryEntry as HistoryEntryVm;
 
 type ToggleFn<S> = Box<dyn Fn(&mut S, String) + 'static>;
 type ActionFn<S> = Box<dyn Fn(&mut S, HistoryEntryAction, String) + 'static>;
@@ -156,7 +145,8 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
             on_copy,
         } = self;
         let on_action = on_action.map(Rc::new);
-        let entry = entry.borrow();
+        let receipt = entry.borrow();
+        let entry = &receipt.record;
 
         let id = &entry.id;
         let root_key = format!("history-entry-card-{id}");
@@ -218,7 +208,7 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
                 .max_w(140.0),
         );
 
-        if let Some(schema) = entry.schema.as_deref().filter(|s| !s.is_empty()) {
+        if let Some(schema) = receipt.schema.as_deref().filter(|s| !s.is_empty()) {
             meta = meta.child(sep(&k, &root_key, "sep-schema"));
             meta = meta.child(
                 typography::faint_caption(k, schema)
@@ -230,11 +220,11 @@ impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S,
 
         meta = meta.child(sep(&k, &root_key, "sep-time"));
         meta = meta.child(
-            typography::faint_caption(k, format!("{}ms", entry.execution_time_ms))
+            typography::faint_caption(k, format!("{}ms", receipt.execution_time_ms))
                 .key(format!("{root_key}-time")),
         );
 
-        if let Some(rows) = entry.rows_affected {
+        if let Some(rows) = receipt.rows_affected {
             meta = meta.child(sep(&k, &root_key, "sep-rows"));
             let rows_label = t("query.historyRows").replace("{count}", &rows.to_string());
             meta = meta

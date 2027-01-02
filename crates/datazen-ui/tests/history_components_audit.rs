@@ -65,15 +65,18 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 
 fn sample_entry() -> HistoryEntryVm {
     HistoryEntryVm {
-        id: "audit-h1".to_string(),
-        sql: "SELECT * FROM audit_table WHERE id = 1;".to_string(),
-        success: true,
+        connection_id: "fixture".into(),
+        record: datazen_ui_api::QueryHistoryRecord {
+            id: "audit-h1".to_string(),
+            sql: "SELECT * FROM audit_table WHERE id = 1;".to_string(),
+            success: true,
+            executed_at: "2026-11-18 12:00:00".to_string(),
+            database: Some("audit_db".to_string()),
+            error_message: None,
+        },
         execution_time_ms: 42,
-        executed_at: "2026-11-18 12:00:00".to_string(),
-        database: Some("audit_db".to_string()),
         schema: Some("public".to_string()),
         rows_affected: Some(7),
-        error_message: None,
     }
 }
 
@@ -322,15 +325,18 @@ fn audit_i18n_keys_resolve_to_expected_zh_cn_values() {
 
 fn audit_entry(sql: &str) -> HistoryEntryVm {
     HistoryEntryVm {
-        id: "h1".to_string(),
-        success: true,
-        database: Some("appdb".to_string()),
+        connection_id: "fixture".into(),
+        record: datazen_ui_api::QueryHistoryRecord {
+            id: "h1".to_string(),
+            success: true,
+            database: Some("appdb".to_string()),
+            executed_at: "2026-11-17 10:00:00".to_string(),
+            sql: sql.to_string(),
+            error_message: None,
+        },
         schema: Some("public".to_string()),
         execution_time_ms: 42,
         rows_affected: Some(7),
-        executed_at: "2026-11-17 10:00:00".to_string(),
-        sql: sql.to_string(),
-        error_message: None,
     }
 }
 
