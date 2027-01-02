@@ -46,6 +46,7 @@ pub(crate) struct FakeWire {
     pub(crate) statements: Vec<String>,
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) rows_affected: Vec<u64>,
+    pub(crate) query_results: Option<Vec<StatementResult>>,
     pub(crate) prepared: Vec<String>,
     pub(crate) cleaned: Vec<String>,
     pub(crate) connect_calls: usize,
@@ -206,6 +207,13 @@ impl DatabaseDriver for FakeSqlite {
         sql: &str,
         _limit: Option<u32>,
     ) -> Result<MultiQueryResult, DriverError> {
+        if let Some(results) = self.read(|wire| wire.query_results.clone()) {
+            self.with(|wire| wire.statements.push(sql.to_owned()));
+            return Ok(MultiQueryResult {
+                results,
+                total_time_ms: 0,
+            });
+        }
         Ok(MultiQueryResult::single_statement(
             sql,
             self.query(handle, sql).await?,

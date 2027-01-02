@@ -29,7 +29,7 @@ use datazen_driver_api::namespace::{NamespaceShape, NamespaceTarget, TargetRequi
 use datazen_driver_api::resource::{
     AcquireResourceRequest, Baseline, BudgetPermit, BudgetPort, CommandCall, ConnectionCostPolicy,
     DescribeResourceRequest, InitializationRequirement, ResourceDescriptor, ResourceError,
-    ResourceHandle, ResourceProvider, ResultChunk, ResultSink, ReusePolicy,
+    ResourceHandle, ResourceProvider, ResultChunk, ResultSink, ReusePolicy, StatementSummary,
 };
 use datazen_driver_api::session::{
     CancelDisposition, CancelReceipt, CloseDisposition, CompletionStatus, ContextChangeDisposition,
@@ -291,6 +291,32 @@ impl SqliteResourceProvider {
     }
 }
 
+const QUERY_BATCH_ROWS: usize = 256;
+
+async fn publish_query_results(
+    results: &[datazen_driver_api::StatementResult],
+    sink: &dyn ResultSink,
+) -> Result<(), ResourceError> {
+    for (statement_index, statement) in results.iter().enumerate() {
+        for rows in statement.rows.chunks(QUERY_BATCH_ROWS) {
+            sink.write(ResultChunk {
+                statement_index,
+                sql: statement.sql.clone(),
+                rows: rows.to_vec(),
+                rows_affected: None,
+            })
+            .await?;
+        }
+        sink.write_statement_summary(StatementSummary {
+            statement_index,
+            sql: statement.sql.clone(),
+            rows_affected: statement.rows_affected,
+        })
+        .await?;
+    }
+    Ok(())
+}
+
 /// Pull the first string out of a `Value`, whether it arrived as a text column
 /// or a typed one.
 fn first_string(cell: &Option<Value>) -> Option<String> {
@@ -490,16 +516,12 @@ impl ResourceProvider for SqliteResourceProvider {
                         .await
                         .map_err(ResourceError::Driver)?
                 };
-                for (statement_index, statement) in multi.results.iter().enumerate() {
-                    // Awaiting the write is the backpressure signal: a slow
-                    // sink throttles the producer instead of buffering.
-                    sink.write(ResultChunk {
-                        statement_index,
-                        sql: statement.sql.clone(),
-                        rows: statement.rows.clone(),
-                        rows_affected: statement.rows_affected,
-                    })
-                    .await?;
+                if let Err(error) = publish_query_results(&multi.results, sink).await {
+                    let _ = self
+                        .driver
+                        .cleanup_query_execution(&connection, execution_id)
+                        .await;
+                    return Err(error);
                 }
                 let results = multi.results;
                 self.completion(handle, results, self.effect_outcome(handle))

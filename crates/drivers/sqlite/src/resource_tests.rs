@@ -223,7 +223,19 @@ async fn a_query_reaches_the_driver_and_streams_every_statement() {
         .expect("the query must round-trip");
 
     assert_eq!(completion.completion_status, completion_status_succeeded());
-    assert_eq!(sink.chunks.lock().unwrap().len(), 1);
+    let chunks = sink.chunks.lock().unwrap();
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].rows, vec![vec![Some(Value::Integer(1))]]);
+    assert_eq!(chunks[0].rows_affected, None);
+    assert_eq!(
+        sink.outputs.lock().unwrap().as_slice(),
+        &[serde_json::json!({
+            "kind": "statementSummary", "statementIndex": 0,
+            "sql": "SELECT 1", "rowsAffected": 1
+        })]
+    );
+    assert_eq!(completion.statement_results[0].rows, chunks[0].rows);
+    assert_eq!(completion.statement_results[0].rows_affected, Some(1));
     assert_eq!(sink.completed.load(Ordering::SeqCst), 1);
     assert_eq!(
         fake.read(|wire| wire.statements.clone()),
@@ -575,4 +587,107 @@ async fn a_driver_command_answers_as_typed_output_not_as_a_row() {
     );
     // The command really reached the driver.
     assert!(fake.read(|wire| wire.statements.clone()).is_empty());
+}
+
+#[tokio::test]
+async fn refused_query_batch_or_summary_deregisters_once_and_stops_publication() {
+    #[derive(Default)]
+    struct DeliveryLog {
+        batches: Vec<(usize, usize)>,
+        summaries: Vec<usize>,
+        completed: bool,
+    }
+
+    struct Refusing {
+        reject_batch: bool,
+        log: Mutex<DeliveryLog>,
+    }
+
+    #[async_trait]
+    impl ResultSink for Refusing {
+        async fn write(&self, chunk: ResultChunk) -> Result<(), ResourceError> {
+            let mut log = self.log.lock().unwrap();
+            assert!(!chunk.rows.is_empty());
+            assert!(chunk.rows.len() <= 256);
+            assert_eq!(chunk.rows_affected, None);
+            log.batches.push((chunk.statement_index, chunk.rows.len()));
+            if self.reject_batch && log.batches.len() == 2 {
+                return Err(ResourceError::SinkRejected {
+                    reason: "batch refused".into(),
+                });
+            }
+            Ok(())
+        }
+
+        async fn write_output(&self, output: serde_json::Value) -> Result<(), ResourceError> {
+            let mut log = self.log.lock().unwrap();
+            assert_eq!(output["kind"], "statementSummary");
+            assert_eq!(output["rowsAffected"], 0);
+            log.summaries
+                .push(output["statementIndex"].as_u64().unwrap() as usize);
+            Err(ResourceError::SinkRejected {
+                reason: "summary refused".into(),
+            })
+        }
+
+        async fn complete(&self) -> Result<(), ResourceError> {
+            self.log.lock().unwrap().completed = true;
+            Ok(())
+        }
+
+        async fn fail(&self, _: &str) -> Result<(), ResourceError> {
+            Ok(())
+        }
+    }
+
+    for reject_batch in [true, false] {
+        let (provider, fake, budget) = provider();
+        let handle = acquire(&provider, &budget).await;
+        fake.with(|wire| {
+            wire.query_results = Some(
+                ["SELECT first", "SELECT later"]
+                    .into_iter()
+                    .map(|sql| StatementResult {
+                        sql: sql.into(),
+                        columns: vec![ColumnInfo {
+                            name: "id".into(),
+                            data_type: "INTEGER".into(),
+                            nullable: false,
+                        }],
+                        rows: (0..257).map(|n| vec![Some(Value::Integer(n))]).collect(),
+                        rows_affected: Some(0),
+                        execution_time_ms: 1,
+                        truncated: false,
+                    })
+                    .collect(),
+            );
+        });
+        let sink = Refusing {
+            reject_batch,
+            log: Mutex::new(DeliveryLog::default()),
+        };
+        let execution = QueryExecutionId::new("refused-query");
+        let result = provider
+            .execute_on_resource(&handle, &execution, &call("query"), &sink)
+            .await;
+        let expected_error = if reject_batch {
+            "batch refused"
+        } else {
+            "summary refused"
+        };
+        assert!(
+            matches!(result, Err(ResourceError::SinkRejected { reason }) if reason == expected_error)
+        );
+        let log = sink.log.lock().unwrap();
+        assert_eq!(log.batches, [(0, 256), (0, 1)]);
+        if reject_batch {
+            assert!(log.summaries.is_empty());
+        } else {
+            assert_eq!(log.summaries, [0]);
+        }
+        assert!(!log.completed);
+        let id = execution.as_str().to_owned();
+        assert_eq!(fake.read(|wire| wire.prepared.clone()), vec![id.clone()]);
+        assert_eq!(fake.read(|wire| wire.cleaned.clone()), vec![id]);
+    }
 }
