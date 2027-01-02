@@ -157,6 +157,71 @@ fn tree_builders_group_by_user_and_by_object() {
 }
 
 #[test]
+fn folded_duplicate_grants_keep_raw_user_counts_and_exact_ordered_wildcard_leaves() {
+    let grants = vec![
+        grantee("alice", Some("public"), "users", "SELECT"),
+        grantee("alice", Some("public"), "users", "UPDATE"),
+        grantee("alice", Some("public"), "users", "SELECT"),
+        grantee("alice", Some("public"), "", "USAGE"),
+        grantee("bob", None, "", "USAGE"),
+    ];
+    let users = build_user_tree(&grants);
+    assert_eq!(
+        users
+            .iter()
+            .map(|node| node.label.as_str())
+            .collect::<Vec<_>>(),
+        ["alice", "bob"]
+    );
+    assert_eq!(
+        users[0].count,
+        Some(4),
+        "raw grant count includes repeated leaves"
+    );
+    let schema = &users[0].children[0].children[0];
+    assert_eq!(schema.label, "public");
+    assert_eq!(schema.count, Some(2));
+    assert_eq!(schema.children[0].label, "privileges.allTables");
+    assert_eq!(
+        schema.children[0].leaves,
+        [("USAGE".to_owned(), Some("*".to_owned()))]
+    );
+    assert_eq!(schema.children[1].label, "users");
+    assert_eq!(
+        schema.children[1].leaves,
+        [
+            ("SELECT".to_owned(), Some("users".to_owned())),
+            ("UPDATE".to_owned(), Some("users".to_owned()))
+        ]
+    );
+    assert_eq!(
+        users[1].children[0].children[0].leaves,
+        [("USAGE".to_owned(), None::<String>)]
+    );
+    let objects = build_object_tree(&grants);
+    assert_eq!(
+        objects
+            .iter()
+            .map(|node| node.key.as_str())
+            .collect::<Vec<_>>(),
+        ["db-*", "db-current"]
+    );
+    let schema = &objects[1].children[0];
+    assert_eq!(schema.children[0].key, "table-*");
+    assert_eq!(
+        schema.children[0].children[0].leaves,
+        [("USAGE".to_owned(), Some("public".to_owned()))]
+    );
+    assert_eq!(
+        schema.children[1].children[0].leaves,
+        [
+            ("SELECT".to_owned(), Some("users".to_owned())),
+            ("UPDATE".to_owned(), Some("users".to_owned()))
+        ]
+    );
+}
+
+#[test]
 fn header_and_tree_keys_are_pinned() {
     let rt = runtime(probe(), (1440.0, 816.0));
     for key in [

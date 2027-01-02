@@ -28,72 +28,85 @@ pub struct PrivilegeNode {
     pub default_open: bool,
 }
 
-/// React `buildUserTree` + the sorted user list, folded into render nodes.
-// pure rule; pinned by the privilege tests.
-pub fn build_user_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
-    // user → dbKey → schema → table → privileges
-    let mut tree: BTreeMap<
-        String,
-        BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<String>>>>,
-    > = BTreeMap::new();
+/// Sort the authoritative grant fields by the two existing display orders.
+/// Intermediate keys and privilege strings borrow the receipt; the final
+/// render nodes are the only owned string projection. The per-user count
+/// includes every original grant, even when duplicate leaves are folded.
+type LeafGroups<'a> = BTreeMap<&'a str, Vec<&'a str>>;
+type SchemaGroups<'a> = BTreeMap<&'a str, LeafGroups<'a>>;
+type DatabaseGroups<'a> = BTreeMap<&'a str, SchemaGroups<'a>>;
+type PrivilegeGroups<'a> = BTreeMap<&'a str, (usize, DatabaseGroups<'a>)>;
+
+fn group_grants(grants: &[PrivilegeGrantVm], by_user: bool) -> PrivilegeGroups<'_> {
+    let mut tree = PrivilegeGroups::new();
     for grant in grants {
-        let schema = grant
-            .object_schema
-            .clone()
-            .unwrap_or_else(|| "*".to_owned());
+        let schema = grant.object_schema.as_deref().unwrap_or("*");
         let table = if grant.object_name.is_empty() {
-            "*".to_owned()
+            "*"
         } else {
-            grant.object_name.clone()
+            grant.object_name.as_str()
         };
-        let db_key = if schema == "*" && table == "*" {
+        let db = if schema == "*" && table == "*" {
             "*"
         } else {
             "current"
         };
-        let entry = tree
-            .entry(grant.grantee.clone())
+        let user = grant.grantee.as_str();
+        let [head, second, third, fourth] = if by_user {
+            [user, db, schema, table]
+        } else {
+            [db, schema, table, user]
+        };
+        let (count, groups) = tree.entry(head).or_default();
+        *count += 1;
+        let leaves = groups
+            .entry(second)
             .or_default()
-            .entry(db_key.to_owned())
+            .entry(third)
             .or_default()
-            .entry(schema)
-            .or_default()
-            .entry(table)
+            .entry(fourth)
             .or_default();
-        if !entry.contains(&grant.privilege) {
-            entry.push(grant.privilege.clone());
+        let privilege = grant.privilege.as_str();
+        if !leaves.contains(&privilege) {
+            leaves.push(privilege);
         }
     }
+    tree
+}
+
+fn database_label(key: &str) -> String {
+    if key == "*" {
+        "privileges.roleLevel"
+    } else {
+        "privileges.currentDb"
+    }
+    .to_owned()
+}
+
+/// React `buildUserTree` + the sorted user list, folded into render nodes.
+pub fn build_user_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
+    let tree = group_grants(grants, true);
     let default_open = tree.len() <= 5;
     tree.into_iter()
-        .map(|(user, databases)| {
-            let count = grants.iter().filter(|g| g.grantee == user).count();
+        .map(|(user, (count, databases))| {
             let children = databases
                 .into_iter()
-                .map(|(db_key, schemas)| {
-                    let db_label = if db_key == "*" {
-                        "privileges.roleLevel"
-                    } else {
-                        "privileges.currentDb"
-                    };
-                    let schema_children = schemas
+                .map(|(db_key, schemas)| PrivilegeNode {
+                    key: format!("db-{db_key}"),
+                    label: database_label(db_key),
+                    depth: 1,
+                    count: None,
+                    leaves: Vec::new(),
+                    children: schemas
                         .into_iter()
-                        .map(|(schema, tables)| schema_node(&schema, tables, 2))
-                        .collect();
-                    PrivilegeNode {
-                        key: format!("db-{db_key}"),
-                        label: db_label.to_owned(),
-                        depth: 1,
-                        count: None,
-                        leaves: Vec::new(),
-                        children: schema_children,
-                        default_open: true,
-                    }
+                        .map(|(schema, tables)| schema_node(schema, tables, 2))
+                        .collect(),
+                    default_open: true,
                 })
                 .collect();
             PrivilegeNode {
                 key: format!("user-{user}"),
-                label: user,
+                label: user.to_owned(),
                 depth: 0,
                 count: Some(count),
                 leaves: Vec::new(),
@@ -104,55 +117,56 @@ pub fn build_user_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
         .collect()
 }
 
-fn schema_node(schema: &str, tables: BTreeMap<String, Vec<String>>, depth: usize) -> PrivilegeNode {
+fn schema_node(schema: &str, tables: LeafGroups<'_>, depth: usize) -> PrivilegeNode {
     if schema == "*" {
-        let all: Vec<String> = tables.into_values().flatten().collect();
         return PrivilegeNode {
             key: "role-level".to_owned(),
             label: "privileges.roleLevel".to_owned(),
             depth,
             count: None,
-            leaves: all.into_iter().map(|p| (p, None)).collect(),
+            leaves: tables
+                .into_values()
+                .flatten()
+                .map(|p| (p.to_owned(), None))
+                .collect(),
             children: Vec::new(),
             default_open: false,
         };
     }
     if tables.len() == 1 && tables.contains_key("*") {
-        let privileges = tables.get("*").cloned().unwrap_or_default();
         return PrivilegeNode {
             key: format!("schema-{schema}"),
             label: schema.to_owned(),
             depth,
             count: None,
-            leaves: privileges
-                .into_iter()
-                .map(|p| (p, Some(schema.to_owned())))
+            leaves: tables
+                .into_values()
+                .flatten()
+                .map(|p| (p.to_owned(), Some(schema.to_owned())))
                 .collect(),
             children: Vec::new(),
             default_open: true,
         };
     }
     let count = tables.len();
-    let children: Vec<PrivilegeNode> = tables
+    let children = tables
         .into_iter()
-        .map(|(table, privileges)| {
-            let object = table.clone();
-            PrivilegeNode {
-                key: format!("table-{table}"),
-                label: if table == "*" {
-                    "privileges.allTables".to_owned()
-                } else {
-                    table
-                },
-                depth: depth + 1,
-                count: None,
-                leaves: privileges
-                    .into_iter()
-                    .map(|p| (p, Some(object.clone())))
-                    .collect(),
-                children: Vec::new(),
-                default_open: false,
+        .map(|(table, privileges)| PrivilegeNode {
+            key: format!("table-{table}"),
+            label: if table == "*" {
+                "privileges.allTables"
+            } else {
+                table
             }
+            .to_owned(),
+            depth: depth + 1,
+            count: None,
+            leaves: privileges
+                .into_iter()
+                .map(|p| (p.to_owned(), Some(table.to_owned())))
+                .collect(),
+            children: Vec::new(),
+            default_open: false,
         })
         .collect();
     PrivilegeNode {
@@ -167,69 +181,27 @@ fn schema_node(schema: &str, tables: BTreeMap<String, Vec<String>>, depth: usize
 }
 
 /// React `buildObjectTree`, folded into render nodes.
-// pure rule; pinned by the privilege tests.
 pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
-    // dbKey → schema → table → user → privileges
-    let mut tree: BTreeMap<
-        String,
-        BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<String>>>>,
-    > = BTreeMap::new();
-    for grant in grants {
-        let schema = grant
-            .object_schema
-            .clone()
-            .unwrap_or_else(|| "*".to_owned());
-        let table = if grant.object_name.is_empty() {
-            "*".to_owned()
-        } else {
-            grant.object_name.clone()
-        };
-        let db_key = if schema == "*" && table == "*" {
-            "*"
-        } else {
-            "current"
-        };
-        let entry = tree
-            .entry(db_key.to_owned())
-            .or_default()
-            .entry(schema)
-            .or_default()
-            .entry(table)
-            .or_default()
-            .entry(grant.grantee.clone())
-            .or_default();
-        if !entry.contains(&grant.privilege) {
-            entry.push(grant.privilege.clone());
-        }
-    }
-    tree.into_iter()
-        .map(|(db_key, schemas)| {
-            let db_label = if db_key == "*" {
-                "privileges.roleLevel"
-            } else {
-                "privileges.currentDb"
-            };
+    group_grants(grants, false)
+        .into_iter()
+        .map(|(db_key, (_, schemas))| {
             let schema_children = schemas
                 .into_iter()
                 .map(|(schema, tables)| {
                     let children: Vec<PrivilegeNode> = tables
                         .into_iter()
                         .map(|(table, users)| {
-                            let object = if table == "*" {
-                                schema.clone()
-                            } else {
-                                table.clone()
-                            };
+                            let object = if table == "*" { schema } else { table };
                             let user_children: Vec<PrivilegeNode> = users
                                 .into_iter()
                                 .map(|(user, privileges)| PrivilegeNode {
                                     key: format!("user-{user}"),
-                                    label: user,
+                                    label: user.to_owned(),
                                     depth: 3,
                                     count: None,
                                     leaves: privileges
                                         .into_iter()
-                                        .map(|p| (p, Some(object.clone())))
+                                        .map(|p| (p.to_owned(), Some(object.to_owned())))
                                         .collect(),
                                     children: Vec::new(),
                                     default_open: false,
@@ -238,7 +210,7 @@ pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
                             let default_open = user_children.len() <= 3;
                             PrivilegeNode {
                                 key: format!("table-{table}"),
-                                label: table,
+                                label: table.to_owned(),
                                 depth: 2,
                                 count: Some(user_children.len()),
                                 leaves: Vec::new(),
@@ -249,7 +221,7 @@ pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
                         .collect();
                     PrivilegeNode {
                         key: format!("schema-{schema}"),
-                        label: schema,
+                        label: schema.to_owned(),
                         depth: 1,
                         count: Some(children.len()),
                         leaves: Vec::new(),
@@ -260,7 +232,7 @@ pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
                 .collect();
             PrivilegeNode {
                 key: format!("db-{db_key}"),
-                label: db_label.to_owned(),
+                label: database_label(db_key),
                 depth: 0,
                 count: None,
                 leaves: Vec::new(),
