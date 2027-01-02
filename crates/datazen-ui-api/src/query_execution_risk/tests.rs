@@ -214,3 +214,56 @@ fn crate_root_reexports_the_risk_surface() {
     assert_eq!(crate::SqlRiskClassification::Mutation.as_str(), "mutation");
     assert_eq!(crate::QUERY_EXECUTION_RISK_GAP.len(), 2);
 }
+
+#[test]
+fn classified_execution_reuses_owned_text_and_keeps_first_guard_precedence() {
+    let source = crate::dangerous_sql::classify_risk(
+        "SELECT '中文'; DELETE FROM items; DROP TABLE old; UPDATE items SET n=1 WHERE id=1;",
+    );
+    assert_eq!(source.statements.len(), 4);
+    assert_eq!(source.findings.len(), 2);
+    let statement_verb = source.statements[1].verb.as_ref().unwrap().as_ptr();
+    let nested_verb = source.statements[1].findings[0].verb.as_ptr();
+    let finding_verb = source.findings[0].verb.as_ptr();
+    let expected_range = source.statements[1].range;
+    let read_only = assess_classified_execution_risk(
+        source.clone(),
+        ExecutionRiskMode {
+            read_only: true,
+            safe_mode: true,
+            is_production: true,
+            ..mode()
+        },
+    );
+    let safe_mode = assess_classified_execution_risk(
+        source,
+        ExecutionRiskMode {
+            safe_mode: true,
+            is_production: true,
+            ..mode()
+        },
+    );
+    assert_eq!(read_only.hard_block_reason, Some(HardBlockReason::ReadOnly));
+    assert_eq!(safe_mode.hard_block_reason, Some(HardBlockReason::SafeMode));
+    assert!(read_only.hard_blocked && safe_mode.hard_blocked);
+    assert!(!read_only.needs_confirm && !safe_mode.needs_confirm);
+    assert_eq!(safe_mode.confirm_reasons, ["production"]);
+    assert_eq!(safe_mode.findings.len(), 2);
+    assert_eq!(safe_mode.statements[1].range_from, expected_range.from);
+    assert_eq!(safe_mode.statements[1].range_to, expected_range.to);
+    assert_eq!(
+        safe_mode.statements[1].verb.as_ref().unwrap().as_ptr(),
+        statement_verb
+    );
+    assert_eq!(
+        safe_mode.statements[1].findings[0].verb.as_ptr(),
+        nested_verb
+    );
+    assert_eq!(safe_mode.findings[0].verb.as_ptr(), finding_verb);
+    assert_eq!(
+        safe_mode.findings[0].finding_type,
+        SqlRiskFindingType::NoWhere
+    );
+    let classification: crate::SqlRiskClassification = safe_mode.classification;
+    assert_eq!(classification.as_str(), "mutation");
+}

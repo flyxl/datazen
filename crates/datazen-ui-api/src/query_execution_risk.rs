@@ -1,23 +1,7 @@
 #[cfg(test)]
 mod tests;
 
-wire_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum SqlRiskClassification {
-        Read => "read",
-        Mutation => "mutation",
-        Unknown => "unknown",
-    }
-}
-
-wire_enum! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum SqlRiskFindingType {
-        Drop => "drop",
-        Truncate => "truncate",
-        NoWhere => "no-where",
-    }
-}
+pub use crate::dangerous_sql::{SqlRiskClassification, SqlRiskFindingType};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SqlRiskFinding {
@@ -124,20 +108,9 @@ pub fn assess_classified_execution_risk(
 ) -> ExecutionRiskDecision {
     use crate::dangerous_sql as source;
 
-    fn classification(value: source::SqlRiskClassification) -> SqlRiskClassification {
-        match value {
-            source::SqlRiskClassification::Read => SqlRiskClassification::Read,
-            source::SqlRiskClassification::Mutation => SqlRiskClassification::Mutation,
-            source::SqlRiskClassification::Unknown => SqlRiskClassification::Unknown,
-        }
-    }
     fn finding(value: source::SqlRiskFinding) -> SqlRiskFinding {
         SqlRiskFinding {
-            finding_type: match value.kind {
-                source::SqlRiskFindingType::Drop => SqlRiskFindingType::Drop,
-                source::SqlRiskFindingType::Truncate => SqlRiskFindingType::Truncate,
-                source::SqlRiskFindingType::NoWhere => SqlRiskFindingType::NoWhere,
-            },
+            finding_type: value.kind,
             from: value.from,
             to: value.to,
             statement_index: value.statement_index,
@@ -151,7 +124,7 @@ pub fn assess_classified_execution_risk(
             .map(|statement| SqlStatementRisk {
                 index: statement.index,
                 verb: statement.verb,
-                classification: classification(statement.classification),
+                classification: statement.classification,
                 findings: statement.findings.into_iter().map(finding).collect(),
                 comment_hides_write_verb: statement.comment_hides_write_verb,
                 has_top_level_where: statement.has_top_level_where,
@@ -160,15 +133,22 @@ pub fn assess_classified_execution_risk(
                 range_to: statement.range.to,
             })
             .collect(),
-        classification: classification(canonical.classification),
+        classification: canonical.classification,
         findings: canonical.findings.into_iter().map(finding).collect(),
         has_high_risk: canonical.has_high_risk,
     };
-    assess_execution_risk(&assessment, mode)
+    assess_owned_execution_risk(assessment, mode)
 }
 
 pub fn assess_execution_risk(
     assessment: &SqlRiskAssessment,
+    mode: ExecutionRiskMode,
+) -> ExecutionRiskDecision {
+    assess_owned_execution_risk(assessment.clone(), mode)
+}
+
+fn assess_owned_execution_risk(
+    assessment: SqlRiskAssessment,
     mode: ExecutionRiskMode,
 ) -> ExecutionRiskDecision {
     let mut hard_blocked = false;
@@ -202,8 +182,8 @@ pub fn assess_execution_risk(
 
     ExecutionRiskDecision {
         classification: assessment.classification,
-        findings: assessment.findings.clone(),
-        statements: assessment.statements.clone(),
+        findings: assessment.findings,
+        statements: assessment.statements,
         hard_blocked,
         hard_block_reason,
         needs_confirm,
