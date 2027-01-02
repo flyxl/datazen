@@ -249,7 +249,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .unwrap_or_else(|| t("context.dirSettingDesc").to_owned());
             field = field.placeholder(placeholder);
             let mut path_input = layout::control_group(format!("{key}-dir-path-input"), 4.0)
-                .grow(1.0)
+                .flex_width()
                 .child(field.build(dark));
             if let Some(on_browse) = &self.callbacks.on_browse_context_dir {
                 let on_browse = Rc::clone(on_browse);

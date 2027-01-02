@@ -396,6 +396,60 @@ fn context_dir_row_saves_and_flips_the_label() {
 }
 
 #[test]
+fn long_unicode_context_dir_preserves_full_input_and_all_controls_in_the_row() {
+    let path = format!("/tmp/{}/{}", "目录".repeat(30), "long-path".repeat(14));
+    let geometry = |rt: &Runtime<AuditState>| {
+        let rect = |key| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing actual control {key}"))
+                .rect
+        };
+        let row = rect("ai-settings-section-dir");
+        let mut right = row[0];
+        for key in [
+            "ai-settings-section-dir-input",
+            "ai-settings-section-dir-browse",
+            "ai-settings-section-dir-save",
+            "ai-settings-section-dir-open",
+        ] {
+            let r = rect(key);
+            assert!(r[2] > 0.0 && r[3] > 0.0, "{key}: {r:?}");
+            assert!(r[0] >= right - 0.5, "{key}: {r:?}, previous right {right}");
+            assert!(
+                r[0] + r[2] <= row[0] + row[2] + 0.5
+                    && r[1] >= row[1] - 0.5
+                    && r[1] + r[3] <= row[1] + row[3] + 0.5,
+                "{key}: {r:?} outside actual row {row:?}"
+            );
+            right = r[0] + r[2];
+        }
+    };
+
+    for dark in [false, true] {
+        let mut scene = AuditState::empty();
+        scene.dark = dark;
+        let mut rt = rt(scene);
+        press(&mut rt, "ai-settings-section-dir-input");
+        rt.paste(&path);
+        settle(&mut rt);
+        assert_eq!(rt.state.section.context_dir_draft.text, path);
+        assert!(rt.state.saved_dirs.is_empty());
+        geometry(&rt);
+
+        press(&mut rt, "ai-settings-section-dir-save");
+        assert_eq!(rt.state.saved_dirs, vec![path.clone()]);
+        assert_eq!(rt.state.context_dir, path);
+        geometry(&rt);
+        press(&mut rt, "ai-settings-section-dir-browse");
+        press(&mut rt, "ai-settings-section-dir-open");
+        assert_eq!(rt.state.browsed, 1);
+        assert_eq!(rt.state.opened_dir, 1);
+    }
+}
+
+#[test]
 fn default_dir_lands_in_the_placeholder() {
     let mut scene = AuditState::empty();
     scene

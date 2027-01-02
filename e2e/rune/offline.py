@@ -2990,6 +2990,85 @@ class OfflineJourneys:
                             self.assertFalse(visible(tree, key=root))
         self.assertFalse((self.root / "settings.json").exists(), "navigation must not save settings")
 
+    def test_native_ai_long_context_directory_keeps_save_visible_and_persists_full_path(self):
+        settings = self.root / "settings.json"
+        initial = {"ui": {"language": "zh-CN", "themeMode": "light"},
+                   "keep": {"sentinel": 17}}
+        before_bytes = json.dumps(initial, ensure_ascii=False).encode("utf-8")
+        settings.write_bytes(before_bytes)
+        chosen = self.root / ("目录" * 30) / ("long-path" * 14)
+        chosen.mkdir(parents=True)
+        raw = str(chosen)
+        route = [SETTINGS, tap(1.4, "settings-nav-ai")]
+        draft = [*route, tap(2.2, "settings-native-ai-dir-input"),
+                 key(2.4, "a", cmd=True),
+                 {"t": 2.6, "type": "paste", "text": raw}]
+
+        def geometry(tree):
+            def node_rect(key):
+                matches = [e["rect"] for e in tree["elements"]
+                           if e.get("key") == key and not e.get("exiting")]
+                self.assertEqual(len(matches), 1, f"actual mounted {key}")
+                return matches[0]
+            row = node_rect("settings-native-ai-dir")
+            viewport = node_rect("settings-content")
+            prior_right = row[0]
+            for key in ("settings-native-ai-dir-input", "settings-native-ai-dir-browse",
+                        "settings-native-ai-dir-save", "settings-native-ai-dir-open"):
+                self.assertTrue(visible(tree, key=key), f"{key} must be visible")
+                x, y, w, h = node_rect(key)
+                self.assertGreater(w, 0)
+                self.assertGreater(h, 0)
+                self.assertGreaterEqual(x, prior_right - .5)
+                self.assertLessEqual(x + w, row[0] + row[2] + .5,
+                                     f"{key} escapes the context-directory row")
+                self.assertLessEqual(x + w, viewport[0] + viewport[2] + .5,
+                                     f"{key} escapes the actual settings viewport")
+                self.assertGreaterEqual(y, row[1] - .5)
+                self.assertLessEqual(y + h, row[1] + row[3] + .5)
+                prior_right = x + w
+
+        def full_input(tree):
+            def walk(node):
+                yield node
+                for child in node.get("children", []):
+                    yield from walk(child)
+            groups = [n for n in walk(tree["accessibility"])
+                      if n.get("key") == "settings-native-ai-dir-input"]
+            self.assertEqual(len(groups), 1)
+            fields = [n for n in walk(groups[0]) if n.get("role") == "text-input"]
+            self.assertEqual(len(fields), 1)
+            self.assertEqual(fields[0].get("value"), raw,
+                             "the editable value must retain the entire raw path")
+
+        pending = self.replay(
+            draft, until=3.2, size="960x640", theme="light",
+            snap=(self.artifacts / "native-ai-context-long-draft.png")
+            if self.artifacts else None,
+        )
+        self.assertEqual(settings.read_bytes(), before_bytes, "typing is not a save")
+        full_input(pending)
+        geometry(pending)
+
+        saved = self.replay(
+            [*draft, tap(3.5, "settings-native-ai-dir-save")],
+            until=4.2, size="960x640", theme="light",
+            snap=(self.artifacts / "native-ai-context-long-saved.png")
+            if self.artifacts else None,
+        )
+        self.assertEqual(json.loads(settings.read_text(encoding="utf-8"))["contextDir"], raw)
+        doc = json.loads(settings.read_text(encoding="utf-8"))
+        self.assertEqual(doc["keep"], initial["keep"])
+        self.assertEqual(doc["ui"], initial["ui"])
+        geometry(saved)
+        full_input(saved)
+        saved_bytes = settings.read_bytes()
+
+        restarted = self.replay(route, until=2.5, size="960x640", theme="light")
+        full_input(restarted)
+        geometry(restarted)
+        self.assertEqual(settings.read_bytes(), saved_bytes, "restart must not write settings")
+
     def test_settings_navigation_never_exposes_a_monitor_section(self):
         """Migrate data-dashboard-entry.ts UJ-11 (no Monitor section in Settings)."""
         path = self.root / "settings.json"
