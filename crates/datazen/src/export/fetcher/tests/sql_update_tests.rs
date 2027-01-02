@@ -645,7 +645,8 @@ fn portable_sql_update_batch_refuses_same_table_name_across_schemas_only() {
     let mut right = table_item("users", TableDataSource::Table);
     right.schema = Some("right".into());
     let mut req = verified_request(vec![left, right]);
-    req.output_mode = OutputMode::Zip;
+    req.output_mode = OutputMode::Single;
+    assert!(!crate::export::export_uses_zip(&req));
     assert!(
         matches!(prepare_export(&req), Err(ExportError::Validation(ref msg)) if msg.contains("distinct table names"))
     );
@@ -653,8 +654,18 @@ fn portable_sql_update_batch_refuses_same_table_name_across_schemas_only() {
     assert!(
         matches!(prepare_export(&req), Err(ExportError::Validation(ref msg)) if msg.contains("distinct table names"))
     );
+    req.tables[1].table_name = "different".into();
+    assert!(!prepare_export(&req).unwrap().1);
     req.output_mode = OutputMode::Zip;
-    assert!(prepare_export(&req).is_ok());
+    req.tables[1].table_name = "users".into();
+    let (separate, zipped) = prepare_export(&req).unwrap();
+    assert!(zipped);
+    assert_eq!(
+        separate.iter().map(|plan| plan.filename()).collect::<Vec<_>>(),
+        ["users.sql", "users.1.sql"]
+    );
+    req.tables[1].table_name = "Users".into();
+    assert!(prepare_export(&req).unwrap().1);
     req.data_format = DataFormat::Csv;
     assert!(prepare_export(&req).is_ok());
 }
