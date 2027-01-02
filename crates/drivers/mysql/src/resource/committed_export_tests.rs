@@ -187,12 +187,54 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
         assert_eq!(schema.schema.primary_keys, ["tenant", "item"]);
         let columns = ["payload".into(), "tenant".into(), "item".into()];
         let statement = format!(
-            "SELECT `payload`, `tenant`, `item` FROM {} ORDER BY `tenant`,`item`",
+            "SELECT `payload`, `tenant`, `item` FROM {}",
             schema.relation_sql
         );
         let events = Arc::new(Mutex::new(Vec::<QueryStreamEvent>::new()));
         let output = events.clone();
         let cancelled = AtomicBool::new(false);
+        for suffix in [" WHERE 1 = 0", " LIMIT 1", " ORDER BY `item`"] {
+            let altered = format!("{statement}{suffix}");
+            let no_events: datazen_driver_api::QueryStreamCallback = Arc::new(|_| {
+                panic!(
+                    "a committed full-table export cannot emit a filtered/limited/sorted stream"
+                );
+            });
+            assert!(provider
+                .stream_committed_export(
+                    &owned,
+                    &identity,
+                    VerifiedTableRead {
+                        target,
+                        sql: &altered,
+                        projected_columns: &columns,
+                        expected_schema: &schema.schema,
+                        cancelled: &cancelled,
+                        require_complete_key_domain: false,
+                    },
+                    no_events,
+                )
+                .await
+                .is_err());
+        }
+        let partial_columns = ["payload".into(), "item".into()];
+        let partial_sql = format!("SELECT `payload`, `item` FROM {}", schema.relation_sql);
+        assert!(provider
+            .stream_committed_export(
+                &owned,
+                &identity,
+                VerifiedTableRead {
+                    target,
+                    sql: &partial_sql,
+                    projected_columns: &partial_columns,
+                    expected_schema: &schema.schema,
+                    cancelled: &cancelled,
+                    require_complete_key_domain: false,
+                },
+                Arc::new(|_| panic!("partial primary key must refuse before every event")),
+            )
+            .await
+            .is_err());
         provider
             .stream_committed_export(
                 &owned,
@@ -210,7 +252,7 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
             .await
             .expect("verified fresh persistent committed physical rows");
         let events = lock(&events);
-        let rows = events
+        let mut rows = events
             .iter()
             .filter_map(|event| match event {
                 QueryStreamEvent::Rows { rows, .. } => Some(rows),
@@ -219,6 +261,10 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
             .flatten()
             .cloned()
             .collect::<Vec<_>>();
+        rows.sort_by_key(|row| match row.get(2) {
+            Some(Some(Value::Integer(item))) => *item,
+            _ => panic!("the exact item key is required"),
+        });
         assert_eq!(
             rows,
             vec![

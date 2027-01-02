@@ -120,6 +120,39 @@ impl MysqlDriver {
         })
     }
 
+    pub(crate) fn committed_full_select(
+        &self,
+        read: VerifiedTableRead<'_>,
+    ) -> Result<String, DriverError> {
+        let database = literal_database(read.target)?;
+        let exact = Self::exact_table_ref(database, &read.expected_schema.table_name);
+        read.require_exact_projection(self, &exact)?;
+        let keys = &read.expected_schema.primary_keys;
+        let columns = read.projected_columns;
+        if read.require_complete_key_domain
+            || keys.is_empty()
+            || keys.iter().any(|key| !columns.contains(key))
+            || !columns.iter().any(|column| !keys.contains(column))
+            || columns
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != columns.len()
+        {
+            return Err(unavailable());
+        }
+        let quoted = columns
+            .iter()
+            .map(|column| Self::quote_identifier(column))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let canonical = format!("SELECT {quoted} FROM {exact}");
+        if read.sql != canonical {
+            return Err(unavailable());
+        }
+        Ok(canonical)
+    }
+
     pub(crate) async fn stream_committed_export_owned(
         &self,
         handle: &ConnectionHandle,
@@ -131,7 +164,7 @@ impl MysqlDriver {
         let database = literal_database(read.target)?;
         let table = read.expected_schema.table_name.as_str();
         let exact = Self::exact_table_ref(database, table);
-        read.require_exact_projection(self, &exact)?;
+        let canonical = self.committed_full_select(read)?;
         let mut connection = crate::session_connection::for_session(self, handle).await?;
         if self.is_mariadb
             || !connection.is_pinned()
@@ -158,8 +191,7 @@ impl MysqlDriver {
             if !sqlx::query("SHOW WARNINGS").fetch_all(&mut *transaction).await.map_err(|_| unavailable())?.is_empty() {
                 return Err(unavailable());
             }
-            let columns = read.projected_columns.iter().map(|column| Self::quote_identifier(column)).collect::<Vec<_>>().join(", ");
-            sqlx::query(&format!("SELECT {columns} FROM {exact} LIMIT 0")).fetch_all(&mut *transaction).await.map_err(|_| unavailable())?;
+            sqlx::query(&format!("{canonical} LIMIT 0")).fetch_all(&mut *transaction).await.map_err(|_| unavailable())?;
             let create = sqlx::query(&format!("SHOW CREATE TABLE {exact}")).fetch_one(&mut *transaction).await.map_err(|_| unavailable())?;
             let definition: String = create.try_get(1).map_err(|_| unavailable())?;
             if !definition.starts_with("CREATE TABLE ") {
@@ -200,7 +232,7 @@ impl MysqlDriver {
                     }
                 }
             }
-            Self::stream_statement_with_export_codec(&mut transaction, read.sql, None, 0, &callback, Some(&codecs), Some(read.cancelled)).await?;
+            Self::stream_statement_with_export_codec(&mut transaction, &canonical, None, 0, &callback, Some(&codecs), Some(read.cancelled)).await?;
             read.check_cancel()?;
             let after = self.table_schema_exact_on_connection(&mut transaction, table, database).await?;
             read.require_schema(&after)?;

@@ -674,6 +674,9 @@ impl ResourceProvider for MysqlResourceProvider {
                 "Dedicated committed reader unavailable",
             )
         })?;
+        reader
+            .committed_full_select(read)
+            .map_err(ResourceError::Driver)?;
         let mut claim = self.committed_claim(handle, read.target)?;
         let result = reader
             .stream_committed_export_owned(&claim.connection, identity, read, callback)
