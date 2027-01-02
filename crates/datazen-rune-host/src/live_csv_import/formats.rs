@@ -241,4 +241,5 @@ fn xlsx_number(number: f64) -> Value {
 }
 
 #[cfg(test)]
+#[path = "formats/tests.rs"]
 mod tests;
