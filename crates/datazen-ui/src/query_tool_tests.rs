@@ -271,3 +271,6 @@ fn old_mounts_and_editor_aba_cannot_apply() {
     assert!(events.borrow().contains(&Event::Reset(first.session_epoch)));
     assert!(state.query_tool_entry().is_none());
 }
+
+#[path = "query_tool_continuation_tests.rs"]
+mod continuation;

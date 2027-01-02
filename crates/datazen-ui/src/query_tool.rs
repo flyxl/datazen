@@ -75,6 +75,9 @@ pub trait NativeQueryTool {
         _result: Result<ReadData, ReadError>,
     ) {
     }
+    fn next_metadata_read(&mut self, _context: &QueryToolContext<'_>) -> Option<QueryToolRead> {
+        None
+    }
     fn hide(&mut self, _scope: &QueryToolScope) {}
     fn destroy_tab(&mut self, _tab_id: u32, _session_epoch: u64) {}
     fn reset_session(&mut self, _session_epoch: u64) {}
@@ -344,7 +347,7 @@ impl AppState {
         &mut self,
         request: ReadRequest,
         result: Result<ReadData, ReadError>,
-    ) {
+    ) -> bool {
         let Some(mount) = self
             .current_mount()
             .filter(|mount| {
@@ -355,10 +358,10 @@ impl AppState {
             })
             .cloned()
         else {
-            return;
+            return false;
         };
         let Some(mut provider) = self.query_tool.provider.take() else {
-            return;
+            return false;
         };
         provider.metadata_finished(
             &self.query_tool_context(&mount.scope),
@@ -367,6 +370,7 @@ impl AppState {
             result,
         );
         self.query_tool.provider = Some(provider);
+        true
     }
 
     pub(crate) fn poll_query_tool_metadata(&mut self, tx: &mut rune::Tx) -> bool {
@@ -392,12 +396,24 @@ impl AppState {
             ready.push((pending.request.clone(), result));
             false
         });
+        let changed = !ready.is_empty();
+        let mut delivered = false;
+        for (request, result) in ready {
+            delivered |= self.deliver_query_tool_metadata(request, result);
+        }
+        if delivered {
+            if let Some(mount) = self.current_mount().cloned() {
+                if let Some(mut provider) = self.query_tool.provider.take() {
+                    let next = provider.next_metadata_read(&self.query_tool_context(&mount.scope));
+                    self.query_tool.provider = Some(provider);
+                    if let Some(read) = next {
+                        self.request_query_tool_metadata(&mount, read);
+                    }
+                }
+            }
+        }
         if !self.query_tool.pending_reads.is_empty() {
             tx.wake_after(std::time::Duration::from_millis(25));
-        }
-        let changed = !ready.is_empty();
-        for (request, result) in ready {
-            self.deliver_query_tool_metadata(request, result);
         }
         changed
     }
