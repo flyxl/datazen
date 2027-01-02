@@ -315,7 +315,7 @@ pub mod tests {
     fn has_changes_detects_every_delta_kind() {
         assert!(!table_diff_has_changes(&diff()));
         let mut target_only = diff();
-        target_only.target_only = true;
+        target_only.target_only = Some(true);
         assert!(table_diff_has_changes(&target_only));
         let mut missing = diff();
         missing.added = vec![ColumnDiffVm::new("email", "text", true, false)];

@@ -129,3 +129,38 @@ fn a_full_table_diff_round_trips() {
     assert!(legacy.missing_on_target.is_none());
     assert!(legacy.table_options.is_none());
 }
+
+#[test]
+fn canonical_panel_accessors_keep_nullable_flag_precedence_and_raw_ddl() {
+    let base: TableSchemaDiff = decode(serde_json::json!({
+        "table": "t",
+        "added": [{"name":"legacy","dataType":"INT","nullable":false,"isPrimaryKey":true}],
+        "removed": [],
+        "changed": [],
+        "sourceDdl": "CREATE TABLE t (id INT)",
+        "targetDdl": "CREATE TABLE t (id BIGINT)"
+    }));
+    assert_eq!(base.target_only, None);
+    assert_eq!(base.missing(), &[ColumnDiffEntry::new("legacy", "INT", false, true)]);
+    assert!(!base.is_identical());
+    let preferred = TableSchemaDiff {
+        missing_on_target: Some(Vec::new()),
+        extra_on_target: Some(Vec::new()),
+        ..base.clone()
+    };
+    assert!(preferred.missing().is_empty());
+    assert!(preferred.extra().is_empty());
+    assert!(preferred.is_identical());
+    for target_only in [None, Some(false), Some(true)] {
+        let diff = TableSchemaDiff { target_only, ..preferred.clone() };
+        assert_eq!(diff.is_identical(), target_only != Some(true));
+        let wire = encode(&diff);
+        assert_eq!(wire.get("targetOnly"), target_only.map(serde_json::Value::Bool).as_ref());
+        assert_eq!(wire["sourceDdl"], "CREATE TABLE t (id INT)");
+        assert_eq!(wire["targetDdl"], "CREATE TABLE t (id BIGINT)");
+        assert_eq!(decode::<TableSchemaDiff>(wire), diff);
+    }
+    assert!(serde_json::from_value::<TableSchemaDiff>(
+        serde_json::json!({"table":"t","removed":[],"changed":[]})
+    ).is_err());
+}

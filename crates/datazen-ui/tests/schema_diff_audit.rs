@@ -54,7 +54,7 @@ fn text_at<S>(rt: &Runtime<S>, key: &str) -> String {
 fn full_diff() -> TableSchemaDiffVm {
     TableSchemaDiffVm {
         table: "audit.all".to_string(),
-        target_only: true,
+        target_only: Some(true),
         missing_on_target: Some(vec![ColumnDiffVm::new("add_col", "INT", false, true)]),
         extra_on_target: Some(vec![ColumnDiffVm::new("drop_col", "TEXT", true, false)]),
         changed: vec![ChangedColumnDiffVm {
@@ -84,6 +84,8 @@ fn full_diff() -> TableSchemaDiffVm {
         }),
         added: vec![ColumnDiffVm::new("legacy_add", "TEXT", true, false)],
         removed: vec![ColumnDiffVm::new("legacy_drop", "TEXT", true, false)],
+        source_ddl: None,
+        target_ddl: None,
     }
 }
 
@@ -169,7 +171,7 @@ fn all_ten_schema_diff_keys_resolve_and_never_echo() {
 #[test]
 fn repeated_rows_get_unique_and_stable_keys() {
     let mut diff = full_diff();
-    diff.target_only = false;
+    diff.target_only = Some(false);
     diff.missing_on_target = Some(vec![
         ColumnDiffVm::new("m1", "INT", true, false),
         ColumnDiffVm::new("m2", "INT", false, false),
@@ -262,7 +264,7 @@ fn long_unbroken_tokens_do_not_overflow_horizontally() {
     let long = "X".repeat(400);
     let diff = TableSchemaDiffVm {
         table: "wide".to_string(),
-        target_only: true,
+        target_only: Some(true),
         missing_on_target: Some(vec![ColumnDiffVm::new(
             &long,
             &"Y".repeat(200),
@@ -328,7 +330,7 @@ fn long_unbroken_tokens_do_not_overflow_horizontally() {
 fn target_only_suppresses_identical_panel_but_not_text_summary() {
     let diff = TableSchemaDiffVm {
         table: "only_target".to_string(),
-        target_only: true,
+        target_only: Some(true),
         ..Default::default()
     };
     let rt = run(diff.clone(), true, (960.0, 640.0));

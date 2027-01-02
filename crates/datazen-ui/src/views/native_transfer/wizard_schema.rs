@@ -155,7 +155,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         details = details.child(
             SchemaDiffPanel::new(TableSchemaDiffVm {
                 table: table.unwrap_or_default().to_owned(),
-                target_only: true,
+                target_only: Some(true),
                 ..Default::default()
             })
             .build(dark),

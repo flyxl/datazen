@@ -80,7 +80,7 @@ fn run(diff: TableSchemaDiffVm, dark: bool, size: (f32, f32)) -> Runtime<Probe> 
 fn kitchen_sink() -> TableSchemaDiffVm {
     TableSchemaDiffVm {
         table: "public.users".to_string(),
-        target_only: false,
+        target_only: Some(false),
         missing_on_target: Some(vec![
             ColumnDiffVm::new("id", "INTEGER", true, true),
             ColumnDiffVm::new("email", "TEXT", false, false),
@@ -124,6 +124,8 @@ fn kitchen_sink() -> TableSchemaDiffVm {
                 "charset".to_string(),
             ],
         }),
+        source_ddl: None,
+        target_ddl: None,
     }
 }
 
@@ -132,7 +134,7 @@ fn kitchen_sink() -> TableSchemaDiffVm {
 fn target_only_renders_the_danger_tinted_detail() {
     let diff = TableSchemaDiffVm {
         table: "public.gone".to_string(),
-        target_only: true,
+        target_only: Some(true),
         ..Default::default()
     };
     let rt = run(diff, true, (960.0, 640.0));
@@ -287,7 +289,7 @@ fn format_schema_diff_text_matches_react_exactly() {
 #[test]
 fn the_panel_stays_inside_both_windows() {
     let mut diff = kitchen_sink();
-    diff.target_only = true;
+    diff.target_only = Some(true);
     diff.missing_on_target = Some(vec![ColumnDiffVm::new(
         &"very_long_column_name_".repeat(6),
         "DECIMAL(38, 18)",
@@ -307,5 +309,35 @@ fn the_panel_stays_inside_both_windows() {
             assert!(has_key(&rt, "schema-diff-panel"));
             assert!(has_key(&rt, "schema-diff-target-only-detail"));
         }
+    }
+}
+
+#[test]
+fn canonical_target_flag_is_explicit_and_ddl_does_not_invent_display_changes() {
+    for target_only in [None, Some(false), Some(true)] {
+        let canonical = datazen_ui_api::TableSchemaDiff {
+            table: "canonical".into(),
+            target_only,
+            source_ddl: Some("CREATE TABLE canonical (i INT)".into()),
+            target_ddl: Some("CREATE TABLE canonical (i BIGINT)".into()),
+            ..Default::default()
+        };
+        let diff: TableSchemaDiffVm = canonical.clone();
+        let rt = run(diff.clone(), true, (960.0, 640.0));
+        assert_eq!(
+            has_key(&rt, "schema-diff-target-only-detail"),
+            target_only == Some(true)
+        );
+        assert_eq!(
+            has_key(&rt, "schema-diff-identical"),
+            target_only != Some(true)
+        );
+        assert_eq!(
+            format_schema_diff_text(&diff),
+            "-- Schema diff: canonical\n(identical)"
+        );
+        assert_eq!(diff.source_ddl, canonical.source_ddl);
+        assert_eq!(diff.target_ddl, canonical.target_ddl);
+        assert_eq!(diff.target_only, target_only);
     }
 }

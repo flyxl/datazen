@@ -3,114 +3,21 @@ use crate::ui::prelude::*;
 use rune::Color;
 
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ColumnDiffVm {
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-    pub is_primary_key: bool,
-}
+pub use datazen_ui_api::{
+    ChangedColumnDiff as ChangedColumnDiffVm, CheckConstraintDiffEntry as CheckConstraintDiffVm,
+    ColumnDiffEntry as ColumnDiffVm, TableOptionsDiff as TableOptionsDiffVm,
+    TableOptionsSnapshot as TableOptionsSnapshotVm, TableSchemaDiff as TableSchemaDiffVm,
+};
 
-impl ColumnDiffVm {
-    pub fn new(
-        name: impl Into<String>,
-        data_type: impl Into<String>,
-        nullable: bool,
-        is_primary_key: bool,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            data_type: data_type.into(),
-            nullable,
-            is_primary_key,
-        }
+fn option_value<'a>(snapshot: &'a TableOptionsSnapshotVm, change: &str) -> &'a str {
+    match change {
+        "comment" => snapshot.comment.as_deref(),
+        "engine" => snapshot.engine.as_deref(),
+        "charset" => snapshot.charset.as_deref(),
+        _ => None,
     }
+    .unwrap_or("")
 }
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ChangedColumnDiffVm {
-    pub name: String,
-    pub source: ColumnDiffVm,
-    pub target: ColumnDiffVm,
-    pub changes: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CheckConstraintDiffVm {
-    pub name: String,
-    pub expression: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TableOptionsSnapshotVm {
-    pub comment: Option<String>,
-    pub engine: Option<String>,
-    pub charset: Option<String>,
-}
-
-impl TableOptionsSnapshotVm {
-    fn value(&self, change: &str) -> String {
-        let value = match change {
-            "comment" => self.comment.as_deref(),
-            "engine" => self.engine.as_deref(),
-            "charset" => self.charset.as_deref(),
-            _ => None,
-        };
-        value.unwrap_or("").to_string()
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TableOptionsDiffVm {
-    pub source: TableOptionsSnapshotVm,
-    pub target: TableOptionsSnapshotVm,
-    pub changes: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TableSchemaDiffVm {
-    pub table: String,
-    pub target_only: bool,
-    pub missing_on_target: Option<Vec<ColumnDiffVm>>,
-    pub extra_on_target: Option<Vec<ColumnDiffVm>>,
-    pub added: Vec<ColumnDiffVm>,
-    pub removed: Vec<ColumnDiffVm>,
-    pub changed: Vec<ChangedColumnDiffVm>,
-    pub missing_check_constraints: Option<Vec<CheckConstraintDiffVm>>,
-    pub extra_check_constraints: Option<Vec<CheckConstraintDiffVm>>,
-    pub table_options: Option<TableOptionsDiffVm>,
-}
-
-impl TableSchemaDiffVm {
-    pub fn missing(&self) -> &[ColumnDiffVm] {
-        self.missing_on_target.as_deref().unwrap_or(&self.added)
-    }
-
-    pub fn extra(&self) -> &[ColumnDiffVm] {
-        self.extra_on_target.as_deref().unwrap_or(&self.removed)
-    }
-
-    pub fn missing_checks(&self) -> &[CheckConstraintDiffVm] {
-        self.missing_check_constraints
-            .as_deref()
-            .unwrap_or_default()
-    }
-
-    pub fn extra_checks(&self) -> &[CheckConstraintDiffVm] {
-        self.extra_check_constraints.as_deref().unwrap_or_default()
-    }
-
-    pub fn is_identical(&self) -> bool {
-        !self.target_only
-            && self.missing().is_empty()
-            && self.extra().is_empty()
-            && self.changed.is_empty()
-            && self.missing_checks().is_empty()
-            && self.extra_checks().is_empty()
-            && self.table_options.is_none()
-    }
-}
-
 
 fn column_suffix(col: &ColumnDiffVm) -> String {
     let mut suffix = String::new();
@@ -181,8 +88,8 @@ pub fn format_schema_diff_text(diff: &TableSchemaDiffVm) -> String {
             lines.push(format!(
                 "~ table {}: {} -> {}",
                 change,
-                options.target.value(change),
-                options.source.value(change)
+                option_value(&options.target, change),
+                option_value(&options.source, change)
             ));
         }
     }
@@ -212,7 +119,7 @@ impl SchemaDiffPanel {
         let diff = self.diff;
         let mut root = layout::flexible_stack("schema-diff-panel", 16.0);
 
-        if diff.target_only {
+        if diff.target_only == Some(true) {
             root = root.child(
                 typography::error_caption(k, t("schemaDiff.targetOnlyDetail"))
                     .key("schema-diff-target-only-detail")
@@ -310,8 +217,8 @@ impl SchemaDiffPanel {
                     format!(
                         "~ {}: {} -> {}",
                         change,
-                        options.target.value(change),
-                        options.source.value(change)
+                        option_value(&options.target, change),
+                        option_value(&options.source, change)
                     ),
                 )
             });
