@@ -442,84 +442,126 @@ async fn execute_bound(
         effects: format!("{:?}", view.effect_outcome),
         code: "ArtifactReadTimeout".into(),
     };
-    let statements = tokio::time::timeout_at(read_deadline, async {
-        let mut statements = BTreeMap::<u64, serde_json::Value>::new();
+    let (statements, command_output) = read_workflow_outputs(
+        artifacts.as_ref(),
+        &context,
+        &view.artifact_ids,
+        read_deadline,
+        result_read_error,
+        read_timeout,
+    )
+    .await?;
+    if let Some(output) = command_output {
+        return Ok(CommandResult::new(output));
+    }
+    Ok(CommandResult::new(finish_statement_results(
+        statements,
+        started.elapsed().as_millis() as u64,
+    )))
+}
+
+async fn read_workflow_outputs(
+    artifacts: &dyn ArtifactChunkReader,
+    context: &RequestContext,
+    artifact_ids: &[crate::shared::id::ArtifactId],
+    read_deadline: tokio::time::Instant,
+    result_read_error: impl Fn(crate::shared::error::ApiError) -> WorkflowError,
+    read_timeout: impl Fn() -> WorkflowError,
+) -> Result<(BTreeMap<u64, serde_json::Value>, Option<serde_json::Value>), WorkflowError> {
+    tokio::time::timeout_at(read_deadline, async {
+        let mut statements = BTreeMap::new();
         let mut command_output = None;
-        for artifact in view.artifact_ids {
+        for artifact in artifact_ids {
             let first = artifacts
-                .read_chunk(&context, &artifact, Counter::ZERO)
+                .read_chunk(context, artifact, Counter::ZERO)
                 .await
                 .map_err(&result_read_error)?;
             let count = first.published_chunk_count.get();
+            let mut first = Some(first);
             for index in 0..count {
                 if tokio::time::Instant::now() >= read_deadline {
                     return Err(read_timeout());
                 }
-                let chunk = if index == 0 {
-                    first.clone()
+                let chunk = if let Some(first) = first.take() {
+                    first
                 } else {
                     artifacts
-                        .read_chunk(&context, &artifact, Counter::new(index))
+                        .read_chunk(context, artifact, Counter::new(index))
                         .await
                         .map_err(&result_read_error)?
                 };
-                let Some(output) = chunk.output else { continue };
-                if output["kind"] == "commandResult" {
-                    command_output = Some(output["data"].clone());
-                    continue;
-                }
-                let Some(statement_index) = output
-                    .get("statementIndex")
-                    .and_then(serde_json::Value::as_u64)
-                else {
-                    continue;
-                };
-                let statement = statements.entry(statement_index).or_insert_with(|| {
-                    serde_json::json!({
-                        "sql":"", "columns":[], "rows":[], "executionTimeMs":0, "truncated":false,
-                    })
-                });
-                if output["kind"] == "rows" || output["kind"] == "statementSummary" {
-                    if output["sql"].is_string() {
-                        statement["sql"] = output["sql"].clone();
-                    }
-                }
-                if output["kind"] == "rows" {
-                    if let (Some(rows), Some(incoming)) =
-                        (statement["rows"].as_array_mut(), output["rows"].as_array())
-                    {
-                        rows.extend(incoming.iter().cloned());
-                    }
-                } else if output["kind"] == "statementMetadata"
-                    || output["kind"] == "statementColumns"
-                {
-                    // 两个 kind 都携带列元数据：`statementMetadata` 是桌面
-                    // session_backend 的产出形状（含 rowsAffected），
-                    // `statementColumns` 是共享 `LegacyResourceAdapter` 的
-                    // 迁移形状（resource_adapter.rs 的流式契约；desktop
-                    // export 与 sql_dump 两个既有消费者都双认）。装配器此前
-                    // 只认前者，适配器产出的列元数据被静默丢弃——列恒空。
-                    statement["columns"] = output["columns"].clone();
-                    if output["truncated"].is_boolean() {
-                        statement["truncated"] = output["truncated"].clone();
-                    }
-                }
-                if !output["rowsAffected"].is_null() {
-                    statement["rowsAffected"] = output["rowsAffected"].clone();
+                if let Some(output) = chunk.output {
+                    accumulate_output(output, &mut statements, &mut command_output);
                 }
             }
         }
-        Ok::<_, WorkflowError>((statements, command_output))
+        Ok((statements, command_output))
     })
     .await
-    .map_err(|_| read_timeout())??;
-    if let Some(output) = statements.1 {
-        return Ok(CommandResult::new(output));
+    .map_err(|_| read_timeout())?
+}
+
+fn accumulate_output(
+    mut output: serde_json::Value,
+    statements: &mut BTreeMap<u64, serde_json::Value>,
+    command_output: &mut Option<serde_json::Value>,
+) {
+    if output["kind"] == "commandResult" {
+        *command_output = Some(output["data"].take());
+        return;
     }
-    Ok(CommandResult::new(serde_json::json!({
-        "results": statements.0.into_values().collect::<Vec<_>>(),
-        "totalTimeMs": started.elapsed().as_millis() as u64,
-    })))
+    let Some(statement_index) = output
+        .get("statementIndex")
+        .and_then(serde_json::Value::as_u64)
+    else {
+        return;
+    };
+    let statement = statements.entry(statement_index).or_insert_with(|| {
+        serde_json::json!({
+            "sql":"", "columns":[], "rows":[], "executionTimeMs":0, "truncated":false,
+        })
+    });
+    if output["kind"] == "rows" || output["kind"] == "statementSummary" {
+        if output["sql"].is_string() {
+            statement["sql"] = output["sql"].take();
+        }
+    }
+    if output["kind"] == "rows" {
+        if let (Some(rows), Some(incoming)) = (
+            statement["rows"].as_array_mut(),
+            output
+                .get_mut("rows")
+                .and_then(serde_json::Value::as_array_mut),
+        ) {
+            rows.append(incoming);
+        }
+    } else if output["kind"] == "statementMetadata" || output["kind"] == "statementColumns" {
+        statement["columns"] = output["columns"].take();
+        if output["truncated"].is_boolean() {
+            statement["truncated"] = output["truncated"].take();
+        }
+    }
+    if !output["rowsAffected"].is_null() {
+        statement["rowsAffected"] = output["rowsAffected"].take();
+    }
+}
+
+fn finish_statement_results(
+    statements: BTreeMap<u64, serde_json::Value>,
+    total_time_ms: u64,
+) -> serde_json::Value {
+    use serde_json::Value;
+    Value::Object(
+        [
+            (
+                "results".into(),
+                Value::Array(statements.into_values().collect()),
+            ),
+            ("totalTimeMs".into(), Value::from(total_time_ms)),
+        ]
+        .into_iter()
+        .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -556,3 +598,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod output_tests;
