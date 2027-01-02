@@ -4,12 +4,12 @@
 //! 同一生产装配（profile → driver → 命令目录 → 执行闸序 + 有状态会话三
 //! 工具），驱动从 inventory 解析真 `datazen-driver-postgres`（`driver-postgres`
 //! feature 链接闭包），目标是一台**真实 PostgreSQL**。不在常态 CI 跑——
-//! 测试恒 `#[ignore]`，且连接事实从环境变量取、缺省即早退。
+//! 测试恒 `#[ignore]`，显式运行时必须提供 PostgreSQL 连接环境。
 //!
 //! ## 启用方式（run-live）
 //!
 //! ```text
-//! export DATAZEN_LIVE_PG_HOST=127.0.0.1      # 必填，缺省即跳过
+//! export DATAZEN_LIVE_PG_HOST=127.0.0.1      # 必填，显式运行时缺省即失败
 //! export DATAZEN_LIVE_PG_PORT=5432           # 可选，缺省 5432
 //! export DATAZEN_LIVE_PG_DATABASE=app        # 可选，缺省 app
 //! export DATAZEN_LIVE_PG_USER=app            # 可选，缺省 app
@@ -55,8 +55,9 @@ use datazen_server::policy::{PolicyService as ServerPolicyEngine, Role};
 use datazen_server::storage::{AdminStore, ServerConnections, ServerProfiles, ServerSettingsStore};
 
 const SERVER_SECRET: &[u8] = b"mcp-live-postgres-secret-32b!";
+const PG_DRIVER_ID: &str = "postgresql";
 
-/// 连接事实（环境变量；HOST 缺省 = 环境未准备 → 测试早退）。
+/// 连接事实（显式执行 ignored 测试时，HOST 必须提供）。
 struct LivePg {
     host: String,
     port: u16,
@@ -65,9 +66,11 @@ struct LivePg {
     password: String,
 }
 
-fn live_pg() -> Option<LivePg> {
-    let host = std::env::var("DATAZEN_LIVE_PG_HOST").ok()?;
-    Some(LivePg {
+fn live_pg() -> LivePg {
+    let host = std::env::var("DATAZEN_LIVE_PG_HOST")
+        .expect("DATAZEN_LIVE_PG_HOST is required when running live PostgreSQL tests");
+    assert!(!host.trim().is_empty(), "PostgreSQL fixture host must not be empty");
+    LivePg {
         host,
         port: std::env::var("DATAZEN_LIVE_PG_PORT")
             .ok()
@@ -76,7 +79,7 @@ fn live_pg() -> Option<LivePg> {
         database: std::env::var("DATAZEN_LIVE_PG_DATABASE").unwrap_or_else(|_| "app".into()),
         user: std::env::var("DATAZEN_LIVE_PG_USER").unwrap_or_else(|_| "app".into()),
         password: std::env::var("DATAZEN_LIVE_PG_PASSWORD").unwrap_or_else(|_| "app".into()),
-    })
+    }
 }
 
 /// 会话连续性测试形（`mcp_green_path.rs` 同构；g1 CM-63 先例）。
@@ -109,8 +112,17 @@ async fn live_fixture(pg: &LivePg) -> LiveFixture {
         .expect("membership");
 
     // 真 registry：inventory 懒形（bootstrap 同款）。driver-postgres feature
-    // 链接闭包内，`get("postgres")` 经 inventory 工厂解析真驱动。
+    // 链接闭包内经 canonical PostgreSQL 工厂 ID 解析真驱动。
     let registry = Arc::new(datazen::execution::runtime::driver_registry::DriverRegistry::new());
+    assert!(
+        registry.available_types().iter().any(|id| id == PG_DRIVER_ID),
+        "live PostgreSQL driver must be linked into inventory"
+    );
+    let driver = registry
+        .get(&PG_DRIVER_ID.to_owned())
+        .await
+        .expect("live PostgreSQL driver must be admitted");
+    assert_eq!(driver.driver_type(), PG_DRIVER_ID);
 
     let vault = Arc::new(
         ServerSecretVault::new(store.clone(), SERVER_SECRET.to_vec()).expect("secret vault"),
@@ -129,7 +141,7 @@ async fn live_fixture(pg: &LivePg) -> LiveFixture {
     let record = profiles
         .create(
             &ctx,
-            ProfileDraft::new("mcp-live-pg", "postgres"),
+            ProfileDraft::new("mcp-live-pg", PG_DRIVER_ID),
             &IdempotencyKey::new("idem-mcp-live-pg-profile"),
         )
         .await
@@ -142,7 +154,7 @@ async fn live_fixture(pg: &LivePg) -> LiveFixture {
             datazen_driver_api::ConnectionConfig {
                 id: connection_id.clone(),
                 name: "mcp live pg".into(),
-                database_type: "postgres".into(),
+                database_type: PG_DRIVER_ID.into(),
                 host: Some(pg.host.clone()),
                 port: Some(pg.port),
                 database: Some(pg.database.clone()),
@@ -296,10 +308,7 @@ fn state_wire(state: datazen::execution::ExecutionState) -> Value {
 #[tokio::test]
 #[ignore = "requires a live PostgreSQL; set DATAZEN_LIVE_PG_* and run with --ignored"]
 async fn live_postgres_session_journey_opens_queries_and_closes() {
-    let Some(pg) = live_pg() else {
-        eprintln!("skip: DATAZEN_LIVE_PG_HOST is not set");
-        return;
-    };
+    let pg = live_pg();
     let fx = live_fixture(&pg).await;
     let backend = fx.backend.as_ref();
 
@@ -353,10 +362,7 @@ async fn live_postgres_session_journey_opens_queries_and_closes() {
 #[tokio::test]
 #[ignore = "requires a live PostgreSQL; set DATAZEN_LIVE_PG_* and run with --ignored"]
 async fn live_postgres_query_tool_answers_through_the_target_machine() {
-    let Some(pg) = live_pg() else {
-        eprintln!("skip: DATAZEN_LIVE_PG_HOST is not set");
-        return;
-    };
+    let pg = live_pg();
     let fx = live_fixture(&pg).await;
 
     let query = call_tool_ok(
@@ -377,10 +383,7 @@ async fn live_postgres_query_tool_answers_through_the_target_machine() {
 #[tokio::test]
 #[ignore = "requires a live PostgreSQL; set DATAZEN_LIVE_PG_* and run with --ignored"]
 async fn live_postgres_use_session_on_a_bogus_ref_is_session_lost() {
-    let Some(pg) = live_pg() else {
-        eprintln!("skip: DATAZEN_LIVE_PG_HOST is not set");
-        return;
-    };
+    let pg = live_pg();
     let fx = live_fixture(&pg).await;
     match fx
         .backend
