@@ -58,9 +58,9 @@ use datazen::execution::application::IdempotentOperation;
 use datazen::execution::{ExecutionReceipt, ExecutionState, ExecutionView};
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, ApiErrorCode};
-use datazen::shared::id::{ArtifactId, Counter};
+use datazen::shared::id::ArtifactId;
 use datazen::table_browsing::api::{TargetBinding, TargetCommandRunner};
-use datazen::table_editing::ports::ArtifactChunkReader;
+use datazen::table_editing::ports::{visit_artifact_chunks, ArtifactChunkReader};
 use datazen::workflow::application::resource_execution::ResourceExecutionHost;
 use datazen::workflow::domain::error::WorkflowError;
 
@@ -215,21 +215,12 @@ async fn collect_outputs(
     artifacts: &[ArtifactId],
 ) -> Result<Vec<Json>, ApiError> {
     let mut outputs = Vec::new();
-    for artifact in artifacts {
-        let first = chunks.read_chunk(context, artifact, Counter::ZERO).await?;
-        for index in 0..first.published_chunk_count.get() {
-            let chunk = if index == 0 {
-                first.clone()
-            } else {
-                chunks
-                    .read_chunk(context, artifact, Counter::new(index))
-                    .await?
-            };
-            if let Some(output) = chunk.output {
-                outputs.push(output);
-            }
+    visit_artifact_chunks(chunks, context, artifacts, |chunk| {
+        if let Some(output) = chunk.output {
+            outputs.push(output);
         }
-    }
+    })
+    .await?;
     Ok(outputs)
 }
 

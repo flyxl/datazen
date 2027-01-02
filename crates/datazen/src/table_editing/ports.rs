@@ -21,3 +21,29 @@ pub trait ArtifactChunkReader: Send + Sync + 'static {
         index: Counter,
     ) -> Result<ResultChunk, ApiError>;
 }
+
+pub async fn visit_artifact_chunks(
+    reader: &dyn ArtifactChunkReader,
+    context: &RequestContext,
+    artifacts: &[ArtifactId],
+    mut visit: impl FnMut(ResultChunk),
+) -> Result<(), ApiError> {
+    for artifact in artifacts {
+        let first = reader.read_chunk(context, artifact, Counter::ZERO).await?;
+        let count = first.published_chunk_count.get();
+        if count == 0 {
+            continue;
+        }
+        visit(first);
+        for index in 1..count {
+            // Reading every page preserves the authorization and error ordering,
+            // even if the observer has seen all data it needs.
+            visit(
+                reader
+                    .read_chunk(context, artifact, Counter::new(index))
+                    .await?,
+            );
+        }
+    }
+    Ok(())
+}

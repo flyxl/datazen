@@ -1,5 +1,5 @@
 use super::{
-    json, preserve_original_chunk, visit_artifacts, ArtifactChunkReader, ResultChunk,
+    json, preserve_original_chunk, visit_artifact_chunks, ArtifactChunkReader, ResultChunk,
     ResultWriteError, WritableMapping,
 };
 use crate::connection::domain::NamespaceTarget;
@@ -216,16 +216,14 @@ async fn traverse(fail_tail: bool) {
     };
     let (mut metadata, mut row) = (None, None);
     let mut remaining = 0;
-    let result = visit_artifacts(
+    let result = visit_artifact_chunks(
         &reader,
         &expected_context,
-        ["empty", "first", "second", "last"]
-            .into_iter()
-            .map(ArtifactId::new)
-            .collect(),
+        &["empty", "first", "second", "last"].map(ArtifactId::new),
         |chunk| preserve_original_chunk(chunk, 1, &mut remaining, &mut metadata, &mut row),
     )
-    .await;
+    .await
+    .map_err(ResultWriteError::from);
     assert_eq!(
         metadata.unwrap().output.unwrap()["columns"][0]["name"],
         "owner proof"
@@ -267,4 +265,55 @@ async fn even_after_finding_the_row_visit_every_available_authorized_chunk() {
 #[tokio::test]
 async fn a_denied_tail_chunk_fails_the_traversal_without_visiting_another_artifact() {
     traverse(true).await;
+}
+
+#[tokio::test]
+async fn owned_visitor_does_not_duplicate_first_chunk_or_skip_a_denied_first_read() {
+    let context = RequestContext::new(
+        OrganizationId::new("test-org"),
+        PrincipalId::new("test-owner"),
+        None,
+        ClientInstanceId::new("test-client"),
+        RequestId::new("test-request"),
+        None,
+    );
+    let first = with_count(chunk(0, Some(json!({"rows":[["owned text"]]}))), 1);
+    let address = first.output.as_ref().unwrap()["rows"][0][0]
+        .as_str()
+        .unwrap()
+        .as_ptr();
+    let reader = AuthorizedFixture {
+        expected_context: context.clone(),
+        pages: Mutex::new(VecDeque::from([
+            ("first", 0, Ok(first)),
+            (
+                "denied",
+                0,
+                Err(ApiError::new(
+                    ApiErrorCode::PermissionDenied,
+                    "first read denied",
+                )),
+            ),
+            ("never", 0, Ok(chunk(0, None))),
+        ])),
+        reads: Mutex::default(),
+    };
+    let mut outputs = Vec::new();
+    let error = visit_artifact_chunks(
+        &reader,
+        &context,
+        &["first", "denied", "never"].map(ArtifactId::new),
+        |chunk| outputs.push(chunk.output.unwrap()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ApiErrorCode::PermissionDenied);
+    assert_eq!(error.message, "first read denied");
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0]["rows"][0][0].as_str().unwrap().as_ptr(), address);
+    assert_eq!(
+        reader.reads.lock().unwrap().as_slice(),
+        &[("first".into(), 0), ("denied".into(), 0)]
+    );
+    assert_eq!(reader.pages.lock().unwrap().len(), 1);
 }

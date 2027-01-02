@@ -5,11 +5,8 @@ use crate::execution::{
     application::idempotency::IdempotentOperation, ExecutionState, ResultChunk,
     RuntimeResultBinding, WritableMapping,
 };
-use crate::shared::{
-    context::RequestContext,
-    error::ApiError,
-    id::{ArtifactId, Counter},
-};
+use crate::shared::{context::RequestContext, error::ApiError, id::Counter};
+use crate::table_editing::ports::visit_artifact_chunks;
 use crate::table_editing::result_edit::{read_only_error_code, GridReadOnlyReason, WriteTarget};
 use crate::table_editing::{
     change_set::value_summary, changes_fingerprint, ArtifactChunkReader, PendingRowChange,
@@ -98,34 +95,6 @@ pub struct ResultCellWrite {
     pub value: Value,
 }
 
-async fn visit_artifacts(
-    artifacts: &dyn ArtifactChunkReader,
-    context: &RequestContext,
-    artifact_ids: Vec<ArtifactId>,
-    mut visit: impl FnMut(ResultChunk),
-) -> Result<(), ResultWriteError> {
-    for artifact in artifact_ids {
-        let first = artifacts
-            .read_chunk(context, &artifact, Counter::ZERO)
-            .await?;
-        let count = first.published_chunk_count.get();
-        if count == 0 {
-            continue;
-        }
-        visit(first);
-        for index in 1..count {
-            // Reading every page preserves the authorization and error ordering,
-            // even if the observer has seen all data it needs.
-            visit(
-                artifacts
-                    .read_chunk(context, &artifact, Counter::new(index))
-                    .await?,
-            );
-        }
-    }
-    Ok(())
-}
-
 async fn visit_chunks(
     runtime: &dyn ConnectionUseCases,
     artifacts: &dyn ArtifactChunkReader,
@@ -134,7 +103,8 @@ async fn visit_chunks(
     visit: impl FnMut(ResultChunk),
 ) -> Result<(), ResultWriteError> {
     let view = runtime.get_execution(context, execution).await?;
-    visit_artifacts(artifacts, context, view.artifact_ids, visit).await
+    visit_artifact_chunks(artifacts, context, &view.artifact_ids, visit).await?;
+    Ok(())
 }
 
 async fn chunks(

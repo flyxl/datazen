@@ -6,7 +6,7 @@ use datazen::execution::{
 };
 use datazen::shared::error::ApiErrorCode;
 use datazen::shared::id::{
-    AuthenticationSessionId, ClientInstanceId, OrganizationId, PrincipalId, RequestId,
+    AuthenticationSessionId, ClientInstanceId, Counter, OrganizationId, PrincipalId, RequestId,
 };
 use serde_json::json;
 use std::{collections::VecDeque, sync::Mutex};

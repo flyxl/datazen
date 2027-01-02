@@ -1,8 +1,8 @@
 use datazen::execution::ResultChunk;
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::ApiError;
-use datazen::shared::id::{ArtifactId, Counter};
-use datazen::table_editing::ArtifactChunkReader;
+use datazen::shared::id::ArtifactId;
+use datazen::table_editing::{ports::visit_artifact_chunks, ArtifactChunkReader};
 use serde_json::Value;
 
 pub(super) async fn read_statement_row(
@@ -13,20 +13,12 @@ pub(super) async fn read_statement_row(
     mut row_index: usize,
 ) -> Result<Option<Value>, ApiError> {
     let mut row = None;
-    for artifact in artifacts {
-        let first = reader.read_chunk(ctx, artifact, Counter::ZERO).await?;
-        let count = first.published_chunk_count.get();
-        if count == 0 {
-            continue;
+    visit_artifact_chunks(reader, ctx, artifacts, |chunk| {
+        if row.is_none() {
+            row = take_statement_row(chunk, statement_index, &mut row_index);
         }
-        row = row.or_else(|| take_statement_row(first, statement_index, &mut row_index));
-        for index in 1..count {
-            let chunk = reader
-                .read_chunk(ctx, artifact, Counter::new(index))
-                .await?;
-            row = row.or_else(|| take_statement_row(chunk, statement_index, &mut row_index));
-        }
-    }
+    })
+    .await?;
     Ok(row)
 }
 
