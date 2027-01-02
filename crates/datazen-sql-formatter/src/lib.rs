@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 mod dialect_layout;
+mod editor_context;
+pub use editor_context::{in_clause_cursor, InClauseCursor};
 mod layout;
 mod lexer;
 
