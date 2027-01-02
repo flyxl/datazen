@@ -66,10 +66,10 @@ impl ReadState {
     }
 
     fn clear(&mut self) {
-        self.pending = None;
-        self.inventory = None;
-        self.report = None;
-        self.failed = None;
+        *self = Self {
+            generation: self.generation,
+            ..Self::default()
+        };
     }
 
     fn fail(&mut self, failure: DashboardReadFailure) {
@@ -79,23 +79,14 @@ impl ReadState {
         self.failed = Some(failure);
     }
 
-    fn begin(&mut self, requested: Request) -> Option<u64> {
-        let Some(generation) = self.generation.checked_add(1) else {
-            self.fail(DashboardReadFailure::Unavailable);
-            return None;
-        };
-        self.generation = generation;
-        self.pending = Some(requested);
-        self.report = None;
-        self.failed = None;
-        Some(generation)
-    }
-
-    fn take(&mut self, generation: u64, matches: impl FnOnce(&Request) -> bool) -> Option<Request> {
-        if self.generation != generation || !self.pending.as_ref().is_some_and(matches) {
-            return None;
+    fn receive<T>(&mut self, result: Result<T, DashboardReadFailure>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(failure) => {
+                self.fail(failure);
+                None
+            }
         }
-        self.pending.take()
     }
 }
 
@@ -126,6 +117,58 @@ impl AppState {
         self.active == Section::Dashboards && self.desktop.dashboard_read_only()
     }
 
+    /// A single pending request owns both the callback and the input values.
+    /// All four reads share one generation/admission/failure lifecycle.
+    fn dispatch_recorded_read(&mut self, request: Request) {
+        let read = &mut self.native_dashboard_selection.recorded;
+        let Some(generation) = read.generation.checked_add(1) else {
+            read.fail(DashboardReadFailure::Unavailable);
+            return;
+        };
+        read.generation = generation;
+        read.pending = Some(request);
+        read.report = None;
+        read.failed = None;
+        let accepted = match read.pending.as_ref() {
+            Some(Request::Inventory) => self.desktop.begin_dashboard_inventory(generation),
+            Some(Request::Board(id)) => self.desktop.begin_dashboard_snapshot(generation, id),
+            Some(Request::Index(owner)) => self.desktop.begin_dashboard_run_index(
+                generation,
+                &owner.board,
+                &owner.widget,
+                &owner.workflow,
+                &owner.revision,
+            ),
+            Some(Request::Report(owner, entry)) => self.desktop.begin_dashboard_recorded_run(
+                generation,
+                &owner.board,
+                &owner.widget,
+                &owner.workflow,
+                &owner.revision,
+                &entry.id,
+            ),
+            None => false,
+        };
+        if !accepted {
+            read.fail(DashboardReadFailure::Unavailable);
+        }
+    }
+
+    fn take_recorded_read(
+        &mut self,
+        generation: u64,
+        expected: impl FnOnce(&Request) -> bool,
+    ) -> Option<Request> {
+        if !self.recorded_dashboard_active() {
+            return None;
+        }
+        let read = &mut self.native_dashboard_selection.recorded;
+        if read.generation != generation || !read.pending.as_ref().is_some_and(expected) {
+            return None;
+        }
+        read.pending.take()
+    }
+
     pub(crate) fn load_recorded_dashboards(&mut self) {
         if !self.recorded_dashboard_active() {
             return;
@@ -135,12 +178,7 @@ impl AppState {
             return;
         }
         read.clear();
-        let Some(generation) = read.begin(Request::Inventory) else {
-            return;
-        };
-        if !self.desktop.begin_dashboard_inventory(generation) {
-            read.fail(DashboardReadFailure::Unavailable);
-        }
+        self.dispatch_recorded_read(Request::Inventory);
     }
 
     pub(crate) fn finish_dashboard_inventory(
@@ -148,22 +186,20 @@ impl AppState {
         generation: u64,
         result: Result<Vec<Dashboard>, DashboardReadFailure>,
     ) {
-        if !self.recorded_dashboard_active() {
-            return;
-        }
-        let read = &mut self.native_dashboard_selection.recorded;
-        if read
-            .take(generation, |request| matches!(request, Request::Inventory))
+        if self
+            .take_recorded_read(generation, |request| matches!(request, Request::Inventory))
             .is_none()
         {
             return;
         }
-        match result {
-            Ok(boards) if valid_inventory(&boards) => {
-                read.inventory = Some(boards);
-            }
-            Err(failure) => read.fail(failure),
-            _ => read.fail(DashboardReadFailure::Unavailable),
+        let read = &mut self.native_dashboard_selection.recorded;
+        let Some(boards) = read.receive(result) else {
+            return;
+        };
+        if valid_inventory(&boards) {
+            read.inventory = Some(boards);
+        } else {
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 
@@ -183,12 +219,7 @@ impl AppState {
             return;
         }
         selection.board = Some(id.into());
-        let Some(generation) = read.begin(Request::Board(id.into())) else {
-            return;
-        };
-        if !self.desktop.begin_dashboard_snapshot(generation, id) {
-            read.fail(DashboardReadFailure::Unavailable);
-        }
+        self.dispatch_recorded_read(Request::Board(id.into()));
     }
 
     pub(crate) fn finish_dashboard_snapshot(
@@ -196,22 +227,15 @@ impl AppState {
         generation: u64,
         result: Result<Dashboard, DashboardReadFailure>,
     ) {
-        if !self.recorded_dashboard_active() {
-            return;
-        }
-        let selection = &mut self.native_dashboard_selection;
-        let read = &mut selection.recorded;
         let Some(Request::Board(id)) =
-            read.take(generation, |request| matches!(request, Request::Board(_)))
+            self.take_recorded_read(generation, |request| matches!(request, Request::Board(_)))
         else {
             return;
         };
-        let board = match result {
-            Ok(board) => board,
-            Err(failure) => {
-                read.fail(failure);
-                return;
-            }
+        let selection = &mut self.native_dashboard_selection;
+        let read = &mut selection.recorded;
+        let Some(board) = read.receive(result) else {
+            return;
         };
         if board.id != id || selection.board.as_deref() != Some(id.as_str()) || !valid_board(&board)
         {
@@ -242,18 +266,7 @@ impl AppState {
         if read.pending.is_some() || read.generation != rendered_generation {
             return;
         }
-        let Some(generation) = read.begin(Request::Index(owner.clone())) else {
-            return;
-        };
-        if !self.desktop.begin_dashboard_run_index(
-            generation,
-            &owner.board,
-            &owner.widget,
-            &owner.workflow,
-            &owner.revision,
-        ) {
-            read.fail(DashboardReadFailure::Unavailable);
-        }
+        self.dispatch_recorded_read(Request::Index(owner));
     }
 
     pub(crate) fn finish_dashboard_run_index(
@@ -261,27 +274,19 @@ impl AppState {
         generation: u64,
         result: Result<Vec<RunIndexEntry>, DashboardReadFailure>,
     ) {
-        if !self.recorded_dashboard_active() {
-            return;
-        }
-        let selection = &mut self.native_dashboard_selection;
-        let Some(Request::Index(owner)) = selection
-            .recorded
-            .take(generation, |request| matches!(request, Request::Index(_)))
+        let Some(Request::Index(owner)) =
+            self.take_recorded_read(generation, |request| matches!(request, Request::Index(_)))
         else {
             return;
         };
+        let selection = &mut self.native_dashboard_selection;
         if !owner.is_current(selection) {
             selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let read = &mut selection.recorded;
-        let mut index = match result {
-            Ok(index) => index,
-            Err(failure) => {
-                read.fail(failure);
-                return;
-            }
+        let Some(mut index) = read.receive(result) else {
+            return;
         };
         // The latest-index request is bounded to one result.
         if index.len() > 1 {
@@ -296,20 +301,7 @@ impl AppState {
             read.fail(DashboardReadFailure::Unavailable);
             return;
         }
-        let run = entry.id.clone();
-        let Some(generation) = read.begin(Request::Report(owner.clone(), entry)) else {
-            return;
-        };
-        if !self.desktop.begin_dashboard_recorded_run(
-            generation,
-            &owner.board,
-            &owner.widget,
-            &owner.workflow,
-            &owner.revision,
-            &run,
-        ) {
-            read.fail(DashboardReadFailure::Unavailable);
-        }
+        self.dispatch_recorded_read(Request::Report(owner, entry));
     }
 
     pub(crate) fn finish_dashboard_recorded_run(
@@ -317,39 +309,35 @@ impl AppState {
         generation: u64,
         result: Result<WidgetRun, DashboardReadFailure>,
     ) {
-        if !self.recorded_dashboard_active() {
-            return;
-        }
-        let selection = &mut self.native_dashboard_selection;
-        let Some(Request::Report(owner, entry)) = selection
-            .recorded
-            .take(generation, |request| matches!(request, Request::Report(..)))
+        let Some(Request::Report(owner, entry)) =
+            self.take_recorded_read(generation, |request| matches!(request, Request::Report(..)))
         else {
             return;
         };
+        let selection = &mut self.native_dashboard_selection;
         if !owner.is_current(selection) {
             selection.recorded.fail(DashboardReadFailure::Unavailable);
             return;
         }
         let read = &mut selection.recorded;
-        match result {
-            Ok(run)
-                if run.id == entry.id
-                    && run.dashboard_id == owner.board
-                    && run.widget_id == owner.widget
-                    && run.workflow_id == owner.workflow
-                    && run.started_at == entry.started_at
-                    && run.status == entry.status
-                    && run.alert_fired == entry.alert_fired
-                    && run.rows.iter().all(|row| row.len() == run.columns.len()) =>
-            {
-                read.report = Some(Shown {
-                    owner,
-                    run: Some(run),
-                });
-            }
-            Err(failure) => read.fail(failure),
-            _ => read.fail(DashboardReadFailure::Unavailable),
+        let Some(run) = read.receive(result) else {
+            return;
+        };
+        if run.id == entry.id
+            && run.dashboard_id == owner.board
+            && run.widget_id == owner.widget
+            && run.workflow_id == owner.workflow
+            && run.started_at == entry.started_at
+            && run.status == entry.status
+            && run.alert_fired == entry.alert_fired
+            && run.rows.iter().all(|row| row.len() == run.columns.len())
+        {
+            read.report = Some(Shown {
+                owner,
+                run: Some(run),
+            });
+        } else {
+            read.fail(DashboardReadFailure::Unavailable);
         }
     }
 }

@@ -230,6 +230,10 @@ fn mounted_read_only_dashboard_has_exact_recorded_results_and_rejects_a_changed_
         });
     rt.invalidate();
     rt.frame(0.0);
+    assert!(
+        !rt.state.uses_exact_dashboard_route(),
+        "read-only selection never grants Native edit authority"
+    );
     assert!(rt.find("dashboard-exact-data-grid").is_none());
     rt.try_click("dashboard-recorded-view-widget")
         .expect("visible B result");

@@ -45,7 +45,8 @@ impl Selection {
 
 impl AppState {
     pub(crate) fn uses_exact_dashboard_route(&self) -> bool {
-        matches!(self.dashboard_route(), DashboardRoute::Exact(_))
+        !self.desktop.dashboard_read_only()
+            && matches!(self.dashboard_route(), DashboardRoute::Exact(_))
     }
 
     pub(in crate::views) fn dashboard_route(&self) -> DashboardRoute {
