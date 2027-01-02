@@ -148,35 +148,35 @@ impl AppState {
         if !self.desktop.supports_native_saved_tunnels() {
             return;
         }
-        self.native_tunnels.inspection = None;
-        self.native_tunnels.copy_failed = false;
+        self.settings.native_tunnels.inspection = None;
+        self.settings.native_tunnels.copy_failed = false;
         match self.desktop.native_tunnel_inspection_rows() {
             Ok(rows) => {
-                self.native_tunnels.rows = rows;
-                self.native_tunnels.loaded = true;
-                self.native_tunnels.list_error = false;
+                self.settings.native_tunnels.rows = rows;
+                self.settings.native_tunnels.loaded = true;
+                self.settings.native_tunnels.list_error = false;
             }
             Err(_) => {
-                self.native_tunnels.rows.clear();
-                self.native_tunnels.loaded = false;
-                self.native_tunnels.list_error = true;
+                self.settings.native_tunnels.rows.clear();
+                self.settings.native_tunnels.loaded = false;
+                self.settings.native_tunnels.list_error = true;
             }
         }
     }
 
     pub(crate) fn retire_native_tunnel_editor(&mut self) {
-        self.native_tunnels.inspection = None;
-        self.native_tunnels
+        self.settings.native_tunnels.inspection = None;
+        self.settings.native_tunnels
             .form
             .value
             .password
             .replace_text(String::new());
-        self.native_tunnels.editor = None;
-        self.native_tunnels.form = HttpProxyEditor::default();
-        self.native_tunnels.ssh = ssh_editor::Editor::default();
-        self.native_tunnels.websocket = websocket_editor::Editor::default();
-        self.native_tunnels.deletion = None;
-        self.native_tunnels.probe = probe::Probe::default();
+        self.settings.native_tunnels.editor = None;
+        self.settings.native_tunnels.form = HttpProxyEditor::default();
+        self.settings.native_tunnels.ssh = ssh_editor::Editor::default();
+        self.settings.native_tunnels.websocket = websocket_editor::Editor::default();
+        self.settings.native_tunnels.deletion = None;
+        self.settings.native_tunnels.probe = probe::Probe::default();
     }
 }
 
@@ -185,7 +185,7 @@ fn is_current(state: &AppState) -> bool {
 }
 
 fn available_row<'a>(state: &'a AppState, ticket: &str) -> Option<&'a NativeTunnelInspectionRow> {
-    let info = &state.native_tunnels;
+    let info = &state.settings.native_tunnels;
     if !is_current(state) || !info.loaded || info.modal_open() {
         return None;
     }
@@ -199,7 +199,7 @@ fn inspect(state: &mut AppState, ticket: &str) {
         return;
     }
     let result = state.desktop.inspect_native_tunnel_references(ticket);
-    state.native_tunnels.inspection = Some((ticket.into(), result));
+    state.settings.native_tunnels.inspection = Some((ticket.into(), result));
 }
 
 fn inspection_copy(language: BuiltinLanguage, status: NativeTunnelReferenceStatus) -> &'static str {
@@ -228,7 +228,7 @@ fn editor_prefix(state: &AppState, kind: SavedTunnelKind) -> Option<&'static str
 }
 
 fn open(state: &mut AppState, kind: SavedTunnelKind, id: Option<&str>) {
-    let info = &state.native_tunnels;
+    let info = &state.settings.native_tunnels;
     if !is_current(state)
         || !info.loaded
         || info.modal_open()
@@ -240,30 +240,30 @@ fn open(state: &mut AppState, kind: SavedTunnelKind, id: Option<&str>) {
         return;
     };
     match kind {
-        SavedTunnelKind::Ssh => state.native_tunnels.ssh = ssh_editor::load(state, id),
+        SavedTunnelKind::Ssh => state.settings.native_tunnels.ssh = ssh_editor::load(state, id),
         SavedTunnelKind::WebSocket => {
-            state.native_tunnels.websocket = websocket_editor::load(state, id)
+            state.settings.native_tunnels.websocket = websocket_editor::load(state, id)
         }
         SavedTunnelKind::HttpProxy => {
-            state.native_tunnels.form = match id {
+            state.settings.native_tunnels.form = match id {
                 None => HttpProxyEditor::default(),
                 Some(id) => match state.desktop.native_http_proxy_definition(id) {
                     Ok(record) => HttpProxyEditor::from_saved(record),
                     Err(_) => {
                         state.refresh_native_tunnels();
-                        state.native_tunnels.list_error = true;
+                        state.settings.native_tunnels.list_error = true;
                         return;
                     }
                 },
             };
         }
     }
-    state.native_tunnels.epoch = epoch;
-    state.native_tunnels.editor = Some(kind);
+    state.settings.native_tunnels.epoch = epoch;
+    state.settings.native_tunnels.editor = Some(kind);
 }
 
 fn owns_draft(state: &AppState, epoch: u64) -> bool {
-    let info = &state.native_tunnels;
+    let info = &state.settings.native_tunnels;
     is_current(state) && info.editor.is_some() && info.epoch == epoch
 }
 
@@ -296,7 +296,7 @@ fn save(state: &mut AppState, epoch: u64) {
     if !owns_draft(state, epoch) {
         return;
     }
-    let form = &state.native_tunnels.form;
+    let form = &state.settings.native_tunnels.form;
     let Some(proxy) = form.proxy() else { return };
     let password = if !form.value.password.text.is_empty() {
         NativeTunnelPassword::Replace(form.value.password.text.clone())
@@ -315,24 +315,24 @@ fn save(state: &mut AppState, epoch: u64) {
             state.retire_native_tunnel_editor();
             state.refresh_native_tunnels();
         }
-        Err(error) => state.native_tunnels.form.save_error = Some(error),
+        Err(error) => state.settings.native_tunnels.form.save_error = Some(error),
     }
 }
 
 fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
-    let form = &state.native_tunnels.form;
-    let epoch = state.native_tunnels.epoch;
+    let form = &state.settings.native_tunnels.form;
+    let epoch = state.settings.native_tunnels.epoch;
     let mut field_overlays = Vec::new();
     let fields = HttpProxyTunnelFields::new(
         &form.value,
-        |s: &mut AppState| &mut s.native_tunnels.form.value.host,
-        |s: &mut AppState| &mut s.native_tunnels.form.value.port,
-        |s: &mut AppState| &mut s.native_tunnels.form.value.username,
-        |s: &mut AppState| &mut s.native_tunnels.form.value.password,
-        |s: &mut AppState| &mut s.native_tunnels.form.value.timeout,
+        |s: &mut AppState| &mut s.settings.native_tunnels.form.value.host,
+        |s: &mut AppState| &mut s.settings.native_tunnels.form.value.port,
+        |s: &mut AppState| &mut s.settings.native_tunnels.form.value.username,
+        |s: &mut AppState| &mut s.settings.native_tunnels.form.value.password,
+        |s: &mut AppState| &mut s.settings.native_tunnels.form.value.timeout,
     )
-    .scheme_open(|s| &mut s.native_tunnels.form.value.scheme_open)
-    .on_scheme(|s, value| s.native_tunnels.form.value.scheme = value)
+    .scheme_open(|s| &mut s.settings.native_tunnels.form.value.scheme_open)
+    .on_scheme(|s, value| s.settings.native_tunnels.form.value.scheme = value)
     .build(dark, &mut field_overlays);
     let title = if form.id.is_some() {
         "settings.tunnels.editor.editTitle"
@@ -354,7 +354,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 .label(name_label)
                 .placeholder(t("settings.tunnels.editor.namePlaceholder"))
                 .on_edit::<AppState>(rune::edit_access(|s: &mut AppState| {
-                    &mut s.native_tunnels.form.name
+                    &mut s.settings.native_tunnels.form.name
                 }))
                 .build(dark),
         );
@@ -407,7 +407,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 row().child(
                     button::small(t(action), ButtonVariant::Outline)
                         .on_press(|s: &mut AppState| {
-                            let form = &mut s.native_tunnels.form;
+                            let form = &mut s.settings.native_tunnels.form;
                             form.remove_password = !form.remove_password;
                             if form.remove_password {
                                 form.value.password.replace_text(String::new());
@@ -479,13 +479,13 @@ fn copy(state: &mut AppState, ticket: &str) {
     });
     match state.desktop.copy_native_tunnel(ticket, suffix) {
         Ok(_) => state.refresh_native_tunnels(),
-        Err(_) => state.native_tunnels.copy_failed = true,
+        Err(_) => state.settings.native_tunnels.copy_failed = true,
     }
 }
 
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let k = kit(dark);
-    let info = &state.native_tunnels;
+    let info = &state.settings.native_tunnels;
     let mut heading = row()
         .w_full()
         .flex_wrap()

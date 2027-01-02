@@ -26,15 +26,15 @@ fn font_label(family: EditorFontFamily) -> &'static str {
 pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Select) -> Select {
     field
         .disabled(!state.editor_preferences_editable())
-        .open(state.editor_preferences_editable() && state.settings_content.open_select == Some(which))
+        .open(state.editor_preferences_editable() && state.settings.settings_content.open_select == Some(which))
         .on_toggle(move |state: &mut AppState| {
             if state.in_settings_section("editor") && state.editor_preferences_editable() {
-                state.settings_content.toggle_select(which);
+                state.settings.settings_content.toggle_select(which);
             }
         })
         .on_close(move |state: &mut AppState| {
-            if state.settings_content.open_select == Some(which) {
-                state.settings_content.close_select();
+            if state.settings.settings_content.open_select == Some(which) {
+                state.settings.settings_content.close_select();
             }
         })
 }
@@ -98,9 +98,9 @@ pub(super) fn completion_quote_policy_row(
         field,
         "settings-completion-quote-policy-trigger",
         |state: &AppState| state.in_settings_section("editor") && state.editor_preferences_editable(),
-        |state: &AppState| state.settings_content.open_select.is_some(),
+        |state: &AppState| state.settings.settings_content.open_select.is_some(),
         |state: &mut AppState| {
-            state.settings_content.toggle_select(SettingsSelect::QuotePolicy)
+            state.settings.settings_content.toggle_select(SettingsSelect::QuotePolicy)
         },
     );
     setting_row(
@@ -175,7 +175,7 @@ pub(super) fn row(
     let theme = preferences.syntax_theme;
     let current = preset_for(theme.id());
     let label = t("settings.sqlSyntaxTheme");
-    let open = state.settings_content.open_select == Some(SettingsSelect::SyntaxTheme);
+    let open = state.settings.settings_content.open_select == Some(SettingsSelect::SyntaxTheme);
     let choices = SQL_SYNTAX_PRESETS.map(|preset| (preset.id, preset.label));
     let field = Select::from_pairs(THEME_SELECT, choices)
         .current(Some(saved_choice_label(state, |status| status.syntax_theme_known, current.label)))
@@ -223,9 +223,9 @@ fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open:
             trigger,
             THEME_TRIGGER,
             |state: &AppState| state.in_settings_section("editor") && state.editor_preferences_editable(),
-            |state: &AppState| state.settings_content.open_select.is_some(),
+            |state: &AppState| state.settings.settings_content.open_select.is_some(),
             |state: &mut AppState| {
-                state.settings_content.toggle_select(SettingsSelect::SyntaxTheme)
+                state.settings.settings_content.toggle_select(SettingsSelect::SyntaxTheme)
             },
         );
     }

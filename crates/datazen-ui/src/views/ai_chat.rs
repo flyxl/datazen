@@ -17,9 +17,9 @@ pub fn ai_chat_aside(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         AI_SIDEBAR_WIDTH_MAX,
         AI_SIDEBAR_WIDTH_DEFAULT,
     );
-    let panel = AiChatPanel::new(&state.ai_chat_panel)
-        .panel_mut(|state: &mut AppState| &mut state.ai_chat_panel)
-        .workflow_configured(state.native_ai_profiles.configured())
+    let panel = AiChatPanel::new(&state.ai.ai_chat_panel)
+        .panel_mut(|state: &mut AppState| &mut state.ai.ai_chat_panel)
+        .workflow_configured(state.ai.native_ai_profiles.configured())
         .workflow_content(super::workflow::compact_history::mount(state, dark, layer))
         .on_insert_sql(AppState::insert_ai_sql)
         .on_new_query(AppState::open_ai_new_query)

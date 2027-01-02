@@ -86,7 +86,7 @@ fn actual_bridge_refresh_keeps_the_owned_host_summary_and_allowlist_allocations(
     let mut state = AppState::default();
     state.desktop = Box::new(Fixture(RefCell::new(Some(snapshot))));
     assert!(refresh(&mut state));
-    let retained = &state.native_ai_profiles.tool_bridge.settings;
+    let retained = &state.ai.native_ai_profiles.tool_bridge.settings;
     assert_eq!(retained.plugins.as_ptr(), plugins);
     assert_eq!(
         retained.plugins[0].ai_tools.as_ref().unwrap()[0]

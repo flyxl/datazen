@@ -62,7 +62,7 @@ fn settings_shell(
     dark: bool,
 ) -> settings_content::SettingsContent<'_, AppState> {
     settings_content::SettingsContent::new(content, dark)
-        .nav_space_target(|state: &mut AppState| &mut state.settings_content.nav_space_target)
+        .nav_space_target(|state: &mut AppState| &mut state.settings.settings_content.nav_space_target)
         .on_select_section(|state, section| state.set_settings_section(section))
 }
 
@@ -76,7 +76,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         }
     }
     if active == "behavior" {
-        let mut shell = settings_shell(&state.settings_content, dark);
+        let mut shell = settings_shell(&state.settings.settings_content, dark);
         shell.behavior = Some(settings_content::Behavior {
             confirm_on_delete: state
                 .desktop
@@ -94,7 +94,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             .data_cleanup_section(Some(behavior_live::retention_view(state, dark)))
             .build();
     }
-    let shell = settings_shell(&state.settings_content, dark);
+    let shell = settings_shell(&state.settings.settings_content, dark);
     if active == "general" {
         #[cfg(all(
             target_os = "linux",
@@ -108,7 +108,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             let (builtin, active) = (state.builtin_language(), active_pack.as_deref());
             #[cfg(feature = "native-settings-locale-entry-witness")]
             let (builtin, active) = state
-                .general_locale_entry
+                .settings.general_locale_entry
                 .cached
                 .as_ref()
                 .map(|delivery| (delivery.builtin, delivery.custom.as_deref()))
@@ -117,7 +117,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                 builtin,
                 verified: view_locale::match_catalog_entry(
                     active,
-                    state.installed_language_packs.as_ref(),
+                    state.settings.installed_language_packs.as_ref(),
                 ),
             };
             installed_language_packs_live::mount_reviews(state, dark, layer, witness);
@@ -136,10 +136,10 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                         status.phase == datazen_ui_api::ports::LanguagePreferencePhase::Ready
                     })
                 {
-                    state.settings_content.toggle_select(which);
+                    state.settings.settings_content.toggle_select(which);
                 }
             })
-            .on_select_close(|state| state.settings_content.close_select())
+            .on_select_close(|state| state.settings.settings_content.close_select())
             .on_update_field(|state, field| {
                 if let SettingsField::Language(code) = field {
                     state.save_builtin_language(&code);
@@ -147,7 +147,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
             })
             .language_packs_card(
                 state
-                    .installed_language_packs
+                    .settings.installed_language_packs
                     .as_ref()
                     .filter(|result| {
                         !matches!(
@@ -184,7 +184,7 @@ fn save_native_behavior_field(state: &mut AppState, field: settings_content_stat
             .write_native_confirm_dangerous_execution(*enabled),
         _ => return,
     };
-    state.settings_error = result.err();
+    state.settings.settings_error = result.err();
 }
 
 fn settings_content(
@@ -327,7 +327,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 settings_ui::ToggleRow::fk_prediction(preference.enabled),
                 std::rc::Rc::new(move |state: &mut AppState, enabled| {
                     if state.in_settings_section("editor") {
-                        state.settings_error = state.save_fk_prediction(preference, enabled).err();
+                        state.settings.settings_error = state.save_fk_prediction(preference, enabled).err();
                     }
                 }),
             )
@@ -335,7 +335,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .children(editor_keymap_live::view(state, k, &mut overlays))
         .children(
             state
-                .settings_error
+                .settings.settings_error
                 .as_ref()
                 .map(|_| settings_error_row(state, theme)),
         )
@@ -350,7 +350,7 @@ fn font_size_row(state: &AppState, size: u32, dark: bool, k: &rune_kit::Kit, ove
 
     let label = t("settings.fontSize");
     let status = state.remote_editor_status();
-    let size = state.settings_content.editor_font_size_draft.unwrap_or(size);
+    let size = state.settings.settings_content.editor_font_size_draft.unwrap_or(size);
     let slider = Slider::<AppState>::new("settings-font-size", f64::from(size))
         .min(f64::from(MIN_EDITOR_FONT_SIZE))
         .max(f64::from(MAX_EDITOR_FONT_SIZE))
@@ -362,7 +362,7 @@ fn font_size_row(state: &AppState, size: u32, dark: bool, k: &rune_kit::Kit, ove
     let slider = if status.is_some() { slider.on_gesture(AppState::editor_size_gesture) } else { slider }.build(dark);
     let shown = match status {
         Some(status) if status.observed.is_none() => "—".to_owned(),
-        Some(status) if !status.font_size_known && state.settings_content.editor_font_size_draft.is_none() => format!("{size}px*"),
+        Some(status) if !status.font_size_known && state.settings.settings_content.editor_font_size_draft.is_none() => format!("{size}px*"),
         _ => format!("{size}px"),
     };
     settings_ui::setting_row(
@@ -387,7 +387,7 @@ fn editor_remote_status(state: &AppState, theme: tok::Theme, dark: bool) -> Opti
     let status = state.remote_editor_status()?;
     let label = if !status.login_current {
         "settings.webEditorReload"
-    } else if state.settings_content.editor_font_size_draft.is_some() {
+    } else if state.settings.settings_content.editor_font_size_draft.is_some() {
         "settings.webEditorRelease"
     } else {
         match status.phase {
@@ -408,7 +408,7 @@ fn editor_remote_status(state: &AppState, theme: tok::Theme, dark: bool) -> Opti
         content = content.child(text(t("settings.webEditorUnknownHint"))
             .key("settings-web-editor-unknown-hint").color(theme.text_secondary).w_full().wrap());
     }
-    if status.login_current && state.settings_content.editor_font_size_draft.is_none()
+    if status.login_current && state.settings.settings_content.editor_font_size_draft.is_none()
         && matches!(status.phase, Phase::Ready | Phase::ReadFailed | Phase::WriteFailed)
     {
         content = content.child(
@@ -417,7 +417,7 @@ fn editor_remote_status(state: &AppState, theme: tok::Theme, dark: bool) -> Opti
                 .key("settings-web-editor-refresh")
                 .on_press(|state: &mut AppState| {
                     if state.in_settings_section("editor") {
-                        state.settings_content.close_select();
+                        state.settings.settings_content.close_select();
                         state.desktop.refresh_async_editor_preferences();
                     }
                 }),
@@ -473,7 +473,7 @@ fn general_settings_footer(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .key("settings-web-language-refresh")
                 .on_press(|state: &mut AppState| {
                     if state.in_settings_section("general") {
-                        state.settings_content.close_select();
+                        state.settings.settings_content.close_select();
                         state.desktop.refresh_async_language_preference();
                     }
                 }),
@@ -483,7 +483,7 @@ fn general_settings_footer(state: &AppState, theme: tok::Theme, dark: bool) -> E
 }
 
 fn settings_error_row(state: &AppState, theme: tok::Theme) -> El {
-    if let Some(error) = &state.settings_error {
+    if let Some(error) = &state.settings.settings_error {
         layout::full_row("settings-error")
             .h(24.0)
             .px(8.0)
@@ -499,7 +499,7 @@ fn settings_error_row(state: &AppState, theme: tok::Theme) -> El {
 fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     use datazen_ui_api::NativeMcpLaunchPermission as P;
     use rune_kit::Button;
-    let permission = state.native_mcp_launch_permission;
+    let permission = state.settings.native_mcp_launch_permission;
     let status = match permission {
         P::Disabled => "settings.nativeMcpDisabled",
         P::Enabled => "settings.nativeMcpEnabled",
@@ -522,9 +522,9 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .key("native-mcp-refresh")
                 .on_press(|state: &mut AppState| {
                     if state.in_settings_section("mcpServer") {
-                        state.native_mcp_launch_permission =
+                        state.settings.native_mcp_launch_permission =
                             state.desktop.native_mcp_launch_permission();
-                        state.native_mcp_launch_saved = None;
+                        state.settings.native_mcp_launch_saved = None;
                     }
                 }),
         );
@@ -544,7 +544,7 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             })
             .on_press(move |state: &mut AppState| {
                 if !state.in_settings_section("mcpServer")
-                    || state.native_mcp_launch_permission != permission
+                    || state.settings.native_mcp_launch_permission != permission
                 {
                     return;
                 }
@@ -552,13 +552,13 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .desktop
                     .change_native_mcp_launch_permission(permission, enable);
                 let latest = state.desktop.native_mcp_launch_permission();
-                state.native_mcp_launch_permission = latest;
-                state.native_mcp_launch_saved =
+                state.settings.native_mcp_launch_permission = latest;
+                state.settings.native_mcp_launch_saved =
                     Some(saved && latest == if enable { P::Enabled } else { P::Disabled });
             }),
         );
     }
-    if let Some(saved) = state.native_mcp_launch_saved {
+    if let Some(saved) = state.settings.native_mcp_launch_saved {
         controls = controls.child(
             text(t(if saved {
                 "settings.nativeMcpSaved"

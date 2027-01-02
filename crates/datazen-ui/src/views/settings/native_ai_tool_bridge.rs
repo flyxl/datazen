@@ -23,7 +23,7 @@ pub(super) fn refresh(state: &mut AppState) -> bool {
         .err()
         .cloned()
         .or_else(|| workflows.as_ref().err().cloned());
-    let panel = &mut state.native_ai_profiles.tool_bridge;
+    let panel = &mut state.ai.native_ai_profiles.tool_bridge;
     let mut changed = false;
 
     if let Ok(settings) = settings {
@@ -61,7 +61,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
     if !state.desktop.supports_native_ai_tool_bridge() {
         return None;
     }
-    let panel = &state.native_ai_profiles.tool_bridge;
+    let panel = &state.ai.native_ai_profiles.tool_bridge;
     let section = AiToolBridgeSection::new(
         &panel.section,
         &panel.settings.plugins,
@@ -74,12 +74,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
         }
         match state.desktop.set_native_ai_plugin_tool(&id, enabled) {
             Ok(settings) => {
-                state.native_ai_profiles.tool_bridge.settings = settings;
+                state.ai.native_ai_profiles.tool_bridge.settings = settings;
             }
             Err(error) => {
-                state.settings_error = Some(error.clone());
+                state.settings.settings_error = Some(error.clone());
                 state
-                    .native_ai_profiles
+                    .ai.native_ai_profiles
                     .tool_bridge
                     .section
                     .note_workflow_error(error);
@@ -92,17 +92,17 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
         }
         match state.desktop.set_native_ai_workflow_tool(&id, enabled) {
             Ok(settings) => {
-                state.native_ai_profiles.tool_bridge.settings = settings;
+                state.ai.native_ai_profiles.tool_bridge.settings = settings;
                 state
-                    .native_ai_profiles
+                    .ai.native_ai_profiles
                     .tool_bridge
                     .section
                     .clear_workflow_error();
             }
             Err(error) => {
-                state.settings_error = Some(error.clone());
+                state.settings.settings_error = Some(error.clone());
                 state
-                    .native_ai_profiles
+                    .ai.native_ai_profiles
                     .tool_bridge
                     .section
                     .note_workflow_error(error);

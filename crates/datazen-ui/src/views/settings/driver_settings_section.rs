@@ -216,11 +216,11 @@ pub(crate) fn native_settings(state: &crate::AppState, dark: bool, layer: &mut V
             }
         }
     }
-    let error = read_error.or_else(|| state.native_driver_settings_error.clone());
+    let error = read_error.or_else(|| state.settings.native_driver_settings_error.clone());
     native_capabilities::<crate::AppState>(
         &contributions,
         &values,
-        state.settings_content.open_contribution_select.as_deref(),
+        state.settings.settings_content.open_contribution_select.as_deref(),
         error.as_deref(),
         dark,
         |state, driver_id, setting_key, enabled| {
@@ -234,14 +234,14 @@ pub(crate) fn native_settings(state: &crate::AppState, dark: bool, layer: &mut V
             );
         },
         |state, open_id| {
-            state.settings_content.open_contribution_select =
-                if state.settings_content.open_contribution_select.as_deref() == Some(&open_id) {
+            state.settings.settings_content.open_contribution_select =
+                if state.settings.settings_content.open_contribution_select.as_deref() == Some(&open_id) {
                     None
                 } else {
                     Some(open_id)
                 };
         },
-        |state| state.settings_content.close_select(),
+        |state| state.settings.settings_content.close_select(),
         layer,
     )
 }

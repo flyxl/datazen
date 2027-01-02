@@ -423,9 +423,9 @@ fn app_poll_sync_ticks_the_host_with_the_wall_clock() {
     let mut app = AppState::default();
     let mut p = proposal();
     p.expires_at = "2020-01-01T00:00:00Z".to_string();
-    assert!(app.ai_write_proposal.enqueue(p));
+    assert!(app.ai.ai_write_proposal.enqueue(p));
     assert!(app.sync_ai_write_proposals());
-    assert_eq!(app.ai_write_proposal.deny_requests(), ["proposal-1"]);
+    assert_eq!(app.ai.ai_write_proposal.deny_requests(), ["proposal-1"]);
     let mut empty = AppState::default();
     assert!(!empty.sync_ai_write_proposals());
 }
@@ -722,8 +722,8 @@ fn dialog_is_centred_and_fits_at_both_sizes_in_both_themes() {
 #[test]
 fn full_app_view_mounts_the_host_from_app_state() {
     let mut app = AppState::default();
-    assert!(app.ai_write_proposal.enqueue(proposal()));
-    assert!(app.ai_write_proposal.tick(NOW_MS));
+    assert!(app.ai.ai_write_proposal.enqueue(proposal()));
+    assert!(app.ai.ai_write_proposal.tick(NOW_MS));
     let mut rt = Runtime::new(app, view, (1440.0, 900.0), env(true));
     rt.frame(0.0);
     assert!(has_key(&rt, "ai-write-proposal-dialog"));

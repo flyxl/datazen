@@ -18,19 +18,11 @@ const SNAPSHOT_MAX_CELL_CHARS: usize = 500;
 
 impl crate::AppState {
     pub fn toggle_ai_chat(&mut self) {
-        let open = !self.ai_chat_open;
-        if open {
-            self.ai_draft_last_issue = None;
-        }
-        self.ai_chat_open = open;
+        self.ai.toggle_chat();
     }
 
     pub fn open_ai_chat_draft(&mut self, draft: AiPendingDraft) {
-        self.ai_pending_draft = Some(draft);
-        if !self.ai_chat_open {
-            self.ai_chat_open = true;
-            self.ai_draft_last_issue = None;
-        }
+        self.ai.open_draft(draft);
     }
 
     pub fn insert_ai_sql(&mut self, sql: &str) {
@@ -46,39 +38,39 @@ impl crate::AppState {
     }
 
     pub fn sync_ai_chat_panel(&mut self, tx: &mut Tx) -> bool {
-        let mounted = self.active == Section::Workspace && self.ai_chat_open;
+        let mounted = self.active == Section::Workspace && self.ai.ai_chat_open;
         let profiles_changed =
-            mounted && !self.ai_chat_mounted && self.refresh_native_ai_profiles();
+            mounted && !self.ai.ai_chat_mounted && self.refresh_native_ai_profiles();
         let editor_retired =
             !self.in_settings_section("ai") && self.retire_native_ai_profile_dialog();
         let history_changed =
             self.sync_compact_workflow_history() || profiles_changed || editor_retired;
         if !mounted {
-            if self.ai_chat_mounted {
-                self.ai_chat_mounted = false;
-                self.ai_chat_panel.cancel_in_flight();
+            if self.ai.ai_chat_mounted {
+                self.ai.ai_chat_mounted = false;
+                self.ai.ai_chat_panel.cancel_in_flight();
                 self.sync_native_ai_chat(tx);
                 return true;
             }
             return history_changed;
         }
-        self.ai_chat_mounted = true;
+        self.ai.ai_chat_mounted = true;
         let mut changed = history_changed;
         if self.desktop.supports_native_ai_chat() {
-            let configured = self.native_ai_profiles.configured();
-            if configured != self.ai_chat_panel.is_configured() {
-                self.ai_chat_panel.set_is_configured(configured);
+            let configured = self.ai.native_ai_profiles.configured();
+            if configured != self.ai.ai_chat_panel.is_configured() {
+                self.ai.ai_chat_panel.set_is_configured(configured);
                 changed = true;
             }
         }
 
-        let connection_before = self.ai_chat_panel.connection_id().map(str::to_string);
+        let connection_before = self.ai.ai_chat_panel.connection_id().map(str::to_string);
         if connection_before != self.desktop_connection {
-            self.ai_chat_panel.cancel_in_flight();
+            self.ai.ai_chat_panel.cancel_in_flight();
         }
-        self.ai_chat_panel
+        self.ai.ai_chat_panel
             .set_connection_id(self.desktop_connection.clone());
-        if self.ai_chat_panel.connection_id().map(str::to_string) != connection_before {
+        if self.ai.ai_chat_panel.connection_id().map(str::to_string) != connection_before {
             changed = true;
         }
 
@@ -88,86 +80,41 @@ impl crate::AppState {
                 crate::components::ai::ai_code_block_state::SqlDialect::from_value(&profile.engine)
             })
             .map(|dialect| dialect.value());
-        if self.ai_chat_panel.sql_dialect() != dialect {
-            self.ai_chat_panel
+        if self.ai.ai_chat_panel.sql_dialect() != dialect {
+            self.ai.ai_chat_panel
                 .set_sql_dialect(dialect.map(str::to_owned));
             changed = true;
         }
 
-        let memory_enabled = self.native_ai_profiles.memory_enabled();
-        if self.ai_memory_enabled != memory_enabled {
-            self.ai_memory_enabled = memory_enabled;
-            changed = true;
-        }
-        if self.ai_chat_panel.memory_enabled() != memory_enabled {
-            self.ai_chat_panel.set_memory_enabled(memory_enabled);
-            changed = true;
-        }
+        changed |= self.ai.sync_memory_preference();
 
-        if self.ai_chat_panel.ensure_session() {
+        if self.ai.ai_chat_panel.ensure_session() {
             changed = true;
         }
 
         let snapshot = self.ai_chat_snapshot();
-        changed |= self.ai_chat_panel.sync_auto_context(snapshot.as_ref());
+        changed |= self.ai.ai_chat_panel.sync_auto_context(snapshot.as_ref());
 
-        if let Some(draft) = self.ai_pending_draft.clone() {
-            let input_empty = self.ai_chat_panel.area().input_text().trim().is_empty();
-            let issue = (
-                draft.request_id.clone(),
-                input_empty,
-                self.ai_chat_panel.is_configured(),
-            );
-            if self.ai_draft_last_issue.as_ref() != Some(&issue) {
-                self.ai_draft_last_issue = Some(issue);
-                let input_before = self.ai_chat_panel.area().input_text().to_string();
-                let conflict_before = self
-                    .ai_chat_panel
-                    .area()
-                    .pending_conflict()
-                    .map(|pending| pending.request_id.clone());
-                self.ai_chat_panel.handle_draft_request(Some(&draft));
-                let input_after = self.ai_chat_panel.area().input_text().to_string();
-                let conflict_after = self
-                    .ai_chat_panel
-                    .area()
-                    .pending_conflict()
-                    .map(|pending| pending.request_id.clone());
-                if input_after != input_before || conflict_after != conflict_before {
-                    changed = true;
-                }
-            }
-        }
+        changed |= self.ai.sync_pending_draft();
 
-        if self.ai_chat_panel.take_focus_input_request() {
+        if self.ai.ai_chat_panel.take_focus_input_request() {
             tx.focus("ai-input-text", true);
             changed = true;
         }
 
-        let acks = self.ai_chat_panel.consumed_draft_ids();
-        if acks.len() > self.ai_draft_acks_applied {
-            let fresh = &acks[self.ai_draft_acks_applied..];
-            if let Some(draft) = &self.ai_pending_draft {
-                if fresh.iter().any(|id| id == &draft.request_id) {
-                    self.ai_pending_draft = None;
-                    self.ai_draft_last_issue = None;
-                    changed = true;
-                }
-            }
-            self.ai_draft_acks_applied = acks.len();
-        }
+        changed |= self.ai.consume_draft_acks();
 
-        let memory_requests = self.ai_chat_panel.take_memory_create_requests();
+        let memory_requests = self.ai.ai_chat_panel.take_memory_create_requests();
         for request in memory_requests {
             let Some(input) = Self::native_memory_create_input(request) else {
-                self.ai_chat_panel.report_remember_failed();
+                self.ai.ai_chat_panel.report_remember_failed();
                 changed = true;
                 continue;
             };
             if !self.desktop.supports_native_ai_memory_management()
                 || self.desktop.create_native_ai_memory(input).is_err()
             {
-                self.ai_chat_panel.report_remember_failed();
+                self.ai.ai_chat_panel.report_remember_failed();
             }
             changed = true;
         }

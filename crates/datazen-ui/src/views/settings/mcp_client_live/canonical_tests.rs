@@ -105,7 +105,7 @@ fn materialized_defaults_preserve_wire_values_and_existing_allocations() {
 #[test]
 fn current_inventory_moves_both_native_vectors_and_rejects_stale_delivery() {
     let mut state = AppState::default();
-    let section = &mut state.native_mcp_client;
+    let section = &mut state.settings.native_mcp_client;
     let epoch = 5;
     section.pending_epoch = Some(epoch);
     section.mcp_connecting = true;
@@ -138,10 +138,10 @@ fn current_inventory_moves_both_native_vectors_and_rejects_stale_delivery() {
         NativeMcpClientAction::Refresh,
         Ok(NativeMcpClientSnapshot::default()),
     );
-    assert_eq!(state.native_mcp_client.pending_epoch, Some(epoch));
-    assert!(state.native_mcp_client.mcp_connecting);
-    assert!(state.native_mcp_client.mcp_servers.is_empty());
-    assert!(state.native_mcp_client.mcp_error.is_some());
+    assert_eq!(state.settings.native_mcp_client.pending_epoch, Some(epoch));
+    assert!(state.settings.native_mcp_client.mcp_connecting);
+    assert!(state.settings.native_mcp_client.mcp_servers.is_empty());
+    assert!(state.settings.native_mcp_client.mcp_error.is_some());
 
     deliver(
         &mut state,
@@ -149,7 +149,7 @@ fn current_inventory_moves_both_native_vectors_and_rejects_stale_delivery() {
         NativeMcpClientAction::Connect("fixture".into()),
         Ok(snapshot),
     );
-    let section = &state.native_mcp_client;
+    let section = &state.settings.native_mcp_client;
     assert_eq!(section.mcp_servers, expected.servers);
     assert_eq!(section.mcp_tools, expected.tools);
     assert_eq!(section.mcp_servers.as_ptr(), servers_ptr);
@@ -166,7 +166,7 @@ fn current_inventory_moves_both_native_vectors_and_rejects_stale_delivery() {
         NativeMcpClientAction::Refresh,
         Err("stale failure".into()),
     );
-    assert_eq!(state.native_mcp_client.mcp_servers, expected.servers);
-    assert_eq!(state.native_mcp_client.mcp_tools, expected.tools);
-    assert!(state.native_mcp_client.mcp_error.is_none());
+    assert_eq!(state.settings.native_mcp_client.mcp_servers, expected.servers);
+    assert_eq!(state.settings.native_mcp_client.mcp_tools, expected.tools);
+    assert!(state.settings.native_mcp_client.mcp_error.is_none());
 }

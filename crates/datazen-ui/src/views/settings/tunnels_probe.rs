@@ -18,11 +18,11 @@ pub(super) fn open(state: &mut AppState, ticket: &str) {
     let Some(row) = super::available_row(state, ticket) else {
         return;
     };
-    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
+    let Some(epoch) = state.settings.native_tunnels.epoch.checked_add(1) else {
         return;
     };
     let summary = row.summary.clone();
-    let info = &mut state.native_tunnels;
+    let info = &mut state.settings.native_tunnels;
     info.epoch = epoch;
     info.probe.ticket = ticket.to_owned();
     info.probe.dialog.open_changed(true, Some(&summary));
@@ -34,7 +34,7 @@ impl AppState {
         epoch: u64,
         result: Result<u64, NativeTunnelProbeError>,
     ) {
-        let info = &self.native_tunnels;
+        let info = &self.settings.native_tunnels;
         if !is_current(self)
             || info.epoch != epoch
             || !info.probe.dialog.open
@@ -43,7 +43,7 @@ impl AppState {
             return;
         }
         let language = self.builtin_language();
-        let dialog = &mut self.native_tunnels.probe.dialog;
+        let dialog = &mut self.settings.native_tunnels.probe.dialog;
         match result {
             Ok(ms) => dialog.note_success(ms),
             Err(error) => {
@@ -80,16 +80,16 @@ impl AppState {
 
 pub(super) fn dialog(state: &AppState, dark: bool, kit: &Kit, layer: &mut Vec<El>) {
     TunnelTestDialog::new(
-        &state.native_tunnels.probe.dialog,
+        &state.settings.native_tunnels.probe.dialog,
         dark,
-        |s: &mut AppState| &mut s.native_tunnels.probe.dialog,
+        |s: &mut AppState| &mut s.settings.native_tunnels.probe.dialog,
     )
-    .on_close(|s| s.native_tunnels.probe = Probe::default())
+    .on_close(|s| s.settings.native_tunnels.probe = Probe::default())
     .on_run(|s, _, host, port| {
-        let epoch = s.native_tunnels.epoch;
+        let epoch = s.settings.native_tunnels.epoch;
         let started = s.desktop.begin_job(AdapterJob::ProbeNativeTunnel {
             epoch,
-            ticket: s.native_tunnels.probe.ticket.clone(),
+            ticket: s.settings.native_tunnels.probe.ticket.clone(),
             host: host.to_owned(),
             port,
         });

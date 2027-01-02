@@ -170,7 +170,7 @@ impl AppState {
         if !owns_model_settings(self) || !self.desktop.supports_local_model_actions() {
             return;
         }
-        let ui = &mut self.native_ai_profiles;
+        let ui = &mut self.ai.native_ai_profiles;
         if ui.model_delivery.is_some() || !ui.allows_local_models(validate) {
             return;
         }
@@ -191,7 +191,7 @@ impl AppState {
     fn poll_local_models(&mut self, tx: &mut rune::Tx) -> bool {
         use datazen_ui_api::native_ai_profiles::LocalModelReply as Reply;
         let owns = owns_model_settings(self);
-        let ui = &mut self.native_ai_profiles;
+        let ui = &mut self.ai.native_ai_profiles;
         let Some(rx) = &ui.model_delivery else {
             return false;
         };
@@ -231,7 +231,7 @@ impl AppState {
         if !self.desktop.supports_native_ai_profiles() {
             return false;
         }
-        self.native_ai_profiles
+        self.ai.native_ai_profiles
             .apply(self.desktop.read_native_ai_profiles())
     }
 
@@ -252,7 +252,7 @@ impl AppState {
         if !owns_model_settings(self) || !self.desktop.supports_ai_context_open() {
             return self.retire_settings_context_open() || models_changed || feedback_changed;
         }
-        let ui = &mut self.native_ai_profiles;
+        let ui = &mut self.ai.native_ai_profiles;
         if ui.context_mount.is_none() {
             let Some(id) = ui.context_mount_generation.checked_add(1) else {
                 return feedback_changed;
@@ -274,24 +274,24 @@ impl AppState {
     }
 
     fn retire_settings_context_open(&mut self) -> bool {
-        let Some(id) = self.native_ai_profiles.context_mount.take() else {
+        let Some(id) = self.ai.native_ai_profiles.context_mount.take() else {
             return false;
         };
         self.desktop.retire_ai_context_open(id);
-        self.native_ai_profiles.context_status = None;
-        self.native_ai_profiles.context_picker_pending = false;
-        self.native_ai_profiles.context_directory_draft = None;
-        self.native_ai_profiles.context_directory_active = None;
-        self.native_ai_profiles.context_directory_refused = false;
+        self.ai.native_ai_profiles.context_status = None;
+        self.ai.native_ai_profiles.context_picker_pending = false;
+        self.ai.native_ai_profiles.context_directory_draft = None;
+        self.ai.native_ai_profiles.context_directory_active = None;
+        self.ai.native_ai_profiles.context_directory_refused = false;
         true
     }
 
     pub(crate) fn compact_workflow_available(&self) -> bool {
-        self.native_ai_profiles.configured() || self.ai_chat_panel.is_configured()
+        self.ai.native_ai_profiles.configured() || self.ai.ai_chat_panel.is_configured()
     }
 
     pub(crate) fn retire_native_ai_profile_dialog(&mut self) -> bool {
-        let was_open = self.native_ai_profiles.view.dialog_open;
+        let was_open = self.ai.native_ai_profiles.view.dialog_open;
         if was_open {
             self.close_model_profile_dialog();
         }
@@ -303,7 +303,7 @@ impl AppState {
         if !owns_model_settings(self) {
             return;
         }
-        let ui = &mut self.native_ai_profiles;
+        let ui = &mut self.ai.native_ai_profiles;
         if profile.as_ref().is_some_and(|profile| {
             !ui.settings
                 .as_ref()
@@ -328,11 +328,11 @@ impl AppState {
         }
         match self.desktop.edit_native_ai_profiles(edit) {
             Ok(settings) => {
-                self.native_ai_profiles.apply(Ok(settings));
+                self.ai.native_ai_profiles.apply(Ok(settings));
                 true
             }
             Err(error) => {
-                self.native_ai_profiles.error = Some(error);
+                self.ai.native_ai_profiles.error = Some(error);
                 false
             }
         }
@@ -341,8 +341,8 @@ impl AppState {
 
 impl ModelProfileDialogHost for AppState {
     fn model_profile_dialog_draft(&mut self) -> &mut ModelProfileDraft {
-        self.native_ai_profiles.retire_model_actions();
-        &mut self.native_ai_profiles.draft
+        self.ai.native_ai_profiles.retire_model_actions();
+        &mut self.ai.native_ai_profiles.draft
     }
 
     fn model_profile_dialog_providers(&self) -> Vec<ProviderListItem> {
@@ -350,11 +350,11 @@ impl ModelProfileDialogHost for AppState {
     }
 
     fn save_model_profile(&mut self, profile: AiModelProfile) -> bool {
-        if !self.native_ai_profiles.view.dialog_open {
+        if !self.ai.native_ai_profiles.view.dialog_open {
             return false;
         }
         let existing_id = self
-            .native_ai_profiles
+            .ai.native_ai_profiles
             .view
             .editing_profile
             .as_ref()
@@ -366,7 +366,7 @@ impl ModelProfileDialogHost for AppState {
     }
 
     fn close_model_profile_dialog(&mut self) {
-        let ui = &mut self.native_ai_profiles;
+        let ui = &mut self.ai.native_ai_profiles;
         ui.retire_model_actions();
         ui.view.close_model_dialog();
         ui.view.editing_profile = None;
@@ -377,7 +377,7 @@ impl ModelProfileDialogHost for AppState {
 }
 
 fn save_context(s: &mut AppState) {
-    let ui = &s.native_ai_profiles;
+    let ui = &s.ai.native_ai_profiles;
     let Some(settings) = &ui.settings else { return };
     let Some((instructions, templates)) = ui.context.save_payload() else {
         return;
@@ -392,7 +392,7 @@ fn save_context(s: &mut AppState) {
 }
 
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let ui = &state.native_ai_profiles;
+    let ui = &state.ai.native_ai_profiles;
     let context = ui
         .settings
         .as_ref()
@@ -430,24 +430,24 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         }
         let current = s.desktop.read_native_ai_strict_egress().ok();
         match s
-            .native_ai_profiles
+            .ai.native_ai_profiles
             .view
             .toggle_strict_egress_with_copy(enabled, current, &title, &message)
         {
             EgressToggle::NeedsConfirm(_) => {}
             EgressToggle::Apply(value) => {
-                s.settings_error = s.desktop.write_native_ai_strict_egress(value).err();
+                s.settings.settings_error = s.desktop.write_native_ai_strict_egress(value).err();
             }
         }
     })
     .on_egress_confirm_resolved(|s, confirmed| {
-        if owns_model_settings(s) && s.native_ai_profiles.view.resolve_egress_confirm(confirmed) {
-            s.settings_error = s.desktop.write_native_ai_strict_egress(false).err();
+        if owns_model_settings(s) && s.ai.native_ai_profiles.view.resolve_egress_confirm(confirmed) {
+            s.settings.settings_error = s.desktop.write_native_ai_strict_egress(false).err();
         }
     })
     .model_dialog(|s, _, layer| {
         ModelProfileDialog::new(dialog_slots(s))
-            .catalog_connection_test(|s| s.native_ai_profiles.retire_model_actions())
+            .catalog_connection_test(|s| s.ai.native_ai_profiles.retire_model_actions())
             .build(s, layer)
     })
     .build(state, dark, layer);
@@ -460,12 +460,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         action = action.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
             if !owns_model_settings(s)
                 || !s.desktop.supports_ai_context_open()
-                || s.native_ai_profiles.context_mount != Some(owner)
-                || s.native_ai_profiles.context_status == Some(ContextOpenStatus::Pending)
+                || s.ai.native_ai_profiles.context_mount != Some(owner)
+                || s.ai.native_ai_profiles.context_status == Some(ContextOpenStatus::Pending)
             {
                 return;
             }
-            s.native_ai_profiles.context_status = Some(s.desktop.begin_ai_context_open(owner));
+            s.ai.native_ai_profiles.context_status = Some(s.desktop.begin_ai_context_open(owner));
             tx.wake_after(std::time::Duration::from_millis(50));
         });
     }
@@ -489,12 +489,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             browse = browse.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 if !owns_model_settings(s)
                     || !s.desktop.supports_ai_context_session_directory()
-                    || s.native_ai_profiles.context_mount != Some(owner)
-                    || s.native_ai_profiles.context_picker_pending
+                    || s.ai.native_ai_profiles.context_mount != Some(owner)
+                    || s.ai.native_ai_profiles.context_picker_pending
                 {
                     return;
                 }
-                s.native_ai_profiles.context_picker_pending = true;
+                s.ai.native_ai_profiles.context_picker_pending = true;
                 tx.open_folder(
                     rune::FileDialogOptions {
                         title: t("settings.ai.contextBrowse").to_owned(),
@@ -502,11 +502,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     },
                     move |s: &mut AppState, outcome, _| {
                         if !owns_model_settings(s)
-                            || s.native_ai_profiles.context_mount != Some(owner)
+                            || s.ai.native_ai_profiles.context_mount != Some(owner)
                         {
                             return;
                         }
-                        let ui = &mut s.native_ai_profiles;
+                        let ui = &mut s.ai.native_ai_profiles;
                         ui.context_picker_pending = false;
                         match outcome {
                             Ok(None) => {}
@@ -538,9 +538,9 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     }))
                     .on_press(move |s: &mut AppState| {
                         if !owns_model_settings(s)
-                            || s.native_ai_profiles.context_mount != Some(owner)
-                            || s.native_ai_profiles.context_picker_pending
-                            || s.native_ai_profiles.context_directory_draft.is_none()
+                            || s.ai.native_ai_profiles.context_mount != Some(owner)
+                            || s.ai.native_ai_profiles.context_picker_pending
+                            || s.ai.native_ai_profiles.context_directory_draft.is_none()
                         {
                             return;
                         }
@@ -549,7 +549,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         } else {
                             s.desktop.approve_ai_context_session_directory(owner)
                         };
-                        let ui = &mut s.native_ai_profiles;
+                        let ui = &mut s.ai.native_ai_profiles;
                         ui.context_directory_refused = !approved;
                         if approved {
                             ui.context_directory_active = ui.context_directory_draft.take();
@@ -576,13 +576,13 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     rune_kit::Button::new(t("settings.ai.contextForgetDurable"))
                         .on_press(move |s: &mut AppState| {
                             if !owns_model_settings(s)
-                                || s.native_ai_profiles.context_mount != Some(owner)
-                                || s.native_ai_profiles.context_picker_pending
+                                || s.ai.native_ai_profiles.context_mount != Some(owner)
+                                || s.ai.native_ai_profiles.context_picker_pending
                             {
                                 return;
                             }
                             let forgotten = s.desktop.revoke_ai_context_durable_directory();
-                            let ui = &mut s.native_ai_profiles;
+                            let ui = &mut s.ai.native_ai_profiles;
                             ui.context_directory_refused = !forgotten;
                             if forgotten {
                                 ui.context_directory_active = None;
@@ -612,44 +612,44 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
     let enabled = state.desktop.supports_local_model_actions();
     ModelProfileDialogSlots {
-        open: |s| s.native_ai_profiles.view.dialog_open,
-        open_epoch: |s| s.native_ai_profiles.open_epoch,
-        profile: |s| s.native_ai_profiles.view.editing_profile.as_ref(),
+        open: |s| s.ai.native_ai_profiles.view.dialog_open,
+        open_epoch: |s| s.ai.native_ai_profiles.open_epoch,
+        profile: |s| s.ai.native_ai_profiles.view.editing_profile.as_ref(),
         dark: AppState::dark_theme,
         form: native_profile_slots! {
             native_ai_profiles.draft;
-            reset_catalog: |s: &mut AppState| s.native_ai_profiles.retire_model_actions();
-            open: |s| s.native_ai_profiles.dropdown,
-            set_open: |s, value| s.native_ai_profiles.dropdown = value,
+            reset_catalog: |s: &mut AppState| s.ai.native_ai_profiles.retire_model_actions();
+            open: |s| s.ai.native_ai_profiles.dropdown,
+            set_open: |s, value| s.ai.native_ai_profiles.dropdown = value,
             validating: |s| {
-                s.native_ai_profiles.model_validating
-                    && s.native_ai_profiles.model_delivery.is_some()
+                s.ai.native_ai_profiles.model_validating
+                    && s.ai.native_ai_profiles.model_delivery.is_some()
             },
             config_error: |s| {
-                if s.native_ai_profiles.model_action_failed {
+                if s.ai.native_ai_profiles.model_action_failed {
                     Some(t("settings.ai.localCatalogFailed").to_owned())
                 } else {
-                    s.native_ai_profiles.error_label().map(str::to_owned)
+                    s.ai.native_ai_profiles.error_label().map(str::to_owned)
                 }
             },
             fetching_remote_models: |s| {
-                !s.native_ai_profiles.model_validating
-                    && s.native_ai_profiles.model_delivery.is_some()
+                !s.ai.native_ai_profiles.model_validating
+                    && s.ai.native_ai_profiles.model_delivery.is_some()
             },
-            remote_models: |s| &s.native_ai_profiles.fetched_models,
-            validate_ok: |s| s.native_ai_profiles.catalog_reachable,
-            on_fetch_models: if enabled && state.native_ai_profiles.allows_local_models(false) {
+            remote_models: |s| &s.ai.native_ai_profiles.fetched_models,
+            validate_ok: |s| s.ai.native_ai_profiles.catalog_reachable,
+            on_fetch_models: if enabled && state.ai.native_ai_profiles.allows_local_models(false) {
                 Some(|s| s.start_local_models(false))
             } else {
                 None
             },
             on_model_change: |s, value| {
-                s.native_ai_profiles.model_delivery = None;
-                s.native_ai_profiles.catalog_reachable = false;
-                s.native_ai_profiles.model_action_failed = false;
-                s.native_ai_profiles.draft.model = TextEdit::new(value)
+                s.ai.native_ai_profiles.model_delivery = None;
+                s.ai.native_ai_profiles.catalog_reachable = false;
+                s.ai.native_ai_profiles.model_action_failed = false;
+                s.ai.native_ai_profiles.draft.model = TextEdit::new(value)
             },
-            on_validate: if enabled && state.native_ai_profiles.allows_local_models(true) {
+            on_validate: if enabled && state.ai.native_ai_profiles.allows_local_models(true) {
                 Some(|s| s.start_local_models(true))
             } else {
                 None
@@ -670,7 +670,7 @@ mod binding_tests {
     fn model_catalog_admission_uses_current_owner_and_approved_endpoint() {
         use datazen_ui_api::AiProviderType;
         let mut state = AppState::default();
-        let ui = &mut state.native_ai_profiles;
+        let ui = &mut state.ai.native_ai_profiles;
         ui.draft.handle_provider_change(AiProviderType::Ollama, &[]);
         ui.draft.api_key = TextEdit::new(String::new());
         ui.draft.endpoint = TextEdit::new("http://127.0.0.1:11434/v1");
@@ -709,7 +709,7 @@ mod binding_tests {
     #[test]
     fn retiring_catalog_owner_clears_real_status_and_pending_receipt() {
         let mut state = AppState::default();
-        let ui = &mut state.native_ai_profiles;
+        let ui = &mut state.ai.native_ai_profiles;
         let (tx, rx) = std::sync::mpsc::channel();
         ui.model_delivery = Some(rx);
         ui.catalog_reachable = true;
@@ -728,22 +728,22 @@ mod binding_tests {
     fn safety_edits_keep_the_catalog_valid_until_the_protocol_changes() {
         let mut state = AppState::default();
         let form = dialog_slots(&state).form;
-        state.native_ai_profiles.catalog_reachable = true;
+        state.ai.native_ai_profiles.catalog_reachable = true;
         let confirm = state
-            .native_ai_profiles
+            .ai.native_ai_profiles
             .draft
             .safety_gate
             .require_sql_confirm;
         (form.on_gate_max_sample_rows)(&mut state, 7);
         (form.on_toggle_sql_confirm)(&mut state);
-        let gate = &state.native_ai_profiles.draft.safety_gate;
+        let gate = &state.ai.native_ai_profiles.draft.safety_gate;
         assert_eq!(gate.max_sample_rows, 7);
         assert_eq!(gate.require_sql_confirm, !confirm);
-        assert!(state.native_ai_profiles.catalog_reachable);
+        assert!(state.ai.native_ai_profiles.catalog_reachable);
 
         (form.on_protocol_change)(&mut state, "openai".into());
-        assert_eq!(state.native_ai_profiles.draft.custom_protocol, "openai");
-        assert!(!state.native_ai_profiles.catalog_reachable);
+        assert_eq!(state.ai.native_ai_profiles.draft.custom_protocol, "openai");
+        assert!(!state.ai.native_ai_profiles.catalog_reachable);
     }
 
     #[test]

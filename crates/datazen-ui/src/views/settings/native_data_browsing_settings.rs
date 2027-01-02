@@ -35,13 +35,13 @@ fn read_table_data(state: &AppState) -> Result<TableDataSettings, String> {
 }
 
 pub(crate) fn refresh(state: &mut AppState) {
-    state.settings_content.native_table_data_settings = read_table_data(state)
+    state.settings.settings_content.native_table_data_settings = read_table_data(state)
         .ok()
         .map(|settings| TableDataSettingsState::new(&settings));
-    state.settings_content.native_value_presentation_environment = Some(
+    state.settings.settings_content.native_value_presentation_environment = Some(
         resolve_presentation_environment(Some(state.builtin_language().code())),
     );
-    state.settings_content.native_value_presentation_settings = state
+    state.settings.settings_content.native_value_presentation_settings = state
         .desktop
         .read_native_value_presentation_settings()
         .ok()
@@ -53,7 +53,7 @@ pub(crate) fn refresh(state: &mut AppState) {
 
 fn table_state_mut(state: &mut AppState) -> &mut TableDataSettingsState {
     state
-        .settings_content
+        .settings.settings_content
         .native_table_data_settings
         .get_or_insert_with(|| TableDataSettingsState::new(&TableDataSettings::default()))
 }
@@ -66,7 +66,7 @@ fn value_presentation_state_mut(
     state: &mut AppState,
 ) -> &mut ValuePresentationSettingsSectionState {
     state
-        .settings_content
+        .settings.settings_content
         .native_value_presentation_settings
         .get_or_insert_with(|| {
             let defaults =
@@ -96,19 +96,19 @@ fn update_table_field(state: &mut AppState, field: TableDataField) {
         }
     };
     match result {
-        Err(error) => state.settings_error = Some(error),
+        Err(error) => state.settings.settings_error = Some(error),
         Ok(()) => match read_table_data(state) {
             Ok(settings) => {
-                if let Some(current) = state.settings_content.native_table_data_settings.as_mut() {
+                if let Some(current) = state.settings.settings_content.native_table_data_settings.as_mut() {
                     if matches!(field, TableDataField::RowCountEstimateThreshold(_)) {
                         current.resync_settings_preserving_threshold_draft(&settings);
                     } else {
                         current.resync(&settings);
                     }
                 }
-                state.settings_error = None;
+                state.settings.settings_error = None;
             }
-            Err(error) => state.settings_error = Some(error),
+            Err(error) => state.settings.settings_error = Some(error),
         },
     }
 }
@@ -119,7 +119,7 @@ pub(crate) fn table_section(
     kit: &Kit,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let section = state.settings_content.native_table_data_settings.as_ref()?;
+    let section = state.settings.settings_content.native_table_data_settings.as_ref()?;
     Some(
         TableDataSettingsSection::new(section, dark, table_state_mut, threshold_edit_mut)
             .on_update_field(update_table_field)
@@ -153,11 +153,11 @@ pub(crate) fn value_presentation_section(
     layer: &mut Vec<El>,
 ) -> Option<El> {
     let section = state
-        .settings_content
+        .settings.settings_content
         .native_value_presentation_settings
         .as_ref()?;
     let environment = state
-        .settings_content
+        .settings.settings_content
         .native_value_presentation_environment
         .as_ref()?;
     let environment = PresentationEnvironment {
@@ -165,7 +165,7 @@ pub(crate) fn value_presentation_section(
         local_time_zone: &environment.local_time_zone,
     };
     let contribution = state
-        .value_presentation_registry
+        .settings.value_presentation_registry
         .get(TIMESTAMP_CONTRIBUTION_ID);
     Some(
         ValuePresentationSettingsSection::new(
@@ -181,12 +181,12 @@ pub(crate) fn value_presentation_section(
 }
 
 pub(crate) fn has_table_settings(state: &AppState) -> bool {
-    state.settings_content.native_table_data_settings.is_some()
+    state.settings.settings_content.native_table_data_settings.is_some()
 }
 
 pub(crate) fn has_value_presentation_settings(state: &AppState) -> bool {
     state
-        .settings_content
+        .settings.settings_content
         .native_value_presentation_settings
         .is_some()
 }

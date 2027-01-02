@@ -33,38 +33,38 @@ enum Pending {
 impl AppState {
     pub(crate) fn tick_native_prompts(&mut self, now: f64) -> bool {
         let active = self.in_settings_section("prompts");
-        self.prompt_settings.clock = now;
-        if active != self.prompt_settings.mounted {
-            self.prompt_settings.mounted = active;
-            self.prompt_settings.editor = PromptSettingsSectionState::new();
-            self.prompt_settings.error = None;
-            self.prompt_settings.edit_focus = None;
-            self.prompt_settings.pending = None;
+        self.settings.prompt_settings.clock = now;
+        if active != self.settings.prompt_settings.mounted {
+            self.settings.prompt_settings.mounted = active;
+            self.settings.prompt_settings.editor = PromptSettingsSectionState::new();
+            self.settings.prompt_settings.error = None;
+            self.settings.prompt_settings.edit_focus = None;
+            self.settings.prompt_settings.pending = None;
             if active {
                 let request = self
-                    .prompt_settings
+                    .settings.prompt_settings
                     .editor
                     .native_request(NativePromptChange::List);
                 self.start_prompt_request(request);
             } else {
-                self.prompt_settings.epoch = self.prompt_settings.epoch.saturating_add(1);
+                self.settings.prompt_settings.epoch = self.settings.prompt_settings.epoch.saturating_add(1);
             }
             return true;
         }
         if self
-            .prompt_settings
+            .settings.prompt_settings
             .editor
             .feedback_until
             .is_some_and(|until| now >= until)
         {
-            self.prompt_settings.editor.feedback_until = None;
+            self.settings.prompt_settings.editor.feedback_until = None;
             return true;
         }
         false
     }
 
     fn choose_prompt_driver(&mut self, driver: &str) {
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         ui.editor.open_driver_select = false;
         if ui.pending.is_some() || ui.editor.driver_type == driver || ui.editor.confirm.is_open() {
             return;
@@ -76,7 +76,7 @@ impl AppState {
     }
 
     fn start_prompt_request(&mut self, request: NativePromptRequest) {
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         if !ui.mounted || ui.pending.is_some() || request.driver != ui.editor.driver_type {
             return;
         }
@@ -107,7 +107,7 @@ impl AppState {
         epoch: u64,
         result: Result<NativePromptView, String>,
     ) {
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         if !ui.mounted || ui.epoch != epoch {
             return;
         }
@@ -134,7 +134,7 @@ impl AppState {
     }
 
     pub(crate) fn restore_native_prompt_focus(&mut self, tx: &mut Tx) {
-        let Some(scenario) = self.prompt_settings.edit_focus.take() else {
+        let Some(scenario) = self.settings.prompt_settings.edit_focus.take() else {
             return;
         };
         let key = scenario_key(scenario);
@@ -152,14 +152,14 @@ impl AppState {
     }
 
     fn save_native_prompt(&mut self) {
-        if let Some(request) = self.prompt_settings.editor.save_request() {
+        if let Some(request) = self.settings.prompt_settings.editor.save_request() {
             self.start_prompt_request(request);
         }
     }
 
     fn ask_native_prompt_reset(&mut self, idx: usize) {
         let language = self.builtin_language();
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         if ui.pending.is_some() || ui.editor.confirm.is_open() {
             return;
         }
@@ -167,7 +167,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_native_prompt_confirmation(&mut self) {
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         ui.editor.confirm.pending = None;
         ui.editor.pending_reset = None;
     }
@@ -176,7 +176,7 @@ impl AppState {
         if !self.in_settings_section("prompts") {
             return;
         }
-        let ui = &mut self.prompt_settings;
+        let ui = &mut self.settings.prompt_settings;
         if !ui.mounted || ui.epoch != epoch || ui.pending.is_some() {
             return;
         }
@@ -190,7 +190,7 @@ impl AppState {
 }
 
 pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let ui = &state.prompt_settings;
+    let ui = &state.settings.prompt_settings;
     if !state.in_settings_section("prompts")
         || !ui.mounted
         || ui.pending.is_some()
@@ -208,7 +208,7 @@ pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut
 }
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
-    let ui = &state.prompt_settings;
+    let ui = &state.settings.prompt_settings;
     let mut options: Vec<_> = state
         .desktop
         .available_engines()
@@ -232,13 +232,13 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     let expected = ui.epoch;
     let ready = move |state: &AppState| {
         state.in_settings_section("prompts")
-            && state.prompt_settings.epoch == expected
-            && state.prompt_settings.pending.is_none()
+            && state.settings.prompt_settings.epoch == expected
+            && state.settings.prompt_settings.pending.is_none()
     };
     let mut layer = Vec::new();
     let section =
         PromptSettingsSection::<AppState>::new(&ui.editor, dark, ui.clock, &options, |state| {
-            &mut state.prompt_settings.editor.edit_system
+            &mut state.settings.prompt_settings.editor.edit_system
         })
         .busy(ui.pending.is_some())
         .on_set_driver_type(move |state, value| {
@@ -248,31 +248,31 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         })
         .on_toggle_driver_select(move |state| {
             if ready(state) {
-                state.prompt_settings.editor.open_driver_select =
-                    !state.prompt_settings.editor.open_driver_select;
+                state.settings.prompt_settings.editor.open_driver_select =
+                    !state.settings.prompt_settings.editor.open_driver_select;
             }
         })
         .on_close_driver_select(move |state| {
             if ready(state) {
-                state.prompt_settings.editor.open_driver_select = false;
+                state.settings.prompt_settings.editor.open_driver_select = false;
             }
         })
         .on_begin_edit(move |state, idx| {
             if ready(state) {
-                state.prompt_settings.error = None;
-                state.prompt_settings.editor.begin_edit(idx);
+                state.settings.prompt_settings.error = None;
+                state.settings.prompt_settings.editor.begin_edit(idx);
             }
         })
         .on_cancel(move |state| {
             if ready(state) {
-                state.prompt_settings.error = None;
-                state.prompt_settings.editor.cancel_edit();
-                state.prompt_settings.editor.edit_system = TextEdit::new("");
+                state.settings.prompt_settings.error = None;
+                state.settings.prompt_settings.editor.cancel_edit();
+                state.settings.prompt_settings.editor.edit_system = TextEdit::new("");
             }
         })
         .on_resize_draft(move |state, idx, height| {
             if ready(state) {
-                state.prompt_settings.editor.resize_draft(idx, height);
+                state.settings.prompt_settings.editor.resize_draft(idx, height);
             }
         })
         .on_save(move |state| {
@@ -331,34 +331,34 @@ mod tests {
         let mut state = AppState::default();
         state.active = Section::Settings;
         state.set_settings_section("prompts");
-        let ui = &mut state.prompt_settings;
+        let ui = &mut state.settings.prompt_settings;
         ui.mounted = true;
         ui.pending = Some(Pending::Save(PromptScenario::Nl2sql));
         ui.epoch = 7;
         ui.clock = 2.0;
         ui.editor.edit_system = TextEdit::new("my draft");
         state.receive_native_prompts(6, Ok(reply("stale")));
-        assert!(state.prompt_settings.editor.prompts.is_empty());
+        assert!(state.settings.prompt_settings.editor.prompts.is_empty());
         state.receive_native_prompts(7, Err("private raw error".into()));
-        assert_eq!(state.prompt_settings.error.as_deref(), Some(UNAVAILABLE));
-        assert_eq!(state.prompt_settings.editor.edit_system.text, "my draft");
-        assert_eq!(state.prompt_settings.editor.feedback(2.0), None);
-        state.prompt_settings.pending = Some(Pending::Save(PromptScenario::Nl2sql));
-        state.prompt_settings.epoch = 8;
+        assert_eq!(state.settings.prompt_settings.error.as_deref(), Some(UNAVAILABLE));
+        assert_eq!(state.settings.prompt_settings.editor.edit_system.text, "my draft");
+        assert_eq!(state.settings.prompt_settings.editor.feedback(2.0), None);
+        state.settings.prompt_settings.pending = Some(Pending::Save(PromptScenario::Nl2sql));
+        state.settings.prompt_settings.epoch = 8;
         state.receive_native_prompts(8, Ok(reply("chosen")));
-        assert_eq!(state.prompt_settings.editor.prompts[0].system, "chosen");
+        assert_eq!(state.settings.prompt_settings.editor.prompts[0].system, "chosen");
         assert_eq!(
-            state.prompt_settings.editor.feedback(2.0),
+            state.settings.prompt_settings.editor.feedback(2.0),
             Some("settings.prompts.saved")
         );
         assert!(state.tick_native_prompts(4.1));
-        assert_eq!(state.prompt_settings.editor.feedback_until, None);
+        assert_eq!(state.settings.prompt_settings.editor.feedback_until, None);
 
-        state.prompt_settings.pending = Some(Pending::List);
+        state.settings.prompt_settings.pending = Some(Pending::List);
         state.set_settings_section("general");
         assert!(state.tick_native_prompts(5.0));
         state.receive_native_prompts(8, Ok(reply("stale after leaving")));
-        assert!(state.prompt_settings.editor.prompts.is_empty());
+        assert!(state.settings.prompt_settings.editor.prompts.is_empty());
     }
     #[test]
     fn window_prompt_reset_fits_and_only_clicked_ok_commits() {
@@ -418,7 +418,7 @@ mod tests {
         state.set_settings_section("prompts");
         let requests = Rc::new(RefCell::new(Vec::new()));
         state.desktop = Box::new(RecordingPort(requests.clone()));
-        let ui = &mut state.prompt_settings;
+        let ui = &mut state.settings.prompt_settings;
         ui.mounted = true;
         ui.epoch = 12;
         let mut answer = reply("first fixture preview");
@@ -506,11 +506,11 @@ mod tests {
         assert!(rt.find(OK).is_none() && requests.borrow().is_empty());
 
         press(&mut rt, ASK);
-        let retired = rt.state.prompt_settings.editor.confirm.pending_id;
+        let retired = rt.state.settings.prompt_settings.editor.confirm.pending_id;
         rt.update(|state, _| {
             state.set_settings_section("general");
-            assert!(!state.prompt_settings.editor.confirm.is_open());
-            assert!(state.prompt_settings.editor.pending_reset.is_none());
+            assert!(!state.settings.prompt_settings.editor.confirm.is_open());
+            assert!(state.settings.prompt_settings.editor.pending_reset.is_none());
             assert!(
                 requests.borrow().is_empty(),
                 "retiring the typed plan dispatches nothing"
@@ -522,9 +522,9 @@ mod tests {
         assert!(rt.find(OK).is_none());
         assert!(requests.borrow().is_empty());
         press(&mut rt, ASK);
-        let scoped = rt.state.prompt_settings.editor.confirm.pending_id;
+        let scoped = rt.state.settings.prompt_settings.editor.confirm.pending_id;
         assert_eq!(
-            rt.state.prompt_settings.editor.pending_reset,
+            rt.state.settings.prompt_settings.editor.pending_reset,
             Some(NativePromptRequest {
                 driver: "*".into(),
                 change: NativePromptChange::Reset {
@@ -534,11 +534,11 @@ mod tests {
         );
         rt.update(|state, _| {
             state
-                .prompt_settings
+                .settings.prompt_settings
                 .editor
                 .set_driver_type("different-fixture-scope");
             state.answer_native_prompt_reset(12, scoped, true);
-            state.prompt_settings.editor.set_driver_type("*");
+            state.settings.prompt_settings.editor.set_driver_type("*");
         });
         settle(&mut rt);
         assert!(
@@ -547,7 +547,7 @@ mod tests {
         );
 
         press(&mut rt, ASK);
-        let current = rt.state.prompt_settings.editor.confirm.pending_id;
+        let current = rt.state.settings.prompt_settings.editor.confirm.pending_id;
         rt.state.answer_native_prompt_reset(12, retired, true);
         rt.state.answer_native_prompt_reset(11, current, true);
         assert!(requests.borrow().is_empty());

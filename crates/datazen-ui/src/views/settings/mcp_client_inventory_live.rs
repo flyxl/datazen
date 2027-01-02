@@ -6,7 +6,7 @@ use crate::{i18n::t, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let editable =
-        !state.native_mcp_client.available && state.desktop.supports_native_mcp_stdio_edit();
+        !state.settings.native_mcp_client.available && state.desktop.supports_native_mcp_stdio_edit();
     let note = |key: &str, message: &str| {
         styled_text(t(message).to_owned(), type_::LABEL, theme.text_secondary)
             .key(key.to_owned())
@@ -16,13 +16,13 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     };
     let mut body = crate::ui::layout::stack("settings-section-mcpClient", 12.0)
         .child(super::section_title(t("settings.mcpClient.title"), theme));
-    match state.native_mcp_inventory.as_ref() {
+    match state.settings.native_mcp_inventory.as_ref() {
         Some(Ok(inventory)) => {
             match inventory.runtime {
                 NativeMcpRuntimeSupport::Unsupported => {
                     body = body.child(note(
                         "mcp-client-readonly-status",
-                        if state.native_mcp_client.available {
+                        if state.settings.native_mcp_client.available {
                             "settings.nativeMcpClientPartialInventory"
                         } else if editable {
                             "settings.nativeMcpStdioScope"
@@ -63,7 +63,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         }
     }
     if matches!(
-        state.native_mcp_inventory.as_ref(),
+        state.settings.native_mcp_inventory.as_ref(),
         Some(Ok(_))
             | Some(Err(NativeMcpClientInventoryError::UnreadableSettings
                 | NativeMcpClientInventoryError::InvalidInventory))

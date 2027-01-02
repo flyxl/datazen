@@ -48,7 +48,7 @@ pub(crate) struct GeneralLocaleEntryWitness {
 
 impl AppState {
     pub fn settings_section(&self) -> &'static str {
-        self.settings_content.active_section
+        self.settings.active_section()
     }
 
     pub(crate) fn in_settings_section(&self, section: &str) -> bool {
@@ -57,14 +57,12 @@ impl AppState {
 
     pub(crate) fn refresh_keymap_drafts(&mut self) {
         if let Some(settings) = self.desktop.native_keymap_settings() {
-            self.settings_content.sync_keymap_edits(&settings, cfg!(target_os = "macos"));
+            self.settings.settings_content.sync_keymap_edits(&settings, cfg!(target_os = "macos"));
         }
     }
 
     pub fn set_settings_section(&mut self, section: &str) {
-        self.appearance_select = None;
-        self.native_driver_settings_error = None;
-        self.settings_content.close_select();
+        self.settings.begin_section_change();
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
         if section == "general"
@@ -75,7 +73,7 @@ impl AppState {
         }
         self.retire_native_startup_diagnostics();
         crate::views::native_time_display_live::retire(self);
-        self.settings_content.editor_font_size_draft = None;
+        self.settings.settings_content.editor_font_size_draft = None;
         if section == "editor" {
             self.refresh_paste_in_setting();
             self.refresh_keymap_drafts();
@@ -88,39 +86,39 @@ impl AppState {
         }
         if section == "logging" {
             let status = self.desktop.read_native_startup_diagnostics();
-            self.settings_content
+            self.settings.settings_content
                 .native_startup_diagnostics
                 .replace(status);
         }
-        self.settings_content.native_logging_route = if section == "logging" {
+        self.settings.settings_content.native_logging_route = if section == "logging" {
             self.desktop.read_native_logging_level()
         } else {
             None
         };
-        self.settings_content.native_log_path_route = if section == "logging" {
+        self.settings.settings_content.native_log_path_route = if section == "logging" {
             self.desktop.read_native_log_path()
         } else {
             None
         };
-        self.settings_content.native_log_path_error = None;
-        self.settings_content.native_log_directory_error = None;
-        if let Some(Ok(path)) = &self.settings_content.native_log_path_route {
-            self.settings_content.log_path_edit = rune::TextEdit::new(path.configured.clone());
+        self.settings.settings_content.native_log_path_error = None;
+        self.settings.settings_content.native_log_directory_error = None;
+        if let Some(Ok(path)) = &self.settings.settings_content.native_log_path_route {
+            self.settings.settings_content.log_path_edit = rune::TextEdit::new(path.configured.clone());
         }
-        self.settings_content.pool_default_route = if section == "dataBrowsing" {
+        self.settings.settings_content.pool_default_route = if section == "dataBrowsing" {
             self.desktop.read_native_new_profile_pool_default()
         } else {
             Ok(None)
         };
 
-        self.installed_language_packs =
+        self.settings.installed_language_packs =
             if section == "general" && self.active == crate::types::Section::Settings {
                 Some(self.desktop.read_native_installed_language_packs())
             } else {
                 None
             };
         if section != "appearance" || self.active != crate::types::Section::Settings {
-            self.appearance_error = None;
+            self.settings.appearance_error = None;
         }
         if section != "prompts" || self.active != crate::types::Section::Settings {
             self.retire_native_prompt_confirmation();
@@ -131,15 +129,15 @@ impl AppState {
         }
         if section != "behavior" || self.active != crate::types::Section::Settings {
             self.retire_settings_cleanup();
-            self.settings_content.workflow_retention.retire();
+            self.settings.settings_content.workflow_retention.retire();
         }
         self.retire_native_tunnel_editor();
         if section == "tunnels" {
             self.refresh_native_tunnels();
         }
-        self.native_mcp_launch_saved = None;
+        self.settings.native_mcp_launch_saved = None;
         if section == "mcpServer" {
-            self.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
+            self.settings.native_mcp_launch_permission = self.desktop.native_mcp_launch_permission();
         }
         if section == "mcpServer"
             && self.active == crate::types::Section::Settings
@@ -147,16 +145,16 @@ impl AppState {
         {
             crate::views::settings::mcp_server_live::enter(self);
         } else {
-            self.native_mcp_settings = Default::default();
+            self.settings.native_mcp_settings = Default::default();
         }
-        self.mcp_stdio_editor = Default::default();
+        self.settings.mcp_stdio_editor = Default::default();
         if section == "mcpClient" && self.active == crate::types::Section::Settings {
             crate::views::settings::mcp_client_live::enter(self);
         } else {
-            self.native_mcp_inventory = None;
-            self.native_mcp_client = Default::default();
+            self.settings.native_mcp_inventory = None;
+            self.settings.native_mcp_client = Default::default();
         }
-        self.settings_content.select_section(section);
+        self.settings.settings_content.select_section(section);
         if section == "appearance" && self.desktop.supports_native_theme_packs() {
             if !self.wapps_loaded || self.desktop.wapp_listing_is_read_only() {
                 self.fetch_wapps();
@@ -184,47 +182,47 @@ impl AppState {
             self.leave_general_locale_entry();
             return;
         }
-        if self.general_locale_entry.mounted.is_some() {
+        if self.settings.general_locale_entry.mounted.is_some() {
             return;
         }
-        let Some(generation) = self.general_locale_entry.next.checked_add(1) else {
+        let Some(generation) = self.settings.general_locale_entry.next.checked_add(1) else {
             return;
         };
-        self.general_locale_entry.next = generation;
-        self.general_locale_entry.mounted = Some(generation);
+        self.settings.general_locale_entry.next = generation;
+        self.settings.general_locale_entry.mounted = Some(generation);
         if self.desktop.begin_native_general_locale_entry(generation) {
-            self.general_locale_entry.deadline =
+            self.settings.general_locale_entry.deadline =
                 Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
         }
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     fn clear_general_locale_entry(&mut self) {
-        if let Some(generation) = self.general_locale_entry.mounted {
+        if let Some(generation) = self.settings.general_locale_entry.mounted {
             self.desktop.leave_native_general_locale_entry(generation);
         }
-        self.general_locale_entry.deadline = None;
-        self.general_locale_entry.cached = None;
+        self.settings.general_locale_entry.deadline = None;
+        self.settings.general_locale_entry.cached = None;
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     fn leave_general_locale_entry(&mut self) {
         self.clear_general_locale_entry();
-        self.general_locale_entry.mounted = None;
+        self.settings.general_locale_entry.mounted = None;
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     pub(crate) fn poll_general_locale_entry(&mut self, tx: &mut rune::Tx) -> bool {
         if !self.general_locale_entry_active() {
-            if self.general_locale_entry.mounted.is_some() {
+            if self.settings.general_locale_entry.mounted.is_some() {
                 self.leave_general_locale_entry();
                 return true;
             }
             return false;
         }
         let (Some(generation), Some(deadline)) = (
-            self.general_locale_entry.mounted,
-            self.general_locale_entry.deadline,
+            self.settings.general_locale_entry.mounted,
+            self.settings.general_locale_entry.deadline,
         ) else {
             return false;
         };
@@ -235,8 +233,8 @@ impl AppState {
         }
         if let Some(delivery) = self.desktop.poll_native_general_locale_entry() {
             if delivery.generation == generation {
-                self.general_locale_entry.cached = Some(delivery);
-                self.general_locale_entry.deadline = None;
+                self.settings.general_locale_entry.cached = Some(delivery);
+                self.settings.general_locale_entry.deadline = None;
                 return true;
             }
         }
@@ -249,7 +247,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_native_startup_diagnostics(&mut self) -> bool {
-        let retired = self.settings_content.native_startup_diagnostics.retire();
+        let retired = self.settings.settings_content.native_startup_diagnostics.retire();
         if retired {
             self.desktop.invalidate_native_startup_diagnostics();
         }
@@ -274,18 +272,18 @@ impl AppState {
     }
 
     pub(crate) fn save_builtin_language(&mut self, code: &str) {
-        self.settings_content.close_select();
+        self.settings.settings_content.close_select();
         if let Some(status) = self.desktop.read_async_language_preference() {
             use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
             if !self.in_settings_section("general") || status.phase != Phase::Ready {
                 return;
             }
             let Some(locale) = datazen_ui_api::BuiltinLanguage::from_code(code) else {
-                self.settings_error = Some(format!("unsupported built-in language: {code}"));
+                self.settings.settings_error = Some(format!("unsupported built-in language: {code}"));
                 return;
             };
             self.desktop.begin_async_language_preference(locale);
-            self.settings_error = None;
+            self.settings.settings_error = None;
             return;
         }
         let result = datazen_ui_api::BuiltinLanguage::from_code(code)
@@ -295,7 +293,7 @@ impl AppState {
         if result.is_ok() {
             self.clear_general_locale_entry();
         }
-        self.settings_error = result.err();
+        self.settings.settings_error = result.err();
     }
 
     pub(crate) fn editor_preferences(&self) -> EditorPreferences {
@@ -329,13 +327,13 @@ impl AppState {
         use crate::ui::slider::SliderGesture;
         match gesture {
             SliderGesture::Preview(size) if self.in_settings_section("editor") && self.editor_preferences_editable() => {
-                self.settings_content.editor_font_size_draft = Some(size as u32);
+                self.settings.settings_content.editor_font_size_draft = Some(size as u32);
             }
-            SliderGesture::Commit(size) if self.settings_content.editor_font_size_draft.take().is_some() => {
+            SliderGesture::Commit(size) if self.settings.settings_content.editor_font_size_draft.take().is_some() => {
                 self.save_editor_font_size(size as u32);
             }
             _ => {
-                self.settings_content.editor_font_size_draft = None;
+                self.settings.settings_content.editor_font_size_draft = None;
             }
         }
     }
@@ -349,7 +347,7 @@ impl AppState {
             return;
         }
         if points != self.editor_font_size() {
-            self.settings_error = self
+            self.settings.settings_error = self
                 .write_ui_setting(Setting::EditorFontSize { points })
                 .err();
         }
@@ -360,14 +358,14 @@ impl AppState {
     }
 
     pub(crate) fn save_native_editor_soft_wrap(&mut self, enabled: bool) {
-        if !self.on_editor_settings() || self.settings_content.open_select.is_some() {
+        if !self.on_editor_settings() || self.settings.settings_content.open_select.is_some() {
             return;
         }
         let Some(current) = self.native_editor_soft_wrap_policy() else {
             return;
         };
         if enabled != current {
-            self.settings_error = self.desktop.write_native_editor_soft_wrap(enabled).err();
+            self.settings.settings_error = self.desktop.write_native_editor_soft_wrap(enabled).err();
         }
     }
 
@@ -375,11 +373,11 @@ impl AppState {
         if !self.in_settings_section("editor") {
             return;
         }
-        self.settings_content.close_select();
+        self.settings.settings_content.close_select();
         if self.submit_remote_editor_preference(Setting::EditorFontFamily { family }) {
             return;
         }
-        self.settings_error = self
+        self.settings.settings_error = self
             .write_ui_setting(Setting::EditorFontFamily { family })
             .err();
     }
@@ -397,12 +395,12 @@ impl AppState {
         if !self.in_settings_section("editor") {
             return;
         }
-        self.settings_content.close_select();
+        self.settings.settings_content.close_select();
         if self.submit_remote_editor_preference(Setting::EditorCompletionQuotePolicy { policy }) {
             return;
         }
         if policy != self.editor_completion_quote_policy() {
-            self.settings_error = self
+            self.settings.settings_error = self
                 .write_ui_setting(Setting::EditorCompletionQuotePolicy { policy })
                 .err();
             self.sql.completion_close();
@@ -421,7 +419,7 @@ impl AppState {
             return;
         }
         if enabled != self.editor_completion_include_table_prefix() {
-            self.settings_error = self
+            self.settings.settings_error = self
                 .write_ui_setting(Setting::EditorCompletionIncludeTablePrefix { enabled })
                 .err();
             self.sql.completion_close();
@@ -436,12 +434,12 @@ impl AppState {
         if !self.in_settings_section("editor") {
             return;
         }
-        self.settings_content.close_select();
+        self.settings.settings_content.close_select();
         if self.submit_remote_editor_preference(Setting::SqlSyntaxTheme { theme }) {
             return;
         }
         if theme != self.sql_syntax_theme() {
-            self.settings_error = self
+            self.settings.settings_error = self
                 .write_ui_setting(Setting::SqlSyntaxTheme { theme })
                 .err();
         }
@@ -521,7 +519,7 @@ impl AppState {
                     })
             });
         if !declared {
-            self.native_driver_settings_error =
+            self.settings.native_driver_settings_error =
                 Some("This driver setting is not available in the current build.".into());
             return;
         }
@@ -529,8 +527,8 @@ impl AppState {
             .desktop
             .write_native_driver_setting(driver_id, setting_key, value)
         {
-            Ok(()) => self.native_driver_settings_error = None,
-            Err(error) => self.native_driver_settings_error = Some(error),
+            Ok(()) => self.settings.native_driver_settings_error = None,
+            Err(error) => self.settings.native_driver_settings_error = Some(error),
         }
     }
 
@@ -654,23 +652,23 @@ impl AppState {
     }
 
     pub fn set_table_page_size(&mut self) {
-        let rows = self.page_size_input.text.trim().parse::<u32>();
+        let rows = self.settings.page_size_input.text.trim().parse::<u32>();
         match rows {
             Ok(rows) => match self.write_ui_setting(Setting::TablePageSize { rows }) {
-                Ok(()) => self.settings_error = None,
-                Err(error) => self.settings_error = Some(error),
+                Ok(()) => self.settings.settings_error = None,
+                Err(error) => self.settings.settings_error = Some(error),
             },
-            Err(_) => self.settings_error = Some("table page size must be a number".into()),
+            Err(_) => self.settings.settings_error = Some("table page size must be a number".into()),
         }
     }
     pub fn set_query_max_rows(&mut self) {
-        let rows = self.max_rows_input.text.trim().parse::<u32>();
+        let rows = self.settings.max_rows_input.text.trim().parse::<u32>();
         match rows {
             Ok(rows) => match self.write_ui_setting(Setting::QueryMaxRows { rows }) {
-                Ok(()) => self.settings_error = None,
-                Err(error) => self.settings_error = Some(error),
+                Ok(()) => self.settings.settings_error = None,
+                Err(error) => self.settings.settings_error = Some(error),
             },
-            Err(_) => self.settings_error = Some("query max rows must be a number".into()),
+            Err(_) => self.settings.settings_error = Some("query max rows must be a number".into()),
         }
     }
 
@@ -705,11 +703,8 @@ impl AppState {
                 crate::views::shell_menu::refresh_tools(handle, self.desktop.as_ref());
             }
         }
-        if self.in_settings_section("appearance") {
-            self.appearance_error = error;
-        } else {
-            self.settings_error = error;
-        }
+        let in_appearance = self.in_settings_section("appearance");
+        self.settings.record_theme_result(in_appearance, error);
     }
 
     pub fn toggle_theme(&mut self) {

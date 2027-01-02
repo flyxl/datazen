@@ -24,7 +24,7 @@ fn current(state: &AppState) -> bool {
 }
 
 fn open(state: &mut AppState, id: Option<&str>) {
-    if !current(state) || state.mcp_stdio_editor.open {
+    if !current(state) || state.settings.mcp_stdio_editor.open {
         return;
     }
     let mut form = Editor {
@@ -40,11 +40,11 @@ fn open(state: &mut AppState, id: Option<&str>) {
             Err(_) => form.failed_open = true,
         }
     }
-    state.mcp_stdio_editor = form;
+    state.settings.mcp_stdio_editor = form;
 }
 
 fn save(state: &mut AppState) {
-    let form = &state.mcp_stdio_editor;
+    let form = &state.settings.mcp_stdio_editor;
     if !current(state) || !form.open || form.failed_open {
         return;
     }
@@ -61,10 +61,10 @@ fn save(state: &mut AppState) {
         },
     };
     if state.desktop.edit_native_mcp_stdio(edit).is_err() {
-        state.mcp_stdio_editor.failed_save = true;
+        state.settings.mcp_stdio_editor.failed_save = true;
     } else {
-        state.mcp_stdio_editor = Editor::default();
-        state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
+        state.settings.mcp_stdio_editor = Editor::default();
+        state.settings.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
     }
 }
 
@@ -87,7 +87,7 @@ pub(super) fn edit_button(dark: bool, id: &str) -> El {
 }
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
-    let form = &state.mcp_stdio_editor;
+    let form = &state.settings.mcp_stdio_editor;
     let mut body = col().w_full().gap(8.0);
     if !form.open {
         return body;
@@ -103,19 +103,19 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         type EditField = fn(&mut AppState) -> &mut TextEdit;
         let fields: [(&str, &str, &TextEdit, EditField); 3] = [
             ("mcp-stdio-id", "ID", &form.id, |s| {
-                &mut s.mcp_stdio_editor.id
+                &mut s.settings.mcp_stdio_editor.id
             }),
             (
                 "mcp-stdio-name",
                 t("mcpClient.serverName"),
                 &form.name,
-                |s| &mut s.mcp_stdio_editor.name,
+                |s| &mut s.settings.mcp_stdio_editor.name,
             ),
             (
                 "mcp-stdio-command",
                 t("mcpClient.command"),
                 &form.command,
-                |s| &mut s.mcp_stdio_editor.command,
+                |s| &mut s.settings.mcp_stdio_editor.command,
             ),
         ];
         for (key, label, value, edit) in fields {
@@ -149,7 +149,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     }
     let mut footer = row().gap(8.0).child(
         crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
-            .on_press(|s: &mut AppState| s.mcp_stdio_editor = Editor::default())
+            .on_press(|s: &mut AppState| s.settings.mcp_stdio_editor = Editor::default())
             .build_keyed(kit(dark), "mcp-stdio-cancel"),
     );
     if !form.failed_open {

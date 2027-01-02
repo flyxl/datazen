@@ -369,11 +369,11 @@ fn remote_editor_gesture_commits_final_value_once_and_never_writes_memory_or_can
     assert_eq!(state.editor_font_size(), 13);
     state.editor_size_gesture(SliderGesture::Preview(16.0));
     state.editor_size_gesture(SliderGesture::Preview(19.0));
-    assert_eq!(state.settings_content.editor_font_size_draft, Some(19));
+    assert_eq!(state.settings.settings_content.editor_font_size_draft, Some(19));
     assert_eq!(state.editor_font_size(), 13);
     assert!(actions.borrow().is_empty());
     state.editor_size_gesture(SliderGesture::Cancel);
-    assert!(state.settings_content.editor_font_size_draft.is_none());
+    assert!(state.settings.settings_content.editor_font_size_draft.is_none());
     assert!(actions.borrow().is_empty());
     state.editor_size_gesture(SliderGesture::Preview(17.0));
     state.set_settings_section("general");
@@ -388,7 +388,7 @@ fn remote_editor_gesture_commits_final_value_once_and_never_writes_memory_or_can
         vec![Setting::EditorFontSize { points: 21 }]
     );
     assert_eq!(state.editor_font_size(), 13);
-    assert!(state.settings_content.editor_font_size_draft.is_none());
+    assert!(state.settings.settings_content.editor_font_size_draft.is_none());
     state.save_editor_font_size(22);
     assert_eq!(actions.borrow().len(), 1);
     status.set(EditorPreferenceStatus {

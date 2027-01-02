@@ -15,20 +15,20 @@ fn active(state: &AppState) -> bool {
 
 fn set_listbox(state: &mut AppState, open: Option<usize>) {
     if active(state) && open.is_none_or(|slot| slot <= 1) {
-        state.appearance_select = open;
+        state.settings.appearance_select = open;
     }
 }
 
 fn choose_mode(state: &mut AppState, mode: ThemeMode) {
-    if active(state) && state.appearance_select == Some(NATIVE_SCHEME_LISTBOX) {
-        state.appearance_select = None;
+    if active(state) && state.settings.appearance_select == Some(NATIVE_SCHEME_LISTBOX) {
+        state.settings.appearance_select = None;
         state.save_theme_mode(mode);
     }
 }
 
 fn choose_pack(state: &mut AppState, choice: PackChoice) {
-    if active(state) && state.appearance_select == Some(1) {
-        state.appearance_select = None;
+    if active(state) && state.settings.appearance_select == Some(1) {
+        state.settings.appearance_select = None;
         state.save_theme_pack(choice);
     }
 }
@@ -42,10 +42,10 @@ pub(crate) fn view(state: &AppState, dark: bool) -> El {
     let section = AppearanceSection::new(&preference, &state.wapps)
         .supported_modes(&ThemeMode::MODES)
         .show_theme_packs(state.desktop.supports_native_theme_packs())
-        .error(state.appearance_error.as_deref())
+        .error(state.settings.appearance_error.as_deref())
         .on_mode_change(choose_mode)
         .on_pack_change(choose_pack)
-        .listbox(|state| state.appearance_select, set_listbox)
+        .listbox(|state| state.settings.appearance_select, set_listbox)
         .build(state, dark, &mut overlays);
 
     crate::ui::layout::full_column("settings-section-appearance")
@@ -265,7 +265,7 @@ mod tests {
         );
 
         rt.state.sync_native_theme_pack();
-        assert_eq!(rt.state.appearance_error, None);
+        assert_eq!(rt.state.settings.appearance_error, None);
         assert_eq!(rt.state.theme_pack_id(), None);
         rt.frame(0.0);
         assert!(rt.find("appearance-error").is_none());
@@ -281,7 +281,7 @@ mod tests {
             crate::ui::theme::colors(false).surface.r,
             expected.light.surface.r
         );
-        assert_eq!(rt.state.appearance_error, None);
+        assert_eq!(rt.state.settings.appearance_error, None);
         crate::ui::theme::set_native_theme_palettes(None);
     }
 
@@ -315,7 +315,7 @@ mod tests {
         choose(&mut failed, "option0");
         assert_eq!(failed_mode.borrow().as_str(), "system");
         assert_eq!(
-            failed.state.appearance_error.as_deref(),
+            failed.state.settings.appearance_error.as_deref(),
             Some("isolated theme write failed")
         );
         failed.frame(1.0 / 60.0);
@@ -382,7 +382,7 @@ mod tests {
         choose_theme_pack(&mut rt, "option1");
         assert_eq!(pack_id.borrow().as_deref(), None);
         assert_eq!(
-            rt.state.appearance_error.as_deref(),
+            rt.state.settings.appearance_error.as_deref(),
             Some("unsupported theme color token --c-surface")
         );
         assert_eq!(crate::ui::theme::colors(false).surface.r, builtin_light);
@@ -399,7 +399,7 @@ mod tests {
             crate::ui::theme::colors(false).surface.r,
             expected.light.surface.r
         );
-        assert_eq!(rt.state.appearance_error, None);
+        assert_eq!(rt.state.settings.appearance_error, None);
 
         rt.state.sync_native_theme_pack();
         assert_eq!(
@@ -410,7 +410,7 @@ mod tests {
         fail_read_settings.set(true);
         rt.state.sync_native_theme_pack();
         assert_eq!(
-            rt.state.appearance_error.as_deref(),
+            rt.state.settings.appearance_error.as_deref(),
             Some("isolated theme settings read failed")
         );
         assert_eq!(
@@ -419,7 +419,7 @@ mod tests {
         );
         fail_read_settings.set(false);
         rt.state.sync_native_theme_pack();
-        assert_eq!(rt.state.appearance_error, None);
+        assert_eq!(rt.state.settings.appearance_error, None);
 
         choose_theme_pack(&mut rt, "option0");
         assert_eq!(pack_id.borrow().as_deref(), None);

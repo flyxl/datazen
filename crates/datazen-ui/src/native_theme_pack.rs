@@ -29,7 +29,7 @@ impl AppState {
             Ok(pack_id) => pack_id,
             Err(error) => {
                 if self.in_settings_section("appearance") {
-                    self.appearance_error = Some(error);
+                    self.settings.appearance_error = Some(error);
                 }
                 return;
             }
@@ -37,7 +37,7 @@ impl AppState {
         let Some(pack_id) = pack_id else {
             set_native_theme_palettes(None);
             if self.in_settings_section("appearance") {
-                self.appearance_error = None;
+                self.settings.appearance_error = None;
             }
             return;
         };
@@ -54,13 +54,13 @@ impl AppState {
             Ok(palettes) => {
                 set_native_theme_palettes(Some(palettes));
                 if self.in_settings_section("appearance") {
-                    self.appearance_error = None;
+                    self.settings.appearance_error = None;
                 }
             }
             Err(error) => {
                 set_native_theme_palettes(None);
                 if self.in_settings_section("appearance") {
-                    self.appearance_error = Some(error);
+                    self.settings.appearance_error = Some(error);
                 }
             }
         }
@@ -78,7 +78,7 @@ impl AppState {
             Ok(current) if current == next => return,
             Ok(_) => {}
             Err(error) => {
-                self.appearance_error = Some(error);
+                self.settings.appearance_error = Some(error);
                 return;
             }
         }
@@ -87,7 +87,7 @@ impl AppState {
             None => Ok(None),
             Some(pack_id) => {
                 if parse_wapp_theme_pack_id(Some(pack_id)).is_none() {
-                    self.appearance_error = Some("unsupported theme pack id".into());
+                    self.settings.appearance_error = Some("unsupported theme pack id".into());
                     return;
                 }
                 self.desktop
@@ -106,7 +106,7 @@ impl AppState {
         let palettes: Option<NativeThemePalettes> = match palettes {
             Ok(palettes) => palettes,
             Err(error) => {
-                self.appearance_error = Some(error);
+                self.settings.appearance_error = Some(error);
                 return;
             }
         };
@@ -114,9 +114,9 @@ impl AppState {
         match self.write_ui_setting(Setting::ThemePack { pack_id: next }) {
             Ok(()) => {
                 set_native_theme_palettes(palettes);
-                self.appearance_error = None;
+                self.settings.appearance_error = None;
             }
-            Err(error) => self.appearance_error = Some(error),
+            Err(error) => self.settings.appearance_error = Some(error),
         }
     }
 }

@@ -31,18 +31,18 @@ pub(super) fn page_size_select(
         PAGE_SIZE_TRIGGER,
         |state, value, tx| {
             if value == CUSTOM_VALUE {
-                state.page_size_input = TextEdit::new(state.table_page_size().to_string());
-                state.settings_content.open_select = Some(SettingsSelect::CustomPageSize);
+                state.settings.page_size_input = TextEdit::new(state.table_page_size().to_string());
+                state.settings.settings_content.open_select = Some(SettingsSelect::CustomPageSize);
                 tx.focus(PAGE_SIZE_INPUT, tx.focus_visible());
                 return;
             }
             if let Ok(rows) = value.parse::<u32>() {
                 if PAGE_SIZE_OPTIONS.contains(&rows) {
-                    state.settings_error = state
+                    state.settings.settings_error = state
                         .write_ui_setting(Setting::TablePageSize { rows })
                         .err();
-                    if state.settings_error.is_none() {
-                        state.page_size_input = TextEdit::new(rows.to_string());
+                    if state.settings.settings_error.is_none() {
+                        state.settings.page_size_input = TextEdit::new(rows.to_string());
                     }
                 }
             }
@@ -92,12 +92,12 @@ pub(super) fn result_limit_select(
                 Err(_) => rows,
             };
             if value == CUSTOM_VALUE {
-                state.max_rows_input = TextEdit::new(current.to_string());
-                state.settings_content.open_select = Some(SettingsSelect::CustomResultLimit);
+                state.settings.max_rows_input = TextEdit::new(current.to_string());
+                state.settings.settings_content.open_select = Some(SettingsSelect::CustomResultLimit);
                 tx.focus(CustomRows::Result.input(), tx.focus_visible());
             } else if let Ok(rows) = value.parse::<u32>() {
                 if presets.contains(&rows) {
-                    state.settings_error =
+                    state.settings.settings_error =
                         state.write_ui_setting(Setting::QueryMaxRows { rows }).err();
                 }
             }
@@ -128,22 +128,22 @@ fn preset(
     trigger: &'static str,
     choose: impl Fn(&mut AppState, &str, &mut Tx) + Clone + 'static,
 ) -> El {
-    let open = move |state: &AppState| state.settings_content.open_select == Some(which);
+    let open = move |state: &AppState| state.settings.settings_content.open_select == Some(which);
     let field = field
         .open(open(state))
         .on_toggle(move |state: &mut AppState| {
             if data_browsing_route(state) {
-                state.settings_content.toggle_select(which);
+                state.settings.settings_content.toggle_select(which);
             }
         })
         .on_close(move |state: &mut AppState| {
             if open(state) {
-                state.settings_content.close_select();
+                state.settings.settings_content.close_select();
             }
         })
         .on_choose(move |state: &mut AppState, value, tx| {
             if data_browsing_route(state) && open(state) {
-                state.settings_content.close_select();
+                state.settings.settings_content.close_select();
                 choose(state, value, tx);
             }
         });
@@ -153,14 +153,14 @@ fn preset(
         trigger,
         |state: &AppState| data_browsing_route(state),
         move |state: &AppState| {
-            state.settings_content.open_select.is_some()
+            state.settings.settings_content.open_select.is_some()
                 || (which == SettingsSelect::ResultLimit
                     && state
                         .desktop
                         .read_native_select_limit()
                         .is_ok_and(|limit| limit.effective_rows.is_none()))
         },
-        move |state: &mut AppState| state.settings_content.toggle_select(which),
+        move |state: &mut AppState| state.settings.settings_content.toggle_select(which),
     )
 }
 
@@ -179,7 +179,7 @@ impl CustomRows {
         if !data_browsing_route(state) {
             return None;
         }
-        match state.settings_content.open_select? {
+        match state.settings.settings_content.open_select? {
             SettingsSelect::CustomPageSize => Some(Self::Page),
             SettingsSelect::CustomResultLimit => Some(Self::Result),
             SettingsSelect::NativeNewProfilePoolDefault => Some(Self::Pool),
@@ -213,9 +213,9 @@ impl CustomRows {
 
     fn draft(self, state: &AppState) -> &TextEdit {
         match self {
-            Self::Page => &state.page_size_input,
-            Self::Result => &state.max_rows_input,
-            Self::Pool => &state.settings_content.pool_size_edit,
+            Self::Page => &state.settings.page_size_input,
+            Self::Result => &state.settings.max_rows_input,
+            Self::Pool => &state.settings.settings_content.pool_size_edit,
         }
     }
 
@@ -279,18 +279,18 @@ pub(super) fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
         .focusable(true)
         .label(format!("{label}: {size}"))
         .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
-            if !data_browsing_route(state) || state.settings_content.open_select.is_some() {
+            if !data_browsing_route(state) || state.settings.settings_content.open_select.is_some() {
                 return;
             }
             let fresh = state.desktop.read_native_new_profile_pool_default();
             let Ok(Some(current)) = fresh else {
-                state.settings_content.pool_default_route = fresh;
+                state.settings.settings_content.pool_default_route = fresh;
                 return;
             };
-            state.settings_content.pool_default_route = Ok(Some(current));
-            state.settings_content.pool_size_edit = TextEdit::new(current.to_string());
-            state.settings_content.pool_default_at_open = Some(current);
-            state.settings_content.open_select = Some(SettingsSelect::NativeNewProfilePoolDefault);
+            state.settings.settings_content.pool_default_route = Ok(Some(current));
+            state.settings.settings_content.pool_size_edit = TextEdit::new(current.to_string());
+            state.settings.settings_content.pool_default_at_open = Some(current);
+            state.settings.settings_content.open_select = Some(SettingsSelect::NativeNewProfilePoolDefault);
             tx.focus(CustomRows::Pool.input(), tx.focus_visible());
         });
     hinted_setting_row(
@@ -308,11 +308,11 @@ pub(super) fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
 
 fn dismiss_custom_rows(state: &mut AppState, tx: &mut Tx) {
     if let Some(field) = CustomRows::open(state) {
-        state.settings_content.close_select();
+        state.settings.settings_content.close_select();
         if matches!(field, CustomRows::Pool) {
-            state.settings_content.pool_default_route =
+            state.settings.settings_content.pool_default_route =
                 state.desktop.read_native_new_profile_pool_default();
-            if !matches!(state.settings_content.pool_default_route, Ok(Some(_))) {
+            if !matches!(state.settings.settings_content.pool_default_route, Ok(Some(_))) {
                 return;
             }
         }
@@ -333,26 +333,26 @@ fn commit_custom_rows(state: &mut AppState, tx: &mut Tx) {
         dismiss_custom_rows(state, tx);
         return;
     }
-    if matches!(field, CustomRows::Pool) && state.settings_content.pool_default_at_open.is_none() {
+    if matches!(field, CustomRows::Pool) && state.settings.settings_content.pool_default_at_open.is_none() {
         return;
     }
-    let prior_error = state.settings_error.take();
+    let prior_error = state.settings.settings_error.take();
     match field {
         CustomRows::Page => state.set_table_page_size(),
         CustomRows::Result => state.set_query_max_rows(),
         CustomRows::Pool => {
-            let Some(expected) = state.settings_content.pool_default_at_open else {
+            let Some(expected) = state.settings.settings_content.pool_default_at_open else {
                 return;
             };
             let parsed = state
-                .settings_content
+                .settings.settings_content
                 .pool_size_edit
                 .text
                 .trim()
                 .parse::<u32>()
                 .ok()
                 .filter(|size| (1..=100).contains(size));
-            state.settings_error = match parsed {
+            state.settings.settings_error = match parsed {
                 Some(size) => state
                     .desktop
                     .write_native_new_profile_pool_default(expected, size)
@@ -367,9 +367,9 @@ fn commit_custom_rows(state: &mut AppState, tx: &mut Tx) {
             };
         }
     }
-    let error = std::mem::replace(&mut state.settings_error, prior_error);
+    let error = std::mem::replace(&mut state.settings.settings_error, prior_error);
     if let Some(error) = error {
-        state.settings_content.custom_number_error = Some(error);
+        state.settings.settings_content.custom_number_error = Some(error);
         tx.focus(field.input(), tx.focus_visible());
     } else {
         dismiss_custom_rows(state, tx);
@@ -401,14 +401,14 @@ pub(super) fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays:
                     CustomRows::Pool => title,
                 })
                 .on_edit(move |state: &mut AppState| match field {
-                    CustomRows::Page => &mut state.page_size_input,
-                    CustomRows::Result => &mut state.max_rows_input,
-                    CustomRows::Pool => &mut state.settings_content.pool_size_edit,
+                    CustomRows::Page => &mut state.settings.page_size_input,
+                    CustomRows::Result => &mut state.settings.max_rows_input,
+                    CustomRows::Pool => &mut state.settings.settings_content.pool_size_edit,
                 })
                 .on_submit(commit_custom_rows)
                 .build(dark),
         );
-    if let Some(error) = &state.settings_content.custom_number_error {
+    if let Some(error) = &state.settings.settings_content.custom_number_error {
         body = body.child(
             text(error.clone())
                 .key(format!("{}-error", field.key()))

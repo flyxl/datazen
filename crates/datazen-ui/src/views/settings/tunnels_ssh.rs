@@ -77,10 +77,10 @@ pub(super) fn load(state: &AppState, id: Option<&str>) -> Editor {
 }
 
 fn save(state: &mut AppState, epoch: u64) {
-    if !owns_draft(state, epoch) || state.native_tunnels.ssh.load_failed {
+    if !owns_draft(state, epoch) || state.settings.native_tunnels.ssh.load_failed {
         return;
     }
-    let editor = &state.native_tunnels.ssh;
+    let editor = &state.settings.native_tunnels.ssh;
     let Some(edit) = editor.edit() else { return };
     match state
         .desktop
@@ -90,16 +90,16 @@ fn save(state: &mut AppState, epoch: u64) {
             state.retire_native_tunnel_editor();
             state.refresh_native_tunnels();
         }
-        Err(_) => state.native_tunnels.ssh.save_failed = true,
+        Err(_) => state.settings.native_tunnels.ssh.save_failed = true,
     }
 }
 
 fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
-    if !owns_draft(state, epoch) || state.native_tunnels.ssh.pending_picker.is_some() {
+    if !owns_draft(state, epoch) || state.settings.native_tunnels.ssh.pending_picker.is_some() {
         return;
     }
     let lease = Rc::new(());
-    state.native_tunnels.ssh.pending_picker = Some(Rc::clone(&lease));
+    state.settings.native_tunnels.ssh.pending_picker = Some(Rc::clone(&lease));
     let options = FileDialogOptions {
         title: t("newConn.privateKey").into(),
         ..Default::default()
@@ -107,7 +107,7 @@ fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
     tx.open_file(options, move |state: &mut AppState, answer, _| {
         if !owns_draft(state, epoch)
             || !state
-                .native_tunnels
+                .settings.native_tunnels
                 .ssh
                 .pending_picker
                 .as_ref()
@@ -115,8 +115,8 @@ fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
         {
             return;
         }
-        state.native_tunnels.ssh.pending_picker = None;
-        let fields = &mut state.native_tunnels.ssh.fields;
+        state.settings.native_tunnels.ssh.pending_picker = None;
+        let fields = &mut state.settings.native_tunnels.ssh.fields;
         if let Ok(Some(path)) = answer {
             if let Some(path) = path.to_str() {
                 let field = if jump {
@@ -131,8 +131,8 @@ fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
 }
 
 pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
-    let editor = &state.native_tunnels.ssh;
-    let epoch = state.native_tunnels.epoch;
+    let editor = &state.settings.native_tunnels.ssh;
+    let epoch = state.settings.native_tunnels.epoch;
     let mut body = col().w_full().gap(10.0);
     if editor.load_failed {
         body = body.child(
@@ -154,7 +154,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                     .height(32.0)
                     .label(t("settings.tunnels.editor.name"))
                     .placeholder(t("settings.tunnels.editor.namePlaceholder"))
-                    .on_edit(|s: &mut AppState| &mut s.native_tunnels.ssh.name)
+                    .on_edit(|s: &mut AppState| &mut s.settings.native_tunnels.ssh.name)
                     .build(dark),
             );
         let kind = col()
@@ -180,12 +180,12 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
         body = body.child(identity.w_full().gap(12.0)).child(
             SshTunnelFields::new(&editor.fields, true)
                 .show_enable_toggle(false)
-                .on_vm(|s: &mut AppState| &mut s.native_tunnels.ssh.fields)
+                .on_vm(|s: &mut AppState| &mut s.settings.native_tunnels.ssh.fields)
                 .on_action(move |s: &mut AppState, action| {
                     if !owns_draft(s, epoch) {
                         return;
                     }
-                    let editor = &mut s.native_tunnels.ssh;
+                    let editor = &mut s.settings.native_tunnels.ssh;
                     editor.pending_picker = None;
                     match action {
                         SshAction::SetAuth(auth) => editor.fields.auth_method = auth,
@@ -230,7 +230,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                         crate::ui::button::regular(t(label), ButtonVariant::Ghost)
                             .on_press(move |s: &mut AppState| {
                                 if owns_draft(s, epoch) {
-                                    let editor = &mut s.native_tunnels.ssh;
+                                    let editor = &mut s.settings.native_tunnels.ssh;
                                     if is_jump {
                                         editor.clear_jump_passphrase = !clear;
                                     } else {

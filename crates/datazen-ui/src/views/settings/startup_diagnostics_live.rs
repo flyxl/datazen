@@ -51,14 +51,14 @@ impl Panel {
 
 fn owns(state: &AppState, revision: u64) -> bool {
     state.in_settings_section("logging")
-        && state.settings_content.native_startup_diagnostics.revision == revision
+        && state.settings.settings_content.native_startup_diagnostics.revision == revision
 }
 
 fn choose(state: &mut AppState, revision: u64, token: &str, enabled: bool) {
     if !owns(state, revision) {
         return;
     }
-    let panel = &mut state.settings_content.native_startup_diagnostics;
+    let panel = &mut state.settings.settings_content.native_startup_diagnostics;
     if panel.action() != Some((token, enabled)) {
         return;
     }
@@ -84,7 +84,7 @@ fn check_again(state: &mut AppState, revision: u64) {
         .desktop
         .read_native_startup_diagnostics()
         .unwrap_or(Status::Unavailable);
-    let panel = &mut state.settings_content.native_startup_diagnostics;
+    let panel = &mut state.settings.settings_content.native_startup_diagnostics;
     panel.replace(Some(status));
     if panel.notice != Some(Write::SavedDurabilityUnknown) {
         panel.notice = None;
@@ -97,7 +97,7 @@ pub(super) fn view(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let panel = &state.settings_content.native_startup_diagnostics;
+    let panel = &state.settings.settings_content.native_startup_diagnostics;
     let status = panel.status.as_ref()?;
     let revision = panel.revision;
     let k = kit(dark);
@@ -345,7 +345,7 @@ mod tests {
 
         let initial = rt
             .state
-            .settings_content
+            .settings.settings_content
             .native_startup_diagnostics
             .revision;
         *spy.status.borrow_mut() = Some(on("second-token"));
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(spy.reads.get(), 3);
         assert_eq!(
             rt.state
-                .settings_content
+                .settings.settings_content
                 .native_startup_diagnostics
                 .action(),
             Some(("third-token", true))
@@ -414,7 +414,7 @@ mod tests {
         click(&mut rt, SWITCH);
         assert_eq!(&*spy.writes.borrow(), &[("stale-token".into(), true)]);
         assert_eq!(spy.reads.get(), 2);
-        let panel = &rt.state.settings_content.native_startup_diagnostics;
+        let panel = &rt.state.settings.settings_content.native_startup_diagnostics;
         assert_eq!(panel.notice, Some(Write::Stale));
         assert_eq!(panel.action(), Some(("fresh-token", false)));
     }
@@ -432,7 +432,7 @@ mod tests {
         assert!(rt.find(SWITCH).is_none());
         click(&mut rt, CHECK);
         assert_eq!(spy.reads.get(), 2);
-        let panel = &rt.state.settings_content.native_startup_diagnostics;
+        let panel = &rt.state.settings.settings_content.native_startup_diagnostics;
         assert_eq!(panel.notice, Some(Write::SavedDurabilityUnknown));
         assert_eq!(panel.action(), Some(("after-recheck", true)));
         assert_eq!(spy.writes.borrow().len(), 1);
@@ -445,7 +445,7 @@ mod tests {
         rt.poll = Some(crate::app::app_poll);
         let mounted_revision = rt
             .state
-            .settings_content
+            .settings.settings_content
             .native_startup_diagnostics
             .revision;
         rt.state.read_generation = 8;
@@ -497,7 +497,7 @@ mod tests {
         let mut rt = mounted(&spy, (960.0, 640.0));
         let first = rt
             .state
-            .settings_content
+            .settings.settings_content
             .native_startup_diagnostics
             .revision;
         rt.update(|state, _| state.set_settings_section("general"));

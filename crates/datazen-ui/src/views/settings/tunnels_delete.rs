@@ -14,7 +14,7 @@ pub(super) fn open(state: &mut AppState, ticket: &str) {
     let Some(row) = super::available_row(state, ticket) else {
         return;
     };
-    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
+    let Some(epoch) = state.settings.native_tunnels.epoch.checked_add(1) else {
         return;
     };
     let name = row.summary.name.clone();
@@ -30,19 +30,19 @@ pub(super) fn open(state: &mut AppState, ticket: &str) {
             error: Some(error),
         },
     };
-    state.native_tunnels.epoch = epoch;
-    state.native_tunnels.deletion = Some(request);
+    state.settings.native_tunnels.epoch = epoch;
+    state.settings.native_tunnels.deletion = Some(request);
 }
 
 fn owns(state: &AppState, epoch: u64) -> bool {
     is_current(state)
-        && state.native_tunnels.epoch == epoch
-        && state.native_tunnels.deletion.is_some()
+        && state.settings.native_tunnels.epoch == epoch
+        && state.settings.native_tunnels.deletion.is_some()
 }
 
 fn cancel(state: &mut AppState, epoch: u64) {
     if owns(state, epoch) {
-        state.native_tunnels.deletion = None;
+        state.settings.native_tunnels.deletion = None;
         state.refresh_native_tunnels();
     }
 }
@@ -51,7 +51,7 @@ fn confirm(state: &mut AppState, epoch: u64, tx: &mut Tx) {
     if !owns(state, epoch) {
         return;
     }
-    let Some(request) = state.native_tunnels.deletion.as_mut() else {
+    let Some(request) = state.settings.native_tunnels.deletion.as_mut() else {
         return;
     };
     let Some(review) = request.review.as_ref() else {
@@ -64,7 +64,7 @@ fn confirm(state: &mut AppState, epoch: u64, tx: &mut Tx) {
     };
     match state.desktop.delete_native_tunnel(review) {
         Ok(()) => {
-            state.native_tunnels.deletion = None;
+            state.settings.native_tunnels.deletion = None;
             state.refresh_native_tunnels();
             state.sync_desktop_connections();
             tx.focus(create, tx.focus_visible());
@@ -91,10 +91,10 @@ fn error_label(error: Error) -> &'static str {
 }
 
 pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
-    let Some(request) = &state.native_tunnels.deletion else {
+    let Some(request) = &state.settings.native_tunnels.deletion else {
         return;
     };
-    let epoch = state.native_tunnels.epoch;
+    let epoch = state.settings.native_tunnels.epoch;
     let mut body = crate::ui::layout::stack("tunnel-delete-body", 8.0).min_w(0.0);
     if let Some(review) = &request.review {
         if review.connection_names.is_empty() {

@@ -39,7 +39,7 @@ pub(super) struct RemovalState {
 
 pub(crate) fn poll_removal_hint(state: &mut AppState, tx: &Tx) -> bool {
     let active = general_is_active(state);
-    let removal = &mut state.language_pack_preview.removal;
+    let removal = &mut state.settings.language_pack_preview.removal;
     if active && removal.pending.is_some() && tx.focused() == Some(HINT_MARK) {
         if removal.focused_hint.is_none() {
             removal.focused_hint = Some(true);
@@ -58,7 +58,7 @@ pub(super) fn row_action(pack: &NativeInstalledLanguagePack, active: bool, dark:
     let key = row_action_key(&pack.code);
     let pack = pack.clone();
     let open = move |state: &mut AppState, tx: &mut Tx| {
-        let preview = &mut state.language_pack_preview;
+        let preview = &mut state.settings.language_pack_preview;
         if preview.pending.is_some()
             || preview.install.is_open()
             || preview.removal.pending.is_some()
@@ -66,13 +66,13 @@ pub(super) fn row_action(pack: &NativeInstalledLanguagePack, active: bool, dark:
             return;
         }
         let current = state
-            .installed_language_packs
+            .settings.installed_language_packs
             .as_ref()
             .and_then(|rows| rows.as_ref().ok());
         if !general_is_active(state) || !current.is_some_and(|rows| rows.contains(&pack)) {
             return;
         }
-        state.language_pack_preview.removal = RemovalState {
+        state.settings.language_pack_preview.removal = RemovalState {
             pending: Some(PendingRemoval {
                 pack: pack.clone(),
                 was_active: active,
@@ -95,7 +95,7 @@ fn close(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
     if !general_is_active(state) {
         return;
     }
-    let removal = &mut state.language_pack_preview.removal;
+    let removal = &mut state.settings.language_pack_preview.removal;
     let Some(pending) = removal.pending.as_ref() else {
         return;
     };
@@ -105,7 +105,7 @@ fn close(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
     let code = pending.pack.code.clone();
     removal.pending = None;
     let mut target = EMPTY_LIST_FOCUS.to_owned();
-    if let Some(Ok(rows)) = state.installed_language_packs.as_ref() {
+    if let Some(Ok(rows)) = state.settings.installed_language_packs.as_ref() {
         if let Some(neighbor) = rows
             .iter()
             .find(|row| row.removal_revision.is_some() && row.code >= code)
@@ -121,7 +121,7 @@ fn confirm(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
     if !general_is_active(state) {
         return;
     }
-    let removal = &state.language_pack_preview.removal;
+    let removal = &state.settings.language_pack_preview.removal;
     let Some(pending) = removal.pending.as_ref() else {
         return;
     };
@@ -132,11 +132,11 @@ fn confirm(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
     let result = state
         .desktop
         .remove_native_language_pack(&pending.pack, pending.was_active);
-    state.installed_language_packs = Some(state.desktop.read_native_installed_language_packs());
-    state.language_pack_preview.removal.error = result.err();
+    state.settings.installed_language_packs = Some(state.desktop.read_native_installed_language_packs());
+    state.settings.language_pack_preview.removal.error = result.err();
     if result.is_ok() {
         if state
-            .language_pack_preview
+            .settings.language_pack_preview
             .installed_sample
             .as_ref()
             .is_some_and(|result| {
@@ -145,13 +145,13 @@ fn confirm(state: &mut AppState, tx: &mut Tx, generation: &Rc<()>) {
                     .is_ok_and(|sample| sample.code == pending.pack.code)
             })
         {
-            state.language_pack_preview.installed_sample = None;
+            state.settings.language_pack_preview.installed_sample = None;
         }
         close(state, tx, generation);
     } else if result == Err(Error::StaleReview) {
         tx.focus(CANCEL, tx.by_keys() || tx.focus_visible());
     } else if pending.was_active && state.desktop.native_active_custom_language().is_none() {
-        if let Some(current) = state.language_pack_preview.removal.pending.as_mut() {
+        if let Some(current) = state.settings.language_pack_preview.removal.pending.as_mut() {
             current.was_active = false;
         }
     }
@@ -172,7 +172,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !general_is_active(state) {
         return;
     }
-    let removal = &state.language_pack_preview.removal;
+    let removal = &state.settings.language_pack_preview.removal;
     let Some(pending) = removal.pending.as_ref() else {
         return;
     };
@@ -210,9 +210,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                         .on_key(|state: &mut AppState, event, tx| {
                             if event.key == rune::Key::Escape
                                 && tx.focused() == Some(HINT_MARK)
-                                && state.language_pack_preview.removal.focused_hint == Some(true)
+                                && state.settings.language_pack_preview.removal.focused_hint == Some(true)
                             {
-                                state.language_pack_preview.removal.focused_hint = Some(false);
+                                state.settings.language_pack_preview.removal.focused_hint = Some(false);
                                 return true;
                             }
                             false

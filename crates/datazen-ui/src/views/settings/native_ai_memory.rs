@@ -25,14 +25,14 @@ fn reload(state: &mut AppState) {
     if !active(state) {
         return;
     }
-    let params = state.native_ai_profiles.memory.list_params();
+    let params = state.ai.native_ai_profiles.memory.list_params();
     let page = state.desktop.read_native_ai_memories(&params);
     let stats = state.desktop.read_native_ai_memory_stats().ok();
     let org = state
         .desktop
         .read_native_ai_org_memories(MEMORY_PAGE_LIMIT, 0)
         .ok();
-    let memory = &mut state.native_ai_profiles.memory;
+    let memory = &mut state.ai.native_ai_profiles.memory;
     memory.begin_load();
     match page {
         Ok(page) => memory.apply_loaded(page.entries, params.query.is_some()),
@@ -55,7 +55,7 @@ fn save_settings(state: &mut AppState, next: AiMemorySettings) {
     if !active(state) {
         return;
     }
-    let Some(settings) = state.native_ai_profiles.settings.as_ref() else {
+    let Some(settings) = state.ai.native_ai_profiles.settings.as_ref() else {
         return;
     };
     let expected_memory = settings.memory.clone();
@@ -64,18 +64,18 @@ fn save_settings(state: &mut AppState, next: AiMemorySettings) {
         memory: next.clone(),
     });
     state
-        .native_ai_profiles
+        .ai.native_ai_profiles
         .memory
         .note_persist_result(&next, ok);
     if ok {
         reload(state);
     } else {
-        state.native_ai_profiles.memory.error = Some(t("common.error").to_owned());
+        state.ai.native_ai_profiles.memory.error = Some(t("common.error").to_owned());
     }
 }
 
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let ui = &state.native_ai_profiles;
+    let ui = &state.ai.native_ai_profiles;
     let connections = state
         .desktop_connections
         .as_deref()
@@ -87,9 +87,9 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         &ui.memory,
         dark,
         &connections,
-        |s: &mut AppState| &mut s.native_ai_profiles.memory.search,
+        |s: &mut AppState| &mut s.ai.native_ai_profiles.memory.search,
         |s: &mut AppState| {
-            let ui = &mut s.native_ai_profiles;
+            let ui = &mut s.ai.native_ai_profiles;
             if let Some(editing) = ui.memory.editing.as_mut() {
                 &mut editing.subject
             } else {
@@ -97,7 +97,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             }
         },
         |s: &mut AppState| {
-            let ui = &mut s.native_ai_profiles;
+            let ui = &mut s.ai.native_ai_profiles;
             if let Some(editing) = ui.memory.editing.as_mut() {
                 &mut editing.content
             } else {
@@ -109,7 +109,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         if !active(s) {
             return;
         }
-        let memory = &mut s.native_ai_profiles.memory;
+        let memory = &mut s.ai.native_ai_profiles.memory;
         if !memory.toggle_enabled(enabled) {
             return;
         }
@@ -123,17 +123,17 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         if !active(s) {
             return;
         }
-        let next = s.native_ai_profiles.memory.confirm_enable();
+        let next = s.ai.native_ai_profiles.memory.confirm_enable();
         save_settings(s, next);
     })
-    .on_cancel_enable(|s| s.native_ai_profiles.memory.cancel_enable())
+    .on_cancel_enable(|s| s.ai.native_ai_profiles.memory.cancel_enable())
     .on_set_auto_learn(|s, enabled| {
         if !active(s) {
             return;
         }
         let next = AiMemorySettings {
             auto_learn: enabled,
-            ..s.native_ai_profiles.memory.memory.clone()
+            ..s.ai.native_ai_profiles.memory.memory.clone()
         };
         save_settings(s, next);
     })
@@ -144,30 +144,30 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         let Some(policy) = cloud_policy(value) else {
             return;
         };
-        let next = s.native_ai_profiles.memory.set_cloud_policy(policy);
+        let next = s.ai.native_ai_profiles.memory.set_cloud_policy(policy);
         save_settings(s, next);
     })
     .on_search_commit(reload)
     .on_set_connection_filter(|s, value| {
-        s.native_ai_profiles.memory.connection_filter = value;
+        s.ai.native_ai_profiles.memory.connection_filter = value;
         reload(s);
     })
     .on_set_kind_filter(|s, value| {
-        s.native_ai_profiles.memory.kind_filter = value;
+        s.ai.native_ai_profiles.memory.kind_filter = value;
         reload(s);
     })
     .on_set_status_filter(|s, value| {
-        s.native_ai_profiles.memory.status_filter = value;
+        s.ai.native_ai_profiles.memory.status_filter = value;
         reload(s);
     })
     .on_refresh(reload)
-    .on_toggle_selected(|s, id| s.native_ai_profiles.memory.toggle_selected(&id))
-    .on_toggle_all(|s| s.native_ai_profiles.memory.toggle_all())
+    .on_toggle_selected(|s, id| s.ai.native_ai_profiles.memory.toggle_selected(&id))
+    .on_toggle_all(|s| s.ai.native_ai_profiles.memory.toggle_all())
     .on_update_row(|s, id| {
         if !active(s) {
             return;
         }
-        let Some(editing) = s.native_ai_profiles.memory.editing.as_ref() else {
+        let Some(editing) = s.ai.native_ai_profiles.memory.editing.as_ref() else {
             return;
         };
         if editing.id != id {
@@ -180,10 +180,10 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         };
         match s.desktop.update_native_ai_memory(&id, patch) {
             Ok(_) => {
-                s.native_ai_profiles.memory.cancel_edit();
+                s.ai.native_ai_profiles.memory.cancel_edit();
                 reload(s);
             }
-            Err(error) => s.native_ai_profiles.memory.error = Some(error),
+            Err(error) => s.ai.native_ai_profiles.memory.error = Some(error),
         }
     })
     .on_confirm_all(|s| {
@@ -191,7 +191,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             return;
         }
         let ids = s
-            .native_ai_profiles
+            .ai.native_ai_profiles
             .memory
             .candidate_entries()
             .iter()
@@ -199,11 +199,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .collect::<Vec<_>>();
         for id in ids {
             if let Err(error) = s.desktop.confirm_native_ai_memory(&id) {
-                s.native_ai_profiles.memory.error = Some(error);
+                s.ai.native_ai_profiles.memory.error = Some(error);
                 return;
             }
         }
-        s.native_ai_profiles.memory.selected.clear();
+        s.ai.native_ai_profiles.memory.selected.clear();
         reload(s);
     })
     .on_delete_one(|s, id| delete(s, &[id]))
@@ -212,7 +212,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             return;
         }
         let ids = s
-            .native_ai_profiles
+            .ai.native_ai_profiles
             .memory
             .selected
             .iter()
@@ -233,14 +233,14 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         };
         match s.desktop.update_native_ai_memory(&id, patch) {
             Ok(_) => reload(s),
-            Err(error) => s.native_ai_profiles.memory.error = Some(error),
+            Err(error) => s.ai.native_ai_profiles.memory.error = Some(error),
         }
     })
-    .on_begin_edit(|s, id| s.native_ai_profiles.memory.begin_edit(&id))
-    .on_cancel_edit(|s| s.native_ai_profiles.memory.cancel_edit())
+    .on_begin_edit(|s, id| s.ai.native_ai_profiles.memory.begin_edit(&id))
+    .on_cancel_edit(|s| s.ai.native_ai_profiles.memory.cancel_edit())
     .on_export(export)
-    .on_select_toggle(|s, which| s.native_ai_profiles.memory.toggle_select(which))
-    .on_select_close(|s| s.native_ai_profiles.memory.close_select())
+    .on_select_toggle(|s, which| s.ai.native_ai_profiles.memory.toggle_select(which))
+    .on_select_close(|s| s.ai.native_ai_profiles.memory.close_select())
     .build(layer)
 }
 
@@ -250,7 +250,7 @@ fn confirm(state: &mut AppState, id: &str) {
     }
     match state.desktop.confirm_native_ai_memory(id) {
         Ok(_) => reload(state),
-        Err(error) => state.native_ai_profiles.memory.error = Some(error),
+        Err(error) => state.ai.native_ai_profiles.memory.error = Some(error),
     }
 }
 
@@ -260,7 +260,7 @@ fn reject(state: &mut AppState, id: &str) {
     }
     match state.desktop.reject_native_ai_memory(id) {
         Ok(_) => reload(state),
-        Err(error) => state.native_ai_profiles.memory.error = Some(error),
+        Err(error) => state.ai.native_ai_profiles.memory.error = Some(error),
     }
 }
 
@@ -270,11 +270,11 @@ fn delete(state: &mut AppState, ids: &[String]) {
     }
     for id in ids {
         if let Err(error) = state.desktop.delete_native_ai_memory(id) {
-            state.native_ai_profiles.memory.error = Some(error);
+            state.ai.native_ai_profiles.memory.error = Some(error);
             return;
         }
     }
-    state.native_ai_profiles.memory.note_deleted(ids);
+    state.ai.native_ai_profiles.memory.note_deleted(ids);
     reload(state);
 }
 
@@ -282,15 +282,15 @@ fn merge_selected(state: &mut AppState) {
     if !active(state) {
         return;
     }
-    let Some((ids, patch)) = state.native_ai_profiles.memory.merge_request() else {
+    let Some((ids, patch)) = state.ai.native_ai_profiles.memory.merge_request() else {
         return;
     };
     if let Err(error) = state.desktop.update_native_ai_memory(&ids[0], patch) {
-        state.native_ai_profiles.memory.error = Some(error);
+        state.ai.native_ai_profiles.memory.error = Some(error);
         return;
     }
     delete(state, &ids[1..]);
-    state.native_ai_profiles.memory.selected.clear();
+    state.ai.native_ai_profiles.memory.selected.clear();
     reload(state);
 }
 
@@ -298,18 +298,18 @@ fn export(state: &mut AppState, tx: &mut Tx, format: MemoryExportFormat) {
     if !active(state) {
         return;
     }
-    let status_filter = state.native_ai_profiles.memory.selected_status();
+    let status_filter = state.ai.native_ai_profiles.memory.selected_status();
     let contents = match state
         .desktop
         .export_native_ai_memories(format.as_str(), status_filter)
     {
         Ok(contents) => contents,
         Err(error) => {
-            state.native_ai_profiles.memory.error = Some(error);
+            state.ai.native_ai_profiles.memory.error = Some(error);
             return;
         }
     };
-    state.native_ai_profiles.memory.note_export_ready();
+    state.ai.native_ai_profiles.memory.note_export_ready();
     tx.save_file(
         FileDialogOptions {
             title: t("settings.ai.memory.exportWarning").to_owned(),
@@ -324,11 +324,11 @@ fn export(state: &mut AppState, tx: &mut Tx, format: MemoryExportFormat) {
             match result {
                 Ok(Some(path)) => match s.desktop.save_native_ai_memory_export(path, contents) {
                     Ok(()) => {}
-                    Err(error) => s.native_ai_profiles.memory.error = Some(error),
+                    Err(error) => s.ai.native_ai_profiles.memory.error = Some(error),
                 },
                 Ok(None) => {}
                 Err(_) => {
-                    s.native_ai_profiles.memory.error = Some(t("common.exportFailed").to_owned());
+                    s.ai.native_ai_profiles.memory.error = Some(t("common.exportFailed").to_owned());
                 }
             }
         },

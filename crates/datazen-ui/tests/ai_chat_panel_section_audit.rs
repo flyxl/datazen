@@ -73,8 +73,8 @@ fn audit_polled() -> Runtime<AppState> {
 
 fn audit_open(rt: &mut Runtime<AppState>, configured: bool) {
     rt.state.active = Section::Workspace;
-    rt.state.ai_chat_panel.set_is_configured(configured);
-    rt.state.ai_chat_open = true;
+    rt.state.ai.ai_chat_panel.set_is_configured(configured);
+    rt.state.ai.ai_chat_open = true;
     rt.frame(0.0);
 }
 
@@ -114,31 +114,31 @@ fn audit_reopening_after_dismiss_reissues_the_parked_draft() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     rt.state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .area_mut()
         .set_input("user is typing");
     rt.state
         .open_ai_chat_draft(AiPendingDraft::new("draft-1", "explain this error"));
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.area().pending_conflict().is_some(),
+        rt.state.ai.ai_chat_panel.area().pending_conflict().is_some(),
         "non-empty input parks the draft as a conflict"
     );
-    rt.state.ai_chat_panel.dismiss_conflict();
+    rt.state.ai.ai_chat_panel.dismiss_conflict();
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.area().pending_conflict().is_none(),
+        rt.state.ai.ai_chat_panel.area().pending_conflict().is_none(),
         "dismissed while open"
     );
 
     audit_click(&mut rt, "conn-toolbar-ai");
-    assert!(!rt.state.ai_chat_open, "closed");
+    assert!(!rt.state.ai.ai_chat_open, "closed");
     audit_click(&mut rt, "conn-toolbar-ai");
-    assert!(rt.state.ai_chat_open, "reopened");
+    assert!(rt.state.ai.ai_chat_open, "reopened");
     rt.frame(0.0);
     assert_eq!(
         rt.state
-            .ai_chat_panel
+            .ai.ai_chat_panel
             .area()
             .pending_conflict()
             .map(|draft| draft.request_id.as_str()),
@@ -146,15 +146,15 @@ fn audit_reopening_after_dismiss_reissues_the_parked_draft() {
         "reopen re-issues the still-pending draft without any input change"
     );
 
-    rt.state.ai_chat_panel.area_mut().set_input("");
+    rt.state.ai.ai_chat_panel.area_mut().set_input("");
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.area().input_text(),
+        rt.state.ai.ai_chat_panel.area().input_text(),
         "explain this error",
         "cleared input: the draft prefills"
     );
     assert!(
-        rt.state.ai_pending_draft.is_none(),
+        rt.state.ai.ai_pending_draft.is_none(),
         "acked: the host clears its hold"
     );
 }
@@ -167,37 +167,37 @@ fn audit_draft_held_while_unconfigured_prefills_once_configured() {
         .open_ai_chat_draft(AiPendingDraft::new("draft-2", "why is this slow?"));
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.area().input_text(),
+        rt.state.ai.ai_chat_panel.area().input_text(),
         "",
         "unconfigured: no prefill"
     );
     assert!(
-        rt.state.ai_chat_panel.consumed_draft_ids().is_empty(),
+        rt.state.ai.ai_chat_panel.consumed_draft_ids().is_empty(),
         "unconfigured: no ack"
     );
     assert!(
-        rt.state.ai_pending_draft.is_some(),
+        rt.state.ai.ai_pending_draft.is_some(),
         "unconfigured: the host still holds the draft"
     );
 
-    rt.state.ai_chat_panel.set_is_configured(true);
+    rt.state.ai.ai_chat_panel.set_is_configured(true);
     rt.frame(0.0);
     assert!(
         audit_has(&rt, "ai-chat-panel"),
         "configured: the full panel mounts"
     );
     assert_eq!(
-        rt.state.ai_chat_panel.area().input_text(),
+        rt.state.ai.ai_chat_panel.area().input_text(),
         "why is this slow?",
         "flipping configured re-issues the held draft"
     );
     assert_eq!(
-        rt.state.ai_chat_panel.consumed_draft_ids(),
+        rt.state.ai.ai_chat_panel.consumed_draft_ids(),
         ["draft-2"],
         "prefill acks the draft"
     );
     assert!(
-        rt.state.ai_pending_draft.is_none(),
+        rt.state.ai.ai_pending_draft.is_none(),
         "acked: the host clears its hold"
     );
 }
@@ -210,17 +210,17 @@ fn audit_draft_prefills_immediately_on_an_empty_input() {
         .open_ai_chat_draft(AiPendingDraft::new("draft-3", "summarize this table"));
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.area().input_text(),
+        rt.state.ai.ai_chat_panel.area().input_text(),
         "summarize this table",
         "empty input: the draft prefills at once"
     );
     assert_eq!(
-        rt.state.ai_chat_panel.consumed_draft_ids(),
+        rt.state.ai.ai_chat_panel.consumed_draft_ids(),
         ["draft-3"],
         "prefill acks the draft"
     );
     assert!(
-        rt.state.ai_pending_draft.is_none(),
+        rt.state.ai.ai_pending_draft.is_none(),
         "acked: the host clears its hold"
     );
     let focused = rt
@@ -248,7 +248,7 @@ fn audit_snapshot_truncates_to_react_caps() {
     rt.frame(0.0);
     let snapshot = rt
         .state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .area()
         .snapshot()
         .expect("the live query panel seeds a snapshot");
@@ -294,7 +294,7 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     rt.frame(0.0);
     let snapshot = rt
         .state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .area()
         .snapshot()
         .expect("grid content alone seeds a snapshot");
@@ -305,7 +305,7 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     rt.state.results.grid = None;
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.area().snapshot().is_none(),
+        rt.state.ai.ai_chat_panel.area().snapshot().is_none(),
         "no content anywhere: the snapshot clears"
     );
 }
@@ -323,7 +323,7 @@ fn audit_snapshot_uses_the_editor_selection() {
     rt.frame(0.0);
     let snapshot = rt
         .state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .area()
         .snapshot()
         .expect("editor content seeds a snapshot");
@@ -348,7 +348,7 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
     rt.state.results.grid = Some(audit_grid(1, 1, &[]));
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.area().snapshot().is_some(),
+        rt.state.ai.ai_chat_panel.area().snapshot().is_some(),
         "query tab: snapshot present"
     );
     let table_id = rt
@@ -360,13 +360,13 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
     rt.frame(0.0);
     assert!(!query_selected(&rt.state), "a table tab is selected now");
     assert!(
-        rt.state.ai_chat_panel.area().snapshot().is_none(),
+        rt.state.ai.ai_chat_panel.area().snapshot().is_none(),
         "table tab: the snapshot clears despite the loaded grid"
     );
     assert!(rt.state.select_tab(query_id), "back to the query tab");
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.area().snapshot().is_some(),
+        rt.state.ai.ai_chat_panel.area().snapshot().is_some(),
         "query tab again: the snapshot returns"
     );
 }
@@ -374,26 +374,26 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
 #[test]
 fn audit_never_mounted_panel_records_no_cancel_and_remounts() {
     let mut rt = audit_polled();
-    rt.state.ai_chat_panel.set_is_configured(true);
-    rt.state.ai_chat_open = true;
+    rt.state.ai.ai_chat_panel.set_is_configured(true);
+    rt.state.ai.ai_chat_open = true;
     rt.state.active = Section::Connections;
     rt.frame(0.0);
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.cancelled_request_ids().is_empty(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids().is_empty(),
         "never mounted: no cancel"
     );
-    assert!(!rt.state.ai_chat_mounted, "never mounted: flag stays false");
+    assert!(!rt.state.ai.ai_chat_mounted, "never mounted: flag stays false");
 
     rt.state.active = Section::Workspace;
     rt.frame(0.0);
     assert!(audit_has(&rt, "ai-chat-panel"), "workspace: panel mounts");
     rt.state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .set_request_id(Some("req-9".to_string()));
     rt.frame(0.0);
     assert!(
-        rt.state.ai_chat_panel.cancelled_request_ids().is_empty(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids().is_empty(),
         "mounted: still nothing cancelled"
     );
 
@@ -401,11 +401,11 @@ fn audit_never_mounted_panel_records_no_cancel_and_remounts() {
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.cancelled_request_ids(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids(),
         ["req-9"],
         "leaving for settings cancels the in-flight run once"
     );
-    assert!(rt.state.ai_chat_open, "the open flag survives the switch");
+    assert!(rt.state.ai.ai_chat_open, "the open flag survives the switch");
     rt.state.active = Section::Workspace;
     rt.settle_all();
     rt.frame(0.0);
@@ -423,16 +423,16 @@ fn audit_closed_panel_ignores_connection_changes() {
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.connection_id(),
+        rt.state.ai.ai_chat_panel.connection_id(),
         None,
         "closed: the live connection id is not written in"
     );
     assert_eq!(
-        rt.state.ai_chat_panel.session_key(),
+        rt.state.ai.ai_chat_panel.session_key(),
         None,
         "closed: no session is ensured either"
     );
-    assert!(!rt.state.ai_chat_mounted, "closed: never mounted");
+    assert!(!rt.state.ai.ai_chat_mounted, "closed: never mounted");
 }
 
 #[test]
@@ -514,11 +514,11 @@ fn audit_aside_order_and_content_shrink_at_both_sizes_both_themes() {
                 rt.poll = Some(app_poll);
                 rt.state.active = Section::Workspace;
                 let _ = rt.state.open_query_tab("Query");
-                rt.state.ai_chat_panel.set_is_configured(configured);
+                rt.state.ai.ai_chat_panel.set_is_configured(configured);
                 rt.frame(0.0);
                 let label = format!("{width}x{height} dark={dark} configured={configured}");
                 let closed_tab = audit_el(&rt, "query-tab");
-                rt.state.ai_chat_open = true;
+                rt.state.ai.ai_chat_open = true;
                 rt.frame(0.0);
                 let handle = audit_el(&rt, "splitter:ai-sidebar-width");
                 let body = audit_el(&rt, "ai-chat-aside-body");
@@ -594,7 +594,7 @@ fn audit_960_squeeze_is_preexisting_and_the_toggle_stays_inside() {
     rt.poll = Some(app_poll);
     rt.state.active = Section::Workspace;
     let _ = rt.state.open_query_tab("Query");
-    rt.state.ai_chat_panel.set_is_configured(true);
+    rt.state.ai.ai_chat_panel.set_is_configured(true);
     rt.frame(0.0);
     let closed = audit_overflow(&rt, 960.0);
     eprintln!("audit 960x640 closed-panel overflow: {closed:?}");
@@ -613,7 +613,7 @@ fn audit_960_squeeze_is_preexisting_and_the_toggle_stays_inside() {
         toggle_closed.rect
     );
 
-    rt.state.ai_chat_open = true;
+    rt.state.ai.ai_chat_open = true;
     rt.frame(0.0);
     let open = audit_overflow(&rt, 960.0);
     eprintln!("audit 960x640 open-panel overflow: {open:?}");
@@ -632,21 +632,21 @@ fn audit_reopen_close_repeats_the_cancel_receipt_per_hide() {
     let mut rt = audit_polled();
     audit_open(&mut rt, true);
     rt.state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .set_request_id(Some("req-1".to_string()));
     rt.frame(0.0);
     audit_click(&mut rt, "conn-toolbar-ai");
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.cancelled_request_ids(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids(),
         ["req-1"],
         "first close cancels once"
     );
     audit_click(&mut rt, "conn-toolbar-ai");
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.cancelled_request_ids(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids(),
         ["req-1"],
         "reopen records nothing new"
     );
@@ -654,7 +654,7 @@ fn audit_reopen_close_repeats_the_cancel_receipt_per_hide() {
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(
-        rt.state.ai_chat_panel.cancelled_request_ids(),
+        rt.state.ai.ai_chat_panel.cancelled_request_ids(),
         ["req-1", "req-1"],
         "second close records a second receipt for the same run"
     );
@@ -685,7 +685,7 @@ fn audit_empty_grid_contributes_no_preview() {
     rt.frame(0.0);
     let snapshot = rt
         .state
-        .ai_chat_panel
+        .ai.ai_chat_panel
         .area()
         .snapshot()
         .expect("the editor SQL alone seeds a snapshot");

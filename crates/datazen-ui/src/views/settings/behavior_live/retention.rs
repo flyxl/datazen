@@ -218,7 +218,7 @@ impl AppState {
     }
     fn restore_combined_retention_focus(&mut self, tx: &mut Tx) -> bool {
         let visible = Scope::Combined.current(self);
-        let cleanup = &mut self.settings_content.cleanup;
+        let cleanup = &mut self.settings.settings_content.cleanup;
         let form = &cleanup.both;
         let Some((owner, ring)) = cleanup.dismissed_focus else {
             return false;
@@ -242,14 +242,14 @@ impl AppState {
 
 impl Scope {
     fn form(self, state: &AppState) -> &Form {
-        let cleanup = &state.settings_content.cleanup;
+        let cleanup = &state.settings.settings_content.cleanup;
         match self {
             Self::Query => &cleanup.query,
             Self::Combined => &cleanup.both,
         }
     }
     fn form_mut(self, state: &mut AppState) -> &mut Form {
-        let cleanup = &mut state.settings_content.cleanup;
+        let cleanup = &mut state.settings.settings_content.cleanup;
         match self {
             Self::Query => &mut cleanup.query,
             Self::Combined => &mut cleanup.both,
@@ -325,9 +325,9 @@ impl Scope {
     }
 
     fn retire(self, state: &mut AppState) {
-        state.settings_content.cleanup.selection = Selection::None;
+        state.settings.settings_content.cleanup.selection = Selection::None;
         if self == Self::Combined {
-            state.settings_content.cleanup.dismissed_focus = None;
+            state.settings.settings_content.cleanup.dismissed_focus = None;
         }
         let form = self.form_mut(state);
         let preview = form.preview.take();
@@ -516,7 +516,7 @@ impl Scope {
             }
         } else {
             if let Some(tx) = tx {
-                state.settings_content.cleanup.dismissed_focus =
+                state.settings.settings_content.cleanup.dismissed_focus =
                     Some((owner, tx.by_keys() || tx.focus_visible()));
             }
             self.cancel_review(state, owner, preview.nonce);

@@ -60,7 +60,7 @@ fn save(state: &mut AppState, epoch: u64, tx: &mut Tx) {
     if !owns_draft(state, epoch) {
         return;
     }
-    let editor = &state.native_tunnels.websocket;
+    let editor = &state.settings.native_tunnels.websocket;
     let Some(relay) = editor.relay() else {
         return;
     };
@@ -85,25 +85,25 @@ fn save(state: &mut AppState, epoch: u64, tx: &mut Tx) {
                 tx.focus_visible(),
             );
         }
-        Err(error) => state.native_tunnels.websocket.save_error = Some(error),
+        Err(error) => state.settings.native_tunnels.websocket.save_error = Some(error),
     }
 }
 
 pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
-    let editor = &state.native_tunnels.websocket;
-    let epoch = state.native_tunnels.epoch;
+    let editor = &state.settings.native_tunnels.websocket;
+    let epoch = state.settings.native_tunnels.epoch;
     let mut overlays = Vec::new();
     let mut body = col().w_full().gap(12.0);
     if !editor.load_failed {
         let label = t("settings.tunnels.editor.name");
         let fields = WebSocketTunnelFields::new(
             &editor.fields,
-            |s: &mut AppState| &mut s.native_tunnels.websocket.fields.url,
-            |s: &mut AppState| &mut s.native_tunnels.websocket.fields.timeout,
-            |s: &mut AppState| &mut s.native_tunnels.websocket.fields.auth_token,
+            |s: &mut AppState| &mut s.settings.native_tunnels.websocket.fields.url,
+            |s: &mut AppState| &mut s.settings.native_tunnels.websocket.fields.timeout,
+            |s: &mut AppState| &mut s.settings.native_tunnels.websocket.fields.auth_token,
         )
-        .mode_open(|s: &mut AppState| &mut s.native_tunnels.websocket.fields.mode_open)
-        .on_mode(|s: &mut AppState, mode| s.native_tunnels.websocket.fields.mode = mode)
+        .mode_open(|s: &mut AppState| &mut s.settings.native_tunnels.websocket.fields.mode_open)
+        .on_mode(|s: &mut AppState, mode| s.settings.native_tunnels.websocket.fields.mode = mode)
         .build(dark, &mut overlays);
         body = body
             .child(
@@ -114,7 +114,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             .child(
                 TextField::standard("tunnel-websocket-name", &editor.name)
                     .label(label)
-                    .on_edit(|s: &mut AppState| &mut s.native_tunnels.websocket.name)
+                    .on_edit(|s: &mut AppState| &mut s.settings.native_tunnels.websocket.name)
                     .build(dark),
             )
             .child(fields);
@@ -132,8 +132,8 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                 crate::ui::button::regular(t(key), ButtonVariant::Ghost)
                     .on_press(move |s: &mut AppState| {
                         if owns_draft(s, epoch) {
-                            s.native_tunnels.websocket.clear_token =
-                                !s.native_tunnels.websocket.clear_token;
+                            s.settings.native_tunnels.websocket.clear_token =
+                                !s.settings.native_tunnels.websocket.clear_token;
                         }
                     })
                     .build_keyed(k, "tunnel-websocket-clear-token"),

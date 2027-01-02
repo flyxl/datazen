@@ -29,7 +29,7 @@ fn route(state: &AppState) -> bool {
 }
 
 pub(crate) fn retire(state: &mut AppState) -> bool {
-    let panel = &mut state.settings_content.native_time_display;
+    let panel = &mut state.settings.settings_content.native_time_display;
     panel.route_serial = panel.route_serial.wrapping_add(1);
     let notice = panel.notice.take().is_some();
     let review = panel.review.take();
@@ -42,7 +42,7 @@ pub(crate) fn retire(state: &mut AppState) -> bool {
 }
 
 pub(crate) fn retire_if_stale(state: &mut AppState) -> bool {
-    let panel = &state.settings_content.native_time_display;
+    let panel = &state.settings.settings_content.native_time_display;
     if !route(state) {
         if panel.review.is_some() || panel.notice.is_some() {
             return retire(state);
@@ -56,7 +56,7 @@ pub(crate) fn retire_if_stale(state: &mut AppState) -> bool {
             })
         {
             retire(state);
-            state.settings_content.native_time_display.notice =
+            state.settings.settings_content.native_time_display.notice =
                 Some(Notice::Failed(SettingsWriteError::Stale));
             return true;
         }
@@ -65,17 +65,17 @@ pub(crate) fn retire_if_stale(state: &mut AppState) -> bool {
 }
 
 fn start(state: &mut AppState, tx: &mut Tx, serial: u64, expected: bool) {
-    let panel = &state.settings_content.native_time_display;
+    let panel = &state.settings.settings_content.native_time_display;
     if !route(state)
         || panel.route_serial != serial
         || panel.review.is_some()
-        || state.settings_content.open_select.is_some()
+        || state.settings.settings_content.open_select.is_some()
         || state.desktop.read_native_time_display_settings()
             != Some(SettingsView::Writable { enabled: expected })
     {
         return;
     }
-    let panel = &mut state.settings_content.native_time_display;
+    let panel = &mut state.settings.settings_content.native_time_display;
     panel.notice = None;
     match state.desktop.begin_native_time_display_settings_review() {
         Ok(review)
@@ -97,7 +97,7 @@ fn start(state: &mut AppState, tx: &mut Tx, serial: u64, expected: bool) {
 }
 
 fn owns_review(state: &AppState, serial: u64, review: SettingsReview) -> bool {
-    let panel = &state.settings_content.native_time_display;
+    let panel = &state.settings.settings_content.native_time_display;
     route(state) && panel.route_serial == serial && panel.review == Some(review)
 }
 
@@ -109,7 +109,7 @@ fn cancel(state: &mut AppState, tx: &mut Tx, serial: u64, review: SettingsReview
 }
 
 fn save(state: &mut AppState, tx: &mut Tx, serial: u64, review: SettingsReview) {
-    if !owns_review(state, serial, review) || state.settings_content.open_select.is_some() {
+    if !owns_review(state, serial, review) || state.settings.settings_content.open_select.is_some() {
         return;
     }
     if state.desktop.read_native_time_display_settings()
@@ -118,12 +118,12 @@ fn save(state: &mut AppState, tx: &mut Tx, serial: u64, review: SettingsReview) 
         })
     {
         retire(state);
-        state.settings_content.native_time_display.notice =
+        state.settings.settings_content.native_time_display.notice =
             Some(Notice::Failed(SettingsWriteError::Stale));
         return;
     }
 
-    let panel = &mut state.settings_content.native_time_display;
+    let panel = &mut state.settings.settings_content.native_time_display;
     panel.review = None;
     panel.route_serial = panel.route_serial.wrapping_add(1);
     let desired = !review.enabled;
@@ -224,7 +224,7 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
             .w_full()
             .wrap()
     };
-    let panel = &state.settings_content.native_time_display;
+    let panel = &state.settings.settings_content.native_time_display;
     let serial = panel.route_serial;
     let mut body = layout::stack("settings-time-display", 8.0)
         .child(k.base_text(title, k.ty.ui_medium))
@@ -532,7 +532,7 @@ mod tests {
         click(&mut rt, SAVE);
         assert_eq!(port.write_count(), 1);
         assert!(matches!(
-            rt.state.settings_content.native_time_display.notice,
+            rt.state.settings.settings_content.native_time_display.notice,
             Some(Notice::Failed(SettingsWriteError::Persistence))
         ));
     }

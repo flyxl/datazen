@@ -23,12 +23,12 @@ impl Panel {
 fn active(s: &AppState) -> bool {
     owns_model_settings(s)
         && s.desktop.supports_native_skill_inventory()
-        && s.native_ai_profiles.settings.is_some()
+        && s.ai.native_ai_profiles.settings.is_some()
 }
 
 impl AppState {
     pub(crate) fn retire_native_skill_inventory(&mut self) -> bool {
-        let panel = &mut self.native_ai_profiles.skills;
+        let panel = &mut self.ai.native_ai_profiles.skills;
         if panel.epoch.take().is_none() {
             return false;
         }
@@ -41,10 +41,10 @@ impl AppState {
         if !active(self) {
             return self.retire_native_skill_inventory();
         }
-        let Some(settings) = self.native_ai_profiles.settings.as_ref() else {
+        let Some(settings) = self.ai.native_ai_profiles.settings.as_ref() else {
             return self.retire_native_skill_inventory();
         };
-        let panel = &mut self.native_ai_profiles.skills;
+        let panel = &mut self.ai.native_ai_profiles.skills;
         if panel.epoch.is_none() {
             let Some(epoch) = panel.sequence.checked_add(1) else {
                 return false;
@@ -90,14 +90,14 @@ fn persist(s: &mut AppState, next: AiSkillsSettings) {
         return;
     }
     let Some(expected_skills) = s
-        .native_ai_profiles
+        .ai.native_ai_profiles
         .settings
         .as_ref()
         .map(|settings| settings.skills.clone())
     else {
         return;
     };
-    if let Some(section) = &mut s.native_ai_profiles.skills.section {
+    if let Some(section) = &mut s.ai.native_ai_profiles.skills.section {
         section.persist(next.clone());
     }
     let saved = s.edit_native_ai_profiles(
@@ -107,7 +107,7 @@ fn persist(s: &mut AppState, next: AiSkillsSettings) {
         },
     );
     if !saved {
-        if let Some(section) = &mut s.native_ai_profiles.skills.section {
+        if let Some(section) = &mut s.ai.native_ai_profiles.skills.section {
             section.note_save_failed();
         }
     }
@@ -118,7 +118,7 @@ fn begin_refresh(s: &mut AppState) {
         return;
     }
     let settings = {
-        let panel = &mut s.native_ai_profiles.skills;
+        let panel = &mut s.ai.native_ai_profiles.skills;
         if panel.pending.is_some() {
             return;
         }
@@ -132,16 +132,16 @@ fn begin_refresh(s: &mut AppState) {
     };
     let pending = s.desktop.begin_native_skill_inventory(settings);
     let Some(pending) = pending else {
-        if let Some(section) = &mut s.native_ai_profiles.skills.section {
+        if let Some(section) = &mut s.ai.native_ai_profiles.skills.section {
             section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
         }
         return;
     };
-    s.native_ai_profiles.skills.pending = Some(pending);
+    s.ai.native_ai_profiles.skills.pending = Some(pending);
 }
 
 fn custom_dir_edit(s: &mut AppState) -> &mut TextEdit {
-    let ui = &mut s.native_ai_profiles;
+    let ui = &mut s.ai.native_ai_profiles;
     if let Some(section) = &mut ui.skills.section {
         return &mut section.custom_dir;
     }
@@ -153,13 +153,13 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
     if !active(s) {
         return None;
     }
-    let panel = &s.native_ai_profiles.skills;
+    let panel = &s.ai.native_ai_profiles.skills;
     let epoch = panel.epoch?;
     let section = panel.section.as_ref()?;
     Some(
         SkillsSection::new(section, dark, custom_dir_edit)
             .on_set_enabled(|s, enabled| {
-                let Some(section) = &s.native_ai_profiles.skills.section else {
+                let Some(section) = &s.ai.native_ai_profiles.skills.section else {
                     return;
                 };
                 let mut next = section.skills.clone();
@@ -167,7 +167,7 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
                 persist(s, next);
             })
             .on_set_auto_use(|s, auto_use| {
-                let Some(section) = &s.native_ai_profiles.skills.section else {
+                let Some(section) = &s.ai.native_ai_profiles.skills.section else {
                     return;
                 };
                 let mut next = section.skills.clone();
@@ -175,7 +175,7 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
                 persist(s, next);
             })
             .on_toggle_skill(|s, id| {
-                let Some(section) = &s.native_ai_profiles.skills.section else {
+                let Some(section) = &s.ai.native_ai_profiles.skills.section else {
                     return;
                 };
                 let mut state = section.clone();
@@ -183,7 +183,7 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
                 persist(s, next);
             })
             .on_save_directory(|s| {
-                let Some(section) = &s.native_ai_profiles.skills.section else {
+                let Some(section) = &s.ai.native_ai_profiles.skills.section else {
                     return;
                 };
                 let next = section.directory_settings();
@@ -192,7 +192,7 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
             })
             .on_refresh(begin_refresh)
             .on_browse_tx(move |s, tx| {
-                if !active(s) || s.native_ai_profiles.skills.epoch != Some(epoch) {
+                if !active(s) || s.ai.native_ai_profiles.skills.epoch != Some(epoch) {
                     return;
                 }
                 tx.open_folder(
@@ -201,18 +201,18 @@ pub(super) fn view(s: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> 
                         ..Default::default()
                     },
                     move |s: &mut AppState, outcome, _tx| {
-                        if !active(s) || s.native_ai_profiles.skills.epoch != Some(epoch) {
+                        if !active(s) || s.ai.native_ai_profiles.skills.epoch != Some(epoch) {
                             return;
                         }
                         match outcome {
                             Ok(Some(path)) => {
-                                if let Some(section) = &mut s.native_ai_profiles.skills.section {
+                                if let Some(section) = &mut s.ai.native_ai_profiles.skills.section {
                                     section.custom_dir =
                                         TextEdit::new(path.to_string_lossy().into_owned());
                                 }
                             }
                             Err(_) => {
-                                if let Some(section) = &mut s.native_ai_profiles.skills.section {
+                                if let Some(section) = &mut s.ai.native_ai_profiles.skills.section {
                                     section.note_refresh_error(&crate::i18n::t(
                                         "settings.ai.skills.loadError",
                                     ));

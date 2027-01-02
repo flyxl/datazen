@@ -5,8 +5,7 @@ use datazen_ui_api::native_ai_chat::{
 };
 use rune::Tx;
 
-use crate::components::ai::{AiAgentMode, AiChatMessage, AiChatRole};
-use crate::i18n::t;
+use crate::components::ai::{AiAgentMode, AiChatRole};
 use crate::AppState;
 
 impl AppState {
@@ -15,36 +14,36 @@ impl AppState {
             return false;
         }
         let mut changed = false;
-        for id in self.ai_chat_panel.take_cancelled_request_ids() {
+        for id in self.ai.ai_chat_panel.take_cancelled_request_ids() {
             self.desktop.cancel_native_ai_chat(&id);
-            if self.ai_chat_panel.request_id() == Some(id.as_str()) {
-                self.finish_native_ai_chat(None);
+            if self.ai.ai_chat_panel.request_id() == Some(id.as_str()) {
+                self.ai.finish_chat(None);
                 changed = true;
             }
         }
         for update in self.desktop.poll_native_ai_chat() {
             match update {
                 NativeAiChatUpdate::Text { id, delta }
-                    if self.ai_chat_panel.request_id() == Some(id.as_str()) =>
+                    if self.ai.ai_chat_panel.request_id() == Some(id.as_str()) =>
                 {
-                    let content = self.ai_chat_panel.list().stream_content().to_owned() + &delta;
-                    self.ai_chat_panel.set_stream_content(content);
+                    let content = self.ai.ai_chat_panel.list().stream_content().to_owned() + &delta;
+                    self.ai.ai_chat_panel.set_stream_content(content);
                     changed = true;
                 }
                 NativeAiChatUpdate::Finished { id, succeeded }
-                    if self.ai_chat_panel.request_id() == Some(id.as_str()) =>
+                    if self.ai.ai_chat_panel.request_id() == Some(id.as_str()) =>
                 {
-                    self.finish_native_ai_chat(Some(succeeded));
+                    self.ai.finish_chat(Some(succeeded));
                     changed = true;
                 }
                 _ => {}
             }
         }
-        let sent = self.ai_chat_panel.take_sent_messages();
-        if self.ai_chat_mounted {
+        let sent = self.ai.ai_chat_panel.take_sent_messages();
+        if self.ai.ai_chat_mounted {
             if let Some(message) = sent.into_iter().last() {
                 let messages: Vec<_> = self
-                    .ai_chat_panel
+                    .ai.ai_chat_panel
                     .list()
                     .messages()
                     .iter()
@@ -68,39 +67,18 @@ impl AppState {
                     messages,
                 };
                 if let Some(id) = self.desktop.begin_native_ai_chat(request) {
-                    self.ai_chat_panel.set_request_id(Some(id));
-                    self.ai_chat_panel.set_streaming(true);
-                    self.ai_chat_panel.set_stream_content(String::new());
+                    self.ai.ai_chat_panel.set_request_id(Some(id));
+                    self.ai.ai_chat_panel.set_streaming(true);
+                    self.ai.ai_chat_panel.set_stream_content(String::new());
                 } else {
-                    self.finish_native_ai_chat(Some(false));
+                    self.ai.finish_chat(Some(false));
                 }
                 changed = true;
             }
         }
-        if self.ai_chat_panel.request_id().is_some() {
+        if self.ai.ai_chat_panel.request_id().is_some() {
             tx.wake_after(Duration::from_millis(35));
         }
         changed
-    }
-
-    fn finish_native_ai_chat(&mut self, succeeded: Option<bool>) {
-        let content = self.ai_chat_panel.list().stream_content().to_owned();
-        self.ai_chat_panel.set_stream_content(String::new());
-        self.ai_chat_panel.set_streaming(false);
-        self.ai_chat_panel.set_request_id(None);
-        let mut messages = self.ai_chat_panel.list().messages().to_vec();
-        match succeeded {
-            Some(false) => messages.push(AiChatMessage::new(
-                AiChatRole::Assistant,
-                t("ai.nativeChatFailed"),
-            )),
-            _ if !content.is_empty() => {
-                let mut message = AiChatMessage::new(AiChatRole::Assistant, content);
-                message.cancelled = succeeded.is_none();
-                messages.push(message);
-            }
-            _ => return,
-        }
-        self.ai_chat_panel.set_messages(messages);
     }
 }

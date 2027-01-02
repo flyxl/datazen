@@ -32,7 +32,7 @@ fn owned(state: &AppState, owner: &Rc<()>) -> bool {
     general_is_active(state)
         && state.desktop.supports_native_language_pack_install()
         && state
-            .language_pack_preview
+            .settings.language_pack_preview
             .install
             .owner
             .as_ref()
@@ -51,7 +51,7 @@ pub(super) fn entry(dark: bool) -> El {
 }
 
 fn open(state: &mut AppState) {
-    let flow = &mut state.language_pack_preview;
+    let flow = &mut state.settings.language_pack_preview;
     if flow.install.owner.is_some() || flow.removal.pending.is_some() {
         return;
     }
@@ -62,14 +62,14 @@ fn open(state: &mut AppState) {
 }
 
 pub(super) fn retire(state: &mut AppState) {
-    let slot = std::mem::take(&mut state.language_pack_preview.install);
+    let slot = std::mem::take(&mut state.settings.language_pack_preview.install);
     if let Some(token) = slot.form.pick_token {
         state.desktop.cancel_native_language_pack_install(&token);
     }
 }
 
 fn close(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
-    if owned(state, owner) && !state.language_pack_preview.install.form.installing {
+    if owned(state, owner) && !state.settings.language_pack_preview.install.form.installing {
         retire(state);
         tx.focus(ENTRY, tx.by_keys() || tx.focus_visible());
     }
@@ -102,7 +102,7 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
     if !owned(state, owner) {
         return;
     }
-    let form = &mut state.language_pack_preview.install.form;
+    let form = &mut state.settings.language_pack_preview.install.form;
     if form.pick_token.is_some() || !form.begin_pick() {
         return;
     }
@@ -115,7 +115,7 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
     }
     .filter("ZIP", &["zip"]);
     tx.open_file(options, move |state: &mut AppState, answer, tx| {
-        if !owned(state, &owner) || !state.language_pack_preview.install.form.inspecting {
+        if !owned(state, &owner) || !state.settings.language_pack_preview.install.form.inspecting {
             return;
         }
         let result = match answer {
@@ -138,7 +138,7 @@ fn choose(state: &mut AppState, owner: &Rc<()>, tx: &mut Tx) {
             PICK
         };
         let language = state.builtin_language();
-        let form = &mut state.language_pack_preview.install.form;
+        let form = &mut state.settings.language_pack_preview.install.form;
         match result {
             Ok(picked) => form.note_pick(picked),
             Err(_) => form.note_pick_error(crate::i18n::with_language(language, || {
@@ -153,7 +153,7 @@ fn back(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
     if !owned(state, owner) {
         return;
     }
-    let form = &mut state.language_pack_preview.install.form;
+    let form = &mut state.settings.language_pack_preview.install.form;
     if !form.installing && form.pick_token.as_deref() == Some(token) {
         form.back_to_select();
         state.desktop.cancel_native_language_pack_install(token);
@@ -165,14 +165,14 @@ fn confirm(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
     if !owned(state, owner) {
         return;
     }
-    let form = &mut state.language_pack_preview.install.form;
+    let form = &mut state.settings.language_pack_preview.install.form;
     if form.pick_token.as_deref() != Some(token) || !form.begin_install() {
         return;
     }
     match state.desktop.confirm_native_language_pack_install(token) {
         Ok(_) => {
-            state.language_pack_preview.install = Slot::default();
-            state.installed_language_packs =
+            state.settings.language_pack_preview.install = Slot::default();
+            state.settings.installed_language_packs =
                 Some(state.desktop.read_native_installed_language_packs());
             tx.focus(ENTRY, tx.by_keys() || tx.focus_visible());
         }
@@ -187,7 +187,7 @@ fn confirm(state: &mut AppState, owner: &Rc<()>, token: &str, tx: &mut Tx) {
             let error =
                 crate::i18n::with_language(state.builtin_language(), || t(message).to_owned());
             state
-                .language_pack_preview
+                .settings.language_pack_preview
                 .install
                 .form
                 .note_install_error(error);
@@ -203,7 +203,7 @@ pub(super) fn mount(
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-render-witness"))]
     witness: super::super::view_locale::ViewLocale<'_>,
 ) {
-    let slot = &state.language_pack_preview.install;
+    let slot = &state.settings.language_pack_preview.install;
     let Some(owner) = slot.owner.as_ref().filter(|owner| owned(state, owner)) else {
         return;
     };

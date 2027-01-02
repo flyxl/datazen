@@ -113,7 +113,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             },
         ));
     }
-    let pool_default = &state.settings_content.pool_default_route;
+    let pool_default = &state.settings.settings_content.pool_default_route;
     match pool_default {
         Ok(Some(size)) => section = section.child(pool_default_row(state, *size, &k)),
         Err(_) => {
@@ -141,7 +141,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             section = section.child(super::native_time_display_live::view(state, status, &k));
         }
     }
-    section.push_if(state.settings_error.is_some(), || {
+    section.push_if(state.settings.settings_error.is_some(), || {
         settings_error_row(state, theme)
     });
 
@@ -273,7 +273,7 @@ fn browsing_toggle(
         .label(label)
         .on_toggle(move |state: &mut AppState| {
             if state.in_settings_section("dataBrowsing") {
-                state.settings_error = toggle_preference(state).err();
+                state.settings.settings_error = toggle_preference(state).err();
             }
         })
         .build();
@@ -288,23 +288,23 @@ fn workflow_step_order_row(state: &AppState, k: &Kit, overlays: &mut Vec<El>) ->
     let label = t("settings.workflowStepResultOrder");
     let select = super::settings_ui::workflow_order_select(state.workflow_step_order())
         .label(label)
-        .open(state.settings_content.open_select == Some(SettingsSelect::WorkflowOrder))
+        .open(state.settings.settings_content.open_select == Some(SettingsSelect::WorkflowOrder))
         .on_toggle(|state: &mut AppState| {
             state
-                .settings_content
+                .settings.settings_content
                 .toggle_select(SettingsSelect::WorkflowOrder);
         })
-        .on_close(|state: &mut AppState| state.settings_content.close_select())
+        .on_close(|state: &mut AppState| state.settings.settings_content.close_select())
         .on_choose(|state: &mut AppState, value, _tx| {
             if !state.in_settings_section("dataBrowsing")
-                || state.settings_content.open_select != Some(SettingsSelect::WorkflowOrder)
+                || state.settings.settings_content.open_select != Some(SettingsSelect::WorkflowOrder)
             {
                 return;
             }
-            state.settings_content.close_select();
+            state.settings.settings_content.close_select();
             if let Some(order) = WorkflowStepResultOrder::from_wire(value) {
-                state.settings_error = state.save_workflow_step_order(order).err();
-                if state.settings_error.is_none() {
+                state.settings.settings_error = state.save_workflow_step_order(order).err();
+                if state.settings.settings_error.is_none() {
                     state.workflow_step_order_error = None;
                 }
             }

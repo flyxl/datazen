@@ -426,31 +426,31 @@ fn audit_sync_never_drains_the_outboxes_or_the_receipt() {
     let mut app = AppState::default();
     let mut p = proposal_a();
     p.expires_at = "2020-06-01T00:00:00Z".to_string();
-    assert!(app.ai_write_proposal.enqueue(p));
+    assert!(app.ai.ai_write_proposal.enqueue(p));
     assert!(app.sync_ai_write_proposals());
-    assert_eq!(app.ai_write_proposal.deny_requests(), ["audit-p1"]);
+    assert_eq!(app.ai.ai_write_proposal.deny_requests(), ["audit-p1"]);
     assert!(
         !app.sync_ai_write_proposals(),
         "second tick is quiet: no new deny, no drain"
     );
     assert_eq!(
-        app.ai_write_proposal.deny_requests(),
+        app.ai.ai_write_proposal.deny_requests(),
         ["audit-p1"],
         "sync must not drain or duplicate the deny outbox"
     );
     let mut app = AppState::default();
-    assert!(app.ai_write_proposal.enqueue(proposal_a()));
-    assert!(app.ai_write_proposal.tick(NOW_A));
-    app.ai_write_proposal.allow();
-    app.ai_write_proposal
+    assert!(app.ai.ai_write_proposal.enqueue(proposal_a()));
+    assert!(app.ai.ai_write_proposal.tick(NOW_A));
+    app.ai.ai_write_proposal.allow();
+    app.ai.ai_write_proposal
         .apply_succeeded(AiWriteApplyReceipt::new("audit-p1"));
     assert!(
         app.sync_ai_write_proposals(),
         "first poll after the drop resets the leftover remaining time"
     );
     assert!(!app.sync_ai_write_proposals(), "then the poll goes quiet");
-    assert!(app.ai_write_proposal.receipt().is_some());
-    assert_eq!(app.ai_write_proposal.apply_requests().len(), 1);
+    assert!(app.ai.ai_write_proposal.receipt().is_some());
+    assert_eq!(app.ai.ai_write_proposal.apply_requests().len(), 1);
 }
 
 
@@ -794,9 +794,9 @@ fn audit_all_react_i18n_keys_exist_including_the_error_keys() {
 #[test]
 fn audit_full_app_view_mounts_the_host_and_the_audit_toast_together() {
     let mut app = AppState::default();
-    assert!(app.ai_write_proposal.enqueue(proposal_a()));
-    assert!(app.ai_write_proposal.tick(NOW_A));
-    app.ai_write_proposal.set_audit_error("audit boom");
+    assert!(app.ai.ai_write_proposal.enqueue(proposal_a()));
+    assert!(app.ai.ai_write_proposal.tick(NOW_A));
+    app.ai.ai_write_proposal.set_audit_error("audit boom");
     let mut rt = Runtime::new(app, view, (1440.0, 816.0), env(true));
     rt.frame(0.0);
     assert!(has_key(&rt, "ai-write-proposal-dialog"));

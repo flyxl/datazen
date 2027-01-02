@@ -17,7 +17,7 @@ pub(crate) use remove::poll_removal_hint;
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     let mut body = col();
-    let Some(result) = state.installed_language_packs.as_ref() else {
+    let Some(result) = state.settings.installed_language_packs.as_ref() else {
         return body;
     };
     if matches!(result, Err(Error::Unsupported)) {
@@ -176,7 +176,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                 list = list.child(item);
             }
             body.push_if(!rows.is_empty(), || list);
-            if let Some(result) = &state.language_pack_preview.installed_sample {
+            if let Some(result) = &state.settings.language_pack_preview.installed_sample {
                 body = body.child(match result {
                     Ok(pack) => {
                         let fallback = state.builtin_language();
@@ -227,8 +227,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
     if !can_install && state.desktop.supports_native_language_pack_preview() {
         body = body.child(preview_panel(state, dark));
     }
-    if state.language_pack_preview.removal.pending.is_none() {
-        body.push_some(state.language_pack_preview.removal.error, |error| {
+    if state.settings.language_pack_preview.removal.pending.is_none() {
+        body.push_some(state.settings.language_pack_preview.removal.error, |error| {
             remove::error_notice("language-pack-card-error", error, dark)
         });
     }
@@ -251,14 +251,14 @@ fn general_is_active(state: &AppState) -> bool {
 fn sample(state: &mut AppState, code: &str, label: &str) {
     if !general_is_active(state)
         || !state.desktop.supports_native_installed_language_samples()
-        || !state.installed_language_packs.as_ref().is_some_and(|rows| {
+        || !state.settings.installed_language_packs.as_ref().is_some_and(|rows| {
             rows.as_ref()
                 .is_ok_and(|rows| rows.iter().any(|p| p.code == code && p.label == label))
         })
     {
         return;
     }
-    state.language_pack_preview.installed_sample = Some(
+    state.settings.language_pack_preview.installed_sample = Some(
         state
             .desktop
             .read_native_language_pack_messages(code)
@@ -277,7 +277,7 @@ fn sample(state: &mut AppState, code: &str, label: &str) {
 
 pub(crate) fn retire_preview(state: &mut AppState) {
     install::retire(state);
-    state.language_pack_preview = Default::default();
+    state.settings.language_pack_preview = Default::default();
 }
 
 pub(super) fn mount_reviews(
@@ -297,13 +297,13 @@ pub(super) fn mount_reviews(
 fn open_preview(state: &mut AppState, tx: &mut Tx) {
     if !general_is_active(state)
         || !state.desktop.supports_native_language_pack_preview()
-        || state.language_pack_preview.pending.is_some()
-        || state.language_pack_preview.removal.pending.is_some()
+        || state.settings.language_pack_preview.pending.is_some()
+        || state.settings.language_pack_preview.removal.pending.is_some()
     {
         return;
     }
     let generation = Rc::new(());
-    state.language_pack_preview = PreviewState {
+    state.settings.language_pack_preview = PreviewState {
         pending: Some(generation.clone()),
         ..Default::default()
     };
@@ -316,15 +316,15 @@ fn open_preview(state: &mut AppState, tx: &mut Tx) {
     tx.open_file(options, move |state: &mut AppState, picked, _| {
         if !general_is_active(state)
             || !state
-                .language_pack_preview
+                .settings.language_pack_preview
                 .pending
                 .as_ref()
                 .is_some_and(|current| Rc::ptr_eq(current, &generation))
         {
             return;
         }
-        state.language_pack_preview.pending = None;
-        state.language_pack_preview.result = match picked {
+        state.settings.language_pack_preview.pending = None;
+        state.settings.language_pack_preview.result = match picked {
             Ok(None) => None,
             Ok(Some(path)) => Some(
                 state
@@ -338,7 +338,7 @@ fn open_preview(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn preview_panel(state: &AppState, dark: bool) -> El {
-    let preview = &state.language_pack_preview;
+    let preview = &state.settings.language_pack_preview;
     let mut body = layout::stack("native-language-pack-preview", 6.0);
     if preview.pending.is_some() {
         return body.child(

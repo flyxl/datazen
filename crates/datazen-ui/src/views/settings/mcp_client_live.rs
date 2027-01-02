@@ -23,66 +23,66 @@ fn materialize_defaults(configs: &mut [McpServerConfig]) {
 }
 
 pub(crate) fn enter(state: &mut AppState) {
-    state.native_mcp_client = McpClientSectionState::default();
-    state.native_mcp_inventory = None;
+    state.settings.native_mcp_client = McpClientSectionState::default();
+    state.settings.native_mcp_inventory = None;
     match state.desktop.read_native_mcp_client_configs() {
         Ok(mut configs) => {
-            state.native_mcp_client.available = true;
+            state.settings.native_mcp_client.available = true;
             materialize_defaults(&mut configs);
-            state.native_mcp_client.saved_configs = configs;
+            state.settings.native_mcp_client.saved_configs = configs;
             queue_action(state, NativeMcpClientAction::Refresh);
         }
         Err(error) => {
-            state.native_mcp_client.available =
+            state.settings.native_mcp_client.available =
                 !matches!(error, NativeMcpClientInventoryError::UnsupportedHost);
-            state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
+            state.settings.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
         }
     }
 }
 
 pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    if state.native_mcp_inventory.is_some() || !state.native_mcp_client.available {
+    if state.settings.native_mcp_inventory.is_some() || !state.settings.native_mcp_client.available {
         return super::mcp_client_inventory_live::view(state, theme, dark);
     }
 
     let env_key: Rc<dyn for<'x> Fn(&'x mut AppState, usize) -> &'x mut TextEdit> =
         Rc::new(|state: &mut AppState, index: usize| {
-            &mut state.native_mcp_client.env_rows[index].key
+            &mut state.settings.native_mcp_client.env_rows[index].key
         });
     let env_value: Rc<dyn for<'x> Fn(&'x mut AppState, usize) -> &'x mut TextEdit> =
         Rc::new(|state: &mut AppState, index: usize| {
-            &mut state.native_mcp_client.env_rows[index].value
+            &mut state.settings.native_mcp_client.env_rows[index].value
         });
     let mut layer = Vec::new();
     McpClientSection::new(
-        &state.native_mcp_client,
+        &state.settings.native_mcp_client,
         dark,
-        |state: &mut AppState| &mut state.native_mcp_client.draft.id,
-        |state: &mut AppState| &mut state.native_mcp_client.draft.name,
-        |state: &mut AppState| &mut state.native_mcp_client.draft.command,
-        |state: &mut AppState| &mut state.native_mcp_client.draft.args,
+        |state: &mut AppState| &mut state.settings.native_mcp_client.draft.id,
+        |state: &mut AppState| &mut state.settings.native_mcp_client.draft.name,
+        |state: &mut AppState| &mut state.settings.native_mcp_client.draft.command,
+        |state: &mut AppState| &mut state.settings.native_mcp_client.draft.args,
         env_key,
         env_value,
     )
     .on_connect(|state, id| queue_action(state, NativeMcpClientAction::Connect(id)))
     .on_disconnect(|state, id| queue_action(state, NativeMcpClientAction::Disconnect(id)))
     .on_toggle_enabled(toggle_enabled)
-    .on_draft_enabled(|state, enabled| state.native_mcp_client.set_draft_enabled(enabled))
+    .on_draft_enabled(|state, enabled| state.settings.native_mcp_client.set_draft_enabled(enabled))
     .on_draft_enabled_for_ai(|state, enabled| {
-        state.native_mcp_client.set_draft_enabled_for_ai(enabled)
+        state.settings.native_mcp_client.set_draft_enabled_for_ai(enabled)
     })
-    .on_edit(|state, id| state.native_mcp_client.start_edit(&id))
+    .on_edit(|state, id| state.settings.native_mcp_client.start_edit(&id))
     .on_delete(delete_config)
-    .on_add_server(|state| state.native_mcp_client.start_add())
+    .on_add_server(|state| state.settings.native_mcp_client.start_add())
     .on_save(save_draft)
-    .on_cancel(|state| state.native_mcp_client.close_form())
-    .on_add_env(|state| state.native_mcp_client.add_env_row())
-    .on_remove_env(|state, index| state.native_mcp_client.remove_env_row(index))
-    .on_clear_mcp_error(|state| state.native_mcp_client.mcp_error = None)
+    .on_cancel(|state| state.settings.native_mcp_client.close_form())
+    .on_add_env(|state| state.settings.native_mcp_client.add_env_row())
+    .on_remove_env(|state, index| state.settings.native_mcp_client.remove_env_row(index))
+    .on_clear_mcp_error(|state| state.settings.native_mcp_client.mcp_error = None)
     .on_clear_server_error(|state, id| {
-        state.native_mcp_client.mcp_server_errors.remove(&id);
+        state.settings.native_mcp_client.mcp_server_errors.remove(&id);
     })
-    .on_toggle_tools(|state, id| state.native_mcp_client.toggle_server_tools(&id))
+    .on_toggle_tools(|state, id| state.settings.native_mcp_client.toggle_server_tools(&id))
     .build(&mut layer)
 }
 
@@ -109,7 +109,7 @@ fn save_configs(state: &mut AppState, mut next: Vec<McpServerConfig>) -> bool {
     materialize_defaults(&mut next);
     match state.desktop.save_native_mcp_client_configs(next.clone()) {
         Ok(()) => {
-            let section = &mut state.native_mcp_client;
+            let section = &mut state.settings.native_mcp_client;
             let actions = reconnect_actions(&section.saved_configs, &next, &section.mcp_servers);
             section.saved_configs = next;
             section.mcp_error = None;
@@ -119,7 +119,7 @@ fn save_configs(state: &mut AppState, mut next: Vec<McpServerConfig>) -> bool {
             true
         }
         Err(error) => {
-            state.native_mcp_client.mcp_error = Some(match error {
+            state.settings.native_mcp_client.mcp_error = Some(match error {
                 NativeMcpClientInventoryError::UnreadableSettings => {
                     "Could not save MCP client settings.".to_owned()
                 }
@@ -136,32 +136,32 @@ fn save_configs(state: &mut AppState, mut next: Vec<McpServerConfig>) -> bool {
 }
 
 fn save_draft(state: &mut AppState) {
-    if let SavePlan::Save { next } = state.native_mcp_client.begin_save() {
+    if let SavePlan::Save { next } = state.settings.native_mcp_client.begin_save() {
         if save_configs(state, next) {
-            state.native_mcp_client.note_save_ok();
+            state.settings.native_mcp_client.note_save_ok();
         } else {
-            state.native_mcp_client.note_save_failed();
+            state.settings.native_mcp_client.note_save_failed();
         }
     }
 }
 
 fn delete_config(state: &mut AppState, id: String) {
-    let plan = state.native_mcp_client.delete_plan(&id);
+    let plan = state.settings.native_mcp_client.delete_plan(&id);
     if save_configs(state, plan.next) {
         state
-            .native_mcp_client
+            .settings.native_mcp_client
             .mcp_server_errors
             .remove(&plan.clear_server_error_id);
     }
 }
 
 fn toggle_enabled(state: &mut AppState, id: String, enabled: bool) {
-    let next = state.native_mcp_client.toggle_enabled_plan(&id, enabled);
+    let next = state.settings.native_mcp_client.toggle_enabled_plan(&id, enabled);
     save_configs(state, next);
 }
 
 fn queue_action(state: &mut AppState, action: NativeMcpClientAction) {
-    let section = &mut state.native_mcp_client;
+    let section = &mut state.settings.native_mcp_client;
     if section.pending_epoch.is_some() {
         section.queued_actions.push(action);
         return;
@@ -170,7 +170,7 @@ fn queue_action(state: &mut AppState, action: NativeMcpClientAction) {
 }
 
 fn submit_action(state: &mut AppState, action: NativeMcpClientAction) {
-    let section = &mut state.native_mcp_client;
+    let section = &mut state.settings.native_mcp_client;
     section.next_epoch = section.next_epoch.wrapping_add(1).max(1);
     let epoch = section.next_epoch;
     section.pending_epoch = Some(epoch);
@@ -197,7 +197,7 @@ pub(crate) fn deliver(
     action: NativeMcpClientAction,
     result: Result<NativeMcpClientSnapshot, String>,
 ) {
-    let section = &mut state.native_mcp_client;
+    let section = &mut state.settings.native_mcp_client;
     if section.pending_epoch != Some(epoch) {
         return;
     }
@@ -377,17 +377,17 @@ mod tests {
 
         press(&mut rt, "mcp-add-server");
         assert!(
-            rt.state.native_mcp_client.show_form,
+            rt.state.settings.native_mcp_client.show_form,
             "add action opens the form"
         );
         capture_window(&mut rt, system_dark, "form");
-        rt.state.native_mcp_client.draft.id = rune::TextEdit::new("e2e-mcp-test");
-        rt.state.native_mcp_client.draft.name = rune::TextEdit::new("E2E MCP");
-        rt.state.native_mcp_client.draft.command = rune::TextEdit::new("/usr/bin/python3");
-        rt.state.native_mcp_client.draft.args = rune::TextEdit::new("-u\n-c\nfixture");
+        rt.state.settings.native_mcp_client.draft.id = rune::TextEdit::new("e2e-mcp-test");
+        rt.state.settings.native_mcp_client.draft.name = rune::TextEdit::new("E2E MCP");
+        rt.state.settings.native_mcp_client.draft.command = rune::TextEdit::new("/usr/bin/python3");
+        rt.state.settings.native_mcp_client.draft.args = rune::TextEdit::new("-u\n-c\nfixture");
         rt.frame(1.0 / 60.0);
         assert!(
-            !rt.state.native_mcp_client.save_disabled(),
+            !rt.state.settings.native_mcp_client.save_disabled(),
             "valid fixture can be saved"
         );
         press(&mut rt, "mcp-save");
@@ -401,7 +401,7 @@ mod tests {
             configs.borrow()[0].args.clone().unwrap_or_default(),
             vec!["-u".to_owned(), "-c".to_owned(), "fixture".to_owned()]
         );
-        assert!(!rt.state.native_mcp_client.show_form);
+        assert!(!rt.state.settings.native_mcp_client.show_form);
         assert!(rt.find("mcp-config-connect-e2e-mcp-test").is_some());
 
         press(&mut rt, "mcp-config-connect-e2e-mcp-test");
@@ -435,7 +435,7 @@ mod tests {
             })
         });
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.native_mcp_client.mcp_servers.len(), 1);
+        assert_eq!(rt.state.settings.native_mcp_client.mcp_servers.len(), 1);
         assert!(
             rt.find("mcp-runtime-server-e2e-mcp-test").is_some(),
             "runtime keys: {:?}",
@@ -469,7 +469,7 @@ mod tests {
             })
         });
         rt.frame(1.0 / 60.0);
-        assert!(rt.state.native_mcp_client.mcp_servers.is_empty());
+        assert!(rt.state.settings.native_mcp_client.mcp_servers.is_empty());
         assert!(rt.find("mcp-config-connect-e2e-mcp-test").is_some());
 
         press(&mut rt, "mcp-config-connect-e2e-mcp-test");
@@ -569,7 +569,7 @@ mod tests {
             jobs: jobs.clone(),
             refuse_save: true,
         });
-        let section = &mut state.native_mcp_client;
+        let section = &mut state.settings.native_mcp_client;
         section.saved_configs = vec![original.clone()];
         section.mcp_servers = vec![VisibleMcpClientStatus {
             server_id: original.id.clone(),
@@ -579,7 +579,7 @@ mod tests {
         section.start_edit("fixture");
         section.draft.command = TextEdit::new("synthetic-updated-unused-command");
         save_draft(&mut state);
-        let section = &state.native_mcp_client;
+        let section = &state.settings.native_mcp_client;
         assert_eq!(section.saved_configs, [original]);
         assert_eq!(
             configs.borrow()[0].command.as_deref(),

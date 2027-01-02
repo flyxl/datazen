@@ -76,7 +76,7 @@ fn ask(state: &mut AppState) {
         return;
     }
     let requested = retention::workflow_scope_requested(state);
-    let form = &mut state.settings_content.workflow_retention;
+    let form = &mut state.settings.settings_content.workflow_retention;
     if form.pending.is_some() {
         return;
     }
@@ -107,7 +107,7 @@ fn answer(state: &mut AppState, epoch: u64, accepted: bool) {
     if !is_current(state) {
         return;
     }
-    let form = &mut state.settings_content.workflow_retention;
+    let form = &mut state.settings.settings_content.workflow_retention;
     if form.pending.as_ref().map(|(id, _)| *id) != Some(epoch) {
         return;
     }
@@ -130,7 +130,7 @@ fn answer(state: &mut AppState, epoch: u64, accepted: bool) {
     if result.is_ok() {
         state.load_workflow_history();
     }
-    state.settings_content.workflow_retention.feedback = Some(result.unwrap_or(Feedback::Error));
+    state.settings.settings_content.workflow_retention.feedback = Some(result.unwrap_or(Feedback::Error));
 }
 
 impl AppState {
@@ -138,7 +138,7 @@ impl AppState {
         if !is_current(self) {
             return false;
         }
-        let form = &mut self.settings_content.workflow_retention;
+        let form = &mut self.settings.settings_content.workflow_retention;
         if !form.custom_days.focused || form.mode == Mode::Custom || form.pending.is_some() {
             return false;
         }
@@ -152,7 +152,7 @@ fn change_form(state: &mut AppState, update: impl FnOnce(&mut WorkflowRetention)
     if !is_current(state) {
         return;
     }
-    let form = &mut state.settings_content.workflow_retention;
+    let form = &mut state.settings.settings_content.workflow_retention;
     if form.pending.is_none() {
         update(form);
         form.feedback = None;
@@ -168,7 +168,7 @@ fn step_custom_on_key(state: &mut AppState, event: &KeyEvent) -> bool {
         Key::Down => false,
         _ => return false,
     };
-    let form = &mut state.settings_content.workflow_retention;
+    let form = &mut state.settings.settings_content.workflow_retention;
     if form.pending.is_some() || form.custom_days.is_composing() {
         return false;
     }
@@ -193,7 +193,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
     let query_available = state.desktop.supports_native_query_retention();
     let combined_available = state.desktop.supports_native_combined_retention();
     let body = layout::stack("settings-behavior-retention", 20.0).children(
-        state.settings_error.as_deref().map(|error| {
+        state.settings.settings_error.as_deref().map(|error| {
             k.error_text(error, CAPTION)
                 .key("settings-behavior-error")
                 .role("status")
@@ -204,7 +204,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         return body.child(k.muted_text(t("settings.nativeRetention.unavailable"), LABEL));
     }
 
-    let form = &state.settings_content.workflow_retention;
+    let form = &state.settings.settings_content.workflow_retention;
     let has_combined_scope_picker = retention::has_combined_scope_picker(state);
     let scope_row = has_combined_scope_picker.then(|| {
         plain_row(
@@ -276,7 +276,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
                 || !tx.by_keys()
                 || tx.focused() != Some("data-cleanup-workflow-run")
                 || !is_current(s)
-                || s.settings_content.workflow_retention.pending.is_some()
+                || s.settings.settings_content.workflow_retention.pending.is_some()
             {
                 return false;
             }
@@ -310,7 +310,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         .pad_x(12.0)
         .text_style(LABEL)
         .label(custom_label)
-        .on_edit(|s: &mut AppState| &mut s.settings_content.workflow_retention.custom_days)
+        .on_edit(|s: &mut AppState| &mut s.settings.settings_content.workflow_retention.custom_days)
         .on_change(|s: &mut AppState, _| change_form(s, |f| f.mode = Mode::Custom));
     if !dark {
         custom = custom.on_key(|s: &mut AppState, event, _| step_custom_on_key(s, event));
@@ -400,7 +400,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !is_current(state) {
         return;
     }
-    let Some((epoch, plan)) = &state.settings_content.workflow_retention.pending else {
+    let Some((epoch, plan)) = &state.settings.settings_content.workflow_retention.pending else {
         return;
     };
     let epoch = *epoch;
@@ -485,7 +485,7 @@ mod tests {
         state.active = Section::Settings;
         state.set_settings_section("behavior");
         state.desktop = Box::new(Capture::default());
-        state.settings_content.workflow_retention.mode = Mode::Preset(7);
+        state.settings.settings_content.workflow_retention.mode = Mode::Preset(7);
         let mut rt = Runtime::new(
             state,
             crate::app::view,
@@ -507,12 +507,12 @@ mod tests {
             rt.settle_all();
         };
         tap(&mut rt, "data-cleanup-custom-days");
-        let form = &rt.state.settings_content.workflow_retention;
+        let form = &rt.state.settings.settings_content.workflow_retention;
         assert!(form.custom_days.focused && form.mode == Mode::Custom);
         assert_eq!(form.custom_days.text, "30");
         let earliest = Utc::now() - Duration::days(30) - Duration::seconds(1);
         tap(&mut rt, "data-cleanup-workflow-run");
-        let Some((_, Plan::Before(cutoff))) = &rt.state.settings_content.workflow_retention.pending
+        let Some((_, Plan::Before(cutoff))) = &rt.state.settings.settings_content.workflow_retention.pending
         else {
             panic!("expected a finite custom cutoff")
         };
@@ -574,7 +574,7 @@ mod tests {
         tap(&mut rt, run);
         let retired = rt
             .state
-            .settings_content
+            .settings.settings_content
             .workflow_retention
             .pending
             .as_ref()
@@ -586,7 +586,7 @@ mod tests {
         tap(&mut rt, run);
         let current = rt
             .state
-            .settings_content
+            .settings.settings_content
             .workflow_retention
             .pending
             .clone()

@@ -5,7 +5,7 @@ use rune_kit::Kit;
 
 impl Scope {
     pub(in super::super) fn active(state: &AppState) -> Option<Self> {
-        let current = state.settings_content.cleanup.selection;
+        let current = state.settings.settings_content.cleanup.selection;
         let query = state.desktop.supports_native_query_retention();
         let workflow = state.desktop.supports_native_workflow_retention();
         if state.desktop.supports_native_combined_retention()
@@ -28,7 +28,7 @@ pub(in super::super) fn has_combined_scope_picker(state: &AppState) -> bool {
 
 pub(in super::super) fn workflow_scope_requested(state: &AppState) -> bool {
     !has_combined_scope_picker(state)
-        || state.settings_content.cleanup.selection == Selection::Workflow
+        || state.settings.settings_content.cleanup.selection == Selection::Workflow
 }
 
 pub(in super::super) fn combined_switch(
@@ -41,7 +41,7 @@ pub(in super::super) fn combined_switch(
     let active = Scope::active(state);
     let query = active.is_some();
     let workflow = active == Some(Scope::Combined)
-        || state.settings_content.cleanup.selection == Selection::Workflow;
+        || state.settings.settings_content.cleanup.selection == Selection::Workflow;
     let locked = form.locked() || workflow_confirmation || Scope::Query.form(state).scope_locked();
     let checkbox = |is_query, label, key, checked| {
         let checkbox = Checkbox::new(key, checked).label(label);
@@ -55,7 +55,7 @@ pub(in super::super) fn combined_switch(
                     || Scope::Combined.form(s).epoch != epoch
                     || Scope::Combined.form(s).locked()
                     || Scope::Query.form(s).scope_locked()
-                    || s.settings_content.workflow_retention.pending.is_some()
+                    || s.settings.settings_content.workflow_retention.pending.is_some()
                 {
                     return;
                 }
@@ -71,8 +71,8 @@ pub(in super::super) fn combined_switch(
                 }
                 Scope::Combined.retire(s);
                 Scope::Query.retire(s);
-                s.settings_content.workflow_retention.retire();
-                s.settings_content.cleanup.selection = match (query, workflow) {
+                s.settings.settings_content.workflow_retention.retire();
+                s.settings.settings_content.cleanup.selection = match (query, workflow) {
                     (true, true) => Selection::Both,
                     (true, false) => Selection::Query,
                     (false, true) => Selection::Workflow,
@@ -103,7 +103,7 @@ pub(in super::super) fn combined_switch(
 
 pub(in super::super) fn query_switch(state: &AppState, k: &Kit, workflow_confirmation: bool) -> El {
     let form = Scope::Query.form(state);
-    let selected = state.settings_content.cleanup.selection == Selection::Query;
+    let selected = state.settings.settings_content.cleanup.selection == Selection::Query;
     let epoch = form.epoch;
     let locked = form.scope_locked() || workflow_confirmation;
     let choice = |query, label, key| {
@@ -114,14 +114,14 @@ pub(in super::super) fn query_switch(state: &AppState, k: &Kit, workflow_confirm
                     || !s.desktop.supports_native_query_retention()
                     || Scope::Query.form(s).epoch != epoch
                     || Scope::Query.form(s).scope_locked()
-                    || s.settings_content.workflow_retention.pending.is_some()
-                    || (s.settings_content.cleanup.selection == Selection::Query) == query
+                    || s.settings.settings_content.workflow_retention.pending.is_some()
+                    || (s.settings.settings_content.cleanup.selection == Selection::Query) == query
                 {
                     return;
                 }
                 Scope::Query.retire(s);
-                s.settings_content.workflow_retention.retire();
-                s.settings_content.cleanup.selection = if query {
+                s.settings.settings_content.workflow_retention.retire();
+                s.settings.settings_content.cleanup.selection = if query {
                     Selection::Query
                 } else {
                     Selection::None

@@ -11,14 +11,14 @@ pub(super) fn view(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let content = &state.settings_content;
+    let content = &state.settings.settings_content;
     let diagnostics = startup_diagnostics_live::view(state, theme, dark, layer);
     if diagnostics.is_none() && content.native_logging_route.is_none() {
         return None;
     }
 
     let shell = settings_shell(content, dark)
-        .log_path_edit(|state| &mut state.settings_content.log_path_edit)
+        .log_path_edit(|state| &mut state.settings.settings_content.log_path_edit)
         .native_startup_diagnostics(diagnostics);
     let level = match content.native_logging_route {
         Some(Ok(level)) => level,
@@ -72,39 +72,39 @@ pub(super) fn view(
 
 fn owns_native_log_level(state: &AppState) -> bool {
     state.in_settings_section("logging")
-        && matches!(state.settings_content.native_logging_route, Some(Ok(_)))
+        && matches!(state.settings.settings_content.native_logging_route, Some(Ok(_)))
 }
 
 fn toggle_native_log_level_select(state: &mut AppState, which: SettingsSelect) {
     if owns_native_log_level(state)
         && which == SettingsSelect::LogLevel
         && state
-            .settings_content
+            .settings.settings_content
             .open_select
             .is_none_or(|open| open == SettingsSelect::LogLevel)
     {
-        state.settings_content.toggle_select(which);
+        state.settings.settings_content.toggle_select(which);
     }
 }
 
 fn close_native_log_level_select(state: &mut AppState) {
     if owns_native_log_level(state)
-        && state.settings_content.open_select == Some(SettingsSelect::LogLevel)
+        && state.settings.settings_content.open_select == Some(SettingsSelect::LogLevel)
     {
-        state.settings_content.close_select();
+        state.settings.settings_content.close_select();
     }
 }
 
 fn save_native_log_path(state: &mut AppState, value: String) {
     if !owns_native_log_level(state)
-        || !matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+        || !matches!(state.settings.settings_content.native_log_path_route, Some(Ok(_)))
     {
         return;
     }
     let error = state.desktop.set_native_log_path(&value).err();
-    state.settings_content.native_log_path_error = error.as_ref().map(|_| ());
+    state.settings.settings_content.native_log_path_error = error.as_ref().map(|_| ());
     if error.is_none() {
-        if let Some(Ok(path)) = state.settings_content.native_log_path_route.as_mut() {
+        if let Some(Ok(path)) = state.settings.settings_content.native_log_path_route.as_mut() {
             path.configured = value;
         }
     }
@@ -115,16 +115,16 @@ fn save_native_logging_field(state: &mut AppState, field: SettingsField) {
         SettingsField::LogPath(value) => save_native_log_path(state, value),
         SettingsField::LogLevel(value) => {
             if !owns_native_log_level(state)
-                || state.settings_content.open_select != Some(SettingsSelect::LogLevel)
+                || state.settings.settings_content.open_select != Some(SettingsSelect::LogLevel)
             {
                 return;
             }
-            state.settings_content.close_select();
+            state.settings.settings_content.close_select();
             if let Some(level) = datazen_ui_api::types::LogLevel::from_wire(&value) {
-                state.settings_content.native_log_level_error =
+                state.settings.settings_content.native_log_level_error =
                     state.desktop.set_native_log_level(level).err();
-                if state.settings_content.native_log_level_error.is_none() {
-                    state.settings_content.native_logging_route = Some(Ok(level));
+                if state.settings.settings_content.native_log_level_error.is_none() {
+                    state.settings.settings_content.native_logging_route = Some(Ok(level));
                 }
             }
         }
@@ -136,18 +136,18 @@ fn open_native_log_directory(state: &mut AppState) {
     if !owns_native_log_level(state) {
         return;
     }
-    state.settings_content.native_log_directory_error =
+    state.settings.settings_content.native_log_directory_error =
         state.desktop.open_native_log_directory().err().map(|_| ());
 }
 
 fn browse_native_log_path(state: &mut AppState, tx: &mut rune::Tx) {
     if !owns_native_log_level(state)
-        || !matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+        || !matches!(state.settings.settings_content.native_log_path_route, Some(Ok(_)))
     {
         return;
     }
     let initial = state
-        .settings_content
+        .settings.settings_content
         .native_log_path_route
         .as_ref()
         .and_then(|route| route.as_ref().ok())
@@ -166,20 +166,20 @@ fn browse_native_log_path(state: &mut AppState, tx: &mut rune::Tx) {
         },
         move |state: &mut AppState, result, tx| {
             if owns_native_log_level(state)
-                && matches!(state.settings_content.native_log_path_route, Some(Ok(_)))
+                && matches!(state.settings.settings_content.native_log_path_route, Some(Ok(_)))
             {
                 match result {
                     Ok(Some(path)) => match path.into_os_string().into_string() {
                         Ok(value) => {
                             save_native_log_path(state, value.clone());
-                            if state.settings_content.native_log_path_error.is_none() {
-                                state.settings_content.log_path_edit = rune::TextEdit::new(value);
+                            if state.settings.settings_content.native_log_path_error.is_none() {
+                                state.settings.settings_content.log_path_edit = rune::TextEdit::new(value);
                             }
                         }
-                        Err(_) => state.settings_content.native_log_path_error = Some(()),
+                        Err(_) => state.settings.settings_content.native_log_path_error = Some(()),
                     },
                     Ok(None) => {}
-                    Err(_) => state.settings_content.native_log_path_error = Some(()),
+                    Err(_) => state.settings.settings_content.native_log_path_error = Some(()),
                 }
             }
             tx.return_focus(
