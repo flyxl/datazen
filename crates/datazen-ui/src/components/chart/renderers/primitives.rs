@@ -1,6 +1,6 @@
 use crate::ui::prelude::*;
 use std::rc::Rc;
-use rune::{canvas, Shape};
+use rune::{canvas, el, Shape};
 
 use super::super::chart_canvas::ChartRenderContext;
 
