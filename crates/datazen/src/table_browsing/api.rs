@@ -35,6 +35,9 @@ use datazen_driver_api::{
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
 
+use crate::execution::application::artifact_rows::decode_rows as decode_table_rows;
+#[cfg(test)]
+use crate::execution::application::artifact_rows::decode_cell as decode_table_cell;
 use crate::execution::application::command_policy::inject_sql_target_fields;
 use crate::execution::target::{ExecutionTarget, NamespaceTarget, ObjectTarget};
 use crate::execution::SessionHandle;
@@ -687,46 +690,6 @@ fn inline_table_error(error: DriverError) -> TableReadError {
     ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()).into()
 }
 
-/// Decode the common JSON scalars without routing each cell through serde's
-/// untagged-enum content buffer. Compound values retain the generic fallback
-/// so the existing `Value` wire interpretation stays authoritative.
-fn decode_table_cell(value: Json) -> Result<Option<Value>, ()> {
-    match value {
-        Json::Null => Ok(None),
-        Json::Bool(value) => Ok(Some(Value::Bool(value))),
-        Json::Number(number) => {
-            if let Some(value) = number.as_i64() {
-                Ok(Some(Value::Integer(value)))
-            } else if let Some(value) = number.as_f64() {
-                Ok(Some(Value::Float(value)))
-            } else {
-                serde_json::from_value(Json::Number(number))
-                    .map(Some)
-                    .map_err(|_| ())
-            }
-        }
-        Json::String(value) => Ok(Some(Value::String(value))),
-        other => serde_json::from_value(other).map(Some).map_err(|_| ()),
-    }
-}
-
-/// Move a row-shaped JSON payload into its typed cells. The nested arrays are
-/// the stable table result shape; malformed outer or row shapes remain errors.
-fn decode_table_rows(rows: Json) -> Result<Vec<Vec<Option<Value>>>, ()> {
-    let Json::Array(rows) = rows else {
-        return Err(());
-    };
-    rows.into_iter()
-        .map(|row| {
-            let Json::Array(cells) = row else {
-                return Err(());
-            };
-            cells.into_iter().map(decode_table_cell).collect()
-        })
-        .collect()
-}
-
-/// Tagged and untagged runtime row chunks, or a command result in batch order.
 fn statement_row_sets(outputs: Vec<Json>) -> Result<StatementRows, TableReadError> {
     let mut statements = StatementRows::new();
     for mut output in outputs {

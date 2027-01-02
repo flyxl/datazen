@@ -1,5 +1,5 @@
+use datazen::execution::application::artifact_rows::decode_result_chunk;
 use datazen::shared::id::{ArtifactId, Counter};
-use datazen_driver_api::resource::ResultChunk;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::native_batch_export::DataFormat;
 use datazen_ui_api::{csv_cell, NativeQueryExportRequest};
@@ -177,7 +177,7 @@ pub(super) async fn retained_table(
                     })
                     .collect(),
             );
-        } else if let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) {
+        } else if let Some(chunk) = decode_result_chunk(output) {
             if chunk.statement_index != source.statement_index as usize {
                 return Err(RetainedTableError::Invalid);
             }

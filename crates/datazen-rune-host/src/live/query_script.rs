@@ -1,7 +1,8 @@
 
+use datazen::execution::application::artifact_rows::decode_result_chunk;
 use datazen::execution::domain::sql_guard::{check_sql, sql_main_keyword, tokenize_sql};
 use datazen_driver_api::query_editor::{QueryEditor, ScriptValidation};
-use datazen_driver_api::resource::{ResultChunk, StatementSummary};
+use datazen_driver_api::resource::StatementSummary;
 use datazen_driver_api::Value as Cell;
 use datazen_ui_api::{NativeQueryPage, TablePage};
 use serde_json::Value;
@@ -248,7 +249,7 @@ impl ResultPages {
             }
             return Ok(());
         }
-        let Ok(chunk) = serde_json::from_value::<ResultChunk>(output) else {
+        let Some(chunk) = decode_result_chunk(output) else {
             return Ok(());
         };
         let Some(page) = self.pages.get_mut(chunk.statement_index) else {
