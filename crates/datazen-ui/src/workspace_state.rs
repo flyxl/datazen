@@ -213,14 +213,8 @@ impl AppState {
         }
         crate::views::navigator::native_objects::close_tab(self, id);
         crate::views::navigator::native_monitor::close_tab(self, id);
-        self.table_drafts.forget(id);
-        self.bound_table_tabs.remove(&id);
-        self.er_open_menu.forget_tab(id);
-        self.bound_value_filters.remove(&id);
-        self.manual_table_sorts.remove(&id);
-        self.table_page_sizes.remove(&id);
-        self.table_freeze.drop_tab(id);
-        self.table_field_filter.drop_tab(id);
+        self.table.forget_tab(id);
+        self.schema.er_open_menu.forget_tab(id);
         self.discard_query_editor_tab(id);
         self.query_database_targets.remove(&id);
         if was_query {

@@ -2,7 +2,7 @@ use super::{paired_fk_actions, query_error_display};
 use datazen_ui_api::{AdapterDelivery, NativeTablePage, NativeTableRowCount};
 
 use crate::schema_workflows_state::WorkflowRunReply;
-use crate::state_def::{AppState, ProbeState};
+use crate::state_def::AppState;
 
 impl AppState {
     pub fn deliver_host_job(&mut self, delivery: AdapterDelivery) {
@@ -190,19 +190,10 @@ impl AppState {
             } => {
                 self.complete_connection_rename_save(request_id, &id, name, result);
             }
-            AdapterDelivery::ConnectionProbed { request_id, result } => {
-                if self.connection_dialog_open
-                    && self.connection_probe == ProbeState::Pending
-                    && request_id == self.connection_probe_id
-                {
-                    self.connection_probe = ProbeState::Finished(result);
-                }
-            }
-            AdapterDelivery::KvProbed { epoch, result } => {
-                if self.connection_dialog_open && epoch == self.connection_dialog_epoch {
-                    self.kv_draft.probe = ProbeState::Finished(result);
-                }
-            }
+            AdapterDelivery::ConnectionProbed { request_id, result } =>
+                self.connection.finish_connection_probe(request_id, result),
+            AdapterDelivery::KvProbed { epoch, result } =>
+                self.connection.finish_kv_probe(epoch, result),
             AdapterDelivery::KvRead { request, result } => self.receive_kv(request, result),
             AdapterDelivery::ConnectionsListed(result) => self.apply_connection_list(result),
             AdapterDelivery::DashboardInventory { generation, result } =>
@@ -238,24 +229,8 @@ impl AppState {
                 database,
                 result,
             } => self.finish_database_catalog_view(&connection, generation, database, result),
-            AdapterDelivery::ValueSearched { generation, hits } => {
-                if self.value_search_loading != Some(generation)
-                    || generation != self.value_search_generation
-                {
-                    return;
-                }
-                self.value_search_loading = None;
-                match hits {
-                    Ok(hits) => {
-                        self.value_search_hits = hits;
-                        self.value_search_error = None;
-                    }
-                    Err(error) => {
-                        self.value_search_hits.clear();
-                        self.value_search_error = Some(error);
-                    }
-                }
-            }
+            AdapterDelivery::ValueSearched { generation, hits } =>
+                self.connection.finish_value_search(generation, hits),
             AdapterDelivery::TableReadPreview { epoch, result } => {
                 crate::data_grid::filter_sql::deliver(self, epoch, result);
             }

@@ -41,10 +41,10 @@ impl AppState {
         }
         let entering = self.active != section;
         if entering {
-            self.retire_workflow_history_read();
+            self.workflow.retire_workflow_history_read();
             self.retire_table_time_display_route();
             if self.active == Section::Dashboards {
-                self.retire_recorded_dashboard();
+                self.dashboard.retire_recorded_dashboard();
                 self.retire_dashboard_sql_drawer();
                 self.native_legacy_report_runs.retire();
                 self.retire_exact_dashboard_chart();
@@ -135,14 +135,14 @@ impl AppState {
         }
         self.retire_table_time_display_route();
         if self.active == Section::Dashboards {
-            self.retire_recorded_dashboard();
+            self.dashboard.retire_recorded_dashboard();
             self.retire_dashboard_sql_drawer();
             self.retire_exact_dashboard_chart();
             self.retire_native_dashboard_delete();
             self.retire_native_dashboard_rename();
         }
         if self.active == Section::Workflows {
-            self.retire_workflow_history_read();
+            self.workflow.retire_workflow_history_read();
             self.retire_workflow_csv_picker();
             self.retire_workflow_editor_mount();
         }
@@ -286,10 +286,9 @@ impl AppState {
             let generation = self.next_read_generation();
             if self
                 .desktop
-                .begin_job(AdapterJob::OpenConnection { generation, id })
+                .begin_job(AdapterJob::OpenConnection { generation, id: id.clone() })
             {
-                self.connect_loading = Some(generation);
-                self.connecting_connection_id = self.desktop_connection.clone();
+                self.connection.begin_pending_open(generation, id);
                 self.sync_query_tool_target();
             }
             return;
@@ -367,8 +366,7 @@ impl AppState {
             generation,
             id: id.to_owned(),
         }) {
-            self.connect_loading = Some(generation);
-            self.connecting_connection_id = Some(id.to_owned());
+            self.connection.begin_pending_open(generation, id.to_owned());
             self.sync_query_tool_target();
             return;
         }
@@ -389,11 +387,7 @@ impl AppState {
     }
 
     pub fn record_recent_connection(&mut self, id: &str) {
-        self.recent_connection_ids.retain(|existing| existing != id);
-        self.recent_connection_ids.insert(0, id.to_owned());
-        if self.recent_connection_ids.len() > 8 {
-            self.recent_connection_ids.truncate(8);
-        }
+        self.connection.record_recent_connection(id);
     }
 
     pub(crate) fn navigator_uses_native_sql_disconnect(&self) -> bool {
@@ -550,7 +544,7 @@ impl AppState {
         self.query_tool_reset_session();
         self.hub.clear_session();
         self.tabs = Tabs::new();
-        self.table_drafts = Default::default();
+        self.table.reset_drafts();
         self.create_table = Default::default();
         self.bound_table_tabs.clear();
         self.er_open_menu.clear_table_views();
@@ -580,16 +574,12 @@ impl AppState {
         self.commit_loading = None;
         self.native_query = None;
         self.running_close_request = None;
-        self.connect_loading = None;
-        self.connecting_connection_id = None;
+        self.connection.clear_pending_open();
         self.failed_connection_open = None;
         self.query_completion_refresh_serial =
             self.query_completion_refresh_serial.saturating_add(1);
         self.query_completion_refresh = Default::default();
-        self.desktop_catalog = None;
-        self.deferred_db_catalogs = None;
-        self.desktop_connection = None;
-        self.navigator_value_search_session_generation = None;
+        self.connection.clear_active_session();
         self.query_history.reset_context();
         self.clear_catalog_views();
     }
@@ -629,7 +619,7 @@ impl AppState {
         catalog: &datazen_ui_api::Catalog,
     ) {
         let mut retired = Vec::new();
-        self.table_drafts = Default::default();
+        self.table.reset_drafts();
         self.er_open_menu.clear_table_views();
         let deferred = self.deferred_db_catalogs.as_ref();
         self.bound_table_tabs.retain(|id, target| {

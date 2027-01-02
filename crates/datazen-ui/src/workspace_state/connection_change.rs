@@ -80,10 +80,7 @@ impl AppState {
         catalog: Result<Catalog, String>,
         unloaded_databases: Option<Vec<String>>,
     ) {
-        if self.connect_loading == Some(generation) {
-            self.connect_loading = None;
-            self.connecting_connection_id = None;
-        }
+        self.connection.finish_pending_open(generation);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let onboarding_connection =
             crate::app::native_onboarding::take_sample_open(self, generation, &id);
@@ -115,20 +112,13 @@ impl AppState {
                 self.query_database_picker_tab = None;
                 self.query_plan = None;
                 self.cancel_query_editor_input();
-                self.deferred_db_catalogs = unloaded_databases.map(|names| {
-                    names
-                        .into_iter()
-                        .map(|name| (name, super::catalog_deferred::DeferredDatabase::Unloaded))
-                        .collect()
-                });
+                self.connection.set_deferred_catalogs(unloaded_databases);
                 self.rebind_scoped_table_tabs(&id, generation, &catalog);
                 self.query_tool_reset_session();
                 self.query_completion_refresh_serial =
                     self.query_completion_refresh_serial.saturating_add(1);
                 self.query_completion_refresh = Default::default();
-                self.desktop_catalog = Some(catalog);
-                self.desktop_connection = Some(id.clone());
-                self.navigator_value_search_session_generation = Some(session_generation);
+                self.connection.bind_active_session(id.clone(), session_generation, catalog);
                 crate::views::navigator::native_objects::attach(self);
                 self.grid = DataGrid::new();
                 self.grid.set_editable(false);

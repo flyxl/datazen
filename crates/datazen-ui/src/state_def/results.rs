@@ -129,7 +129,7 @@ impl WorkflowStepSource {
         if state.active != Section::Workflows {
             return None;
         }
-        let panel = state.active_workflow_panel()?;
+        let panel = state.workflow.active_workflow_panel()?;
         let report = panel.execution_report()?;
         let ordinal = state.workflow_active_step?;
         let step = report.steps.get(ordinal)?;
