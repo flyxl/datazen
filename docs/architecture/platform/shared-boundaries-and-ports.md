@@ -215,6 +215,8 @@ flowchart TD
 
 Wapp 安装清单由 `datazen::workspace_apps::WappManifest` 的严格解析与校验独立负责；Rune UI 只消费 `WappSummary`、桥接权限及管理评审回执。原 `datazen_ui_api::types::wapp` 的未接线清单类型（`WappManifest`、`WappPageContribution`、`WappThemeContribution`、`WappContributions`、`WappAiTool`、`WappAiToolCommand`、`WappAiContribution`）已退役，不是 SDK/HTTP 接口。需要解析安装包的宿主应使用 Core 清单；UI 应使用摘要，不引入 Core 依赖。本地 Rust 类型清理不改变已发布 Wapp SDK、清单 JSON、协议版本或 Web 接口。
 
+图表的持久配置、枚举和推荐仍使用 `datazen-ui-api` 的现有契约。未接入任何端口的 `ChartField`、`ChartDataPoint`、`ChartDataPointValue` JSON 草稿已退役；推断数据与绘图点分别由实际 Rune `support::chart_field_inference`、`components::chart::chart_canvas` 的本地类型持有，不改变既有 `ChartConfig`、结果 wire 或 Web SDK。
+
 **桌面 Job 持久化。** `crates/datazen-local-jobs` 属于 host 层，为 Tauri 和 Rune 提供同一套 SQLite 作业仓储。Tauri 继续使用已有 AppDb，Rune 使用专用本地作业库。作业受理、幂等回执和提交边界使用共享契约，作业库中不保存行值或会话句柄。
 
 **`crates/datazen-cli` 归入 host 层（2026-11-06，T18）。** CLI 是第二个组装根：

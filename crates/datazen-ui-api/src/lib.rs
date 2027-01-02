@@ -245,8 +245,7 @@ pub use backup_progress::{
 };
 pub use base64::{base64_to_bytes, bytes_to_base64, Base64DecodeError};
 pub use chart_types::{
-    AggregationType, ChartConfig, ChartDataPoint, ChartDataPointValue, ChartField,
-    ChartRecommendation, ChartSortBy, ChartType, InferredFieldType,
+    AggregationType, ChartConfig, ChartRecommendation, ChartSortBy, ChartType, InferredFieldType,
 };
 pub use connection_share_error::{
     format_connection_import_success, ipc_connection_share_error, translate_connection_share_error,

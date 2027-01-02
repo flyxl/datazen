@@ -232,3 +232,6 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
             .child(viewport.child(renderer_el))
     }
 }
+
+#[cfg(test)]
+mod data_point_tests;

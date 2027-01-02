@@ -181,35 +181,6 @@ fn a_chart_config_round_trips_its_null_and_optional_states() {
 }
 
 #[test]
-fn chart_fields_round_trip_their_optionality() {
-    let wire = serde_json::json!({
-        "name": "created_at",
-        "dataType": "timestamp with time zone",
-        "inferredType": "datetime",
-        "distinctCount": 4096,
-        "sampleValues": ["2026-01-01", 42, null]
-    });
-    let field: ChartField = decode(wire.clone());
-    assert_eq!(field.name, "created_at");
-    assert_eq!(field.data_type, "timestamp with time zone");
-    assert_eq!(field.inferred_type, InferredFieldType::Datetime);
-    assert_eq!(field.distinct_count, Some(4096));
-    assert_eq!(field.sample_values.as_ref().map(Vec::len), Some(3));
-    assert_eq!(serde_json::to_value(&field).ok(), Some(wire));
-
-    let minimal = serde_json::json!({
-        "name": "flag",
-        "dataType": "bool",
-        "inferredType": "boolean"
-    });
-    let field: ChartField = decode(minimal.clone());
-    assert_eq!(field.inferred_type, InferredFieldType::Boolean);
-    assert_eq!(field.distinct_count, None);
-    assert_eq!(field.sample_values, None);
-    assert_eq!(serde_json::to_value(&field).ok(), Some(minimal));
-}
-
-#[test]
 fn a_recommendation_round_trips_its_null_shape() {
     let wire = serde_json::json!({
         "chartType": "scatter",
@@ -246,81 +217,11 @@ fn a_recommendation_round_trips_its_null_shape() {
 }
 
 #[test]
-fn data_points_carry_dynamic_keys_in_deterministic_order() {
-    let mut point = ChartDataPoint(BTreeMap::new());
-    point
-        .0
-        .insert(String::from("y"), ChartDataPointValue::Number(7.5));
-    point.0.insert(
-        String::from("x"),
-        ChartDataPointValue::Str(String::from("q1")),
-    );
-    point.0.insert(String::from("z"), ChartDataPointValue::Null);
-
-    let mut same = ChartDataPoint(BTreeMap::new());
-    same.0.insert(String::from("z"), ChartDataPointValue::Null);
-    same.0.insert(
-        String::from("x"),
-        ChartDataPointValue::Str(String::from("q1")),
-    );
-    same.0
-        .insert(String::from("y"), ChartDataPointValue::Number(7.5));
-    assert_eq!(point, same);
-
-    let keys: Vec<&str> = point.0.keys().map(String::as_str).collect();
-    assert_eq!(keys, vec!["x", "y", "z"]);
-    assert_eq!(
-        point.0.get("x"),
-        Some(&ChartDataPointValue::Str(String::from("q1")))
-    );
-    assert!(!point.0.contains_key("missing"));
-}
-
-#[test]
-fn data_point_values_cover_the_string_number_null_union() {
-    let wire = serde_json::json!({
-        "category": "tools",
-        "amount": 120.5,
-        "note": null
-    });
-    let point: ChartDataPoint = decode(wire.clone());
-    assert_eq!(
-        point.0.get("category"),
-        Some(&ChartDataPointValue::Str(String::from("tools")))
-    );
-    assert_eq!(
-        point.0.get("amount"),
-        Some(&ChartDataPointValue::Number(120.5))
-    );
-    assert_eq!(point.0.get("note"), Some(&ChartDataPointValue::Null));
-    assert_eq!(serde_json::to_value(&point).ok(), Some(wire));
-
-    let point: ChartDataPoint = decode(serde_json::json!({ "amount": 42 }));
-    assert_eq!(
-        point.0.get("amount"),
-        Some(&ChartDataPointValue::Number(42.0))
-    );
-
-    let rejected = serde_json::from_value::<ChartDataPoint>(serde_json::json!({
-        "flag": true
-    }));
-    assert!(rejected.is_err());
-}
-
-
-#[test]
 fn the_chart_vocabulary_is_reexported_at_the_crate_root() {
     let config: crate::ChartConfig = crate::ChartConfig::default();
     assert_eq!(config.chart_type, crate::ChartType::Bar);
     assert_eq!(config.aggregation, crate::AggregationType::None);
     assert_eq!(config.sort_by, crate::ChartSortBy::None);
-
-    let field: crate::ChartField = decode(serde_json::json!({
-        "name": "flag",
-        "dataType": "bool",
-        "inferredType": "boolean"
-    }));
-    assert_eq!(field.inferred_type, crate::InferredFieldType::Boolean);
 
     let rec: crate::ChartRecommendation = decode(serde_json::json!({
         "chartType": "pie",
@@ -334,11 +235,8 @@ fn the_chart_vocabulary_is_reexported_at_the_crate_root() {
     assert_eq!(rec.chart_type, crate::ChartType::Pie);
     assert_eq!(rec.confidence, 0.5);
 
-    let point: crate::ChartDataPoint = decode(serde_json::json!({ "amount": 1.0 }));
-    assert_eq!(
-        point.0.get("amount"),
-        Some(&crate::ChartDataPointValue::Number(1.0))
-    );
+    let kind: crate::InferredFieldType = decode(serde_json::json!("boolean"));
+    assert_eq!(kind, crate::InferredFieldType::Boolean);
 }
 
 #[test]

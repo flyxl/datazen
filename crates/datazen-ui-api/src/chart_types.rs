@@ -1,8 +1,5 @@
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -85,18 +82,6 @@ impl Default for ChartSortBy {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ChartField {
-    pub name: String,
-    pub data_type: String,
-    pub inferred_type: InferredFieldType,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub distinct_count: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sample_values: Option<Vec<Value>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ChartConfig {
     pub chart_type: ChartType,
     pub x_axis: Option<String>,
@@ -151,18 +136,6 @@ pub struct ChartRecommendation {
     pub confidence: f64,
     pub reason: String,
 }
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ChartDataPointValue {
-    Str(String),
-    Number(f64),
-    Null,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ChartDataPoint(pub BTreeMap<String, ChartDataPointValue>);
 
 #[cfg(test)]
 mod tests;
