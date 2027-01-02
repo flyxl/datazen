@@ -245,8 +245,9 @@ fn chevrons_use_the_shared_registry_constants_and_flip_with_expansion() {
     // so pin the exact constants used by each arm at the source level.
     let src = include_str!("../src/components/query/explain_plan_tree.rs");
     let start = src.find("let chevron = if has_children").expect("chevron block");
-    let end = src.find("// Header:").expect("header marker");
-    let block = &src[start..end];
+    let (block, _) = src[start..]
+        .split_once("let mut header = layout::full_row(")
+        .expect("header construction follows chevron block");
     let expanded_pos = block.find("if expanded").expect("expanded arm");
     let down_pos = block.find("ICON_CHEVRON_DOWN").expect("down constant");
     let right_pos = block.find("ICON_CHEVRON_RIGHT").expect("right constant");
