@@ -169,7 +169,7 @@ class SavedConnectionDelete(native.NativeJourneys):
         opened = [
             tap(.5, "conn-open-delete-target"),
             {"t": 3.8, "type": "secondary-click", "key": recent_target},
-            tap(4.4, "navigator-connection-context-item2"),
+            tap(4.4, "navigator-connection-context-item6"),
         ]
         query = """
             SELECT count(*) FROM pg_stat_activity
