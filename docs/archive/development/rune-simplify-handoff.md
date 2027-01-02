@@ -1,3 +1,12 @@
+# Rune 精简交接 · 第 305 轮（已验收子批次，整轮未结项）
+
+当前 Host 元数据投影优化产品提交 `38949002e0c0187f0fd17a1ab6a62e3b7910ee28`。保持原有授权、会话 generation、精确 database/schema/name/kind、全目录歧义错误优先级及真实 Driver 调用次数不变；Catalog 移交已有 schema/name，Columns 借用身份，不重复构造整个目录；不引入 JSON 或具体驱动判断。隔离 200 行前后对照三进程，Catalog 分配/重分配 1234→234、申请字节 77872→35096、median 39.34–39.50→13.95–14.07µs；Columns 1235→33、61906→12888、39.63–42.35→12.12–12.65µs。不是 RSS、数据库 RTT 或 UI 帧率。
+
+- 正式 Host 测试链接 1m16 exit0，同 ELF 7/7 实际运行：projection 4、真实 SQLite 2、鲜 loopback PostgreSQL 1（明确执行此前 ignored；同名 schema、复合 PK 次序和带点关系的真实拒绝语义），0失败/0跳过，独立读回不变。当前同版可选 query-tool composition 检查 18.96s、实际链接 54.45s；真实 SQLite 4/4、PG 3/3、等待旧 metadata 回包切换 Tab 1/1，无额外 SQL 或写入。公共 Host 没有私有依赖，默认 CE 无变化。源码审查、DDD32、platform87/13/0、diff-check 均通过。本子批不冒称全量 UI、Host、Server、WASM、覆盖率或完整扩展体验。
+- 实际 `rune-loc` 三项 UI 214,879、API 27,208、Host 76,829＝318,916，比304增加33（职责拆分与所有权校验）。已归属外围4,879未动，严格总323,795，距236,138目标87,657。非Rust1,150不变。不把全仓基线无关 Tauri 历史退役计作减量。
+- 第305轮实际 Tauri0.3.0 原版与 Rune 960×720 logical/@2x 双主题欢迎页截图对照：布局主干、页脚及语义背景颜色一致，英文导入卡与中文侧栏换行引起约20px的位置偏差，视觉部分通过，仅S0。保留真实原图与来源证据；无其他页面或跨平台验收宣称。
+- 同版实际外部 SQLite DDL 旧缓存问题仍开放（隐藏/重开后仍显示改名前字段及旧SQL，未点击 Apply 或执行），后续独立选中关系元数据刷新修复；SQL UPDATE 导出严格来源修复与 Web 服务器整结果集复制优化进入下一统一构建，未本轮冒称完成。
+
 # Rune 精简交接 · 第 304 轮
 
 用户09:44明确要求下一轮集中按职责拆完大文件，09:48又要求删除所有注释。此轮冻结其他新功能/性能候选（包括独立SQL UPDATE安全修复尚未完成的多驱动权威与复合PK边界；已保存、不冒称修复），只做结构维护及语法级清理。原303终态9b36d781b09847b52e82c9674af22291d8284899，304产品 ae463eb38296a6e4d2059cc2de9ae6246eab44d3；test-only e2c7e86a3b48cd428363b6f39615727ccc7a82ff仅修先前实际PG Delete定位，旧真实before保红→同封签实际原所有确认/拒绝/独立PID/decoy断言通过；不重编产品。默认Native42.54s、WGSL2m12、WASM32.02s actual exit0，封签 e1f22f72c7d9e9fc5f39076a941ade9d4d1b8ed6a9f21ff6f9fc3ddd46d995a1；最终正feature和回归待下文。
