@@ -76,6 +76,7 @@ class QueryCodeEditorJourney(native.NativeJourneys):
             "sql-run",
             "editor-execution-strategy-button",
             "editor-save-button",
+            "editor-favorite-button",
             "query-nl2sql-toggle",
             "query-toolbar-format-divider",
             "sql-format",
@@ -86,25 +87,29 @@ class QueryCodeEditorJourney(native.NativeJourneys):
         positions = [action_keys.index(key) for key in common_action_order]
         self.assertEqual(positions, sorted(positions),
                          "Native common actions should follow React toolbar order")
-        # React's 960x720 toolbar geometry uses a 12px leading inset,
-        # 8px action gaps, and 4px of divider margins. Keep the shared Native
-        # actions aligned to that baseline, including the refresh hit target.
-        react_relative_x = {
+        # Keep the 12px leading inset, 28px actions, 8px gaps and divider margins.
+        # The connected Native toolbar also has its explicit Favorite action between
+        # Save and NL2SQL. Its 28px hit target and 8px gap shift the later common
+        # actions by exactly 36px; the initial three React-aligned actions stay put.
+        native_relative_x = {
             "sql-run": 12.0,
             "editor-execution-strategy-button": 48.0,
             "editor-save-button": 84.0,
-            "query-nl2sql-toggle": 120.0,
-            "sql-format": 169.0,
-            "sql-explain": 205.0,
-            "editor-snippets-button": 241.0,
-            "editor-refresh-completion-button": 277.0,
+            "editor-favorite-button": 120.0,
+            "query-nl2sql-toggle": 156.0,
+            "sql-format": 205.0,
+            "sql-explain": 241.0,
+            "editor-snippets-button": 277.0,
+            "editor-refresh-completion-button": 313.0,
         }
         toolbar_left = toolbar["rect"][0]
-        for key, expected_left in react_relative_x.items():
+        for key, expected_left in native_relative_x.items():
             control = next(node for node in tree["elements"]
                            if node.get("key") == key and not node.get("exiting"))
             self.assertAlmostEqual(control["rect"][0] - toolbar_left, expected_left, delta=1.0,
-                                   msg=f"{key} should align with React's {self.theme} toolbar")
+                                   msg=f"{key} should align with the connected {self.theme} toolbar")
+            self.assertAlmostEqual(control["rect"][2], 28.0, delta=0.5,
+                                   msg=f"{key} should preserve its full toolbar hit target")
         self.assertAlmostEqual(refresh["rect"][2], 28.0, delta=0.5,
                                msg="completion refresh should use React's full toolbar hit target")
         self.assertGreater(action_keys.index("sql-run-script"),
@@ -126,6 +131,7 @@ class QueryCodeEditorJourney(native.NativeJourneys):
             "sql-run",
             "editor-execution-strategy-button",
             "editor-save-button",
+            "editor-favorite-button",
             "query-nl2sql-toggle",
             "sql-format",
             "sql-explain",
