@@ -54,7 +54,7 @@ fn diff_group<T: Into<String>>(
 
 pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -> El {
     let c = colors(dark);
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let table = native.schema_tables.active.as_deref();
     let picks = native.selected_schema_tables();
     let names: Vec<_> = picks.iter().map(|pick| pick.name.clone()).collect();
@@ -70,7 +70,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
     let table_list = SchemaDiffTableListPanel::<AppState>::new(&names, table)
         .table_has_diff(Some(&differences))
         .width(if narrow { 150.0 } else { 200.0 })
-        .on_select(|state, name| state.native_transfer.schema_tables.active = Some(name))
+        .on_select(|state, name| state.tools.native_transfer.schema_tables.active = Some(name))
         .build(dark);
     let active_diff = table.and_then(|name| native.schema_tables.results.get(name));
     let active_target_only = picks.iter().any(|pick| {
@@ -80,7 +80,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .icon(&ICON_COPY)
         .disabled(native.comparing_schema || picks.is_empty())
         .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
-            let native = &s.native_transfer;
+            let native = &s.tools.native_transfer;
             let summaries: Vec<_> =
                 native
                     .selected_schema_tables()
@@ -243,7 +243,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
 }
 
 pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let form = &native.schema_deployment;
     let options = &native.profiles.schema_options;
     let plan = form.review.as_ref();
@@ -304,11 +304,11 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
             )
             .regenerating(form.busy())
             .on_allow_destructive(|s| {
-                let options = &mut s.native_transfer.profiles.schema_options;
+                let options = &mut s.tools.native_transfer.profiles.schema_options;
                 options.allow_destructive = !options.allow_destructive;
             })
             .on_include_indexes(|s| {
-                let options = &mut s.native_transfer.profiles.schema_options;
+                let options = &mut s.tools.native_transfer.profiles.schema_options;
                 options.include_indexes = !options.include_indexes;
             })
             .on_regenerate(|s| s.prepare_schema_plan())
@@ -344,14 +344,14 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
 }
 
 fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let ready = !native.profiles.busy() && !native.busy();
     let profiles = &native.profiles;
     let copied = crate::ui::button::extra_large(t("common.copySql"), ButtonVariant::Outline)
         .icon(&ICON_COPY)
         .disabled(native.schema_deployment.review.is_none())
         .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
-            if let Some(review) = &s.native_transfer.schema_deployment.review {
+            if let Some(review) = &s.tools.native_transfer.schema_deployment.review {
                 tx.copy(
                     review
                         .statements
@@ -384,11 +384,11 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
         .disabled(!ready || ids.is_empty())
         .open(profiles.picker)
         .on_toggle(|s: &mut AppState| {
-            s.native_transfer.profiles.picker = !s.native_transfer.profiles.picker
+            s.tools.native_transfer.profiles.picker = !s.tools.native_transfer.profiles.picker
         })
-        .on_close(|s: &mut AppState| s.native_transfer.profiles.picker = false)
+        .on_close(|s: &mut AppState| s.tools.native_transfer.profiles.picker = false)
         .on_choose(|s: &mut AppState, id, _| {
-            let form = &mut s.native_transfer.profiles;
+            let form = &mut s.tools.native_transfer.profiles;
             form.selected = form
                 .rows
                 .iter()
@@ -455,7 +455,7 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
 
 pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
     let c = colors(dark);
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let form = &native.schema_deployment;
     let mut panel = schema_panel(dark)
         .key("schema-diff-deploy-panel")
@@ -520,7 +520,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
                         required || !review.transactional || form.busy() || form.result.is_some(),
                     )
                     .on_toggle(|s: &mut AppState| {
-                        let form = &mut s.native_transfer.schema_deployment;
+                        let form = &mut s.tools.native_transfer.schema_deployment;
                         form.without_transaction = !form.without_transaction;
                     })
                     .build(kit(dark)),
@@ -533,7 +533,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
                 .label(t("schemaDiff.requireRollback"))
                 .disabled(form.busy())
                 .on_toggle(|s: &mut AppState| {
-                    let options = &mut s.native_transfer.profiles.schema_options;
+                    let options = &mut s.tools.native_transfer.profiles.schema_options;
                     options.require_rollback = !options.require_rollback;
                 })
                 .build(kit(dark)),
@@ -546,7 +546,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
                     .label("DEPLOY")
                     .placeholder("DEPLOY")
                     .on_edit(|s: &mut AppState| {
-                        &mut s.native_transfer.schema_deployment.confirmation
+                        &mut s.tools.native_transfer.schema_deployment.confirmation
                     })
                     .build(dark),
             );
@@ -587,7 +587,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
 }
 
 pub(super) fn job_status(state: &AppState, step: MigrationStep, dark: bool) -> Option<El> {
-    let form = &state.native_transfer.schema_deployment;
+    let form = &state.tools.native_transfer.schema_deployment;
     let c = colors(dark);
     let (label, status) = match step {
         MigrationStep::Plan | MigrationStep::Deploy if form.busy() => (
@@ -691,7 +691,7 @@ fn result_count(result: &datazen_ui_api::native_schema_deploy::DeployResult) -> 
 
 fn error(state: &AppState, dark: bool) -> Option<El> {
     state
-        .native_transfer
+        .tools.native_transfer
         .schema_deployment
         .error
         .as_deref()

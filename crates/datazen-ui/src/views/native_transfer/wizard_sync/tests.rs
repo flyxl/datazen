@@ -133,7 +133,7 @@ fn mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_
         unchanged: 800,
     };
     let mut state = AppState::default();
-    state.native_transfer.formal_sync.comparison = Some(Comparison {
+    state.tools.native_transfer.formal_sync.comparison = Some(Comparison {
         plan: "fixture".into(),
         tables: vec![
             summary("Legacy Σ", "MODERN", 700, 0, 0),
@@ -220,7 +220,7 @@ fn mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_
     rt.frame(1.0 / 60.0);
     rt.settle_all();
     assert_eq!(
-        rt.state.native_transfer.formal_sync.table_search.text,
+        rt.state.tools.native_transfer.formal_sync.table_search.text,
         "  Σ → modern  "
     );
     assert_eq!(visible_tables(&rt), ["Legacy Σ"]);

@@ -24,18 +24,18 @@ fn items(tool: NativeTool) -> Option<&'static [&'static str]> {
 }
 
 pub(crate) fn open(state: &mut AppState) {
-    let tool = state.native_transfer.tool;
-    state.native_transfer.limitations = items(tool)
+    let tool = state.tools.native_transfer.tool;
+    state.tools.native_transfer.limitations = items(tool)
         .map(|_| tool.wizard().operation)
         .filter(|&tool| !state.desktop.migration_limitations_dismissed(tool))
         .map(|_| false);
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(remember) = state.native_transfer.limitations else {
+    let Some(remember) = state.tools.native_transfer.limitations else {
         return;
     };
-    let tool = state.native_transfer.tool;
+    let tool = state.tools.native_transfer.tool;
     let Some(items) = items(tool) else {
         return;
     };
@@ -51,17 +51,17 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let k = &appearance;
     let style = crate::ui::typography::BODY;
     let toggle = move |state: &mut AppState| {
-        if state.native_transfer.tool == tool {
-            if let Some(remember) = state.native_transfer.limitations.as_mut() {
+        if state.tools.native_transfer.tool == tool {
+            if let Some(remember) = state.tools.native_transfer.limitations.as_mut() {
                 *remember = !*remember;
             }
         }
     };
     let close = move |state: &mut AppState, tx: &mut Tx| {
-        if state.native_transfer.tool != tool {
+        if state.tools.native_transfer.tool != tool {
             return;
         }
-        let Some(remember) = state.native_transfer.limitations.take() else {
+        let Some(remember) = state.tools.native_transfer.limitations.take() else {
             return;
         };
         if remember {

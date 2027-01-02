@@ -26,12 +26,12 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                 .gap(8.0)
                 .center_y()
                 .children(state.backup_start_available().then_some(start))
-                .children(state.backup_job.is_some().then(|| {
+                .children(state.tools.backup_job.is_some().then(|| {
                     crate::ui::toolbar::compact_action("backup-stop", theme)
                         .child(typography::label(theme, t("common.stop")))
                         .on_press(|state: &mut AppState| state.stop_backup())
                 }))
-                .children(state.backup_job.is_some().then(|| {
+                .children(state.tools.backup_job.is_some().then(|| {
                     crate::ui::toolbar::compact_action("backup-refresh", theme)
                         .child(typography::label(theme, "Refresh"))
                         .on_press(|state: &mut AppState| state.refresh_backup_progress())
@@ -41,17 +41,17 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
         typography::secondary_label(theme, t("backup.unsupportedType"))
             .key("backup-source-unavailable")
     });
-    if let Some(error) = &state.backup_error {
+    if let Some(error) = &state.tools.backup_error {
         section = section.child(form_error("backup-error", error, theme));
     }
-    if let Some(snapshot) = &state.backup_snapshot {
+    if let Some(snapshot) = &state.tools.backup_snapshot {
         section = section.child(progress_panel(snapshot, "backup", theme));
     }
     section
 }
 
 pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    if state.desktop.supports_native_transfer() && state.import_step != 0 {
+    if state.desktop.supports_native_transfer() && state.tools.import_step != 0 {
         return super::native_csv_import::view(state, theme, dark);
     }
     let mut section = layout::stack("import-section", 6.0)
@@ -63,7 +63,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             theme,
         ));
     }
-    match state.import_step {
+    match state.tools.import_step {
         0 => section = section.child(
             layout::full_row("import-step-1")
                 .min_h(28.0)
@@ -74,10 +74,10 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     typography::secondary_label(theme, "Step 1 · Source".to_owned()),
                 )
                 .child(
-                    TextField::standard("import-source-input", &state.import_source)
+                    TextField::standard("import-source-input", &state.tools.import_source)
                         .height(24.0)
                         .width(240.0)
-                        .on_edit(|state: &mut AppState| &mut state.import_source)
+                        .on_edit(|state: &mut AppState| &mut state.tools.import_source)
                         .build(dark),
                 )
                 .child(
@@ -90,12 +90,12 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                             };
                             tx.open_file(options, |state: &mut AppState, result, _| match result {
                                 Ok(Some(path)) => {
-                                    state.import_source = TextEdit::new(path.display().to_string());
-                                    state.import_error = None;
+                                    state.tools.import_source = TextEdit::new(path.display().to_string());
+                                    state.tools.import_error = None;
                                 }
                                 Ok(None) => {}
                                 Err(error) => {
-                                    state.import_error = Some(format!(
+                                    state.tools.import_error = Some(format!(
                                         "the file picker is unavailable ({error}); type the path instead"
                                     ));
                                 }
@@ -118,10 +118,10 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         typography::secondary_label(theme, "Step 2 · Target table".to_owned()),
                     )
                     .child(
-                        TextField::standard("import-target-input", &state.import_target)
+                        TextField::standard("import-target-input", &state.tools.import_target)
                             .height(24.0)
                             .width(180.0)
-                            .on_edit(|state: &mut AppState| &mut state.import_target)
+                            .on_edit(|state: &mut AppState| &mut state.tools.import_target)
                             .build(dark),
                     )
                     .child(
@@ -132,7 +132,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .child(
                         crate::ui::toolbar::compact_action("import-back", theme)
                             .child(typography::secondary_label(theme, t("common.back")))
-                            .on_press(|state: &mut AppState| state.import_back()),
+                            .on_press(|state: &mut AppState| state.tools.import_back()),
                     ),
             ),
         _ => section = section.child(
@@ -145,13 +145,13 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .child(
                     typography::label(theme, format!(
                         "Import ready: {} into {}",
-                        state.import_source.text.trim(),
-                        state.import_target.text.trim()
+                        state.tools.import_source.text.trim(),
+                        state.tools.import_target.text.trim()
                     )),
                 ),
         ),
     }
-    if let Some(error) = &state.import_error {
+    if let Some(error) = &state.tools.import_error {
         section = section.child(form_error("import-error", error, theme));
     }
     section
@@ -181,10 +181,10 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .on_press(|state: &mut AppState| state.cycle_export_format()),
             )
             .child(
-                TextField::standard("export-range-input", &state.export_range)
+                TextField::standard("export-range-input", &state.tools.export_range)
                     .height(24.0)
                     .width(220.0)
-                    .on_edit(|state: &mut AppState| &mut state.export_range)
+                    .on_edit(|state: &mut AppState| &mut state.tools.export_range)
                     .build(dark),
             )
             .child(
@@ -193,10 +193,10 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     .on_press(|state: &mut AppState, tx: &mut Tx| state.begin_export_form(tx)),
             ),
     );
-    if let Some(error) = &state.export_error {
+    if let Some(error) = &state.tools.export_error {
         section = section.child(form_error("export-error", error, theme));
     }
-    if let Some(job) = state.export_job {
+    if let Some(job) = state.tools.export_job {
         section = section.child(
             layout::full_row("export-job")
                 .h(24.0)
@@ -212,7 +212,7 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 ),
         );
     }
-    if let Some(snapshot) = &state.export_snapshot {
+    if let Some(snapshot) = &state.tools.export_snapshot {
         section = section.child(progress_panel(snapshot, "export", theme));
     }
     section

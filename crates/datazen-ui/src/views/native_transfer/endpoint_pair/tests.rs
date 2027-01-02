@@ -106,9 +106,9 @@ fn migration_sources_and_picker_follow_the_adapter() {
             "the picker borrows each exact authorized profile"
         );
     }
-    state.native_transfer.tool = NativeTool::SchemaDiff;
+    state.tools.native_transfer.tool = NativeTool::SchemaDiff;
     assert_eq!(choices(&state), ["sqlite"]);
-    state.native_transfer.tool = NativeTool::SyncPreview;
+    state.tools.native_transfer.tool = NativeTool::SyncPreview;
     assert_eq!(choices(&state), ["test-server", "sqlite"]);
 }
 
@@ -164,9 +164,9 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
         engine: "postgresql".into(),
         host: None,
     }]);
-    state.native_transfer.tool = NativeTool::SyncPreview;
+    state.tools.native_transfer.tool = NativeTool::SyncPreview;
     state
-        .native_transfer
+        .tools.native_transfer
         .source
         .install_import_catalog(Some(capture_catalog("initial", "public")));
     let mut rt = Runtime::new(state, mounted_wizard, (1000.0, 700.0), Env::new(false, 1.0));
@@ -193,7 +193,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     let requested = choice.requested_scope.unwrap();
     assert_eq!(requested.database, "alternate");
     assert_eq!(requested.schema, None);
-    rt.state.native_transfer.read_completed(
+    rt.state.tools.native_transfer.read_completed(
         epoch,
         TransferSide::Source,
         Ok(capture_catalog("alternate", "public")),
@@ -216,10 +216,10 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     let requested = choice.requested_scope.unwrap();
     assert_eq!(requested.database, "alternate");
     assert_eq!(requested.schema.as_deref(), Some("audit"));
-    assert!(rt.state.native_transfer.target.active.is_none());
+    assert!(rt.state.tools.native_transfer.target.active.is_none());
     assert!(jobs.borrow().is_empty());
 
-    rt.state.native_transfer.read_completed(
+    rt.state.tools.native_transfer.read_completed(
         epoch,
         TransferSide::Source,
         Ok(capture_catalog("alternate", "audit")),
@@ -291,7 +291,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     target.choice.connection_id = "readonly".into();
     target.choice.requested_scope = None;
     rt.state
-        .native_transfer
+        .tools.native_transfer
         .read_completed(epoch, TransferSide::Target, Ok(target));
     rt.frame(0.0);
     rt.settle_all();
@@ -318,7 +318,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     let mut target = capture_catalog("alternate", "public");
     target.choice.connection_id = "readonly".into();
     rt.state
-        .native_transfer
+        .tools.native_transfer
         .read_completed(epoch, TransferSide::Target, Ok(target));
     rt.frame(0.0);
     rt.settle_all();
@@ -339,7 +339,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     let mut target = capture_catalog("alternate", "audit");
     target.choice.connection_id = "readonly".into();
     rt.state
-        .native_transfer
+        .tools.native_transfer
         .read_completed(epoch, TransferSide::Target, Ok(target));
     assert!(
         !rt.state.native_sync_endpoints_ready(),
@@ -361,7 +361,7 @@ fn headless_sync_wizard_switches_source_and_target_namespaces() {
     mysql.choice.requested_scope = None;
     mysql.sql_scope.as_mut().unwrap().engine = "mysql".into();
     rt.state
-        .native_transfer
+        .tools.native_transfer
         .read_completed(epoch, TransferSide::Source, Ok(mysql));
     rt.frame(0.0);
     rt.settle_all();
@@ -388,7 +388,7 @@ fn headless_transfer_wizard_changes_target_database_with_the_same_connection() {
         engine: "postgresql".into(),
         host: None,
     }]);
-    state.native_transfer.tool = NativeTool::Transfer;
+    state.tools.native_transfer.tool = NativeTool::Transfer;
     let make_catalog = |database: &str, requested_scope| TransferCatalog {
         scope_databases: vec!["alternate".into(), "default".into()],
         scope_schemas: Vec::new(),
@@ -410,7 +410,7 @@ fn headless_transfer_wizard_changes_target_database_with_the_same_connection() {
         }),
     };
     state
-        .native_transfer
+        .tools.native_transfer
         .target
         .install_import_catalog(Some(make_catalog("default", None)));
     let mut rt = Runtime::new(state, mounted, (1000.0, 700.0), Env::new(false, 1.0));
@@ -448,7 +448,7 @@ fn headless_transfer_wizard_changes_target_database_with_the_same_connection() {
         });
     assert_eq!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .target
             .catalog
             .as_ref()
@@ -494,7 +494,7 @@ fn sync_profile_load_revalidates_both_saved_namespaces() {
                 })
                 .to_vec(),
         );
-        state.native_transfer.tool = NativeTool::SyncPreview;
+        state.tools.native_transfer.tool = NativeTool::SyncPreview;
         let source = endpoint("source", "read_db", "audit");
         let target = Endpoint {
             connection_id: "target".into(),
@@ -505,7 +505,7 @@ fn sync_profile_load_revalidates_both_saved_namespaces() {
             id: "profile".into(),
             updated_at: "fixture".into(),
         };
-        state.native_transfer.profiles.selected = Some(revision.clone());
+        state.tools.native_transfer.profiles.selected = Some(revision.clone());
         state.load_migration_profile();
         let Some(AdapterJob::NativeMigrationProfiles {
             epoch,
@@ -577,10 +577,10 @@ fn sync_profile_load_revalidates_both_saved_namespaces() {
                 }),
             });
             if side == TransferSide::Source {
-                assert!(state.native_transfer.profiles.busy());
+                assert!(state.tools.native_transfer.profiles.busy());
             }
         }
-        let form = &state.native_transfer.profiles;
+        let form = &state.tools.native_transfer.profiles;
         assert!(!form.busy());
         assert_eq!(form.status == Some("profile.loaded"), target_matches);
         assert_eq!(form.error.is_none(), target_matches);
@@ -616,7 +616,7 @@ fn mounted_native_migration_tools_share_responsive_endpoints_and_keep_catalog_ro
                 engine: "sqlite".into(),
                 host: None,
             }]);
-            state.native_transfer.tool = tool;
+            state.tools.native_transfer.tool = tool;
             let mut rt =
                 Runtime::new(state, mounted_tools, (width, 640.0), Env::new(false, 1.0));
             rt.frame(0.0);
@@ -684,7 +684,7 @@ fn mounted_native_migration_tools_share_responsive_endpoints_and_keep_catalog_ro
                 }
                 _ => panic!("endpoint frame must preserve existing mode-specific dispatch"),
             }
-            assert!(rt.state.native_transfer.source.active.is_none());
+            assert!(rt.state.tools.native_transfer.source.active.is_none());
         }
     }
 }

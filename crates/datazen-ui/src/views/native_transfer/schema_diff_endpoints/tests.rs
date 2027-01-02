@@ -59,7 +59,7 @@ fn mounted_view(state: &AppState, _: &mut Cx<AppState>) -> El {
 fn geometry(width: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {
     let mut state = AppState::default();
     state.desktop = Box::new(Capture(Default::default()));
-    state.native_transfer.tool = NativeTool::SchemaDiff;
+    state.tools.native_transfer.tool = NativeTool::SchemaDiff;
     state.desktop_connections = Some(vec![ConnectionProfile {
         id: "owned-sqlite".into(),
         name: "Owned SQLite".into(),
@@ -98,7 +98,7 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
     let jobs = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
     state.desktop = Box::new(Capture(jobs.clone()));
-    state.native_transfer.tool = NativeTool::SchemaDiff;
+    state.tools.native_transfer.tool = NativeTool::SchemaDiff;
     let source = TransferChoice {
         requested_scope: None,
         connection_id: "source".into(),
@@ -126,7 +126,7 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
         read_only: true,
         sql_scope: None,
     };
-    state.native_transfer.target.catalog = Some(target.clone());
+    state.tools.native_transfer.target.catalog = Some(target.clone());
     state.choose_transfer(TransferSide::Source, source.clone());
     let old = match &jobs.borrow()[0] {
         AdapterJob::ReadFileSchemaCatalog {
@@ -136,7 +136,7 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
         } => *epoch,
         _ => panic!("wrong initial job"),
     };
-    state.native_transfer.schema_catalog_read_completed(
+    state.tools.native_transfer.schema_catalog_read_completed(
         old,
         TransferSide::Source,
         Err(failure("owned failure", Some("source-id"))),
@@ -175,19 +175,19 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
     };
     drop(list);
     assert_ne!(fresh, old);
-    rt.state.native_transfer.schema_catalog_read_completed(
+    rt.state.tools.native_transfer.schema_catalog_read_completed(
         old,
         TransferSide::Source,
         Err(failure("stale", None)),
     );
-    rt.state.native_transfer.schema_catalog_read_completed(
+    rt.state.tools.native_transfer.schema_catalog_read_completed(
         fresh,
         TransferSide::Target,
         Err(failure("wrong side", None)),
     );
-    assert!(rt.state.native_transfer.source.loading);
-    assert!(rt.state.native_transfer.source.error.is_none());
-    rt.state.native_transfer.schema_catalog_read_completed(
+    assert!(rt.state.tools.native_transfer.source.loading);
+    assert!(rt.state.tools.native_transfer.source.error.is_none());
+    rt.state.tools.native_transfer.schema_catalog_read_completed(
         fresh,
         TransferSide::Source,
         Ok(TransferCatalog {
@@ -206,10 +206,10 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
             sql_scope: None,
         }),
     );
-    assert!(!rt.state.native_transfer.source.loading);
-    assert!(rt.state.native_transfer.source.catalog.is_some());
+    assert!(!rt.state.tools.native_transfer.source.loading);
+    assert!(rt.state.tools.native_transfer.source.catalog.is_some());
     assert_eq!(
-        rt.state.native_transfer.target.catalog.as_ref(),
+        rt.state.tools.native_transfer.target.catalog.as_ref(),
         Some(&target)
     );
     rt.state.choose_transfer(TransferSide::Source, source);
@@ -221,7 +221,7 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
         } => *epoch,
         _ => panic!("explicit reselection needs a new initial file observation"),
     };
-    rt.state.native_transfer.schema_catalog_read_completed(
+    rt.state.tools.native_transfer.schema_catalog_read_completed(
         new_attempt,
         TransferSide::Source,
         Err(failure("Select the connection again.", None)),
@@ -230,11 +230,11 @@ fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_del
     rt.settle_all();
     assert!(rt.find("native-schema-retry-source").is_none());
     assert_eq!(
-        rt.state.native_transfer.source.error.as_deref(),
+        rt.state.tools.native_transfer.source.error.as_deref(),
         Some("Select the connection again.")
     );
     assert_eq!(
-        rt.state.native_transfer.target.catalog.as_ref(),
+        rt.state.tools.native_transfer.target.catalog.as_ref(),
         Some(&target)
     );
 }

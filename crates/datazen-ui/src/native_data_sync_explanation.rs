@@ -24,8 +24,8 @@ impl AppState {
     pub(crate) fn sync_explanation_comparison(
         &self,
     ) -> Option<&datazen_ui_api::native_data_sync::Comparison> {
-        let form = &self.native_transfer.formal_sync;
-        if self.native_transfer.step == crate::native_transfer_state::MigrationStep::Result {
+        let form = &self.tools.native_transfer.formal_sync;
+        if self.tools.native_transfer.step == crate::native_transfer_state::MigrationStep::Result {
             return form.result.as_ref()?.remaining.as_ref();
         }
         form.comparison.as_ref()
@@ -47,7 +47,7 @@ impl AppState {
                 summary.unchanged_tables += 1;
             }
         }
-        let state = &mut self.native_transfer.sync_explanation;
+        let state = &mut self.tools.native_transfer.sync_explanation;
         if state.opener.is_some() {
             return;
         }
@@ -68,14 +68,14 @@ impl AppState {
         epoch: u64,
         result: Result<String, Error>,
     ) {
-        let state = &mut self.native_transfer.sync_explanation;
+        let state = &mut self.tools.native_transfer.sync_explanation;
         if state.epoch == epoch && state.pending() {
             state.result = Some(result);
         }
     }
 
     pub(crate) fn close_data_sync_explanation(&mut self, tx: &mut Tx) {
-        let state = &mut self.native_transfer.sync_explanation;
+        let state = &mut self.tools.native_transfer.sync_explanation;
         if let Some(opener) = state.opener.take() {
             self.desktop.cancel_native_data_sync_explain();
             state.result = None;

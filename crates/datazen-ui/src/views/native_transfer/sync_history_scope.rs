@@ -9,7 +9,7 @@ const COMPARE: &str = "native-sync-compare";
 const CONFIRM: &str = "data-sync-reconfirm-scope";
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El> {
-    let (status, requires_review) = match state.native_transfer.sync_recovery_scope? {
+    let (status, requires_review) = match state.tools.native_transfer.sync_recovery_scope? {
         SyncRecoveryScope::Restored => ("migrationHistory.syncReconcileProfileReady", false),
         SyncRecoveryScope::Reviewed => ("sync.executionUnknown", false),
         SyncRecoveryScope::Review(reason) => (
@@ -39,7 +39,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El
                 CONFIRM,
                 t("migrationHistory.syncReconcileConfirmScope"),
                 dark,
-                state.native_transfer.can_review_sync_scope(),
+                state.tools.native_transfer.can_review_sync_scope(),
                 AppState::confirm_native_sync_history_scope,
             ));
     }
@@ -48,14 +48,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El
 
 pub(super) fn comparison_button(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     const LABEL: &str = "Preview row differences";
-    if state.native_transfer.sync_recovery_scope.is_none() {
+    if state.tools.native_transfer.sync_recovery_scope.is_none() {
         return super::button(COMPARE, LABEL, theme, AppState::preview_native_sync);
     }
     keyboard_button(
         COMPARE,
         LABEL,
         dark,
-        !state.native_transfer.needs_sync_scope_review(),
+        !state.tools.native_transfer.needs_sync_scope_review(),
         AppState::preview_native_sync,
     )
 }

@@ -20,14 +20,14 @@ pub enum WappPackageKind {
 }
 
 fn chooser_current(state: &AppState, epoch: u64) -> bool {
-    state.install_wapp_open && state.install_wapp_epoch == epoch
+    state.wapp.install_wapp_open && state.wapp.install_wapp_epoch == epoch
 }
 
 pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
-    let epoch = state.install_wapp_epoch;
+    let epoch = state.wapp.install_wapp_epoch;
     let k = kit(dark);
     let review =
-        state.install_wapp_step == InstallWappStep::Review && state.install_wapp_preview.is_some();
+        state.wapp.install_wapp_step == InstallWappStep::Review && state.wapp.install_wapp_preview.is_some();
 
     let mut dialog = Dialog::new(
         "install-wapp-dialog",
@@ -38,7 +38,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         }),
     )
     .open(true)
-    .open_epoch(state.install_wapp_epoch)
+    .open_epoch(state.wapp.install_wapp_epoch)
     .description(t(if state.desktop.wapp_listing_is_read_only() {
         "extensions.native.reviewScope"
     } else {
@@ -54,13 +54,13 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog = dialog
             .footer(
                 button::extra_large(t("extensions.install.back"), ButtonVariant::Ghost)
-                    .disabled(state.install_wapp_installing)
+                    .disabled(state.wapp.install_wapp_installing)
                     .build_keyed(k, "extension-install-back")
                     .focus_highlight(k.c.hover)
                     .on_press(move |state: &mut AppState, tx: &mut Tx| {
                         if chooser_current(state, epoch)
-                            && state.install_wapp_step == InstallWappStep::Review
-                            && !state.install_wapp_installing
+                            && state.wapp.install_wapp_step == InstallWappStep::Review
+                            && !state.wapp.install_wapp_installing
                         {
                             state.back_to_install_wapp_select();
                             tx.focus("extension-install-browse-zip", tx.by_keys());
@@ -69,7 +69,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
             )
             .footer(
                 button::extra_large(
-                    if state.install_wapp_installing {
+                    if state.wapp.install_wapp_installing {
                         t("extensions.install.installing")
                     } else {
                         t("extensions.install.confirm")
@@ -78,10 +78,10 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                 )
                 .disabled(
                     state
-                        .install_wapp_preview
+                        .wapp.install_wapp_preview
                         .as_ref()
                         .is_none_or(|p| p.pick_token.is_empty())
-                        || state.install_wapp_installing,
+                        || state.wapp.install_wapp_installing,
                 )
                 .on_press(|state: &mut AppState| state.confirm_install_wapp())
                 .build_keyed(k, "extension-install-confirm"),
@@ -90,14 +90,14 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog = dialog.child(install_wapp_select_body(state, dark));
         dialog = dialog.footer(
             button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
-                .disabled(state.install_wapp_inspecting)
+                .disabled(state.wapp.install_wapp_inspecting)
                 .build_keyed(k, "extension-install-cancel")
                 .focus_highlight(k.c.hover)
                 .on_press(move |state: &mut AppState| {
                     if chooser_current(state, epoch)
-                        && (state.install_wapp_step != InstallWappStep::Review
-                            || state.install_wapp_preview.is_none())
-                        && !state.install_wapp_inspecting
+                        && (state.wapp.install_wapp_step != InstallWappStep::Review
+                            || state.wapp.install_wapp_preview.is_none())
+                        && !state.wapp.install_wapp_inspecting
                     {
                         state.close_install_wapp_dialog();
                     }
@@ -113,7 +113,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
 }
 
 fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
-    let epoch = state.install_wapp_epoch;
+    let epoch = state.wapp.install_wapp_epoch;
     let k = kit(dark);
     let mut body = layout::stack("extension-install-select", 12.0);
     body = body.child(
@@ -133,20 +133,20 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     let busy = t("extensions.install.inspecting");
     picks = picks.child(
         button::extra_large(
-            if state.install_wapp_inspecting {
+            if state.wapp.install_wapp_inspecting {
                 busy
             } else {
                 t("extensions.install.browseZip")
             },
             ButtonVariant::Contrast,
         )
-        .disabled(state.install_wapp_inspecting)
+        .disabled(state.wapp.install_wapp_inspecting)
         .build_keyed(k, "extension-install-browse-zip")
         .focus_highlight(k.c.hover)
         .on_press(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
-                && (state.install_wapp_step != InstallWappStep::Review
-                    || state.install_wapp_preview.is_none())
+                && (state.wapp.install_wapp_step != InstallWappStep::Review
+                    || state.wapp.install_wapp_preview.is_none())
             {
                 state.begin_install_wapp_pick(WappPackageKind::Zip, tx);
             }
@@ -154,27 +154,27 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     );
     picks = picks.child(
         button::extra_large(
-            if state.install_wapp_inspecting {
+            if state.wapp.install_wapp_inspecting {
                 busy
             } else {
                 t("extensions.install.browseFolder")
             },
             ButtonVariant::Outline,
         )
-        .disabled(state.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
+        .disabled(state.wapp.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
         .build_keyed(k, "extension-install-browse-folder")
         .focus_highlight(k.c.hover)
         .on_press(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
-                && (state.install_wapp_step != InstallWappStep::Review
-                    || state.install_wapp_preview.is_none())
+                && (state.wapp.install_wapp_step != InstallWappStep::Review
+                    || state.wapp.install_wapp_preview.is_none())
             {
                 state.begin_install_wapp_pick(WappPackageKind::Folder, tx);
             }
         }),
     );
     body = body.child(picks);
-    body.push_some(state.install_wapp_error.clone(), |error| {
+    body.push_some(state.wapp.install_wapp_error.clone(), |error| {
         CopyableError::new("extension-install-error", error)
             .copy_button(true)
             .build::<AppState>(k)
@@ -183,7 +183,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
 }
 
 fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
-    let Some(preview) = state.install_wapp_preview.as_ref() else {
+    let Some(preview) = state.wapp.install_wapp_preview.as_ref() else {
         return install_wapp_select_body(state, dark);
     };
     let k = kit(dark);
@@ -253,7 +253,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
     }
     permissions = permissions.child(badges);
     body = body.child(permissions);
-    if let Some(error) = state.install_wapp_error.clone() {
+    if let Some(error) = state.wapp.install_wapp_error.clone() {
         body = body.child(
             CopyableError::new("extension-install-error", error)
                 .copy_button(true)

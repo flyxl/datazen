@@ -125,7 +125,7 @@ fn state(tool: NativeTool, step: MigrationStep) -> AppState {
     let mut state = AppState::default();
     state.desktop = Box::new(WindowAdapter::default());
     state.active = Section::Tools;
-    let draft = &mut state.native_transfer;
+    let draft = &mut state.tools.native_transfer;
     draft.tool = tool;
     draft.step = step;
     draft.source.install_import_catalog(Some(catalog("source")));
@@ -134,7 +134,7 @@ fn state(tool: NativeTool, step: MigrationStep) -> AppState {
 }
 
 fn render(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let key = match s.native_transfer.tool {
+    let key = match s.tools.native_transfer.tool {
         SyncPreview => "native-data-sync-window",
         SchemaDiff => "native-schema-diff-window",
         Transfer => "native-data-transfer-window",
@@ -231,7 +231,7 @@ fn sync_window_mounts_chrome_stepper_nav_and_status_bar() {
 
 fn reviewed_sync(step: MigrationStep) -> AppState {
     let mut s = state(SyncPreview, step);
-    let form = &mut s.native_transfer.formal_sync;
+    let form = &mut s.tools.native_transfer.formal_sync;
     form.comparison = Some(Comparison {
         plan: "plan".into(),
         tables: vec![],
@@ -283,14 +283,14 @@ fn sync_preview_shows_the_selected_count_and_gates_execute_on_target_and_review(
     assert!(!has(&rt, "data-sync-next"));
 
     let mut s = reviewed_sync(Preview);
-    s.native_transfer.target.catalog.as_mut().unwrap().read_only = true;
+    s.tools.native_transfer.target.catalog.as_mut().unwrap().read_only = true;
     let rt = mount(s, DESIGN, true);
     assert!(has_text(&rt, t("sync.targetReadOnly")));
     assert!(!has_text(&rt, t("sync.deleteWillApply")));
     assert!(!node(&rt, "data-sync-execute").focusable);
 
     let mut s = reviewed_sync(Preview);
-    s.native_transfer
+    s.tools.native_transfer
         .formal_sync
         .preview
         .as_mut()
@@ -341,10 +341,10 @@ fn sync_next_and_back_move_between_real_steps() {
     let mut rt = mount(state(SyncPreview, Endpoints), DESIGN, true);
     assert!(!node(&rt, "data-sync-back").focusable);
     click(&mut rt, "data-sync-next");
-    assert!(rt.state.native_transfer.step == Setup);
+    assert!(rt.state.tools.native_transfer.step == Setup);
     node(&rt, "data-sync-setup");
     click(&mut rt, "data-sync-back");
-    assert!(rt.state.native_transfer.step == Endpoints);
+    assert!(rt.state.tools.native_transfer.step == Endpoints);
     node(&rt, "data-sync-source-connection-field-trigger");
 }
 
@@ -358,7 +358,7 @@ fn sync_history_button_opens_and_closes_the_dialog_on_the_same_runtime() {
     click(&mut rt, "migration-run-history-dialog-close");
     node(&rt, "migration-history-open");
     assert!(!has(&rt, "migration-run-history-dialog"));
-    assert!(rt.state.native_transfer.history.is_none());
+    assert!(rt.state.tools.native_transfer.history.is_none());
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn schema_plan_without_a_review_keeps_the_profile_picker_and_disables_deploy() {
 #[test]
 fn sync_status_shows_the_exact_job_refresh_error() {
     let mut s = state(SyncPreview, Endpoints);
-    s.native_transfer.sync_jobs_error = Some("恢复失败".into());
+    s.tools.native_transfer.sync_jobs_error = Some("恢复失败".into());
     let rt = mount(s, DESIGN, true);
     node(&rt, "data-sync-job-status-panel");
     assert_eq!(
@@ -398,12 +398,12 @@ fn sync_delete_requires_explicit_approval_after_cancelling_and_reopening() {
     click(&mut rt, "data-sync-delete");
     node(&rt, "data-sync-enable-delete-dialog");
     click(&mut rt, "data-sync-enable-delete-cancel");
-    assert!(!rt.state.native_transfer.profiles.sync_options.delete);
+    assert!(!rt.state.tools.native_transfer.profiles.sync_options.delete);
     assert!(!has(&rt, "data-sync-enable-delete-dialog"));
     click(&mut rt, "data-sync-delete");
     node(&rt, "data-sync-enable-delete-dialog");
     click(&mut rt, "data-sync-enable-delete-confirm");
-    assert!(rt.state.native_transfer.profiles.sync_options.delete);
+    assert!(rt.state.tools.native_transfer.profiles.sync_options.delete);
     assert!(!has(&rt, "data-sync-enable-delete-dialog"));
 }
 
@@ -416,7 +416,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     let mut s = reviewed_sync(Preview);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
-    for side in [&mut s.native_transfer.source, &mut s.native_transfer.target] {
+    for side in [&mut s.tools.native_transfer.source, &mut s.tools.native_transfer.target] {
         side.catalog.as_mut().unwrap().choice.table = None;
     }
     let receipt = ApplyJobReceipt {
@@ -430,8 +430,8 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     not_executed.id = "queued-before-restart".into();
     not_executed.recovery_verdict = Some(JobRecoveryVerdict::NotExecuted);
     s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt.clone(), not_executed])));
-    let expected_source = RecoveryEndpoint::from(s.native_transfer.source.catalog.as_ref().unwrap());
-    let expected_target = RecoveryEndpoint::from(s.native_transfer.target.catalog.as_ref().unwrap());
+    let expected_source = RecoveryEndpoint::from(s.tools.native_transfer.source.catalog.as_ref().unwrap());
+    let expected_target = RecoveryEndpoint::from(s.tools.native_transfer.target.catalog.as_ref().unwrap());
     let mut rt = mount(s, (880.0, 600.0), false);
     node(&rt, "data-sync-pending-hint");
     node(&rt, "data-sync-not-executed-hint");
@@ -458,16 +458,16 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch: epoch.wrapping_sub(1), result: Ok(Response::RecoveryVerified(verified.clone())),
     });
-    assert_eq!(rt.state.native_transfer.sync_jobs[0], receipt);
+    assert_eq!(rt.state.tools.native_transfer.sync_jobs[0], receipt);
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch, result: Ok(Response::RecoveryVerified(verified.clone())),
     });
     rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
-    assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
-    assert!(rt.state.native_transfer.formal_sync.comparison.is_none());
-    assert!(rt.state.native_transfer.formal_sync.preview.is_none());
-    assert!(rt.state.native_transfer.step == Objects);
+    assert_eq!(rt.state.tools.native_transfer.sync_jobs[0], verified);
+    assert!(rt.state.tools.native_transfer.formal_sync.comparison.is_none());
+    assert!(rt.state.tools.native_transfer.formal_sync.preview.is_none());
+    assert!(rt.state.tools.native_transfer.step == Objects);
     assert!(!has(&rt, "data-sync-verify-recovery-restart-candidate"));
     assert!(!has(&rt, "data-sync-pending-hint"));
     assert!(has_text(&rt, t("migrationJob.recoveryManualReview")));
@@ -477,8 +477,8 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt])));
     rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
-    assert_eq!(rt.state.native_transfer.sync_jobs[0], verified);
-    assert!(rt.state.native_transfer.sync_jobs_error.is_none());
+    assert_eq!(rt.state.tools.native_transfer.sync_jobs[0], verified);
+    assert!(rt.state.tools.native_transfer.sync_jobs_error.is_none());
     assert!(!has(&rt, "data-sync-verify-recovery-restart-candidate"));
 }
 
@@ -491,7 +491,7 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
     let mut s = state(SyncPreview, Endpoints);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
-    s.native_transfer.target.install_import_catalog(None);
+    s.tools.native_transfer.target.install_import_catalog(None);
     s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![ApplyJobReceipt {
         id: "missing-endpoints".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
         committed: Some(0), cancel_requested: false, state_version: Some(2),
@@ -501,9 +501,9 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
     let mut rt = mount(s, MINIMUM, false);
     click(&mut rt, "data-sync-verify-recovery-missing-endpoints");
     assert!(requests.borrow().is_empty());
-    assert_eq!(rt.state.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
+    assert_eq!(rt.state.tools.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
         t("migrationJob.recoverySelectEndpoints"));
-    assert!(!rt.state.native_transfer.formal_sync.busy());
+    assert!(!rt.state.tools.native_transfer.formal_sync.busy());
 }
 
 #[test]
@@ -536,14 +536,14 @@ fn sync_manual_review_after_verification_unavailable_is_not_reported_as_scope_ev
     });
     rt.invalidate();
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
-    assert_eq!(rt.state.native_transfer.sync_jobs[0], receipt);
-    assert!(!rt.state.native_transfer.formal_sync.recovery_notice);
-    assert!(rt.state.native_transfer.formal_sync.comparison.is_none());
-    assert!(rt.state.native_transfer.step == Objects);
+    assert_eq!(rt.state.tools.native_transfer.sync_jobs[0], receipt);
+    assert!(!rt.state.tools.native_transfer.formal_sync.recovery_notice);
+    assert!(rt.state.tools.native_transfer.formal_sync.comparison.is_none());
+    assert!(rt.state.tools.native_transfer.step == Objects);
     assert!(!has_text(&rt, t("migrationJob.recoveryManualReview")));
     node(&rt, "data-sync-error-dialog");
     assert_eq!(
-        rt.state.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
+        rt.state.tools.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
         "Data Sync recovery verification is unavailable. Compare current data before applying anything."
     );
     assert_eq!(requests.borrow().len(), 1);

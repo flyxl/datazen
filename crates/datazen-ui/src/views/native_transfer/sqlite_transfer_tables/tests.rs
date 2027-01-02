@@ -78,15 +78,15 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         read_only: false,
         sql_scope: None,
     };
-    state.native_transfer.source.active = Some(source.clone());
-    state.native_transfer.source.catalog = Some(catalog(
+    state.tools.native_transfer.source.active = Some(source.clone());
+    state.tools.native_transfer.source.catalog = Some(catalog(
         source,
         "source-file",
         &["first", "second", "third.table", "third.table"],
     ));
-    state.native_transfer.target.active = Some(target.clone());
+    state.tools.native_transfer.target.active = Some(target.clone());
     let target_catalog = catalog(target, "target-file", &["unchanged"]);
-    state.native_transfer.target.catalog = Some(target_catalog.clone());
+    state.tools.native_transfer.target.catalog = Some(target_catalog.clone());
     let mut rt = Runtime::new(state, view, (1000.0, 850.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.settle_all();
@@ -130,7 +130,7 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         desired.clone(),
     );
     assert_eq!(jobs.borrow().len(), 1);
-    rt.state.native_transfer.read_completed(
+    rt.state.tools.native_transfer.read_completed(
         epoch,
         TransferSide::Source,
         Ok(catalog(
@@ -140,11 +140,11 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         )),
     );
     assert_eq!(
-        rt.state.native_transfer.source.active.as_ref(),
+        rt.state.tools.native_transfer.source.active.as_ref(),
         Some(&desired)
     );
     assert_eq!(
-        rt.state.native_transfer.target.catalog.as_ref(),
+        rt.state.tools.native_transfer.target.catalog.as_ref(),
         Some(&target_catalog)
     );
     let another = TransferChoice {
@@ -160,11 +160,11 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         another.clone(),
     );
     assert_eq!(jobs.borrow().len(), 2);
-    rt.state.native_transfer.read_completed(
+    rt.state.tools.native_transfer.read_completed(
         epoch.wrapping_add(1),
         TransferSide::Source,
         Ok(catalog(another, "replacement-file", &["second"])),
     );
-    assert!(rt.state.native_transfer.source.catalog.is_none());
-    assert!(rt.state.native_transfer.source.error.is_some());
+    assert!(rt.state.tools.native_transfer.source.catalog.is_none());
+    assert!(rt.state.tools.native_transfer.source.error.is_some());
 }

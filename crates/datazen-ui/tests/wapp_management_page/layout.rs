@@ -19,7 +19,7 @@ fn the_install_press_hands_the_t022_dialog_the_page_hosts() {
         "the install press opened it"
     );
     assert!(
-        rt.state.install_wapp_open,
+        rt.state.wapp.install_wapp_open,
         "the open press landed in the state"
     );
 }
@@ -74,7 +74,7 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
             click(&mut rt, "extension-install-button");
             rt.settle_all();
             rt.frame(1.0 / 60.0);
-            assert!(rt.state.install_wapp_open && has_key(&rt, "install-wapp-dialog"));
+            assert!(rt.state.wapp.install_wapp_open && has_key(&rt, "install-wapp-dialog"));
             assert!(
                 has_key(&rt, "extension-install-picks"),
                 "real package-select stage"
@@ -86,11 +86,11 @@ fn the_stock_extensions_install_button_keeps_the_primary_md_geometry_and_real_di
             }
             rt.settle_all();
             rt.frame(1.0 / 60.0);
-            assert!(!rt.state.install_wapp_open && !has_key(&rt, "install-wapp-dialog"));
+            assert!(!rt.state.wapp.install_wapp_open && !has_key(&rt, "install-wapp-dialog"));
             assert_eq!(rt.state.active, Section::Wapps);
             assert!(has_key(&rt, "extension-page-error"));
             assert!(
-                rt.state.wapps.is_empty(),
+                rt.state.wapp.wapps.is_empty(),
                 "Cancel/Escape does not claim an install"
             );
         }
@@ -142,7 +142,7 @@ fn the_remove_confirm_fits_both_window_sizes_and_both_themes() {
             state.desktop = Box::new(WappCapabilityAdapter {
                 supports_list: false,
             });
-            state.wapps_loaded(vec![sample_wapp()]);
+            state.wapp.wapps_loaded(vec![sample_wapp()]);
             state.select(Section::Wapps);
             state.ask_remove_wapp("datazen.sample");
             let mut rt = Runtime::new(

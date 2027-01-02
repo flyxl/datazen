@@ -13,7 +13,7 @@ const REMOVE: &str = "data-transfer-source-filter-row-0-remove";
 fn fixture(busy: bool) -> AppState {
     let mut state = AppState::default();
     state
-        .native_transfer
+        .tools.native_transfer
         .source
         .install_import_catalog(Some(TransferCatalog {
             choice: TransferChoice {
@@ -31,7 +31,7 @@ fn fixture(busy: bool) -> AppState {
             scope_databases: Vec::new(),
             scope_schemas: Vec::new(),
         }));
-    state.native_transfer.formal_sync.scope_metadata = Some(TableEditorMetadata {
+    state.tools.native_transfer.formal_sync.scope_metadata = Some(TableEditorMetadata {
         table: TablePair {
             source_table: "sync_table".into(),
             target_table: "target_table".into(),
@@ -39,12 +39,12 @@ fn fixture(busy: bool) -> AppState {
         columns: vec!["id".into(), "note".into()],
         primary_keys: vec!["id".into()],
     });
-    state.native_transfer.running = busy;
+    state.tools.native_transfer.running = busy;
     state
 }
 
 fn transfer(state: &AppState, _: &mut Cx<AppState>) -> El {
-    let catalog = state.native_transfer.source.catalog.as_ref().unwrap();
+    let catalog = state.tools.native_transfer.source.catalog.as_ref().unwrap();
     let mut layer = Vec::new();
     let root = view(
         state,
@@ -58,7 +58,7 @@ fn transfer(state: &AppState, _: &mut Cx<AppState>) -> El {
 
 fn sync(state: &AppState, _: &mut Cx<AppState>) -> El {
     let metadata = state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .scope_metadata
         .as_ref()
@@ -107,17 +107,17 @@ fn mounted_scope_filter_edits_only_the_transfer_or_sync_table_owner() {
         );
         frame(&mut rt);
         click(&mut rt, ADD);
-        let draft = &rt.state.native_transfer.source_selections[owner];
+        let draft = &rt.state.tools.native_transfer.source_selections[owner];
         assert_eq!(draft.filter_edits.len(), 1);
         assert_eq!(draft.filter_snapshot().unwrap().filters[0].column, "id");
 
         click(&mut rt, COLUMN);
-        assert!(rt.state.native_transfer.source_selections[owner]
+        assert!(rt.state.tools.native_transfer.source_selections[owner]
             .filter_select
             .is_some());
         rt.key(KeyEvent::from(Key::Escape));
         frame(&mut rt);
-        assert!(rt.state.native_transfer.source_selections[owner]
+        assert!(rt.state.tools.native_transfer.source_selections[owner]
             .filter_select
             .is_none());
 
@@ -125,13 +125,13 @@ fn mounted_scope_filter_edits_only_the_transfer_or_sync_table_owner() {
         rt.key(KeyEvent::from(Key::Text("9007199254740993".into())));
         frame(&mut rt);
         assert_eq!(
-            rt.state.native_transfer.source_selections[owner].filter_edits[0].text,
+            rt.state.tools.native_transfer.source_selections[owner].filter_edits[0].text,
             "9007199254740993"
         );
         rt.key(KeyEvent::from(Key::Enter));
         frame(&mut rt);
         assert_eq!(
-            rt.state.native_transfer.source_selections[owner]
+            rt.state.tools.native_transfer.source_selections[owner]
                 .filter_snapshot()
                 .unwrap()
                 .filters[0]
@@ -140,19 +140,19 @@ fn mounted_scope_filter_edits_only_the_transfer_or_sync_table_owner() {
         );
         assert!(!rt
             .state
-            .native_transfer
+            .tools.native_transfer
             .source_selections
             .contains_key(other));
         click(&mut rt, REMOVE);
-        assert!(rt.state.native_transfer.source_selections[owner]
+        assert!(rt.state.tools.native_transfer.source_selections[owner]
             .filter
             .is_none());
-        assert!(rt.state.native_transfer.source_selections[owner]
+        assert!(rt.state.tools.native_transfer.source_selections[owner]
             .filter_edits
             .is_empty());
         assert!(!rt
             .state
-            .native_transfer
+            .tools.native_transfer
             .source_selections
             .contains_key(other));
     }
@@ -168,7 +168,7 @@ fn mounted_transfer_filter_stays_disabled_while_busy() {
     );
     frame(&mut rt);
     click(&mut rt, ADD);
-    assert!(rt.state.native_transfer.source_selections.is_empty());
+    assert!(rt.state.tools.native_transfer.source_selections.is_empty());
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
         let owner = "transfer_table";
         if tuple {
             state
-                .native_transfer
+                .tools.native_transfer
                 .source
                 .catalog
                 .as_mut()
@@ -186,7 +186,7 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
                 .primary_keys = vec!["id".into(), "note".into()];
         }
         let other = state
-            .native_transfer
+            .tools.native_transfer
             .source_selections
             .entry("sync_table".into())
             .or_default();
@@ -239,7 +239,7 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
         frame(&mut rt);
         rt.key(KeyEvent::from(Key::Enter));
         frame(&mut rt);
-        let recordset = rt.state.native_transfer.source_selections[owner]
+        let recordset = rt.state.tools.native_transfer.source_selections[owner]
             .request()
             .unwrap()
             .recordset
@@ -263,13 +263,13 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
             );
         }
         assert_eq!(
-            rt.state.native_transfer.source_selections["sync_table"]
+            rt.state.tools.native_transfer.source_selections["sync_table"]
                 .request()
                 .unwrap(),
             other_before
         );
         click(&mut rt, "data-transfer-recordset-enable");
-        let draft = &rt.state.native_transfer.source_selections[owner];
+        let draft = &rt.state.tools.native_transfer.source_selections[owner];
         assert!(draft.recordset.is_none());
         assert!(draft.request().unwrap().recordset.is_none());
         assert!(draft.range.start_edit.text.is_empty());
@@ -280,7 +280,7 @@ fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_
             .iter()
             .all(|edit| edit.text.is_empty()));
         assert_eq!(
-            rt.state.native_transfer.source_selections["sync_table"]
+            rt.state.tools.native_transfer.source_selections["sync_table"]
                 .request()
                 .unwrap(),
             other_before

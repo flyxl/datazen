@@ -75,7 +75,7 @@ impl SchemaDeployForm {
 
 impl AppState {
     pub(crate) fn open_schema_profile(&mut self, _: &mut rune::Tx) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.tool != NativeTool::SchemaDiff
             || state.step != MigrationStep::Plan
             || state.profiles.busy()
@@ -101,13 +101,13 @@ impl AppState {
     }
 
     pub(crate) fn edit_schema_profile(&mut self) -> &mut TextEdit {
-        let profiles = &mut self.native_transfer.profiles;
+        let profiles = &mut self.tools.native_transfer.profiles;
         profiles.error = None;
         &mut profiles.name
     }
 
     pub(crate) fn close_schema_profile(&mut self, tx: &mut rune::Tx) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.profiles.sending {
             return;
         }
@@ -118,7 +118,7 @@ impl AppState {
     }
 
     pub(crate) fn save_schema_profile(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if !state.schema_deployment.saving_profile || state.profiles.busy() {
             return;
         }
@@ -130,11 +130,11 @@ impl AppState {
             return;
         }
         self.save_migration_profile();
-        self.native_transfer.profiles.focus_action = None;
+        self.tools.native_transfer.profiles.focus_action = None;
     }
 
     fn active_schema_plan_request(&self) -> Option<ActiveRequest> {
-        let state = &self.native_transfer;
+        let state = &self.tools.native_transfer;
         if state.tool != NativeTool::SchemaDiff
             || !self.desktop.supports_native_schema_deploy()
             || state.profiles.busy()
@@ -188,7 +188,7 @@ impl AppState {
     }
 
     pub(crate) fn invalidate_schema_plan(&mut self) {
-        self.native_transfer.schema_deployment.reset();
+        self.tools.native_transfer.schema_deployment.reset();
         self.desktop.discard_native_schema_plan();
     }
 
@@ -196,11 +196,11 @@ impl AppState {
         let Some(request) = self.active_schema_plan_request() else {
             return;
         };
-        if self.native_transfer.schema_deployment.busy() {
+        if self.tools.native_transfer.schema_deployment.busy() {
             return;
         }
         self.invalidate_schema_plan();
-        let form = &mut self.native_transfer.schema_deployment;
+        let form = &mut self.tools.native_transfer.schema_deployment;
         let job = match request.clone() {
             ActiveRequest::Table(request) => AdapterJob::PrepareNativeSchemaPlan {
                 epoch: form.epoch,
@@ -225,7 +225,7 @@ impl AppState {
         result: Result<ReviewedPlan, String>,
     ) {
         let current = self.active_schema_plan_request();
-        let form = &mut self.native_transfer.schema_deployment;
+        let form = &mut self.tools.native_transfer.schema_deployment;
         if epoch != form.epoch || form.pending != Some(Operation::Prepare) {
             return;
         }
@@ -241,7 +241,7 @@ impl AppState {
     }
 
     pub(crate) fn schema_deploy_ready(&self) -> bool {
-        let state = &self.native_transfer;
+        let state = &self.tools.native_transfer;
         let form = &state.schema_deployment;
         let Some(review) = &form.review else {
             return false;
@@ -268,7 +268,7 @@ impl AppState {
         if !self.schema_deploy_ready() {
             return;
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let form = &mut state.schema_deployment;
         let (Some(review), Some(plan)) = (&form.review, form.reviewed_scope.clone()) else {
             return;
@@ -315,7 +315,7 @@ impl AppState {
         epoch: u32,
         result: Result<DeployResult, String>,
     ) {
-        let form = &mut self.native_transfer.schema_deployment;
+        let form = &mut self.tools.native_transfer.schema_deployment;
         if epoch != form.epoch || form.pending != Some(Operation::Deploy) {
             return;
         }

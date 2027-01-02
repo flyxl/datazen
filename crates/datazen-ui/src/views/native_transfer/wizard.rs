@@ -35,7 +35,7 @@ pub(crate) fn view(
     insets: ChromeInsets,
     dark: bool,
 ) -> El {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let tool = native.tool;
     let step = visible_step(state);
     let c = colors(dark);
@@ -150,7 +150,7 @@ fn body(
     layer: &mut Vec<El>,
 ) -> El {
     let theme = app_theme(dark);
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let tool = native.tool;
     match step {
         Endpoints => wizard_endpoints::view(state, dark, width, layer),
@@ -199,7 +199,7 @@ fn body(
 }
 
 fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let tool = state.native_transfer.tool;
+    let tool = state.tools.native_transfer.tool;
     if tool == NativeTool::Transfer {
         return card(dark)
             .key("data-transfer-setup")
@@ -211,7 +211,7 @@ fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 
 fn objects(state: &AppState, dark: bool, width: f32) -> El {
     use crate::views::schema_diff::schema_diff_objects_step::SchemaDiffObjectsStep;
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let picks = draft.schema_table_picks();
     let loading = draft.source.loading || draft.target.loading;
     let tools = SchemaDiffObjectsStep::<AppState>::new(loading, &picks)
@@ -238,7 +238,7 @@ fn objects(state: &AppState, dark: bool, width: f32) -> El {
 
 fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
     type Action = fn(&mut AppState, &mut Tx);
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let tool = native.tool;
     let busy = native.running
         || native.reviewing.is_some()
@@ -467,11 +467,11 @@ fn navigation(state: &AppState, step: MigrationStep, dark: bool) -> El {
 }
 
 fn go_next(state: &mut AppState, tx: &mut Tx) {
-    let tool = state.native_transfer.tool;
+    let tool = state.tools.native_transfer.tool;
     let locale = state.builtin_language();
-    match state.native_transfer.step {
+    match state.tools.native_transfer.step {
         Endpoints => {
-            state.native_transfer.step = if tool == NativeTool::SchemaDiff {
+            state.tools.native_transfer.step = if tool == NativeTool::SchemaDiff {
                 Objects
             } else {
                 Setup
@@ -482,14 +482,14 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
         }
         Setup => {
             if tool == NativeTool::Transfer {
-                if let Some(batch_size) = state.native_transfer.sql_file.valid_batch_size() {
-                    state.native_transfer.profiles.transfer_options.batch_size = batch_size;
+                if let Some(batch_size) = state.tools.native_transfer.sql_file.valid_batch_size() {
+                    state.tools.native_transfer.profiles.transfer_options.batch_size = batch_size;
                 }
             }
-            state.native_transfer.step = Objects;
+            state.tools.native_transfer.step = Objects;
             if tool == NativeTool::SyncPreview
                 && state.using_formal_sync()
-                && state.native_transfer.sync_recovery_scope.is_none()
+                && state.tools.native_transfer.sync_recovery_scope.is_none()
             {
                 let tables = wizard_sync_objects::selected_mapping_candidates(state);
                 state.inspect_formal_sync_mappings(tables);
@@ -497,13 +497,13 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
         }
         Objects => match tool {
             NativeTool::Transfer => {
-                state.native_transfer.step = Mapping;
-                if state.native_transfer.sql_file.active {
-                    if let Some(source) = &state.native_transfer.source.catalog {
+                state.tools.native_transfer.step = Mapping;
+                if state.tools.native_transfer.sql_file.active {
+                    if let Some(source) = &state.tools.native_transfer.source.catalog {
                         if let Some(name) = source
                             .tables
                             .iter()
-                            .find(|name| state.native_transfer.sql_file.table_selected(name))
+                            .find(|name| state.tools.native_transfer.sql_file.table_selected(name))
                         {
                             let name = name.clone();
                             state.choose_sql_file_mapping_table(&name);
@@ -512,18 +512,18 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                 }
                 if state.using_database_transfer() {
                     wizard_database::enter_mapping(state);
-                } else if !state.native_transfer.sql_file.active
-                    && !state.native_transfer.mapping.open
+                } else if !state.tools.native_transfer.sql_file.active
+                    && !state.tools.native_transfer.mapping.open
                 {
-                    state.native_transfer.toggle_mapping_editor();
+                    state.tools.native_transfer.toggle_mapping_editor();
                 }
             }
             NativeTool::SchemaDiff => {
                 let has_selected_tables =
-                    !state.native_transfer.selected_schema_tables().is_empty();
-                let has_selected_objects = state.native_transfer.schema_objects.has_selection();
-                if state.native_transfer.schema_cross_dialect() && has_selected_objects {
-                    state.native_transfer.schema_error = Some(
+                    !state.tools.native_transfer.selected_schema_tables().is_empty();
+                let has_selected_objects = state.tools.native_transfer.schema_objects.has_selection();
+                if state.tools.native_transfer.schema_cross_dialect() && has_selected_objects {
+                    state.tools.native_transfer.schema_error = Some(
                         crate::i18n::with_language(locale, || {
                             t("schemaDiff.crossDialectObjectBlocked")
                         })
@@ -532,22 +532,22 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                     return;
                 }
                 if !has_selected_tables && !has_selected_objects {
-                    state.native_transfer.schema_error = Some(
+                    state.tools.native_transfer.schema_error = Some(
                         crate::i18n::with_language(locale, || t("schemaDiff.selectionRequired"))
                             .to_owned(),
                     );
                     return;
                 }
-                state.native_transfer.schema_error = None;
+                state.tools.native_transfer.schema_error = None;
                 state.invalidate_schema_plan();
                 if has_selected_tables {
-                    state.native_transfer.step = Compare;
+                    state.tools.native_transfer.step = Compare;
                     state.compare_native_schema();
-                    if let Some(table) = &state.native_transfer.schema_tables.active {
+                    if let Some(table) = &state.tools.native_transfer.schema_tables.active {
                         tx.focus(format!("schema-diff-table-row-{table}"), true);
                     }
-                } else if state.native_transfer.schema_objects.has_selection() {
-                    state.native_transfer.step = Plan;
+                } else if state.tools.native_transfer.schema_objects.has_selection() {
+                    state.tools.native_transfer.step = Plan;
                     state.prepare_schema_plan();
                 }
             }
@@ -555,38 +555,38 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
                 if !wizard_sync_objects::object_selected(state) {
                     return;
                 }
-                state.native_transfer.step = Compare;
-                if state.native_transfer.sync_recovery_scope.is_some() {
+                state.tools.native_transfer.step = Compare;
+                if state.tools.native_transfer.sync_recovery_scope.is_some() {
                     state.preview_native_sync();
                 } else {
-                    state.native_transfer.sync_preview = None;
+                    state.tools.native_transfer.sync_preview = None;
                     let tables = wizard_sync_objects::selected_tables(state);
                     state.compare_formal_sync(tables);
                 }
             }
         },
         Mapping => {
-            if state.native_transfer.sql_file.active {
+            if state.tools.native_transfer.sql_file.active {
                 state.review_transfer_sql_file();
             } else if state.using_database_transfer() {
-                state.native_transfer.step = Preview;
+                state.tools.native_transfer.step = Preview;
                 state.review_database_transfer(tx);
             } else {
-                state.native_transfer.step = Preview;
+                state.tools.native_transfer.step = Preview;
                 state.review_native_transfer();
             }
         }
         Compare if tool == NativeTool::SyncPreview => {
-            state.native_transfer.step = Preview;
+            state.tools.native_transfer.step = Preview;
             state.preview_formal_sync();
         }
         Compare if tool == NativeTool::SchemaDiff => {
-            state.native_transfer.step = Plan;
+            state.tools.native_transfer.step = Plan;
             state.prepare_schema_plan();
         }
         Plan if tool == NativeTool::SchemaDiff => {
-            state.native_transfer.schema_deployment.confirmation = Default::default();
-            state.native_transfer.step = Deploy;
+            state.tools.native_transfer.schema_deployment.confirmation = Default::default();
+            state.tools.native_transfer.step = Deploy;
         }
         _ => {}
     }
@@ -594,14 +594,14 @@ fn go_next(state: &mut AppState, tx: &mut Tx) {
 }
 
 fn open_transfer_confirm(state: &mut AppState, tx: &mut Tx) {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     if native.sql_file.active {
         if native.profiles.transfer_options.write_mode
             == datazen_ui_api::native_migration_profiles::TransferWriteMode::Insert
         {
             state.run_transfer_sql_file();
         } else {
-            state.native_transfer.confirm_open = true;
+            state.tools.native_transfer.confirm_open = true;
         }
     } else if state.using_database_transfer() {
         state.execute_database_transfer(tx);

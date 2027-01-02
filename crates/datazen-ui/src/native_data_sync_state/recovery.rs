@@ -23,20 +23,20 @@ impl AppState {
             return;
         }
         let focus = format!("data-sync-verify-recovery-{job_id}");
-        if self.native_transfer.formal_sync.busy() {
-            self.native_transfer.formal_sync.show_error(
+        if self.tools.native_transfer.formal_sync.busy() {
+            self.tools.native_transfer.formal_sync.show_error(
                 "Wait for the current Data Sync operation to finish.".into(),
                 focus,
             );
             return;
         }
-        let current = self.native_transfer.sync_jobs.iter().any(|job| {
+        let current = self.tools.native_transfer.sync_jobs.iter().any(|job| {
             job.id == job_id
                 && job.state_version == state_version
                 && job.recovery_verdict == Some(JobRecoveryVerdict::PendingVerification)
         });
         let Some(state_version) = state_version.filter(|_| current) else {
-            self.native_transfer.formal_sync.show_error(
+            self.tools.native_transfer.formal_sync.show_error(
                 "The Data Sync recovery candidate is unavailable or has changed.".into(),
                 focus,
             );
@@ -49,7 +49,7 @@ impl AppState {
             )
         });
         let Some((source, target)) = selected else {
-            self.native_transfer
+            self.tools.native_transfer
                 .formal_sync
                 .show_error(t("migrationJob.recoverySelectEndpoints").to_owned(), focus);
             return;
@@ -63,7 +63,7 @@ impl AppState {
     }
 
     pub(crate) fn read_formal_sync_jobs(&mut self, result: Result<Vec<ApplyJobReceipt>, String>) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         match result {
             Ok(mut jobs) => {
                 for job in &mut jobs {

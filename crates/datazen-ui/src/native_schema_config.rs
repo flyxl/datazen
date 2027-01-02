@@ -104,7 +104,7 @@ impl SchemaConfigForm {
 
 impl AppState {
     pub(crate) fn begin_schema_config_import(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.tool != NativeTool::SchemaDiff
             || state.step != MigrationStep::Plan
             || state.busy()
@@ -121,7 +121,7 @@ impl AppState {
     }
 
     pub(crate) fn close_schema_config_import(&mut self, tx: &mut Tx) {
-        let form = &mut self.native_transfer.schema_config;
+        let form = &mut self.tools.native_transfer.schema_config;
         form.pending_import = None;
         form.import_open = false;
         form.import_error = None;
@@ -130,20 +130,20 @@ impl AppState {
     }
 
     pub(crate) fn resize_schema_config_text(&mut self, height: f32) {
-        let form = &mut self.native_transfer.schema_config;
+        let form = &mut self.tools.native_transfer.schema_config;
         if form.import_open && !form.importing() {
             form.text_height = Some(height);
         }
     }
 
     pub(crate) fn schema_config_text(&mut self) -> &mut TextEdit {
-        let form = &mut self.native_transfer.schema_config;
+        let form = &mut self.tools.native_transfer.schema_config;
         form.import_error = None;
         &mut form.text
     }
 
     pub(crate) fn apply_schema_config_import(&mut self) {
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         if !native.schema_config.import_open
             || native.schema_config.importing()
             || native.step != MigrationStep::Plan
@@ -162,7 +162,7 @@ impl AppState {
                     .then(|| serde_json::from_str::<serde_json::Value>(text).err())
                     .flatten()
                     .map_or_else(|| error.to_owned(), |error| error.to_string());
-                self.native_transfer.schema_config.reject(message);
+                self.tools.native_transfer.schema_config.reject(message);
                 return;
             }
         };
@@ -175,7 +175,7 @@ impl AppState {
             engines.supports(dialect, true)
                 && Some(*dialect) == engine(&config.target_connection_id)
         }) else {
-            self.native_transfer
+            self.tools.native_transfer
                 .schema_config
                 .reject("Select two available saved connections of the same database engine.");
             return;
@@ -189,14 +189,14 @@ impl AppState {
             .into_iter()
             .any(|(db, schema)| !engines.valid_file_scope(db.as_deref(), schema.as_deref()))
         {
-            self.native_transfer
+            self.tools.native_transfer
                 .schema_config
                 .reject("The saved connection scopes are unavailable.");
             return;
         }
         let dialect = dialect.to_owned();
         self.invalidate_schema_plan();
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let source = native.source.reserve_catalog_epoch();
         let target = native.target.reserve_catalog_epoch();
         let jobs = [
@@ -266,7 +266,7 @@ impl AppState {
         });
         for job in jobs {
             if !self.desktop.begin_job(job) {
-                self.native_transfer
+                self.tools.native_transfer
                     .schema_config
                     .reject("Could not start the schema catalog read.");
                 return;
@@ -275,7 +275,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_schema_config_import(&mut self) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let Some(import) = &mut native.schema_config.pending_import else {
             return;
         };
@@ -338,14 +338,14 @@ impl AppState {
             .desktop
             .begin_job(AdapterJob::ReadNativeSchemaObjects { epoch, endpoints })
         {
-            self.native_transfer
+            self.tools.native_transfer
                 .schema_config
                 .reject("Could not start the schema object catalog read.");
         }
     }
 
     pub(crate) fn schema_config_waits_for_objects(&self, epoch: u64) -> bool {
-        self.native_transfer
+        self.tools.native_transfer
             .schema_config
             .pending_import
             .as_ref()
@@ -357,7 +357,7 @@ impl AppState {
         &mut self,
         result: Result<(ObjectCatalog, ObjectCatalog), String>,
     ) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let Some(import) = native.schema_config.pending_import.take() else {
             return;
         };
@@ -407,7 +407,7 @@ impl AppState {
     }
 
     fn current_schema_config(&self) -> Result<(SchemaEndpoints, Config), &'static str> {
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         let endpoints = native
             .schema_endpoints()
             .ok_or("schemaDiff.invalidConfig")?;
@@ -445,7 +445,7 @@ impl AppState {
     }
 
     pub(crate) fn export_schema_config(&mut self, tx: &mut Tx) {
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         if native.tool != NativeTool::SchemaDiff
             || native.step != MigrationStep::Plan
             || native.busy()
@@ -457,12 +457,12 @@ impl AppState {
         let snapshot = match self.current_schema_config() {
             Ok(config) => config,
             Err(error) => {
-                self.native_transfer.schema_config.export_error =
+                self.tools.native_transfer.schema_config.export_error =
                     Some(crate::i18n::t(error).to_owned());
                 return;
             }
         };
-        let form = &mut self.native_transfer.schema_config;
+        let form = &mut self.tools.native_transfer.schema_config;
         form.export_epoch = form.export_epoch.wrapping_add(1);
         let epoch = form.export_epoch;
         form.pending_export = Some(ExportPhase::Picker(epoch));
@@ -475,24 +475,24 @@ impl AppState {
         }
         .filter("JSON", &["json"]);
         tx.save_file(options, move |state: &mut AppState, answer, tx| {
-            if state.native_transfer.schema_config.pending_export
+            if state.tools.native_transfer.schema_config.pending_export
                 != Some(ExportPhase::Picker(epoch))
             {
                 return;
             }
-            state.native_transfer.schema_config.pending_export = None;
+            state.tools.native_transfer.schema_config.pending_export = None;
             tx.focus(EXPORT_ACTION, true);
             let Ok(Some(destination)) = answer else {
                 if answer.is_err() {
-                    state.native_transfer.schema_config.export_error =
+                    state.tools.native_transfer.schema_config.export_error =
                         Some(crate::i18n::t("schemaDiff.exportConfigFailed").into());
                 }
                 return;
             };
-            if state.native_transfer.step != MigrationStep::Plan
+            if state.tools.native_transfer.step != MigrationStep::Plan
                 || state.current_schema_config().ok().as_ref() != Some(&snapshot)
             {
-                state.native_transfer.schema_config.export_error = Some(
+                state.tools.native_transfer.schema_config.export_error = Some(
                     "The selected schema changed. Export the updated configuration again.".into(),
                 );
                 return;
@@ -504,17 +504,17 @@ impl AppState {
                 config,
                 destination,
             }) {
-                state.native_transfer.schema_config.pending_export =
+                state.tools.native_transfer.schema_config.pending_export =
                     Some(ExportPhase::Write(epoch));
             } else {
-                state.native_transfer.schema_config.export_error =
+                state.tools.native_transfer.schema_config.export_error =
                     Some(crate::i18n::t("schemaDiff.exportConfigFailed").into());
             }
         });
     }
 
     pub(crate) fn schema_config_saved(&mut self, epoch: u64, result: Result<(), String>) {
-        let form = &mut self.native_transfer.schema_config;
+        let form = &mut self.tools.native_transfer.schema_config;
         if form.pending_export != Some(ExportPhase::Write(epoch)) {
             return;
         }
@@ -525,8 +525,8 @@ impl AppState {
     }
 
     pub(crate) fn restore_schema_config_focus(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.native_transfer.schema_config.restore_export_focus)
-            && self.native_transfer.step == MigrationStep::Plan
+        if std::mem::take(&mut self.tools.native_transfer.schema_config.restore_export_focus)
+            && self.tools.native_transfer.step == MigrationStep::Plan
         {
             tx.focus(EXPORT_ACTION, true);
         }
@@ -619,19 +619,19 @@ mod tests {
                 })
                 .collect(),
         );
-        state.native_transfer.tool = NativeTool::SchemaDiff;
-        state.native_transfer.step = MigrationStep::Plan;
+        state.tools.native_transfer.tool = NativeTool::SchemaDiff;
+        state.tools.native_transfer.step = MigrationStep::Plan;
         state.begin_schema_config_import();
         state.schema_config_text().text = "{not JSON}".into();
         state.apply_schema_config_import();
-        assert!(state.native_transfer.schema_config.import_open);
-        assert!(state.native_transfer.schema_config.import_error.is_some());
+        assert!(state.tools.native_transfer.schema_config.import_open);
+        assert!(state.tools.native_transfer.schema_config.import_error.is_some());
         assert!(jobs.borrow().is_empty());
         state.schema_config_text().text = r#"{"version":2,"sourceConnectionId":"source","targetConnectionId":"target","tables":["entries","audit"],"targetOnlyTables":["archive"],"sourceObjects":[{"kind":"view","name":"entry_view"}],"allowDestructive":true,"includeIndexes":false,"requireRollback":true}"#.into();
         state.apply_schema_config_import();
-        assert!(state.native_transfer.schema_config.import_open);
-        assert!(state.native_transfer.schema_config.importing());
-        assert!(state.native_transfer.step == MigrationStep::Plan);
+        assert!(state.tools.native_transfer.schema_config.import_open);
+        assert!(state.tools.native_transfer.schema_config.importing());
+        assert!(state.tools.native_transfer.step == MigrationStep::Plan);
         let queued = jobs.take();
         assert_eq!(queued.len(), 2);
         for job in queued {
@@ -675,8 +675,8 @@ mod tests {
         else {
             panic!("expected current selected scope object read")
         };
-        assert!(state.native_transfer.schema_config.import_open);
-        assert!(state.native_transfer.step == MigrationStep::Plan);
+        assert!(state.tools.native_transfer.schema_config.import_open);
+        assert!(state.tools.native_transfer.step == MigrationStep::Plan);
         assert_eq!(endpoints.source.identity, "source-file");
         assert_eq!(endpoints.target.identity, "target-file");
         state.deliver_host_job(AdapterDelivery::NativeSchemaObjectsRead {
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn react_config_revalidates_both_saved_scopes_and_restores_exact_picks() {
         let (state, _) = restore(true);
-        let native = &state.native_transfer;
+        let native = &state.tools.native_transfer;
         assert_eq!(
             native.schema_table_config_names(),
             (
@@ -741,8 +741,8 @@ mod tests {
                 })
                 .collect(),
         );
-        state.native_transfer.tool = NativeTool::SchemaDiff;
-        state.native_transfer.step = MigrationStep::Plan;
+        state.tools.native_transfer.tool = NativeTool::SchemaDiff;
+        state.tools.native_transfer.step = MigrationStep::Plan;
         state.begin_schema_config_import();
         state.schema_config_text().text = r#"{"version":2,"sourceConnectionId":"source","targetConnectionId":"target","sourceDatabase":"source_db","sourceSchema":"audit","targetDatabase":"target_db","targetSchema":"staging"}"#.into();
         state.apply_schema_config_import();
@@ -784,15 +784,15 @@ mod tests {
                 }),
             });
         }
-        assert!(state.native_transfer.schema_config.import_error.is_some());
-        assert!(state.native_transfer.target.catalog.is_none());
+        assert!(state.tools.native_transfer.schema_config.import_error.is_some());
+        assert!(state.tools.native_transfer.target.catalog.is_none());
         assert!(jobs.borrow().is_empty());
     }
 
     #[test]
     fn removed_config_object_does_not_leave_a_partial_deployable_selection() {
         let (state, _) = restore(false);
-        let native = &state.native_transfer;
+        let native = &state.tools.native_transfer;
         assert!(native.selected_schema_tables().is_empty());
         assert!(!native.schema_objects.has_selection());
         assert!(native
@@ -818,7 +818,7 @@ mod tests {
             )
         }
         let (mut state, jobs) = restore(true);
-        state.native_transfer.step = MigrationStep::Plan;
+        state.tools.native_transfer.step = MigrationStep::Plan;
         let mut runtime =
             rune::Runtime::new(state, view, (900.0, 640.0), rune::Env::new(false, 1.0));
         let press = |runtime: &mut rune::Runtime<AppState>, key| {
@@ -830,9 +830,9 @@ mod tests {
             runtime.frame(0.0);
         };
         press(&mut runtime, IMPORT_ACTION);
-        assert!(runtime.state.native_transfer.schema_config.import_open);
+        assert!(runtime.state.tools.native_transfer.schema_config.import_open);
         press(&mut runtime, "schema-diff-import-config-dialog-cancel");
-        assert!(!runtime.state.native_transfer.schema_config.import_open);
+        assert!(!runtime.state.tools.native_transfer.schema_config.import_open);
         assert!(runtime
             .elements()
             .iter()
@@ -879,6 +879,6 @@ mod tests {
                 result: Ok(()),
             });
         runtime.frame(0.0);
-        assert!(runtime.state.native_transfer.schema_config.exported);
+        assert!(runtime.state.tools.native_transfer.schema_config.exported);
     }
 }

@@ -25,10 +25,10 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     let filtered = filtered_wapps(state);
     let read_only =
         state.desktop.wapp_listing_is_read_only() || !state.desktop.supports_wapp_management();
-    let busy = state.wapp_action_pending.is_some();
+    let busy = state.wapp.wapp_action_pending.is_some();
     let can_open_pages = state.can_open_wapp_pages();
-    let show_counts = state.wapps_snapshot_known;
-    let counts = show_counts.then(|| wapp_counts(&state.wapps));
+    let show_counts = state.wapp.wapps_snapshot_known;
+    let counts = show_counts.then(|| wapp_counts(&state.wapp.wapps));
 
     let page = col()
         .key("extension-management-page")
@@ -46,7 +46,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
 
     let search = search_row(state, k, dark, counts);
     content = content.child(if read_only {
-        let refreshing = state.wapps_pending.is_some();
+        let refreshing = state.wapp.wapps_pending.is_some();
         col().gap(8.0).mt(16.0).child(search).child(
             button::regular(
                 t(if refreshing {
@@ -65,11 +65,11 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     });
 
     if let Some(error) = state
-        .wapp_action_error
+        .wapp.wapp_action_error
         .clone()
-        .or_else(|| state.wapps_error.clone())
+        .or_else(|| state.wapp.wapps_error.clone())
         .or_else(|| {
-            state.wapps_list_problem.map(|problem| {
+            state.wapp.wapps_list_problem.map(|problem| {
                 t(match problem {
                     WappListError::Unavailable => "extensions.page.nativeListUnavailable",
                     WappListError::Unreadable => "extensions.page.nativeListUnreadable",
@@ -90,7 +90,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         );
     }
 
-    content.push_if(state.wapps_pending.is_some(), || {
+    content.push_if(state.wapp.wapps_pending.is_some(), || {
         text(t("common.loading"))
             .key("extension-page-loading")
             .color(k.c.text_muted)
@@ -98,10 +98,10 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     });
 
     if filtered.is_empty() {
-        if state.wapps_snapshot_known && state.wapps_list_problem.is_none() {
+        if state.wapp.wapps_snapshot_known && state.wapp.wapps_list_problem.is_none() {
             content = content.child(empty_state(k).mt(40.0));
         }
-    } else if let Some(groups) = all_wapp_groups(&filtered, state.wapp_filter) {
+    } else if let Some(groups) = all_wapp_groups(&filtered, state.wapp.wapp_filter) {
         let mut group_stack = layout::full_column("extension-groups").mt(16.0).gap(24.0);
         for (group_key, items) in groups {
             if items.is_empty() {
@@ -147,7 +147,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         );
     }
 
-    content.push_if(read_only && !state.wapps.is_empty(), || {
+    content.push_if(read_only && !state.wapp.wapps.is_empty(), || {
         k.muted_text(t("extensions.page.nativeReadOnly"), k.ty.body)
             .key("extension-page-read-only")
             .w_full()
@@ -173,7 +173,7 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
     title.push_if(show_counts, || {
         crate::ui::typography::faint_caption(
             k,
-            t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()),
+            t("extensions.page.count").replace("{count}", &state.wapp.wapps.len().to_string()),
         )
         .key("extension-page-count")
     });
@@ -244,14 +244,14 @@ fn search_row(
     let _ = dark;
     let mut search = layout::aligned_row("extension-page-search", 8.0).flex_wrap();
     search = search.child(
-        TextField::standard("extension-search-input", &state.wapp_search)
+        TextField::standard("extension-search-input", &state.wapp.wapp_search)
             .height(32.0)
             .width(320.0)
             .shrink()
             .pad_x(12.0)
             .text_style(k.ty.text_xsmall)
             .placeholder(t("extensions.page.searchPlaceholder"))
-            .on_edit(|state: &mut AppState| &mut state.wapp_search)
+            .on_edit(|state: &mut AppState| &mut state.wapp.wapp_search)
             .build(dark),
     );
     let count_for = |filter: WappFilter| {
@@ -262,7 +262,7 @@ fn search_row(
         })
     };
     for filter in WappFilter::ALL {
-        let selected = state.wapp_filter == filter;
+        let selected = state.wapp.wapp_filter == filter;
         let (fill, border, ink) = if selected {
             (
                 k.alpha(k.c.bg_accent, 0.15),
@@ -284,7 +284,7 @@ fn search_row(
                 .radius(13.0)
                 .fill(fill)
                 .border(1.0, border)
-                .on_press(move |state: &mut AppState| state.wapp_filter = filter)
+                .on_press(move |state: &mut AppState| state.wapp.wapp_filter = filter)
                 .child(text(label).font(k.ty.text_xsmall).color(ink)),
         );
     }
@@ -354,13 +354,13 @@ fn wapp_grid(
 
 pub fn wapp_remove_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     let message = state
-        .wapp_remove_request
+        .wapp.wapp_remove_request
         .as_ref()
         .map(|request| request.message.clone())
         .unwrap_or_default();
     let k = kit(dark);
     Dialog::new("wapp-remove-dialog", t("extensions.page.uninstallTitle"))
-        .open_at(state.wapp_remove_epoch)
+        .open_at(state.wapp.wapp_remove_epoch)
         .width(512.0)
         .fit()
         .body_max_height(448.0)

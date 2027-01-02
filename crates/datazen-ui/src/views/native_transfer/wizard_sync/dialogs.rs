@@ -12,7 +12,7 @@ pub(in crate::views::native_transfer) fn mount_dialogs(
     height: f32,
     layer: &mut Vec<El>,
 ) {
-    if let Some(error) = &state.native_transfer.formal_sync.operation_error {
+    if let Some(error) = &state.tools.native_transfer.formal_sync.operation_error {
         let epoch = error.epoch;
         mount_error(
             &error.message,
@@ -31,7 +31,7 @@ pub(in crate::views::native_transfer) fn mount_dialogs(
 
 pub(super) fn mount_enable_delete(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     fn dismiss(state: &mut AppState, tx: &mut Tx) {
-        state.native_transfer.formal_sync.enable_delete_open = false;
+        state.tools.native_transfer.formal_sync.enable_delete_open = false;
         tx.focus("data-sync-delete", true);
     }
 
@@ -42,7 +42,7 @@ pub(super) fn mount_enable_delete(state: &AppState, dark: bool, layer: &mut Vec<
         "data-sync-enable-delete-dialog",
         t("sync.deleteConfirmTitle"),
     )
-    .open(state.native_transfer.formal_sync.enable_delete_open)
+    .open(state.tools.native_transfer.formal_sync.enable_delete_open)
     .child(body_text(t("sync.deleteConfirmBody"), &k).key("data-sync-enable-delete-body"))
     .footer(action(
         "data-sync-enable-delete-cancel",
@@ -57,8 +57,8 @@ pub(super) fn mount_enable_delete(state: &AppState, dark: bool, layer: &mut Vec<
         ButtonVariant::Submit,
         &danger,
         |state, tx| {
-            if state.native_transfer.formal_sync.enable_delete_open {
-                state.native_transfer.profiles.sync_options.delete = true;
+            if state.tools.native_transfer.formal_sync.enable_delete_open {
+                state.tools.native_transfer.profiles.sync_options.delete = true;
                 dismiss(state, tx);
             }
         },

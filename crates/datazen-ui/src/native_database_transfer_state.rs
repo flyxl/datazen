@@ -268,13 +268,13 @@ fn endpoint(catalog: &TransferCatalog) -> TransferEndpoint {
 
 impl AppState {
     pub(crate) fn using_database_transfer(&self) -> bool {
-        self.native_transfer.tool == NativeTool::Transfer
-            && !self.native_transfer.sql_file.active
+        self.tools.native_transfer.tool == NativeTool::Transfer
+            && !self.tools.native_transfer.sql_file.active
             && self.desktop.supports_native_database_transfer()
     }
 
     pub(crate) fn database_transfer_request(&self) -> Result<PlanRequest, String> {
-        let state = &self.native_transfer;
+        let state = &self.tools.native_transfer;
         let draft = &state.database_transfer;
         if draft.reconciliation_required {
             return Err(crate::i18n::t("migration.verdict.rereviewBlocked").to_owned());
@@ -343,7 +343,7 @@ impl AppState {
     }
 
     pub(crate) fn select_database_mapping(&mut self, name: &str) {
-        let draft = &mut self.native_transfer;
+        let draft = &mut self.tools.native_transfer;
         if draft.busy() || draft.source.loading || draft.target.loading {
             return;
         }
@@ -376,11 +376,11 @@ impl AppState {
     }
 
     pub(crate) fn pick_database_mapping(&mut self, table: &str, by_keys: bool) {
-        if self.native_transfer.database_transfer.active.as_deref() == Some(table) {
+        if self.tools.native_transfer.database_transfer.active.as_deref() == Some(table) {
             return;
         }
         self.select_database_mapping(table);
-        self.native_transfer.database_transfer.focus =
+        self.tools.native_transfer.database_transfer.focus =
             Some((format!("data-transfer-mapping-table-item-{table}"), by_keys));
     }
 
@@ -390,7 +390,7 @@ impl AppState {
         create_new: bool,
         by_keys: bool,
     ) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let form = &mut state.database_transfer;
         let Some(active) = form.active.clone() else {
             return;
@@ -419,7 +419,7 @@ impl AppState {
         if !self.using_database_transfer() {
             return;
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let form = &mut state.database_transfer;
         let (Some(source), Some(target), Some(active)) = (
             &state.source.catalog,
@@ -501,7 +501,7 @@ impl AppState {
     }
 
     pub(crate) fn change_database_columns(&mut self, patch: ColumnMappingTablePatch) {
-        let form = &mut self.native_transfer.database_transfer;
+        let form = &mut self.tools.native_transfer.database_transfer;
         let Some(active) = form.active.as_ref() else {
             return;
         };
@@ -518,7 +518,7 @@ impl AppState {
     }
 
     pub(crate) fn review_database_transfer(&mut self, tx: &mut Tx) {
-        if !self.using_database_transfer() || self.native_transfer.busy() {
+        if !self.using_database_transfer() || self.tools.native_transfer.busy() {
             return;
         }
         match self.database_transfer_request() {
@@ -528,12 +528,12 @@ impl AppState {
                 }
                 self.submit_database_transfer(Request::Review(request), tx);
             }
-            Err(error) => self.native_transfer.database_transfer.error = Some(error),
+            Err(error) => self.tools.native_transfer.database_transfer.error = Some(error),
         }
     }
 
     pub(crate) fn database_ddl_changed(&mut self, source: &str) {
-        let form = &mut self.native_transfer.database_transfer;
+        let form = &mut self.tools.native_transfer.database_transfer;
         form.ddl.dirty = true;
         form.ddl.last_edited = Some(source.to_owned());
         form.ddl.rejected_source = None;
@@ -542,19 +542,19 @@ impl AppState {
     }
 
     pub(crate) fn execute_database_transfer(&mut self, tx: &mut Tx) {
-        if self.native_transfer.busy() || self.native_transfer.database_transfer.review.is_none() {
+        if self.tools.native_transfer.busy() || self.tools.native_transfer.database_transfer.review.is_none() {
             return;
         }
-        if self.native_transfer.database_transfer.ddl.dirty {
+        if self.tools.native_transfer.database_transfer.ddl.dirty {
             match self.database_transfer_request() {
                 Ok(request) => {
-                    self.native_transfer
+                    self.tools.native_transfer
                         .database_transfer
                         .ddl
                         .execute_after_review = true;
                     self.submit_database_transfer(Request::Review(request), tx);
                 }
-                Err(error) => self.native_transfer.database_transfer.error = Some(error),
+                Err(error) => self.tools.native_transfer.database_transfer.error = Some(error),
             }
         } else {
             self.confirm_or_run_database_transfer(tx);
@@ -563,23 +563,23 @@ impl AppState {
 
     fn confirm_or_run_database_transfer(&mut self, tx: &mut Tx) {
         if self
-            .native_transfer
+            .tools.native_transfer
             .database_transfer
             .review
             .as_ref()
             .is_some_and(|review| review.destructive)
         {
-            self.native_transfer.confirm_open = true;
+            self.tools.native_transfer.confirm_open = true;
         } else {
             self.run_database_transfer(tx);
         }
     }
 
     pub(crate) fn run_database_transfer(&mut self, tx: &mut Tx) {
-        if self.native_transfer.database_transfer.ddl.dirty {
+        if self.tools.native_transfer.database_transfer.ddl.dirty {
             return;
         }
-        let Some(plan) = self.native_transfer.database_transfer.review.take() else {
+        let Some(plan) = self.tools.native_transfer.database_transfer.review.take() else {
             return;
         };
         self.submit_database_transfer(
@@ -593,14 +593,14 @@ impl AppState {
 
     pub(crate) fn cancel_database_transfer(&mut self) {
         if self.desktop.cancel_native_database_transfer() {
-            self.native_transfer
+            self.tools.native_transfer
                 .database_transfer
                 .cancellation_requested = true;
         }
     }
 
     fn submit_database_transfer(&mut self, request: Request, tx: &mut Tx) {
-        let form = &mut self.native_transfer.database_transfer;
+        let form = &mut self.tools.native_transfer.database_transfer;
         form.error = None;
         form.operation_error_open = false;
         form.ddl.rejected_source = None;
@@ -610,7 +610,7 @@ impl AppState {
         form.reviewing = matches!(request, Request::Review(_));
         form.running = !form.reviewing;
         if form.running {
-            self.native_transfer.step = MigrationStep::Result;
+            self.tools.native_transfer.step = MigrationStep::Result;
         }
         let epoch = form.epoch;
         if !self
@@ -626,7 +626,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_database_transfer(&mut self, epoch: u32, result: Result<Reply, String>) {
-        let form = &mut self.native_transfer.database_transfer;
+        let form = &mut self.tools.native_transfer.database_transfer;
         if form.epoch != epoch || !form.busy() {
             return;
         }
@@ -694,7 +694,7 @@ impl AppState {
     }
 
     pub(crate) fn restore_database_transfer_focus(&mut self, tx: &mut Tx) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let form = &mut state.database_transfer;
         if !form.reviewing && std::mem::take(&mut form.ddl.execute_after_review) {
             self.confirm_or_run_database_transfer(tx);

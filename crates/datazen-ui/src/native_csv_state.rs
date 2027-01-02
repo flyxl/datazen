@@ -25,30 +25,26 @@ impl NativeCsvState {
 }
 
 impl AppState {
-    pub(crate) fn next_csv_epoch(&mut self) -> u32 {
-        self.native_csv.next_epoch = self.native_csv.next_epoch.wrapping_add(1);
-        self.native_csv.next_epoch
-    }
 
     pub(crate) fn pick_csv_profile(&mut self, id: &str) {
-        if self.import_step == 1 && !self.native_csv.busy() {
-            self.native_csv.profile = Some(id.to_owned());
-            self.import_error = None;
+        if self.tools.import_step == 1 && !self.tools.native_csv.busy() {
+            self.tools.native_csv.profile = Some(id.to_owned());
+            self.tools.import_error = None;
         }
     }
 
     pub(crate) fn start_csv_review(&mut self) {
-        if self.import_step != 1 || self.native_csv.busy() {
+        if self.tools.import_step != 1 || self.tools.native_csv.busy() {
             return;
         }
-        let Some(connection_id) = self.native_csv.profile.clone() else {
-            self.import_error = Some("Choose a saved SQLite target connection.".into());
+        let Some(connection_id) = self.tools.native_csv.profile.clone() else {
+            self.tools.import_error = Some("Choose a saved SQLite target connection.".into());
             return;
         };
         let choice = CsvImportChoice {
             connection_id,
-            source_path: self.import_source.text.trim().to_owned(),
-            table: self.import_target.text.trim().to_owned(),
+            source_path: self.tools.import_source.text.trim().to_owned(),
+            table: self.tools.import_target.text.trim().to_owned(),
             options: datazen_ui_api::CsvParseOptions {
                 delimiter: ",".into(),
                 ..Default::default()
@@ -57,12 +53,12 @@ impl AppState {
             encoding: "utf-8".into(),
             sheet: None,
         };
-        self.native_csv.epoch = self.next_csv_epoch();
-        self.native_csv.pending = Some(Pending::Review);
-        self.native_csv.review = None;
-        self.import_step = 2;
-        self.import_error = None;
-        let epoch = self.native_csv.epoch;
+        self.tools.native_csv.epoch = self.tools.next_csv_epoch();
+        self.tools.native_csv.pending = Some(Pending::Review);
+        self.tools.native_csv.review = None;
+        self.tools.import_step = 2;
+        self.tools.import_error = None;
+        let epoch = self.tools.native_csv.epoch;
         if !self
             .desktop
             .begin_job(AdapterJob::ReviewNativeCsv { epoch, choice })
@@ -72,37 +68,37 @@ impl AppState {
     }
 
     pub(crate) fn csv_reviewed(&mut self, epoch: u32, result: Result<CsvImportReview, String>) {
-        if self.native_csv.epoch != epoch || self.native_csv.pending != Some(Pending::Review) {
+        if self.tools.native_csv.epoch != epoch || self.tools.native_csv.pending != Some(Pending::Review) {
             return;
         }
-        self.native_csv.pending = None;
+        self.tools.native_csv.pending = None;
         match result {
-            Ok(review) => self.native_csv.review = Some(review),
+            Ok(review) => self.tools.native_csv.review = Some(review),
             Err(error) => {
-                self.import_error = Some(error);
-                self.import_step = 1;
+                self.tools.import_error = Some(error);
+                self.tools.import_step = 1;
             }
         }
     }
 
     pub(crate) fn cancel_csv_review(&mut self) {
-        if !self.native_csv.busy() && self.import_step == 2 {
-            self.native_csv.review = None;
-            self.import_error = None;
-            self.import_step = 1;
+        if !self.tools.native_csv.busy() && self.tools.import_step == 2 {
+            self.tools.native_csv.review = None;
+            self.tools.import_error = None;
+            self.tools.import_step = 1;
         }
     }
 
     pub(crate) fn append_reviewed_csv(&mut self) {
-        if self.native_csv.busy() || self.import_step != 2 {
+        if self.tools.native_csv.busy() || self.tools.import_step != 2 {
             return;
         }
-        let Some(review) = self.native_csv.review.take() else {
+        let Some(review) = self.tools.native_csv.review.take() else {
             return;
         };
-        self.native_csv.epoch = self.next_csv_epoch();
-        self.native_csv.pending = Some(Pending::Append);
-        let epoch = self.native_csv.epoch;
+        self.tools.native_csv.epoch = self.tools.next_csv_epoch();
+        self.tools.native_csv.pending = Some(Pending::Append);
+        let epoch = self.tools.native_csv.epoch;
         if !self.desktop.begin_job(AdapterJob::AppendNativeCsv {
             epoch,
             review,
@@ -117,10 +113,10 @@ impl AppState {
         epoch: u32,
         result: Result<datazen_ui_api::ImportRunResult, String>,
     ) {
-        if self.native_csv.epoch != epoch || self.native_csv.pending != Some(Pending::Append) {
+        if self.tools.native_csv.epoch != epoch || self.tools.native_csv.pending != Some(Pending::Append) {
             return;
         }
-        self.native_csv.pending = None;
+        self.tools.native_csv.pending = None;
         match result.and_then(|report| {
             if report.status == datazen_ui_api::ImportFinalStatus::Completed {
                 Ok(report.committed_rows)
@@ -131,14 +127,21 @@ impl AppState {
             }
         }) {
             Ok(inserted) => {
-                self.native_csv.inserted = Some(inserted);
-                self.import_step = 3;
+                self.tools.native_csv.inserted = Some(inserted);
+                self.tools.import_step = 3;
             }
             Err(error) => {
-                self.import_step = 1;
-                self.import_error = Some(error);
+                self.tools.import_step = 1;
+                self.tools.import_error = Some(error);
             }
         }
+    }
+}
+
+impl crate::state_def::ToolsStore {
+    pub(crate) fn next_csv_epoch(&mut self) -> u32 {
+        self.native_csv.next_epoch = self.native_csv.next_epoch.wrapping_add(1);
+        self.native_csv.next_epoch
     }
 
     pub(crate) fn restart_csv_import(&mut self) {

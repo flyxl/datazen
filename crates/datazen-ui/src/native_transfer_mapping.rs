@@ -27,7 +27,7 @@ pub(crate) const RETRY_MAPPING_CATALOG: &str = "data-transfer-mapping-reinspect"
 
 impl AppState {
     pub(crate) fn restore_transfer_mapping_focus(&mut self, tx: &mut Tx) {
-        let draft = &mut self.native_transfer;
+        let draft = &mut self.tools.native_transfer;
         if draft.tool != NativeTool::Transfer || draft.step != MigrationStep::Mapping {
             draft.transfer_mapping_focus = None;
             return;

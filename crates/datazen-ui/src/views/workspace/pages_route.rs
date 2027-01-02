@@ -21,9 +21,9 @@ use super::{
 };
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
-    let pages = derive_workspace_pages(&state.wapps);
-    let tabs = &state.workspace_tabs.tabs;
-    let active_key = state.workspace_tabs.active_key.as_deref();
+    let pages = derive_workspace_pages(&state.wapp.wapps);
+    let tabs = &state.wapp.workspace_tabs.tabs;
+    let active_key = state.wapp.workspace_tabs.active_key.as_deref();
     let width = splitter_size(
         state,
         WORKSPACE_SIDEBAR_WIDTH_KEY,
@@ -37,40 +37,40 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         WORKSPACE_SIDEBAR_WIDTH_MAX,
         WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
     );
-    let native_surface_suppressed = state.wapp_session_approval.is_some();
+    let native_surface_suppressed = state.wapp.wapp_session_approval.is_some();
     let mut workspace =
-        WorkspaceView::<AppState>::new(&pages, tabs, &state.workspace_shell_states, active_key)
+        WorkspaceView::<AppState>::new(&pages, tabs, &state.wapp.workspace_shell_states, active_key)
             .sidebar_width(width as f32)
             .resize_handle(resize)
             .on_open_extensions(Rc::new(|state| state.select(Section::Wapps)))
             .on_open_page(Rc::new(|state, wapp_id, page_id| {
                 state.open_wapp_page_at(wapp_id, Some(page_id));
             }))
-            .on_activate_tab(Rc::new(|state, key| state.workspace_tabs.activate(key)))
+            .on_activate_tab(Rc::new(|state, key| state.wapp.workspace_tabs.activate(key)))
             .on_close_tab(Rc::new(|state, key| {
-                state.workspace_tabs.close(key);
-                state.workspace_shell_states.remove(key);
+                state.wapp.workspace_tabs.close(key);
+                state.wapp.workspace_shell_states.remove(key);
             }))
             .shell_lens(Rc::new(|state, key| {
                 state
-                    .workspace_shell_states
+                    .wapp.workspace_shell_states
                     .entry(key.to_owned())
                     .or_default()
             }));
-    if let Some(host) = state.wapp_page_surface_host.clone() {
+    if let Some(host) = state.wapp.wapp_page_surface_host.clone() {
         workspace = workspace.surface(Rc::new(move |tab, src, active, reload_nonce| {
             host.surface(tab, src, active && !native_surface_suppressed, reload_nonce)
         }));
     }
     let workspace = workspace.main_window(dark);
 
-    let status = match state.wapps_list_problem {
+    let status = match state.wapp.wapps_list_problem {
         Some(WappListError::Unavailable) => Some(t("extensions.page.nativeListUnavailable")),
         Some(WappListError::Unreadable) => Some(t("extensions.page.nativeListUnreadable")),
-        None if !pages.is_empty() && state.wapp_page_surface_host.is_none() => {
+        None if !pages.is_empty() && state.wapp.wapp_page_surface_host.is_none() => {
             Some(t("workspace.nativeReadOnly"))
         }
-        None if state.wapps_pending.is_some() => Some(t("extensions.page.nativeRefreshing")),
+        None if state.wapp.wapps_pending.is_some() => Some(t("extensions.page.nativeRefreshing")),
         None => None,
     };
     let Some(status) = status else {
@@ -91,28 +91,28 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let Some(host) = state.wapp_page_surface_host.clone() else {
+    let Some(host) = state.wapp.wapp_page_surface_host.clone() else {
         return false;
     };
 
     let mut dirty = false;
-    let tabs = &state.workspace_tabs.tabs;
+    let tabs = &state.wapp.workspace_tabs.tabs;
     let keys = tabs
         .iter()
         .map(|tab| tab.key.as_str())
         .collect::<BTreeSet<_>>();
     for tab in tabs {
-        let active = state.workspace_tabs.active_key.as_deref() == Some(tab.key.as_str());
+        let active = state.wapp.workspace_tabs.active_key.as_deref() == Some(tab.key.as_str());
         let mut shell = state
-            .workspace_shell_states
+            .wapp.workspace_shell_states
             .remove(&tab.key)
             .unwrap_or_else(|| {
-                WappPageShellState::new(tab, active, &state.workspace_entry_cache, tx)
+                WappPageShellState::new(tab, active, &state.wapp.workspace_entry_cache, tx)
             });
         shell.sync_activation(active);
         shell.sync_icon(tab.icon.as_deref());
 
-        if shell.begin_resolve(tab, None, &mut state.workspace_entry_cache, tx)
+        if shell.begin_resolve(tab, None, &mut state.wapp.workspace_entry_cache, tx)
             == super::wapp_page_shell::ResolveStart::FetchManifest
         {
             let manifest = host.resolve_entry(&tab.wapp_id);
@@ -121,55 +121,55 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 manifest
                     .as_ref()
                     .map(|(version, entry)| (version.as_str(), entry.as_str())),
-                &mut state.workspace_entry_cache,
+                &mut state.wapp.workspace_entry_cache,
                 tx,
             );
             dirty = true;
         }
         dirty |= shell.tick(tx.clock());
-        state.workspace_shell_states.insert(tab.key.clone(), shell);
+        state.wapp.workspace_shell_states.insert(tab.key.clone(), shell);
     }
-    let previous = state.workspace_shell_states.len();
+    let previous = state.wapp.workspace_shell_states.len();
     state
-        .workspace_shell_states
+        .wapp.workspace_shell_states
         .retain(|key, _| keys.contains(key.as_str()));
-    dirty |= state.workspace_shell_states.len() != previous;
+    dirty |= state.wapp.workspace_shell_states.len() != previous;
 
-    if state.wapps_loaded {
-        let tab_count = state.workspace_tabs.tabs.len();
-        let gone = WorkspaceView::<AppState>::gone_wapp_ids(&state.wapps, true, tabs)
+    if state.wapp.wapps_loaded {
+        let tab_count = state.wapp.workspace_tabs.tabs.len();
+        let gone = WorkspaceView::<AppState>::gone_wapp_ids(&state.wapp.wapps, true, tabs)
             .into_iter()
             .map(str::to_owned)
             .collect::<Vec<_>>();
         for wapp_id in gone {
             let keys = state
-                .workspace_tabs
+                .wapp.workspace_tabs
                 .tabs
                 .iter()
                 .filter(|tab| tab.wapp_id == wapp_id)
                 .map(|tab| tab.key.clone())
                 .collect::<Vec<_>>();
-            state.workspace_tabs.close_by_wapp(&wapp_id);
+            state.wapp.workspace_tabs.close_by_wapp(&wapp_id);
             for key in keys {
-                state.workspace_shell_states.remove(&key);
+                state.wapp.workspace_shell_states.remove(&key);
             }
         }
-        dirty |= state.workspace_tabs.tabs.len() != tab_count;
+        dirty |= state.wapp.workspace_tabs.tabs.len() != tab_count;
     }
 
-    let stale_approval = state.wapp_session_approval.as_ref().is_some_and(|request| {
+    let stale_approval = state.wapp.wapp_session_approval.as_ref().is_some_and(|request| {
         !state
-            .workspace_tabs
+            .wapp.workspace_tabs
             .tabs
             .iter()
             .any(|tab| tab.key == request.tab_key && tab.wapp_id == request.wapp_id)
             || !state
-                .workspace_shell_states
+                .wapp.workspace_shell_states
                 .get(&request.tab_key)
                 .is_some_and(|shell| shell.reload_nonce() == request.reload_nonce)
     });
     if stale_approval {
-        if let Some(request) = state.wapp_session_approval.take() {
+        if let Some(request) = state.wapp.wapp_session_approval.take() {
             let _ = host.respond_session_approval(
                 &request.request_id,
                 &request.tab_key,
@@ -182,10 +182,10 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
 
     let active_key = (state.active == Section::WorkspacePages
-        && state.wapp_session_approval.is_none())
-    .then_some(state.workspace_tabs.active_key.as_deref())
+        && state.wapp.wapp_session_approval.is_none())
+    .then_some(state.wapp.workspace_tabs.active_key.as_deref())
     .flatten();
-    host.reconcile(&state.workspace_tabs.tabs, active_key);
+    host.reconcile(&state.wapp.workspace_tabs.tabs, active_key);
     if host.restore_pending_page_focus() {
         tx.wake_after(std::time::Duration::from_millis(120));
     }
@@ -237,17 +237,17 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 schema,
             } => {
                 let current_page = state
-                    .workspace_shell_states
+                    .wapp.workspace_shell_states
                     .get(&tab_key)
                     .is_some_and(|shell| shell.reload_nonce() == reload_nonce)
                     && state
-                        .workspace_tabs
+                        .wapp.workspace_tabs
                         .tabs
                         .iter()
                         .any(|tab| tab.key == tab_key && tab.wapp_id == wapp_id);
-                if current_page && state.wapp_session_approval.is_none() {
+                if current_page && state.wapp.wapp_session_approval.is_none() {
                     host.focus_modal_parent(&tab_key, reload_nonce);
-                    state.wapp_session_approval =
+                    state.wapp.wapp_session_approval =
                         Some(super::wapp_page_host::WappSessionApprovalRequest {
                             request_id,
                             tab_key,
@@ -257,8 +257,8 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                             database,
                             schema,
                         });
-                    state.wapp_session_approval_epoch =
-                        state.wapp_session_approval_epoch.wrapping_add(1);
+                    state.wapp.wapp_session_approval_epoch =
+                        state.wapp.wapp_session_approval_epoch.wrapping_add(1);
                 } else {
                     let _ = host.respond_session_approval(
                         &request_id,
@@ -272,7 +272,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 continue;
             }
         };
-        let Some(shell) = state.workspace_shell_states.get_mut(&tab_key) else {
+        let Some(shell) = state.wapp.workspace_shell_states.get_mut(&tab_key) else {
             continue;
         };
         if shell.reload_nonce() != reload_nonce {
@@ -481,9 +481,9 @@ mod tests {
             supports_list: true,
             supports_pages: true,
         });
-        state.wapp_page_surface_host = Some(host.clone());
-        state.wapps = vec![installed_wapp()];
-        state.wapps_loaded = true;
+        state.wapp.wapp_page_surface_host = Some(host.clone());
+        state.wapp.wapps = vec![installed_wapp()];
+        state.wapp.wapps_loaded = true;
 
         assert!(state.open_wapp_page_at("acme.audit", Some("overview")));
         assert!(poll(&mut state, &mut Tx::default()));
@@ -497,12 +497,12 @@ mod tests {
 
         assert_eq!(
             host.reconciled_tabs_ptr.get(),
-            state.workspace_tabs.tabs.as_ptr() as usize
+            state.wapp.workspace_tabs.tabs.as_ptr() as usize
         );
         let _workspace = view(&state, false);
         assert_eq!(
             host.surfaced_tab_ptr.get(),
-            &state.workspace_tabs.tabs[0] as *const WorkspaceTab as usize
+            &state.wapp.workspace_tabs.tabs[0] as *const WorkspaceTab as usize
         );
         assert_eq!(
             host.surfaces.borrow().as_slice(),
@@ -521,9 +521,9 @@ mod tests {
             },
         );
         assert!(poll(&mut state, &mut Tx::default()));
-        assert_eq!(state.workspace_tabs.tabs.len(), 2);
+        assert_eq!(state.wapp.workspace_tabs.tabs.len(), 2);
         assert_eq!(
-            state.workspace_tabs.active_key.as_deref(),
+            state.wapp.workspace_tabs.active_key.as_deref(),
             Some("acme.audit:history")
         );
         let _ = poll(&mut state, &mut Tx::default());
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(surfaces[2].active, true);
         drop(surfaces);
 
-        state.workspace_tabs.close("acme.audit:overview");
+        state.wapp.workspace_tabs.close("acme.audit:overview");
         assert!(poll(&mut state, &mut Tx::default()));
         assert_eq!(
             host.reconciles
@@ -554,12 +554,12 @@ mod tests {
             ))
         );
         assert!(!state
-            .workspace_shell_states
+            .wapp.workspace_shell_states
             .contains_key("acme.audit:overview"));
 
-        state.wapps[0].enabled = false;
+        state.wapp.wapps[0].enabled = false;
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.workspace_tabs.tabs.is_empty());
+        assert!(state.wapp.workspace_tabs.tabs.is_empty());
         assert_eq!(host.reconciles.borrow().last(), Some(&(Vec::new(), None)));
     }
 
@@ -568,12 +568,12 @@ mod tests {
         let host: Rc<dyn super::super::wapp_page_host::WappPageSurfaceHost> =
             Rc::new(HostProbe::default());
         let mut state = AppState::default();
-        state.wapps = vec![installed_wapp()];
+        state.wapp.wapps = vec![installed_wapp()];
         state.desktop = Box::new(PageAdapter {
             supports_list: true,
             supports_pages: false,
         });
-        state.wapp_page_surface_host = Some(host);
+        state.wapp.wapp_page_surface_host = Some(host);
         assert!(!state.open_wapp_page_at("acme.audit", Some("overview")));
 
         state.desktop = Box::new(PageAdapter {
@@ -586,9 +586,9 @@ mod tests {
             supports_list: true,
             supports_pages: true,
         });
-        state.wapp_page_surface_host = None;
+        state.wapp.wapp_page_surface_host = None;
         assert!(!state.open_wapp_page_at("acme.audit", Some("overview")));
-        assert!(state.workspace_tabs.tabs.is_empty());
+        assert!(state.wapp.workspace_tabs.tabs.is_empty());
     }
 
     #[test]
@@ -599,9 +599,9 @@ mod tests {
             supports_list: true,
             supports_pages: true,
         });
-        state.wapp_page_surface_host = Some(host.clone());
-        state.wapps = vec![installed_wapp()];
-        state.wapps_loaded = true;
+        state.wapp.wapp_page_surface_host = Some(host.clone());
+        state.wapp.wapps = vec![installed_wapp()];
+        state.wapp.wapps_loaded = true;
 
         assert!(state.open_wapp_page_at("acme.audit", Some("overview")));
         assert!(poll(&mut state, &mut Tx::default()));
@@ -639,14 +639,14 @@ mod tests {
             supports_list: true,
             supports_pages: true,
         });
-        state.wapp_page_surface_host = Some(host.clone());
-        state.wapps = vec![installed_wapp()];
-        state.wapps_loaded = true;
+        state.wapp.wapp_page_surface_host = Some(host.clone());
+        state.wapp.wapps = vec![installed_wapp()];
+        state.wapp.wapps_loaded = true;
         assert!(state.open_wapp_page_at("acme.audit", Some("overview")));
         assert!(poll(&mut state, &mut Tx::default()));
 
         let tab_key = "acme.audit:overview";
-        let reload_nonce = state.workspace_shell_states[tab_key].reload_nonce();
+        let reload_nonce = state.wapp.workspace_shell_states[tab_key].reload_nonce();
         host.events.borrow_mut().push(
             super::super::wapp_page_host::WappPageSurfaceEvent::SessionApprovalRequired {
                 request_id: "approval-1".into(),
@@ -661,7 +661,7 @@ mod tests {
         assert!(poll(&mut state, &mut Tx::default()));
         assert_eq!(
             state
-                .wapp_session_approval
+                .wapp.wapp_session_approval
                 .as_ref()
                 .map(|request| request.request_id.as_str()),
             Some("approval-1")
@@ -715,7 +715,7 @@ mod tests {
             },
         );
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.wapp_session_approval.is_none());
+        assert!(state.wapp.wapp_session_approval.is_none());
         assert_eq!(host.session_responses.borrow()[1].0, "approval-stale");
         assert!(!host.session_responses.borrow()[1].4);
 
@@ -731,10 +731,10 @@ mod tests {
             },
         );
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.wapp_session_approval.is_some());
-        state.workspace_tabs.close(tab_key);
+        assert!(state.wapp.wapp_session_approval.is_some());
+        state.wapp.workspace_tabs.close(tab_key);
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.wapp_session_approval.is_none());
+        assert!(state.wapp.wapp_session_approval.is_none());
         assert_eq!(host.session_responses.borrow()[2].0, "approval-close");
         assert!(!host.session_responses.borrow()[2].4);
     }

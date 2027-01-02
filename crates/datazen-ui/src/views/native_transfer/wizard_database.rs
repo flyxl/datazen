@@ -19,7 +19,7 @@ use super::{
 };
 
 pub(super) fn object_selected(state: &AppState) -> bool {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     draft
         .source
         .catalog
@@ -35,7 +35,7 @@ pub(super) fn object_selected(state: &AppState) -> bool {
 }
 
 pub(super) fn objects(state: &AppState, dark: bool) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let (Some(source), Some(target)) = (&draft.source.catalog, &draft.target.catalog) else {
         return super::wizard_transfer_views::objects(state, dark);
     };
@@ -60,7 +60,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                 form.enabled(name, target, mode),
             )
             .on_toggle(move |s: &mut AppState| {
-                let draft = &mut s.native_transfer;
+                let draft = &mut s.tools.native_transfer;
                 if let Some(target) = &draft.target.catalog {
                     draft.database_transfer.toggle(
                         &table,
@@ -115,7 +115,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
 
 fn selection_button(key: &'static str, label: &str, select: bool, enabled: bool, dark: bool) -> El {
     let apply = move |s: &mut AppState, _: &mut Tx| {
-        let state = &mut s.native_transfer;
+        let state = &mut s.tools.native_transfer;
         if let (Some(source), Some(target)) = (&state.source.catalog, &state.target.catalog) {
             state.database_transfer.set_selected(
                 &source.tables,
@@ -130,7 +130,7 @@ fn selection_button(key: &'static str, label: &str, select: bool, enabled: bool,
 }
 
 pub(super) fn enter_mapping(state: &mut AppState) {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let active = draft
         .source
         .catalog
@@ -151,7 +151,7 @@ pub(super) fn enter_mapping(state: &mut AppState) {
 }
 
 pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let form = &draft.database_transfer;
     let content = layout::flexible_row("data-transfer-mapping-step").gap(16.0);
     let (Some(source), Some(target), Some(active)) = (
@@ -225,7 +225,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                 .child(
                     ColumnMappingEditor::new(&form.editor)
                         .editor_mut(|s: &mut AppState| {
-                            &mut s.native_transfer.database_transfer.editor
+                            &mut s.tools.native_transfer.database_transfer.editor
                         })
                         .on_change(|s, patch| s.change_database_columns(patch))
                         .build(dark, layer),
@@ -245,7 +245,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
 }
 
 fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let form = &draft.database_transfer;
     let (Some(target), Some(active)) = (&draft.target.catalog, form.active.as_deref()) else {
         return col();
@@ -263,7 +263,7 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .label(t("transfer.mapping.targetTable"))
             .on_edit(move |s: &mut AppState| {
                 &mut s
-                    .native_transfer
+                    .tools.native_transfer
                     .database_transfer
                     .tables
                     .entry(name.clone())
@@ -277,10 +277,10 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .current((!target_name.is_empty()).then_some(target_name.as_str()))
             .open(form.target_open)
             .on_toggle(|s: &mut AppState| {
-                let form = &mut s.native_transfer.database_transfer;
+                let form = &mut s.tools.native_transfer.database_transfer;
                 form.target_open = !form.target_open;
             })
-            .on_close(|s: &mut AppState| s.native_transfer.database_transfer.target_open = false)
+            .on_close(|s: &mut AppState| s.tools.native_transfer.database_transfer.target_open = false)
             .on_choose(|s: &mut AppState, target, tx| {
                 s.set_database_target(target, false, tx.by_keys())
             })
@@ -313,7 +313,7 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 }
 
 pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let form = &state.native_transfer.database_transfer;
+    let form = &state.tools.native_transfer.database_transfer;
     let c = colors(dark);
     let mut pane = layout::stack("data-transfer-preview", 12.0);
     pane.push_if(form.reviewing, || {
@@ -347,7 +347,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     wizard_transfer_ddl::statement_card(state, statement, index, dark)
                 }),
         );
-        let mode = match state.native_transfer.profiles.transfer_options.write_mode {
+        let mode = match state.tools.native_transfer.profiles.transfer_options.write_mode {
             TransferWriteMode::Insert => "insert",
             TransferWriteMode::TruncateInsert => "truncateInsert",
             TransferWriteMode::DropCreateInsert => "dropCreateInsert",

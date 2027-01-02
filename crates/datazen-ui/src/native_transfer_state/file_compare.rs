@@ -114,7 +114,7 @@ impl NativeTransferState {
 
 impl AppState {
     pub(crate) fn compare_embedded_native_schema(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.busy() || state.source.loading || state.target.loading {
             return;
         }
@@ -140,14 +140,14 @@ impl AppState {
     }
 
     pub(crate) fn confirm_native_sync_history_scope(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.can_review_sync_scope() {
             state.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
         }
     }
 
     pub(crate) fn preview_native_sync(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.busy()
             || state.source.loading
             || state.target.loading

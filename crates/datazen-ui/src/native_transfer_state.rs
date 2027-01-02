@@ -157,11 +157,11 @@ impl NativeTransferState {
 
 impl AppState {
     pub(crate) fn set_native_tool(&mut self, tool: NativeTool) {
-        if self.native_transfer.tool != tool {
+        if self.tools.native_transfer.tool != tool {
             self.retire_native_migration_history();
             self.retire_native_transfer_worker_error();
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if !state.busy() && !state.source.loading && !state.target.loading && state.tool != tool {
             for endpoint in [&mut state.source, &mut state.target] {
                 endpoint.epoch = endpoint.epoch.wrapping_add(1);

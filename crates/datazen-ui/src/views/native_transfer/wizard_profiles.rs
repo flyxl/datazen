@@ -26,7 +26,7 @@ pub(super) fn view(
     width: f32,
     layer: &mut Vec<El>,
 ) -> El {
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     let form = &transfer.profiles;
     let tool = transfer.tool;
     let sync = tool == NativeTool::SyncPreview;
@@ -52,7 +52,7 @@ pub(super) fn view(
         .placeholder(label("namePlaceholder"))
         .label(label("name"))
         .disabled(!ready)
-        .on_edit(|s: &mut AppState| &mut s.native_transfer.profiles.name)
+        .on_edit(|s: &mut AppState| &mut s.tools.native_transfer.profiles.name)
         .build(dark);
     let names = distinct_labels(
         form.rows.iter().map(|row| row.name.as_str()).collect(),
@@ -76,7 +76,7 @@ pub(super) fn view(
             .placeholder(label("select"))
             .open(form.picker)
             .on_toggle(|state: &mut AppState| {
-                state.native_transfer.profiles.picker = !state.native_transfer.profiles.picker;
+                state.tools.native_transfer.profiles.picker = !state.tools.native_transfer.profiles.picker;
             })
             .trigger(k)
             .w_full()
@@ -85,7 +85,7 @@ pub(super) fn view(
         empty_choices(&select_key, &label("load"), form.picker)
             .trigger(trigger)
             .on_close_tx(move |state: &mut AppState, tx| {
-                state.native_transfer.profiles.picker = false;
+                state.tools.native_transfer.profiles.picker = false;
                 tx.focus(trigger_key.clone(), tx.by_keys());
             })
             .build(k, layer)
@@ -99,11 +99,11 @@ pub(super) fn view(
             .disabled(!ready || names.is_empty())
             .open(form.picker)
             .on_toggle(|s: &mut AppState| {
-                s.native_transfer.profiles.picker = !s.native_transfer.profiles.picker
+                s.tools.native_transfer.profiles.picker = !s.tools.native_transfer.profiles.picker
             })
-            .on_close(|s: &mut AppState| s.native_transfer.profiles.picker = false)
+            .on_close(|s: &mut AppState| s.tools.native_transfer.profiles.picker = false)
             .on_choose(move |s: &mut AppState, id, _| {
-                let form = &mut s.native_transfer.profiles;
+                let form = &mut s.tools.native_transfer.profiles;
                 form.selected = form
                     .rows
                     .iter()
@@ -184,7 +184,7 @@ pub(super) fn view(
         .map(|status| {
             let key = if tool == NativeTool::Transfer
                 && status == "profile.loaded"
-                && state.native_transfer.sql_file.active
+                && state.tools.native_transfer.sql_file.active
             {
                 "transfer.profile.chooseFile".to_owned()
             } else {
@@ -202,15 +202,15 @@ pub(super) fn view(
 }
 
 pub(super) fn mount_error(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    if state.native_transfer.schema_deployment.saving_profile {
+    if state.tools.native_transfer.schema_deployment.saving_profile {
         return;
     }
-    let Some(error) = state.native_transfer.profiles.error.as_deref() else {
+    let Some(error) = state.tools.native_transfer.profiles.error.as_deref() else {
         return;
     };
     let close = |s: &mut AppState, tx: &mut Tx| {
-        s.native_transfer.profiles.error = None;
-        if let Some(origin) = s.native_transfer.profiles.focus_action.take() {
+        s.tools.native_transfer.profiles.error = None;
+        if let Some(origin) = s.tools.native_transfer.profiles.focus_action.take() {
             tx.focus(origin, true);
         }
     };

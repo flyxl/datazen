@@ -233,7 +233,7 @@ impl SqlFileForm {
 
 impl AppState {
     pub(crate) fn choose_sql_file_mapping_table(&mut self, table: &str) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if !state.sql_file.active || state.sql_file.busy() || state.source.loading {
             return;
         }
@@ -257,8 +257,8 @@ impl AppState {
     }
 
     pub(crate) fn choose_transfer_sql_file(&mut self, tx: &mut Tx) {
-        let draft = &mut self.native_transfer.sql_file;
-        if self.native_transfer.tool != NativeTool::Transfer
+        let draft = &mut self.tools.native_transfer.sql_file;
+        if self.tools.native_transfer.tool != NativeTool::Transfer
             || draft.busy()
             || !self.desktop.supports_native_transfer_sql_file()
         {
@@ -279,8 +279,8 @@ impl AppState {
             }
             .filter("SQL", &["sql", "gz"]),
             move |state: &mut Self, result, tx| {
-                let draft = &mut state.native_transfer.sql_file;
-                if state.native_transfer.tool != NativeTool::Transfer
+                let draft = &mut state.tools.native_transfer.sql_file;
+                if state.tools.native_transfer.tool != NativeTool::Transfer
                     || draft.epoch != epoch
                     || !draft.picking
                 {
@@ -292,8 +292,8 @@ impl AppState {
                         Ok(destination) => {
                             draft.destination = Some(destination);
                             draft.active = true;
-                            state.native_transfer.step = MigrationStep::Endpoints;
-                            state.native_transfer.endpoint_picker = None;
+                            state.tools.native_transfer.step = MigrationStep::Endpoints;
+                            state.tools.native_transfer.endpoint_picker = None;
                         }
                         Err(error) => draft.error = Some(error),
                     },
@@ -308,13 +308,13 @@ impl AppState {
     }
 
     pub(crate) fn select_transfer_database(&mut self, tx: &mut Tx) {
-        if self.native_transfer.sql_file.busy() {
+        if self.tools.native_transfer.sql_file.busy() {
             return;
         }
-        self.native_transfer.sql_file.invalidate();
-        self.native_transfer.sql_file.active = false;
-        self.native_transfer.sql_file.mode = NativeSqlFileMode::Data;
-        let options = &mut self.native_transfer.profiles.transfer_options;
+        self.tools.native_transfer.sql_file.invalidate();
+        self.tools.native_transfer.sql_file.active = false;
+        self.tools.native_transfer.sql_file.mode = NativeSqlFileMode::Data;
+        let options = &mut self.tools.native_transfer.profiles.transfer_options;
         options.mode = NativeSqlFileMode::Data;
         options.write_mode = datazen_ui_api::native_migration_profiles::TransferWriteMode::Insert;
         options.confirmed_destructive = false;
@@ -323,7 +323,7 @@ impl AppState {
     }
 
     pub(crate) fn review_transfer_sql_file(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let source_selections = &state.source_selections;
         let form = &mut state.sql_file;
         if state.tool != NativeTool::Transfer || !form.active || form.busy() {
@@ -399,7 +399,7 @@ impl AppState {
         epoch: u32,
         result: Result<NativeSqlFileReview, String>,
     ) {
-        let form = &mut self.native_transfer.sql_file;
+        let form = &mut self.tools.native_transfer.sql_file;
         if form.epoch != epoch || !form.active || !form.reviewing {
             return;
         }
@@ -419,7 +419,7 @@ impl AppState {
     }
 
     pub(crate) fn run_transfer_sql_file(&mut self) {
-        let form = &mut self.native_transfer.sql_file;
+        let form = &mut self.tools.native_transfer.sql_file;
         if !form.active || form.busy() || form.review.is_none() {
             return;
         }
@@ -434,7 +434,7 @@ impl AppState {
                 request,
             });
         form.review = None;
-        self.native_transfer.step = MigrationStep::Result;
+        self.tools.native_transfer.step = MigrationStep::Result;
         if !form.running {
             form.error = Some(
                 "Could not start SQL file transfer. Review the current file target again.".into(),
@@ -444,7 +444,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_transfer_sql_file(&mut self, epoch: u32, result: Result<u64, String>) {
-        let form = &mut self.native_transfer.sql_file;
+        let form = &mut self.tools.native_transfer.sql_file;
         if !form.active || !form.running || form.epoch != epoch {
             return;
         }
@@ -459,7 +459,7 @@ impl AppState {
     }
 
     pub(crate) fn choose_sql_file_source(&mut self, id: String) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.sql_file.busy()
             || state
                 .source

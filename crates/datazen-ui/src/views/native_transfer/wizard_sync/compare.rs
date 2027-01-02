@@ -14,7 +14,7 @@ use crate::{
 };
 
 pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, height: f32) -> El {
-    let form = &state.native_transfer.formal_sync;
+    let form = &state.tools.native_transfer.formal_sync;
     let c = colors(dark);
     let Some(comparison) = &form.comparison else {
         return card(dark)
@@ -54,7 +54,7 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
     })
     .on_copy_report_tx(copy_report)
     .on_explain_diff(super::explanation::open)
-    .explain_loading(state.native_transfer.sync_explanation.pending())
+    .explain_loading(state.tools.native_transfer.sync_explanation.pending())
     .build(dark);
     let query = form.table_search.text.trim().to_lowercase();
     let list = col()
@@ -69,7 +69,7 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
                 .pad_x(8.0)
                 .placeholder(t("common.searchTables"))
                 .label(t("common.searchTables"))
-                .on_edit(|s: &mut AppState| &mut s.native_transfer.formal_sync.table_search)
+                .on_edit(|s: &mut AppState| &mut s.tools.native_transfer.formal_sync.table_search)
                 .build(dark),
         )
         .child(table_filters(state, dark))
@@ -131,7 +131,7 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
 }
 
 fn copy_report(state: &mut AppState, tx: &mut Tx) {
-    if let Some(comparison) = &state.native_transfer.formal_sync.comparison {
+    if let Some(comparison) = &state.tools.native_transfer.formal_sync.comparison {
         let report = comparison
             .tables
             .iter()
@@ -153,7 +153,7 @@ fn copy_report(state: &mut AppState, tx: &mut Tx) {
 
 fn table_filters(state: &AppState, dark: bool) -> El {
     use TableDiffFilter::{All, Delete, Incompatible, Insert, Unchanged, Update};
-    let selected = state.native_transfer.formal_sync.table_filter;
+    let selected = state.tools.native_transfer.formal_sync.table_filter;
     row().gap(2.0).center_y().flex_wrap().children(
         [
             (All, "all", "sync.filter.all"),
@@ -173,14 +173,14 @@ fn table_filters(state: &AppState, dark: bool) -> El {
                     ButtonVariant::GhostMuted
                 },
             )
-            .on_press(move |s: &mut AppState| s.native_transfer.formal_sync.table_filter = filter)
+            .on_press(move |s: &mut AppState| s.tools.native_transfer.formal_sync.table_filter = filter)
             .build_keyed(kit(dark), format!("data-sync-table-filter-{key}"))
         }),
     )
 }
 
 fn row_filters(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.formal_sync;
+    let form = &state.tools.native_transfer.formal_sync;
     row()
         .gap(2.0)
         .center_y()
@@ -207,7 +207,7 @@ fn row_filters(state: &AppState, dark: bool) -> El {
 }
 
 fn row_detail(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.formal_sync;
+    let form = &state.tools.native_transfer.formal_sync;
     if let (Some(comparison), Some(table)) = (&form.comparison, &form.table) {
         if comparison
             .incompatible
@@ -271,7 +271,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
         .grow(1.0)
         .scroll(rune::ScrollSpec::default())
         .child(rows);
-    let options = &state.native_transfer.profiles.sync_options;
+    let options = &state.tools.native_transfer.profiles.sync_options;
     let selection = [
         (
             Operation::Insert,
@@ -425,7 +425,7 @@ fn change_row(
         .child(
             Checkbox::new(
                 format!("data-sync-diff-selected-{id}"),
-                state.native_transfer.formal_sync.selected.contains(&id),
+                state.tools.native_transfer.formal_sync.selected.contains(&id),
             )
             .disabled(!enabled)
             .on_toggle(move |s: &mut AppState| {

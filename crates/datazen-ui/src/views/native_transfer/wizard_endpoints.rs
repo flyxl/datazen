@@ -15,7 +15,7 @@ use crate::{
 use super::{wizard_profiles, wizard_sql_file};
 
 pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     let prefix = transfer.tool.wizard().prefix;
     let is_transfer = transfer.tool == NativeTool::Transfer;
     let profiles: Vec<_> = super::available_profiles(state).collect();
@@ -126,21 +126,21 @@ pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>
     .stack_grid(width < 768.0)
     .source_only(file)
     .on_toggle(|s: &mut AppState, slot| {
-        let open = &mut s.native_transfer.endpoint_picker;
+        let open = &mut s.tools.native_transfer.endpoint_picker;
         *open = if *open == Some(slot) {
             None
         } else {
             Some(slot)
         };
     })
-    .on_close(|s| s.native_transfer.endpoint_picker = None)
+    .on_close(|s| s.tools.native_transfer.endpoint_picker = None)
     .on_source_change(|s, id| {
-        if !s.native_transfer.profiles.busy() {
+        if !s.tools.native_transfer.profiles.busy() {
             s.choose_sql_file_source(id);
         }
     })
     .on_target_change(|s, id| {
-        if !s.native_transfer.profiles.busy() {
+        if !s.tools.native_transfer.profiles.busy() {
             s.choose_migration_connection(TransferSide::Target, id);
         }
     })

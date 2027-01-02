@@ -321,10 +321,10 @@ fn the_pick_presses_open_the_native_pickers_and_the_seam_answers_the_error() {
         "the picked path is not echoed into the error"
     );
     assert!(
-        !rt.state.install_wapp_inspecting,
+        !rt.state.wapp.install_wapp_inspecting,
         "the finally cleared the mark"
     );
-    assert!(rt.state.install_wapp_preview.is_none());
+    assert!(rt.state.wapp.install_wapp_preview.is_none());
     assert_eq!(
         element(&rt, "extension-install-browse-zip")
             .label
@@ -357,9 +357,9 @@ fn a_cancelled_pick_stays_on_the_select_step_with_no_error() {
         "React's `if (!preview) return` leaves no error"
     );
     assert!(has_key(&rt, "extension-install-prompt"));
-    assert!(!rt.state.install_wapp_inspecting);
+    assert!(!rt.state.wapp.install_wapp_inspecting);
     assert_eq!(
-        rt.state.install_wapp_step,
+        rt.state.wapp.install_wapp_step,
         InstallWappStep::Select,
         "the cancelled pick stays on the select step"
     );
@@ -368,7 +368,7 @@ fn a_cancelled_pick_stays_on_the_select_step_with_no_error() {
 #[test]
 fn an_unavailable_picker_leaves_the_error_branch_and_clears_the_mark() {
     let mut rt = opened((960.0, 640.0));
-    rt.state.install_wapp_inspecting = true;
+    rt.state.wapp.install_wapp_inspecting = true;
     rt.state.answer_install_wapp_pick(Err(rune::FileDialogError(
         "the desktop has no portal".into(),
     )));
@@ -388,7 +388,7 @@ fn an_unavailable_picker_leaves_the_error_branch_and_clears_the_mark() {
         "the picker failure names itself: {sentence}"
     );
     assert!(
-        !rt.state.install_wapp_inspecting,
+        !rt.state.wapp.install_wapp_inspecting,
         "the finally clause cleared the in-flight mark"
     );
 }
@@ -396,7 +396,7 @@ fn an_unavailable_picker_leaves_the_error_branch_and_clears_the_mark() {
 #[test]
 fn the_inspecting_marks_disable_both_picks_and_the_cancel() {
     let mut rt = opened((960.0, 640.0));
-    rt.state.install_wapp_inspecting = true;
+    rt.state.wapp.install_wapp_inspecting = true;
     rt.settle_all();
     rt.frame(0.0);
     for key in [
@@ -427,7 +427,7 @@ fn the_review_step_renders_the_inspected_manifest() {
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     assert_eq!(
-        rt.state.install_wapp_step,
+        rt.state.wapp.install_wapp_step,
         InstallWappStep::Review,
         "the inspect transition advanced the step"
     );
@@ -538,15 +538,15 @@ fn the_back_press_returns_to_select_and_clears_the_pick() {
     reviewed(&mut rt);
     click(&mut rt, "extension-install-back");
     assert_eq!(
-        rt.state.install_wapp_step,
+        rt.state.wapp.install_wapp_step,
         InstallWappStep::Select,
         "back returns to the select step"
     );
     assert!(
-        rt.state.install_wapp_preview.is_none(),
+        rt.state.wapp.install_wapp_preview.is_none(),
         "the pick data left"
     );
-    assert!(rt.state.install_wapp_error.is_none());
+    assert!(rt.state.wapp.install_wapp_error.is_none());
     assert!(has_key(&rt, "extension-install-picks"));
     assert!(has_key(&rt, "extension-install-cancel"));
     assert!(!has_key(&rt, "extension-install-review"));
@@ -559,9 +559,9 @@ fn the_confirm_press_runs_the_unavailable_action_failure_branch_back_to_select()
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
     click(&mut rt, "extension-install-confirm");
-    assert_eq!(rt.state.install_wapp_step, InstallWappStep::Select);
-    assert!(rt.state.install_wapp_preview.is_none());
-    assert!(!rt.state.install_wapp_installing);
+    assert_eq!(rt.state.wapp.install_wapp_step, InstallWappStep::Select);
+    assert!(rt.state.wapp.install_wapp_preview.is_none());
+    assert!(!rt.state.wapp.install_wapp_installing);
     assert!(!has_key(&rt, "extension-install-review"));
     assert!(has_key(&rt, "extension-install-error"));
     assert!(
@@ -581,7 +581,7 @@ fn the_confirm_press_runs_the_unavailable_action_failure_branch_back_to_select()
 fn the_installing_marks_swap_the_confirm_label_and_disable_both_actions() {
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
-    rt.state.install_wapp_installing = true;
+    rt.state.wapp.install_wapp_installing = true;
     rt.settle_all();
     rt.frame(0.0);
     let confirm = element(&rt, "extension-install-confirm");
@@ -601,27 +601,27 @@ fn the_installing_marks_swap_the_confirm_label_and_disable_both_actions() {
 
     click(&mut rt, "extension-install-confirm");
     assert_eq!(
-        rt.state.install_wapp_step,
+        rt.state.wapp.install_wapp_step,
         InstallWappStep::Review,
         "the disabled confirm refused the press"
     );
-    assert!(rt.state.install_wapp_preview.is_some());
+    assert!(rt.state.wapp.install_wapp_preview.is_some());
 }
 
 #[test]
 fn escape_closes_the_dialog_and_resets_the_flow() {
     let mut rt = opened((960.0, 640.0));
     reviewed(&mut rt);
-    rt.state.install_wapp_error = Some("a leftover error".into());
+    rt.state.wapp.install_wapp_error = Some("a leftover error".into());
     rt.settle_all();
     rt.frame(0.0);
     escape(&mut rt);
-    assert!(!rt.state.install_wapp_open, "escape closed the dialog");
-    assert_eq!(rt.state.install_wapp_step, InstallWappStep::Select);
-    assert!(rt.state.install_wapp_preview.is_none());
-    assert!(rt.state.install_wapp_error.is_none());
-    assert!(!rt.state.install_wapp_inspecting);
-    assert!(!rt.state.install_wapp_installing);
+    assert!(!rt.state.wapp.install_wapp_open, "escape closed the dialog");
+    assert_eq!(rt.state.wapp.install_wapp_step, InstallWappStep::Select);
+    assert!(rt.state.wapp.install_wapp_preview.is_none());
+    assert!(rt.state.wapp.install_wapp_error.is_none());
+    assert!(!rt.state.wapp.install_wapp_inspecting);
+    assert!(!rt.state.wapp.install_wapp_installing);
     for key in [
         "install-wapp-dialog",
         "install-wapp-dialog-scrim",
@@ -641,11 +641,11 @@ fn the_install_success_transition_resets_and_closes() {
     rt.state.install_wapp_succeeded();
     rt.settle_all();
     rt.frame(0.0);
-    assert!(!rt.state.install_wapp_open);
-    assert_eq!(rt.state.install_wapp_step, InstallWappStep::Select);
-    assert!(rt.state.install_wapp_preview.is_none());
-    assert!(rt.state.install_wapp_error.is_none());
-    assert!(!rt.state.install_wapp_installing);
+    assert!(!rt.state.wapp.install_wapp_open);
+    assert_eq!(rt.state.wapp.install_wapp_step, InstallWappStep::Select);
+    assert!(rt.state.wapp.install_wapp_preview.is_none());
+    assert!(rt.state.wapp.install_wapp_error.is_none());
+    assert!(!rt.state.wapp.install_wapp_installing);
     assert!(!has_key(&rt, "install-wapp-dialog"));
 }
 

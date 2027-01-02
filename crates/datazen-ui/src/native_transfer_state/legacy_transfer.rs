@@ -116,13 +116,13 @@ impl NativeTransferState {
 impl AppState {
     pub(crate) fn native_transfer_error_scope(&self) -> bool {
         self.active == crate::types::Section::Tools
-            && !self.native_tools_backup_open
-            && self.native_transfer.tool == NativeTool::Transfer
+            && !self.tools.native_tools_backup_open
+            && self.tools.native_transfer.tool == NativeTool::Transfer
             && self.desktop.supports_native_transfer()
     }
 
     pub(crate) fn retire_native_transfer_worker_error(&mut self) {
-        self.native_transfer.worker_error_epoch = None;
+        self.tools.native_transfer.worker_error_epoch = None;
     }
 
     pub(crate) fn finish_native_transfer_worker(
@@ -131,7 +131,7 @@ impl AppState {
         result: Result<u64, String>,
     ) {
         let show_dialog = self.native_transfer_error_scope() && result.is_err();
-        let transfer = &mut self.native_transfer;
+        let transfer = &mut self.tools.native_transfer;
         if transfer.running && transfer.epoch == epoch {
             transfer.worker_error_epoch = show_dialog.then_some(epoch);
         }
@@ -139,7 +139,7 @@ impl AppState {
     }
 
     pub(crate) fn review_native_transfer(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.busy() || state.source.loading || state.target.loading {
             return;
         }
@@ -165,14 +165,14 @@ impl AppState {
     }
 
     pub(crate) fn cancel_transfer_confirmation(&mut self) {
-        self.native_transfer.confirming = None;
-        self.native_transfer.database_transfer.discard_review();
-        self.native_transfer.reviewed_transfer = None;
+        self.tools.native_transfer.confirming = None;
+        self.tools.native_transfer.database_transfer.discard_review();
+        self.tools.native_transfer.reviewed_transfer = None;
         self.desktop.discard_native_transfer_confirmation();
     }
 
     pub(crate) fn start_transfer(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let Some(request) = state.confirming.take() else {
             return;
         };

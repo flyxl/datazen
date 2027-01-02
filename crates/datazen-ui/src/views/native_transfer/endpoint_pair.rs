@@ -16,7 +16,7 @@ fn card_key(tool: NativeTool) -> &'static str {
 }
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let card = card_key(state.native_transfer.tool);
+    let card = card_key(state.tools.native_transfer.tool);
     let wide = rune::memo::layout_with(card, |rect| rect[2] >= WIDE).unwrap_or(false);
     let colors = crate::ui::theme::colors(dark);
     let source = endpoint(state, TransferSide::Source, theme);

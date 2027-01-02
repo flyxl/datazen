@@ -187,7 +187,7 @@ fn page_runtime_with_list(
 ) -> Runtime<AppState> {
     let mut state = AppState::default();
     state.desktop = Box::new(WappCapabilityAdapter { supports_list });
-    state.wapps_loaded(wapps);
+    state.wapp.wapps_loaded(wapps);
     install_wapp_page_surface_host(&mut state, Rc::new(WappPageSurfaceFixture));
     state.select(Section::Wapps);
     let mut rt = Runtime::new(
@@ -266,7 +266,7 @@ fn activate_focused(rt: &mut Runtime<AppState>) {
 }
 
 fn search(rt: &mut Runtime<AppState>, needle: &str) {
-    rt.state.wapp_search = rune::TextEdit::new(needle.to_owned());
+    rt.state.wapp.wapp_search = rune::TextEdit::new(needle.to_owned());
     rt.invalidate();
     rt.frame(0.0);
     rt.frame(0.0);

@@ -23,7 +23,7 @@ pub(super) fn view(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     let empty = SourceDraft::default();
     let draft = transfer.source_selections.get(table).unwrap_or(&empty);
     let filter = source_filter_editor(catalog.columns.clone(), draft, current)
@@ -100,7 +100,7 @@ pub(super) fn preview_details(scope: &SourceSelectionReview, dark: bool) -> El {
 }
 
 fn current(state: &mut AppState) -> &mut SourceDraft {
-    let draft = &mut state.native_transfer;
+    let draft = &mut state.tools.native_transfer;
     let table = draft
         .source
         .catalog

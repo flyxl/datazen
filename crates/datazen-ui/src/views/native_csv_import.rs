@@ -6,7 +6,7 @@ use rune::{row, El};
 use super::native_transfer::{button, label};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let native = &state.native_csv;
+    let native = &state.tools.native_csv;
     let page = crate::ui::layout::stack("import-section", 6.0)
         .child(crate::ui::typography::title(theme, "SQLite CSV Import"));
     if native.busy() {
@@ -56,7 +56,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 "native-csv-restart",
                 "Import another file",
                 theme,
-                |s| s.restart_csv_import(),
+                |s| s.tools.restart_csv_import(),
             ));
     }
     let mut profiles = crate::ui::layout::full_row("native-csv-profiles")
@@ -87,11 +87,11 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         theme,
     )).child(profiles)
       .child(row().key("import-step-2").gap(8.0).flex_wrap()
-        .child(TextField::standard("import-target-input", &state.import_target)
-            .height(24.0).width(180.0).on_edit(|s: &mut AppState| &mut s.import_target).build(dark))
+        .child(TextField::standard("import-target-input", &state.tools.import_target)
+            .height(24.0).width(180.0).on_edit(|s: &mut AppState| &mut s.tools.import_target).build(dark))
         .child(button("import-finish", "Preview CSV", theme, |s| s.import_finish()))
-        .child(button("import-back", "Back", theme, |s| s.import_back())));
-    if let Some(error) = &state.import_error {
+        .child(button("import-back", "Back", theme, |s| s.tools.import_back())));
+    if let Some(error) = &state.tools.import_error {
         page = page.child(label("import-error", error.clone(), theme));
     }
     page

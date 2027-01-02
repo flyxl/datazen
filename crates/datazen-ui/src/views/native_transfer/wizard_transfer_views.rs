@@ -22,7 +22,7 @@ use super::{
 };
 
 pub(super) fn object_selected(state: &AppState) -> bool {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if draft.sql_file.active {
         return draft.source.catalog.as_ref().is_some_and(|catalog| {
             catalog
@@ -46,7 +46,7 @@ pub(super) fn object_selected(state: &AppState) -> bool {
 }
 
 pub(super) fn objects(state: &AppState, dark: bool) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let c = colors(dark);
     let contents = layout::flexible_column("data-transfer-objects");
     if draft.source.loading || draft.target.loading {
@@ -86,10 +86,10 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                     retry.then_some(|state: &mut AppState, _: &mut Tx| {
                         for side in [TransferSide::Source, TransferSide::Target] {
                             if side == TransferSide::Source
-                                || !state.native_transfer.sql_file.active
+                                || !state.tools.native_transfer.sql_file.active
                             {
                                 if let Some(choice) =
-                                    state.native_transfer.side(side).active.clone()
+                                    state.tools.native_transfer.side(side).active.clone()
                                 {
                                     state.choose_transfer(side, choice);
                                 }
@@ -150,7 +150,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
             Checkbox::new(format!("data-transfer-table-check-{index}"), checked)
                 .on_toggle(move |state: &mut AppState| {
                     if file {
-                        let draft = &mut state.native_transfer;
+                        let draft = &mut state.tools.native_transfer;
                         if let (Some(catalog), Some(table)) = (&draft.source.catalog, &choice.table)
                         {
                             if catalog.choice.connection_id == choice.connection_id {
@@ -158,7 +158,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                             }
                         }
                     } else if active {
-                        let draft = &mut state.native_transfer;
+                        let draft = &mut state.tools.native_transfer;
                         draft.transfer_object_skipped = !draft.transfer_object_skipped;
                     } else {
                         state.choose_transfer(TransferSide::Source, choice.clone());
@@ -184,7 +184,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let Some(source) = draft.source.catalog.as_ref() else {
         return mapping_pending(state, dark);
     };
@@ -260,7 +260,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
 }
 
 fn mapping_pending(state: &AppState, dark: bool) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let loading = draft.source.loading || draft.target.loading;
     let failure = draft
         .source
@@ -281,14 +281,14 @@ fn mapping_pending(state: &AppState, dark: bool) -> El {
                 true,
                 dark,
                 Some(|state, tx| {
-                    let side = if state.native_transfer.source.error.is_some() {
+                    let side = if state.tools.native_transfer.source.error.is_some() {
                         TransferSide::Source
                     } else {
                         TransferSide::Target
                     };
-                    if let Some(choice) = state.native_transfer.side(side).active.clone() {
+                    if let Some(choice) = state.tools.native_transfer.side(side).active.clone() {
                         state.choose_transfer(side, choice);
-                        state.native_transfer.transfer_mapping_focus = Some(tx.by_keys());
+                        state.tools.native_transfer.transfer_mapping_focus = Some(tx.by_keys());
                     }
                 }),
             )
@@ -296,7 +296,7 @@ fn mapping_pending(state: &AppState, dark: bool) -> El {
 }
 
 fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_modal: bool) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let editor = &draft.mapping.editor;
     let target = draft.target.catalog.as_ref();
     let names = target.map_or(&[][..], |catalog| catalog.tables.as_slice());
@@ -306,20 +306,20 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
         .disabled(target.is_none() || draft.busy())
         .open(draft.standalone_target_picker)
         .on_toggle(|state: &mut AppState| {
-            let draft = &mut state.native_transfer;
+            let draft = &mut state.tools.native_transfer;
             draft.standalone_target_picker = !draft.standalone_target_picker;
         })
-        .on_close(|state: &mut AppState| state.native_transfer.standalone_target_picker = false)
+        .on_close(|state: &mut AppState| state.tools.native_transfer.standalone_target_picker = false)
         .on_choose(|state: &mut AppState, name, tx| {
-            state.native_transfer.standalone_target_picker = false;
-            if let Some(catalog) = state.native_transfer.target.catalog.as_ref() {
+            state.tools.native_transfer.standalone_target_picker = false;
+            if let Some(catalog) = state.tools.native_transfer.target.catalog.as_ref() {
                 if catalog.choice.table.as_deref() != Some(name) {
                     let choice = TransferChoice {
                         table: Some(name.to_owned()),
                         ..catalog.choice.clone()
                     };
                     state.choose_transfer(TransferSide::Target, choice);
-                    state.native_transfer.transfer_mapping_focus = Some(tx.by_keys());
+                    state.tools.native_transfer.transfer_mapping_focus = Some(tx.by_keys());
                 }
             }
         })
@@ -335,8 +335,8 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
                 .h(86.0 + 49.0 * editor.rows.len().min(10) as f32)
                 .child(
                     ColumnMappingEditor::new(editor)
-                        .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
-                        .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
+                        .editor_mut(|s: &mut AppState| &mut s.tools.native_transfer.mapping.editor)
+                        .on_change(|s, patch| s.tools.native_transfer.change_editor_mappings(patch))
                         .build(dark, layer)
                         .flex_height(),
                 ),
@@ -354,7 +354,7 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
 }
 
 fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -> El {
-    let draft = &state.native_transfer.sql_file;
+    let draft = &state.tools.native_transfer.sql_file;
     let c = colors(dark);
     let table_field = TextField::standard("data-transfer-file-target-table", &draft.target_table)
         .height(40.0)
@@ -362,7 +362,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
         .text_style(mono_style())
         .placeholder(table)
         .label(t("transfer.mapping.targetTable"))
-        .on_edit(|s: &mut AppState| &mut s.native_transfer.sql_file.target_table)
+        .on_edit(|s: &mut AppState| &mut s.tools.native_transfer.sql_file.target_table)
         .build(dark);
     let toolbar = row()
         .w_full()
@@ -374,7 +374,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
             "transfer.mapping.autoMatch",
             dark,
             |s| {
-                let form = &mut s.native_transfer.sql_file;
+                let form = &mut s.tools.native_transfer.sql_file;
                 form.columns.clear();
                 form.skipped_columns.clear();
             },
@@ -384,7 +384,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
             "transfer.mapping.clearUnmapped",
             dark,
             |s| {
-                let form = &mut s.native_transfer.sql_file;
+                let form = &mut s.tools.native_transfer.sql_file;
                 form.skipped_columns.extend(
                     form.columns
                         .iter()
@@ -441,7 +441,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
                         .text_style(mono_style())
                         .label(name.clone())
                         .on_edit(move |s: &mut AppState| {
-                            let form = &mut s.native_transfer.sql_file;
+                            let form = &mut s.tools.native_transfer.sql_file;
                             form.skipped_columns.remove(&edited);
                             form.columns
                                 .entry(edited.clone())
@@ -453,7 +453,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
                     row().w(64.0).center().child(
                         Checkbox::new(format!("data-transfer-skip-{name}"), skipped)
                             .on_toggle(move |s: &mut AppState| {
-                                let form = &mut s.native_transfer.sql_file;
+                                let form = &mut s.tools.native_transfer.sql_file;
                                 if skipped {
                                     form.skipped_columns.remove(&toggle);
                                     let edit = form.columns.entry(toggle.clone()).or_default();
@@ -495,7 +495,7 @@ fn mapping_button(key: &'static str, label: &str, dark: bool, action: fn(&mut Ap
 }
 
 fn file_target<'a>(state: &'a AppState, source_table: &'a str) -> &'a str {
-    let target = state.native_transfer.sql_file.target_table.text.trim();
+    let target = state.tools.native_transfer.sql_file.target_table.text.trim();
     if target.is_empty() {
         source_table
     } else {

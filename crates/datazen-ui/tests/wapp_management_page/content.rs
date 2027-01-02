@@ -77,7 +77,7 @@ fn shared_registry_summary_keeps_existing_permission_labels_without_exposing_ai_
         read_only: true,
     }]);
     let mut rt = page_runtime(vec![summary.clone()], (1440.0, 900.0), true);
-    assert_eq!(rt.state.wapps, vec![summary]);
+    assert_eq!(rt.state.wapp.wapps, vec![summary]);
     for (_, label) in permissions {
         assert_eq!(
             element(
@@ -363,7 +363,7 @@ fn entering_the_section_fetches_the_unloaded_store_once() {
     let mut state = AppState::default();
     state.select(Section::Wapps);
     assert!(
-        state.wapps_loaded,
+        state.wapp.wapps_loaded,
         "entering the section ran the store's fetch"
     );
     let mut rt = Runtime::new(
@@ -388,7 +388,7 @@ fn entering_the_section_fetches_the_unloaded_store_once() {
     );
     assert!(!has_key(&rt, "extension-page-count"));
 
-    rt.state.wapps_loaded(vec![wapp()]);
+    rt.state.wapp.wapps_loaded(vec![wapp()]);
     rt.state.select(Section::Wapps);
     rt.invalidate();
     rt.frame(0.0);

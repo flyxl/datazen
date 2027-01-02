@@ -14,7 +14,7 @@ fn press_space_on_remember_even_when_macos_keyboard_navigation_is_off() {
     }
 
     let mut state = AppState::default();
-    state.native_transfer.tool = NativeTool::Transfer;
+    state.tools.native_transfer.tool = NativeTool::Transfer;
     open(&mut state);
     let mut rt = Runtime::new(state, view, (960.0, 640.0), Env::new(false, 1.0));
     rt.set_full_keyboard_access(false);
@@ -35,10 +35,10 @@ fn press_space_on_remember_even_when_macos_keyboard_navigation_is_off() {
     press(&mut rt, Key::Tab);
     assert!(focused(&rt, "data-transfer-limitations-dismiss"));
     press(&mut rt, Key::Text(" ".into()));
-    assert_eq!(rt.state.native_transfer.limitations, Some(true));
+    assert_eq!(rt.state.tools.native_transfer.limitations, Some(true));
     press(&mut rt, Key::Tab);
     assert!(focused(&rt, "data-transfer-limitations-close"));
     press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.native_transfer.limitations, None);
+    assert_eq!(rt.state.tools.native_transfer.limitations, None);
     assert!(focused(&rt, "native-tool-transfer"));
 }

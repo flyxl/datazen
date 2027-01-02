@@ -5,7 +5,7 @@ use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
 use rune::{col, tok, El, ScrollSpec};
 
 pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> Option<El> {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let tool = native.tool;
     let (epoch, catalog) = native.named_file_catalog_lease(tool, side)?;
     if catalog.tables.is_empty() {

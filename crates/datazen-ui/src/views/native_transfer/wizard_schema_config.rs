@@ -7,7 +7,7 @@ use crate::views::schema_diff::schema_diff_saved_setup_dialogs::{
 };
 
 pub(super) fn buttons(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> [El; 2] {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let config = &native.schema_config;
     let ready = state.desktop.supports_native_schema_deploy()
         && !native.busy()
@@ -70,7 +70,7 @@ fn action(
 
 pub(super) fn export_error(state: &AppState, dark: bool) -> Option<El> {
     state
-        .native_transfer
+        .tools.native_transfer
         .schema_config
         .export_error
         .as_deref()

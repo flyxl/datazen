@@ -65,11 +65,11 @@ fn matches_search(wapp: &WappSummary, needle: &str) -> bool {
 }
 
 pub fn filtered_wapps(state: &AppState) -> Vec<&WappSummary> {
-    let needle = state.wapp_search.text.trim().to_lowercase();
+    let needle = state.wapp.wapp_search.text.trim().to_lowercase();
     state
-        .wapps
+        .wapp.wapps
         .iter()
-        .filter(|wapp| matches_filter(wapp, state.wapp_filter) && matches_search(wapp, &needle))
+        .filter(|wapp| matches_filter(wapp, state.wapp.wapp_filter) && matches_search(wapp, &needle))
         .collect()
 }
 

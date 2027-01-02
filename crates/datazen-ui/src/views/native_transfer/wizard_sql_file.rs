@@ -17,8 +17,8 @@ use crate::{
 use super::wizard_chrome::nav_button;
 
 pub(super) fn destination(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.sql_file;
-    let ready = !form.busy() && !state.native_transfer.profiles.busy();
+    let form = &state.tools.native_transfer.sql_file;
+    let ready = !form.busy() && !state.tools.native_transfer.profiles.busy();
     let file_title = if form.destination.is_some() && form.active {
         "transfer.destination.sqlFileSelected"
     } else {
@@ -52,9 +52,9 @@ pub(super) fn destination(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn fields(state: &AppState, source: El, dark: bool, layer: &mut Vec<El>) -> El {
-    let form = &state.native_transfer.sql_file;
+    let form = &state.tools.native_transfer.sql_file;
     let engine = state
-        .native_transfer
+        .tools.native_transfer
         .source
         .catalog
         .as_ref()
@@ -167,7 +167,7 @@ pub(super) fn fields(state: &AppState, source: El, dark: bool, layer: &mut Vec<E
                             &form.database,
                             t("transfer.destination.targetDatabasePlaceholder"),
                             dark,
-                            |s| &mut s.native_transfer.sql_file.database,
+                            |s| &mut s.tools.native_transfer.sql_file.database,
                         )),
                 )
                 .child(
@@ -181,7 +181,7 @@ pub(super) fn fields(state: &AppState, source: El, dark: bool, layer: &mut Vec<E
                             &form.schema,
                             t("transfer.destination.targetSchemaPlaceholder"),
                             dark,
-                            |s| &mut s.native_transfer.sql_file.schema,
+                            |s| &mut s.tools.native_transfer.sql_file.schema,
                         )),
                 ),
         )
@@ -218,18 +218,18 @@ fn select(
         .values(values)
         .current(current)
         .label(t(label))
-        .open(state.native_transfer.sql_file.select == Some(control))
+        .open(state.tools.native_transfer.sql_file.select == Some(control))
         .on_toggle(move |s: &mut AppState| {
-            let form = &mut s.native_transfer.sql_file;
+            let form = &mut s.tools.native_transfer.sql_file;
             form.select = (form.select != Some(control)).then_some(control);
         })
-        .on_close(|s: &mut AppState| s.native_transfer.sql_file.select = None)
+        .on_close(|s: &mut AppState| s.tools.native_transfer.sql_file.select = None)
         .on_choose(move |s: &mut AppState, value, _| {
-            let form = &mut s.native_transfer.sql_file;
+            let form = &mut s.tools.native_transfer.sql_file;
             form.select = None;
             match control {
                 SqlFileSelect::WriteMode => {
-                    let options = &mut s.native_transfer.profiles.transfer_options;
+                    let options = &mut s.tools.native_transfer.profiles.transfer_options;
                     options.write_mode = match value {
                         "truncateInsert" => TransferWriteMode::TruncateInsert,
                         "dropCreateInsert" => TransferWriteMode::DropCreateInsert,
@@ -283,9 +283,9 @@ fn field(
 }
 
 pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let form = &state.native_transfer.sql_file;
+    let form = &state.tools.native_transfer.sql_file;
     let database = state.using_database_transfer();
-    let mode_before = state.native_transfer.profiles.transfer_options.mode;
+    let mode_before = state.tools.native_transfer.profiles.transfer_options.mode;
     let mut rows = col()
         .w_full()
         .gap(8.0)
@@ -321,10 +321,10 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 Mode::Data
             };
         let select = move |s: &mut AppState| {
-            if s.native_transfer.sql_file.active {
-                s.native_transfer.sql_file.mode = mode;
+            if s.tools.native_transfer.sql_file.active {
+                s.tools.native_transfer.sql_file.mode = mode;
             } else if s.using_database_transfer() {
-                let state = &mut s.native_transfer;
+                let state = &mut s.tools.native_transfer;
                 let options = &mut state.profiles.transfer_options;
                 if options.mode != mode {
                     options.mode = mode;
@@ -359,7 +359,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             move |s: &mut AppState, _: &mut Tx| select(s),
         ));
     }
-    let draft = &state.native_transfer.profiles.transfer_options;
+    let draft = &state.tools.native_transfer.profiles.transfer_options;
     let modes = [
         t("transfer.writeMode.insert"),
         t("transfer.writeMode.truncateInsert"),
@@ -391,7 +391,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .height(36.0)
         .pad_x(10.0)
         .label(t("transfer.batchSize"))
-        .on_edit(|s: &mut AppState| &mut s.native_transfer.sql_file.batch_size)
+        .on_edit(|s: &mut AppState| &mut s.tools.native_transfer.sql_file.batch_size)
         .build(dark);
     let options = col()
         .mt(16.0)
@@ -420,7 +420,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                                 draft.use_target_default_collation,
                             )
                             .on_toggle(|s: &mut AppState| {
-                                let draft = &mut s.native_transfer.profiles.transfer_options;
+                                let draft = &mut s.tools.native_transfer.profiles.transfer_options;
                                 draft.use_target_default_collation =
                                     !draft.use_target_default_collation;
                             })
@@ -456,7 +456,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     )
                     .label(t("transfer.destructiveConfirm"))
                     .on_toggle(|s: &mut AppState| {
-                        let draft = &mut s.native_transfer.profiles.transfer_options;
+                        let draft = &mut s.tools.native_transfer.profiles.transfer_options;
                         draft.confirmed_destructive = !draft.confirmed_destructive;
                     })
                     .build(kit(dark))
@@ -479,7 +479,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             crate::ui::toggle::Checkbox::new("data-transfer-stop-on-error", draft.stop_on_error)
                 .label(t("transfer.stopOnError"))
                 .on_toggle(|s: &mut AppState| {
-                    let draft = &mut s.native_transfer.profiles.transfer_options;
+                    let draft = &mut s.tools.native_transfer.profiles.transfer_options;
                     draft.stop_on_error = !draft.stop_on_error;
                 })
                 .build(kit(dark)),
@@ -489,7 +489,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 
 pub(super) fn error(state: &AppState, dark: bool) -> Option<El> {
     state
-        .native_transfer
+        .tools.native_transfer
         .sql_file
         .error
         .as_deref()

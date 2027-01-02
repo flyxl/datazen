@@ -126,7 +126,7 @@ impl FormalSync {
 
 impl AppState {
     pub(crate) fn native_sync_target_supported(&self, target_id: &str) -> bool {
-        let Some(source) = self.native_transfer.source.active.as_ref() else {
+        let Some(source) = self.tools.native_transfer.source.active.as_ref() else {
             return true;
         };
         let Some(source) = self.visible_profile(&source.connection_id) else {
@@ -145,7 +145,7 @@ impl AppState {
         &datazen_ui_api::native_transfer::TransferCatalog,
     )> {
         let engines = self.desktop.native_migration_engines();
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         native
             .source
             .catalog
@@ -180,12 +180,12 @@ impl AppState {
     pub(crate) fn formal_sync_ready(&self) -> bool {
         self.desktop.supports_native_data_sync()
             && self.native_sync_endpoints_ready()
-            && self.native_transfer.source.endpoint().is_some()
-            && self.native_transfer.target.endpoint().is_some()
+            && self.tools.native_transfer.source.endpoint().is_some()
+            && self.tools.native_transfer.target.endpoint().is_some()
     }
 
     pub(crate) fn reset_formal_sync(&mut self) {
-        let form = &mut self.native_transfer.formal_sync;
+        let form = &mut self.tools.native_transfer.formal_sync;
         *form = FormalSync {
             epoch: form.epoch.wrapping_add(1),
             ..FormalSync::default()
@@ -195,13 +195,13 @@ impl AppState {
 
     pub(crate) fn inspect_formal_sync_mappings(&mut self, tables: Vec<TablePair>) {
         if !self.using_formal_sync()
-            || self.native_transfer.sync_recovery_scope.is_some()
-            || self.native_transfer.formal_sync.busy()
+            || self.tools.native_transfer.sync_recovery_scope.is_some()
+            || self.tools.native_transfer.formal_sync.busy()
         {
             return;
         }
-        let include_unmapped = self.native_transfer.sync_profile_pairs.is_none();
-        let form = &self.native_transfer.formal_sync;
+        let include_unmapped = self.tools.native_transfer.sync_profile_pairs.is_none();
+        let form = &self.tools.native_transfer.formal_sync;
         if form.mapping_includes_unmapped == include_unmapped
             && form.mapping_inspections.as_ref().is_some_and(|mappings| {
                 mappings
@@ -219,15 +219,15 @@ impl AppState {
             return;
         }
         let Some((source, target)) = self
-            .native_transfer
+            .tools.native_transfer
             .source
             .endpoint()
-            .zip(self.native_transfer.target.endpoint())
+            .zip(self.tools.native_transfer.target.endpoint())
         else {
             return;
         };
-        self.native_transfer.formal_sync.mapping_inspections = None;
-        self.native_transfer.formal_sync.mapping_includes_unmapped = include_unmapped;
+        self.tools.native_transfer.formal_sync.mapping_inspections = None;
+        self.tools.native_transfer.formal_sync.mapping_includes_unmapped = include_unmapped;
         self.request_formal_sync(Request::InspectMappings {
             source,
             target,
@@ -237,7 +237,7 @@ impl AppState {
     }
 
     pub(crate) fn toggle_formal_sync_scope(&mut self, table: TablePair) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if form.busy() || native.step != MigrationStep::Objects {
             return;
@@ -268,7 +268,7 @@ impl AppState {
     }
 
     pub(crate) fn formal_sync_scope(&self, table: &str) -> Result<SourceSelection, &'static str> {
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         if let Some(draft) = native.source_selections.get(table) {
             let (_, invalid) = crate::views::data_sync::recordset_editor::set_limit(
                 None,
@@ -286,7 +286,7 @@ impl AppState {
             self.preview_native_sync();
             return;
         }
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         let (Some(source), Some(target)) = (native.source.endpoint(), native.target.endpoint())
         else {
             return;
@@ -300,16 +300,16 @@ impl AppState {
                 Err(error) => Some(Err(error)),
             })
             .collect::<Result<BTreeMap<_, _>, _>>();
-        let mapping_inspections = self.native_transfer.formal_sync.mapping_inspections.take();
-        let mapping_includes_unmapped = self.native_transfer.formal_sync.mapping_includes_unmapped;
+        let mapping_inspections = self.tools.native_transfer.formal_sync.mapping_inspections.take();
+        let mapping_includes_unmapped = self.tools.native_transfer.formal_sync.mapping_includes_unmapped;
         self.reset_formal_sync();
-        self.native_transfer.formal_sync.mapping_inspections = mapping_inspections;
-        self.native_transfer.formal_sync.mapping_includes_unmapped = mapping_includes_unmapped;
+        self.tools.native_transfer.formal_sync.mapping_inspections = mapping_inspections;
+        self.tools.native_transfer.formal_sync.mapping_includes_unmapped = mapping_includes_unmapped;
         let scopes = match scopes {
             Ok(scopes) => scopes,
             Err(error) => {
-                self.native_transfer.step = MigrationStep::Objects;
-                self.native_transfer
+                self.tools.native_transfer.step = MigrationStep::Objects;
+                self.tools.native_transfer
                     .formal_sync
                     .show_error(error.into(), "native-sync-compare");
                 return;
@@ -330,7 +330,7 @@ impl AppState {
         offset: usize,
         filter: Option<Operation>,
     ) {
-        let form = &mut self.native_transfer.formal_sync;
+        let form = &mut self.tools.native_transfer.formal_sync;
         let Some(comparison) = &form.comparison else {
             return;
         };
@@ -356,7 +356,7 @@ impl AppState {
     }
 
     pub(crate) fn step_formal_sync_page(&mut self, forward: bool) {
-        let form = &self.native_transfer.formal_sync;
+        let form = &self.tools.native_transfer.formal_sync;
         let Some(page) = &form.page else { return };
         let offset = if forward {
             let offset = page.offset.saturating_add(PAGE_SIZE);
@@ -371,7 +371,7 @@ impl AppState {
     }
 
     pub(crate) fn formal_sync_operation_enabled(&self, operation: Operation) -> bool {
-        let options = &self.native_transfer.profiles.sync_options;
+        let options = &self.tools.native_transfer.profiles.sync_options;
         match operation {
             Operation::Insert => options.insert,
             Operation::Update => options.update,
@@ -390,7 +390,7 @@ impl AppState {
         if !self.formal_sync_operation_enabled(operation) {
             return;
         }
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if native.step != MigrationStep::Compare
             || form.busy()
@@ -415,7 +415,7 @@ impl AppState {
         if !self.formal_sync_operation_enabled(operation) {
             return;
         }
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if native.step != MigrationStep::Compare || form.busy() {
             return;
@@ -440,7 +440,7 @@ impl AppState {
     }
 
     pub(crate) fn preview_formal_sync(&mut self) {
-        let form = &mut self.native_transfer.formal_sync;
+        let form = &mut self.tools.native_transfer.formal_sync;
         let Some(comparison) = &form.comparison else {
             return;
         };
@@ -457,7 +457,7 @@ impl AppState {
     }
 
     pub(crate) fn start_formal_sync_execution(&mut self) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if native.step != MigrationStep::Preview || form.busy() || form.awaiting_delete_approval() {
             return;
@@ -479,7 +479,7 @@ impl AppState {
 
     pub(crate) fn dismiss_formal_sync_delete_review(&mut self, tx: &mut Tx) {
         if self
-            .native_transfer
+            .tools.native_transfer
             .formal_sync
             .delete_review
             .take()
@@ -490,7 +490,7 @@ impl AppState {
     }
 
     pub(crate) fn confirm_formal_sync_delete_review(&mut self, review: &str, tx: &mut Tx) {
-        let native = &self.native_transfer;
+        let native = &self.tools.native_transfer;
         let form = &native.formal_sync;
         if native.step != MigrationStep::Preview
             || form.busy()
@@ -511,11 +511,11 @@ impl AppState {
     }
 
     pub(crate) fn formal_sync_delete_review(&self) -> Option<&str> {
-        self.native_transfer.formal_sync.delete_review.as_deref()
+        self.tools.native_transfer.formal_sync.delete_review.as_deref()
     }
 
     pub(crate) fn restore_formal_sync_focus(&mut self, tx: &mut Tx) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         if std::mem::take(&mut native.formal_sync.focus_result)
             && native.step == MigrationStep::Result
         {
@@ -524,7 +524,7 @@ impl AppState {
     }
 
     pub(crate) fn dismiss_formal_sync_error(&mut self, epoch: u64, tx: &mut Tx) {
-        let error = &mut self.native_transfer.formal_sync.operation_error;
+        let error = &mut self.tools.native_transfer.formal_sync.operation_error;
         if error.as_ref().is_some_and(|error| error.epoch == epoch) {
             if let Some(error) = error.take() {
                 tx.focus(error.focus, true);
@@ -533,7 +533,7 @@ impl AppState {
     }
 
     pub(crate) fn cancel_formal_sync_execution(&mut self) {
-        let form = &mut self.native_transfer.formal_sync;
+        let form = &mut self.tools.native_transfer.formal_sync;
         if form.applying() && !form.cancel_requested {
             form.cancel_requested = true;
             self.desktop.cancel_native_data_sync();
@@ -541,16 +541,16 @@ impl AppState {
     }
 
     pub(crate) fn cancel_formal_sync_comparison(&mut self, tx: &mut Tx) {
-        if self.native_transfer.formal_sync.comparing() {
+        if self.tools.native_transfer.formal_sync.comparing() {
             self.reset_formal_sync();
-            self.native_transfer.step = MigrationStep::Objects;
+            self.tools.native_transfer.step = MigrationStep::Objects;
             self.desktop.begin_job(AdapterJob::ReadNativeDataSyncJobs);
             tx.focus("native-sync-compare", true);
         }
     }
 
     fn request_formal_sync(&mut self, request: Request) {
-        let form = &mut self.native_transfer.formal_sync;
+        let form = &mut self.tools.native_transfer.formal_sync;
         if form.busy() {
             return;
         }
@@ -591,7 +591,7 @@ impl AppState {
     }
 
     pub(crate) fn update_formal_sync_job(&mut self, epoch: u64, job: ApplyJobReceipt) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if form.epoch != epoch || !(form.applying() || form.comparing()) {
             return;
@@ -607,7 +607,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_formal_sync(&mut self, epoch: u64, result: Result<Response, String>) {
-        let native = &mut self.native_transfer;
+        let native = &mut self.tools.native_transfer;
         let form = &mut native.formal_sync;
         if form.epoch != epoch {
             return;

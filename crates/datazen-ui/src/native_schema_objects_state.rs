@@ -160,7 +160,7 @@ impl NativeTransferState {
 
 impl AppState {
     pub(crate) fn load_schema_objects(&mut self, restore: Option<ObjectSelection>, force: bool) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.tool != NativeTool::SchemaDiff
             || !self.desktop.supports_native_schema_deploy()
             || state.schema_cross_dialect()
@@ -198,7 +198,7 @@ impl AppState {
             self.finish_schema_config_objects(result);
             return;
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let endpoints = state.schema_endpoints();
         let form = &mut state.schema_objects;
         if form.pending != Some(epoch) {
@@ -234,20 +234,20 @@ impl AppState {
 
     pub(crate) fn toggle_schema_object(&mut self, side: ObjectSide, object: &Identity) {
         self.invalidate_schema_plan();
-        self.native_transfer
+        self.tools.native_transfer
             .schema_objects
             .picker
             .toggle(side, object);
-        self.native_transfer.schema_error = None;
+        self.tools.native_transfer.schema_error = None;
     }
 
     pub(crate) fn select_schema_objects(&mut self, side: ObjectSide, selected: bool) {
         self.invalidate_schema_plan();
-        self.native_transfer
+        self.tools.native_transfer
             .schema_objects
             .picker
             .select_all(side, selected);
-        self.native_transfer.schema_error = None;
+        self.tools.native_transfer.schema_error = None;
     }
 }
 

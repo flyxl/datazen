@@ -16,7 +16,7 @@ pub(super) fn open(state: &mut AppState) {
 }
 
 pub(super) fn mount_explanation(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) {
-    let explanation = &state.native_transfer.sync_explanation;
+    let explanation = &state.tools.native_transfer.sync_explanation;
     if explanation.opener.is_none() {
         return;
     }

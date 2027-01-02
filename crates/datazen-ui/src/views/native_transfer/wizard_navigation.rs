@@ -65,7 +65,7 @@ impl NativeTool {
 }
 
 pub(super) fn visible_step(state: &AppState) -> MigrationStep {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     if native.tool != NativeTool::Transfer
         || native.sql_file.active
         || state.using_database_transfer()
@@ -84,24 +84,24 @@ pub(super) fn visible_step(state: &AppState) -> MigrationStep {
 pub(super) fn go_back(state: &mut AppState, tx: &mut Tx) {
     if state.using_database_transfer()
         && state
-            .native_transfer
+            .tools.native_transfer
             .database_transfer
             .reconciliation_required
     {
         return;
     }
-    let tool = state.native_transfer.tool;
+    let tool = state.tools.native_transfer.tool;
     let step = visible_step(state);
     if tool == NativeTool::Transfer && matches!(step, Preview | Result) {
-        if state.native_transfer.sql_file.active {
-            state.native_transfer.sql_file.invalidate();
+        if state.tools.native_transfer.sql_file.active {
+            state.tools.native_transfer.sql_file.invalidate();
             state.desktop.discard_native_transfer_sql_file_review();
         } else {
             state.cancel_transfer_confirmation();
         }
-        state.native_transfer.inserted = None;
+        state.tools.native_transfer.inserted = None;
     }
-    state.native_transfer.step = match step {
+    state.tools.native_transfer.step = match step {
         Setup => Endpoints,
         Objects => {
             if tool == NativeTool::SchemaDiff {
@@ -112,7 +112,7 @@ pub(super) fn go_back(state: &mut AppState, tx: &mut Tx) {
         }
         Mapping | Compare => Objects,
         Plan if tool == NativeTool::SchemaDiff
-            && state.native_transfer.selected_schema_tables().is_empty() =>
+            && state.tools.native_transfer.selected_schema_tables().is_empty() =>
         {
             Objects
         }
@@ -124,17 +124,17 @@ pub(super) fn go_back(state: &mut AppState, tx: &mut Tx) {
         _ => Endpoints,
     };
     if tool == NativeTool::Transfer
-        && matches!(state.native_transfer.step, Objects | Setup | Endpoints)
+        && matches!(state.tools.native_transfer.step, Objects | Setup | Endpoints)
     {
-        if state.native_transfer.mapping.open {
-            state.native_transfer.toggle_mapping_editor();
+        if state.tools.native_transfer.mapping.open {
+            state.tools.native_transfer.toggle_mapping_editor();
         }
     }
     if tool == NativeTool::SchemaDiff {
-        match state.native_transfer.step {
+        match state.tools.native_transfer.step {
             Objects => tx.focus("native-schema-compare", true),
             Compare => {
-                if let Some(table) = &state.native_transfer.schema_tables.active {
+                if let Some(table) = &state.tools.native_transfer.schema_tables.active {
                     tx.focus(format!("schema-diff-table-row-{table}"), true);
                 }
             }

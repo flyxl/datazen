@@ -55,8 +55,8 @@ fn failure_state() -> AppState {
     };
     let mut state = AppState::default();
     state.desktop = Box::new(TransferGeometryAdapter);
-    state.native_transfer.step = MigrationStep::Result;
-    state.native_transfer.database_transfer.applied = Some(Applied {
+    state.tools.native_transfer.step = MigrationStep::Result;
+    state.tools.native_transfer.database_transfer.applied = Some(Applied {
         tables: Vec::new(),
         rows_inserted: 0,
         cancelled: false,

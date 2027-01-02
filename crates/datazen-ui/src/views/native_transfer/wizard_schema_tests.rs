@@ -31,8 +31,8 @@ fn schema(step: MigrationStep) -> (AppState, Requests) {
         },
     ]);
     for (endpoint, id) in [
-        (&mut s.native_transfer.source, "source"),
-        (&mut s.native_transfer.target, "target"),
+        (&mut s.tools.native_transfer.source, "source"),
+        (&mut s.tools.native_transfer.target, "target"),
     ] {
         let mut value = catalog(id);
         value.sql_scope = Some(NativeSqlScope {
@@ -102,12 +102,12 @@ fn deliver(rt: &mut Runtime<AppState>, epoch: u32, plan: ReviewedPlan) {
 
 fn prepared(plan: ReviewedPlan, allow_destructive: bool) -> (AppState, Requests) {
     let (mut s, requests) = schema(Plan);
-    s.native_transfer.profiles.schema_options.allow_destructive = allow_destructive;
+    s.tools.native_transfer.profiles.schema_options.allow_destructive = allow_destructive;
     s.prepare_schema_plan();
     let epoch = prepared_epoch(&requests);
     s.schema_plan_prepared(epoch, Ok(plan));
     requests.borrow_mut().clear();
-    s.native_transfer.step = Deploy;
+    s.tools.native_transfer.step = Deploy;
     (s, requests)
 }
 
@@ -150,21 +150,21 @@ fn schema_plan_mounted_preserves_empty_loading_review_copy_and_regenerate() {
     click(&mut rt, "schema-diff-allow-destructive");
     assert!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .profiles
             .schema_options
             .allow_destructive
     );
     let old_indexes = rt
         .state
-        .native_transfer
+        .tools.native_transfer
         .profiles
         .schema_options
         .include_indexes;
     click(&mut rt, "schema-diff-include-indexes");
     assert_ne!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .profiles
             .schema_options
             .include_indexes,
@@ -182,20 +182,20 @@ fn schema_plan_mounted_preserves_empty_loading_review_copy_and_regenerate() {
     }
     deliver(&mut rt, epoch, plan.clone());
     assert!(
-        rt.state.native_transfer.schema_deployment.review.is_none(),
+        rt.state.tools.native_transfer.schema_deployment.review.is_none(),
         "stale plan cannot replace current review"
     );
     deliver(&mut rt, new_epoch, plan);
-    assert!(rt.state.native_transfer.schema_deployment.review.is_some());
+    assert!(rt.state.tools.native_transfer.schema_deployment.review.is_some());
     assert_eq!(requests.borrow().len(), 2);
 }
 
 #[test]
 fn schema_compare_mounted_selects_exact_table_and_copies_actual_summary_without_jobs() {
     let (mut s, requests) = schema(Compare);
-    s.native_transfer.schema_tables.active = Some("t1".into());
+    s.tools.native_transfer.schema_tables.active = Some("t1".into());
     for (name, missing) in [("t1", vec!["note".into()]), ("t2", Vec::new())] {
-        s.native_transfer.schema_tables.results.insert(
+        s.tools.native_transfer.schema_tables.results.insert(
             name.into(),
             NativeSchemaDiff {
                 missing_on_target: missing,
@@ -213,7 +213,7 @@ fn schema_compare_mounted_selects_exact_table_and_copies_actual_summary_without_
     assert!(has_text(&rt, "note"));
     click(&mut rt, "schema-diff-table-row-t2");
     assert_eq!(
-        rt.state.native_transfer.schema_tables.active.as_deref(),
+        rt.state.tools.native_transfer.schema_tables.active.as_deref(),
         Some("t2")
     );
     node(&rt, "native-schema-equal");
@@ -229,8 +229,8 @@ fn schema_compare_mounted_selects_exact_table_and_copies_actual_summary_without_
         Some(expected.as_str())
     );
     assert!(requests.borrow().is_empty());
-    rt.state.native_transfer.comparing_schema = true;
-    rt.state.native_transfer.schema_tables.results.clear();
+    rt.state.tools.native_transfer.comparing_schema = true;
+    rt.state.tools.native_transfer.schema_tables.results.clear();
     repaint(&mut rt);
     assert!(!node(&rt, "schema-diff-copy-summary").focusable);
     assert!(has_text(&rt, t("common.loading")));
@@ -242,8 +242,8 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
     plan.statements[0].risk = Risk::Rewrite;
     plan.statements[0].requires_transaction = true;
     let (mut s, requests) = prepared(plan, true);
-    s.native_transfer.schema_deployment.without_transaction = true;
-    s.native_transfer.profiles.schema_options.require_rollback = true;
+    s.tools.native_transfer.schema_deployment.without_transaction = true;
+    s.tools.native_transfer.profiles.schema_options.require_rollback = true;
     let mut rt = mount(s, DESIGN, false);
     node(&rt, "schema-diff-deploy-panel");
     assert!(!has(&rt, "schema-diff-tabs"));
@@ -261,17 +261,17 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
     node(&rt, "schema-diff-confirm-text");
     assert!(!node(&rt, "schema-diff-execute").focusable);
     for wrong in ["deploy", " DEPLOY ", "DELETE"] {
-        rt.state.native_transfer.schema_deployment.confirmation.text = wrong.into();
+        rt.state.tools.native_transfer.schema_deployment.confirmation.text = wrong.into();
         repaint(&mut rt);
         assert!(!node(&rt, "schema-diff-execute").focusable);
     }
-    rt.state.native_transfer.schema_deployment.confirmation = rune::TextEdit::default();
+    rt.state.tools.native_transfer.schema_deployment.confirmation = rune::TextEdit::default();
     repaint(&mut rt);
     click(&mut rt, "schema-diff-confirm-text");
     rt.key(rune::KeyEvent::from(rune::Key::Text("DEPLOY".into())));
     repaint(&mut rt);
     assert_eq!(
-        rt.state.native_transfer.schema_deployment.confirmation.text,
+        rt.state.tools.native_transfer.schema_deployment.confirmation.text,
         "DEPLOY"
     );
     assert!(node(&rt, "schema-diff-execute").focusable);
@@ -327,7 +327,7 @@ fn schema_deploy_mounted_blocks_missing_scope_empty_requirements_rollback_and_tr
     plan.requirements.push("Unsupported prerequisite".into());
     blocked(make(plan));
     let mut s = make(review());
-    s.native_transfer
+    s.tools.native_transfer
         .target
         .catalog
         .as_mut()
@@ -335,14 +335,14 @@ fn schema_deploy_mounted_blocks_missing_scope_empty_requirements_rollback_and_tr
         .read_only = true;
     blocked(s);
     let mut s = make(review());
-    s.native_transfer.profiles.schema_options.include_indexes =
-        !s.native_transfer.profiles.schema_options.include_indexes;
+    s.tools.native_transfer.profiles.schema_options.include_indexes =
+        !s.tools.native_transfer.profiles.schema_options.include_indexes;
     blocked(s);
     let mut plan = review();
     plan.rollback_complete = false;
     plan.statements[0].rollback_sql = None;
     let mut s = make(plan);
-    s.native_transfer.profiles.schema_options.require_rollback = true;
+    s.tools.native_transfer.profiles.schema_options.require_rollback = true;
     blocked(s);
     let mut plan = review();
     plan.transactional = false;
@@ -371,8 +371,8 @@ fn schema_deploy_mounted_displays_each_actual_terminal_receipt_without_retry() {
         ),
     ] {
         let (mut s, requests) = prepared(review(), false);
-        s.native_transfer.profiles.schema_options.require_rollback = false;
-        s.native_transfer.schema_deployment.result = Some(DeployResult {
+        s.tools.native_transfer.profiles.schema_options.require_rollback = false;
+        s.tools.native_transfer.schema_deployment.result = Some(DeployResult {
             status,
             executed_count: count,
             statement_count: 1,
@@ -399,13 +399,13 @@ fn schema_deploy_mounted_displays_each_actual_terminal_receipt_without_retry() {
 #[test]
 fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     let (mut s, requests) = prepared(review(), false);
-    s.native_transfer.profiles.schema_options.require_rollback = true;
+    s.tools.native_transfer.profiles.schema_options.require_rollback = true;
     let mut rt = mount(s, DESIGN, false);
     assert!(node(&rt, "schema-diff-execute").focusable);
     click(&mut rt, "schema-diff-use-transaction");
     assert!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .schema_deployment
             .without_transaction
     );
@@ -413,7 +413,7 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     click(&mut rt, "schema-diff-require-rollback");
     assert!(
         !rt.state
-            .native_transfer
+            .tools.native_transfer
             .profiles
             .schema_options
             .require_rollback
@@ -424,7 +424,7 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     let mut plan = review();
     plan.transactional = false;
     let (mut s, _) = prepared(plan, false);
-    s.native_transfer.profiles.schema_options.require_rollback = false;
+    s.tools.native_transfer.profiles.schema_options.require_rollback = false;
     let mut rt = mount(s, DESIGN, false);
     assert!(!node(&rt, "schema-diff-use-transaction").focusable);
     assert!(has_text(
@@ -439,7 +439,7 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     click(&mut rt, "schema-diff-require-rollback");
     assert!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .profiles
             .schema_options
             .require_rollback

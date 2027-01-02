@@ -7,9 +7,9 @@ use crate::{
 
 fn current(state: &AppState, epoch: u32) -> Option<&str> {
     if state.native_transfer_error_scope()
-        && state.native_transfer.worker_error_epoch == Some(epoch)
+        && state.tools.native_transfer.worker_error_epoch == Some(epoch)
     {
-        state.native_transfer.error.as_deref()
+        state.tools.native_transfer.error.as_deref()
     } else {
         None
     }
@@ -17,12 +17,12 @@ fn current(state: &AppState, epoch: u32) -> Option<&str> {
 fn dismiss(state: &mut AppState, epoch: u32) {
     if current(state, epoch).is_some() {
         state.retire_native_transfer_worker_error();
-        state.native_transfer.error = None;
+        state.tools.native_transfer.error = None;
     }
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
-    let Some(epoch) = state.native_transfer.worker_error_epoch else {
+    let Some(epoch) = state.tools.native_transfer.worker_error_epoch else {
         return false;
     };
     let Some(message) = current(state, epoch) else {

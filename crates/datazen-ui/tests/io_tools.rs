@@ -24,7 +24,7 @@ fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
     runtime.state.set_settings_section("dataBrowsing");
     runtime.settle_all();
     runtime.frame(0.0);
-    runtime.state.export_range = rune::TextEdit::new("customers");
+    runtime.state.tools.export_range = rune::TextEdit::new("customers");
 
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
@@ -43,10 +43,10 @@ fn a_save_dialog_that_cannot_show_starts_no_job_and_keeps_first_picker() {
         exports.borrow().is_empty(),
         "no output path, no adapter call"
     );
-    assert_eq!(runtime.state.export_job, None);
+    assert_eq!(runtime.state.tools.export_job, None);
     assert!(runtime
         .state
-        .export_error
+        .tools.export_error
         .as_deref()
         .unwrap()
         .contains("nothing was written"));
@@ -90,7 +90,7 @@ fn browsing_picks_the_import_source() {
         .unwrap();
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.import_source.text, "/imports/dump.csv",
+        runtime.state.tools.import_source.text, "/imports/dump.csv",
         "the picked path fills the source input"
     );
 }
@@ -107,13 +107,13 @@ fn a_failed_export_shows_its_error_line_from_the_snapshot() {
     runtime.settle_all();
     runtime.frame(0.0);
 
-    runtime.state.export_range = rune::TextEdit::new("no-such-table");
+    runtime.state.tools.export_range = rune::TextEdit::new("no-such-table");
     let (x, y) = runtime.find("export-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     answer_save_dialog(&mut runtime, Some("/picked/exports/none.csv"));
     runtime.frame(1.0);
-    let snapshot = runtime.state.export_snapshot.clone().unwrap();
+    let snapshot = runtime.state.tools.export_snapshot.clone().unwrap();
     assert_eq!(snapshot.status, "running");
     assert_eq!(snapshot.percent, 0);
     assert!(runtime.find("export-progress").is_some());
@@ -123,14 +123,14 @@ fn a_failed_export_shows_its_error_line_from_the_snapshot() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.export_snapshot.as_ref().unwrap().percent, 50);
+    assert_eq!(runtime.state.tools.export_snapshot.as_ref().unwrap().percent, 50);
 
     runtime.frame(1.0);
     let (x, y) = runtime.find("export-refresh").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    let snapshot = runtime.state.export_snapshot.clone().unwrap();
+    let snapshot = runtime.state.tools.export_snapshot.clone().unwrap();
     assert_eq!(snapshot.status, "failed");
     assert_eq!(
         snapshot.log.last().map(String::as_str),
@@ -167,7 +167,7 @@ fn the_import_wizard_needs_a_target_to_move_on() {
     assert!(runtime.find("import-step-1").is_some(), "still on step 1");
     assert!(runtime.find("import-error").is_some());
 
-    runtime.state.import_source = rune::TextEdit::new("dump.csv");
+    runtime.state.tools.import_source = rune::TextEdit::new("dump.csv");
     let (x, y) = runtime.find("import-next").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -186,7 +186,7 @@ fn the_import_wizard_needs_a_target_to_move_on() {
         "the refusal is visible"
     );
 
-    runtime.state.import_target = rune::TextEdit::new("customers");
+    runtime.state.tools.import_target = rune::TextEdit::new("customers");
     let (x, y) = runtime.find("import-finish").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -324,7 +324,7 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     answer_save_dialog(&mut runtime, None);
     runtime.settle_all();
     assert!(started.borrow().is_empty());
-    assert!(runtime.state.backup_snapshot.is_none());
+    assert!(runtime.state.tools.backup_snapshot.is_none());
 
     press(&mut runtime, "backup-start");
     source.borrow_mut().session_generation = 2;
@@ -336,7 +336,7 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     );
     assert!(runtime
         .state
-        .backup_error
+        .tools.backup_error
         .as_deref()
         .unwrap()
         .contains("source connection changed"));
@@ -349,7 +349,7 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
         &[std::path::PathBuf::from("/picked/backups/backup.sql")]
     );
     assert_eq!(
-        runtime.state.backup_snapshot.as_ref().unwrap().status,
+        runtime.state.tools.backup_snapshot.as_ref().unwrap().status,
         "running"
     );
     assert!(
@@ -359,13 +359,13 @@ fn native_backup_ignores_a_cancelled_or_stale_picker_and_dispatches_selected_pat
     assert!(runtime.find("backup-progress").is_some());
     press(&mut runtime, "backup-stop");
     assert_eq!(
-        runtime.state.backup_snapshot.as_ref().unwrap().status,
+        runtime.state.tools.backup_snapshot.as_ref().unwrap().status,
         "stopped"
     );
     press(&mut runtime, "backup-stop");
     assert!(runtime
         .state
-        .backup_error
+        .tools.backup_error
         .as_deref()
         .unwrap()
         .contains("already stopped"));

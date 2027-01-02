@@ -54,39 +54,39 @@ impl AppState {
     }
 
     pub(crate) fn load_migration_profile(&mut self) {
-        if let Some(revision) = self.native_transfer.profiles.selected.clone() {
+        if let Some(revision) = self.tools.native_transfer.profiles.selected.clone() {
             self.request_migration_profile(Request::Load(revision));
         }
     }
 
     pub(crate) fn save_migration_profile(&mut self) {
-        let tool = self.native_transfer.tool;
-        if self.native_transfer.profiles.busy() {
+        let tool = self.tools.native_transfer.tool;
+        if self.tools.native_transfer.profiles.busy() {
             return;
         }
         let Some(draft) = self.migration_profile_draft(tool) else {
-            self.native_transfer.profiles.focus_action = control_key(tool, "save");
-            self.native_transfer.profiles.error = Some(Error::Invalid.message().into());
+            self.tools.native_transfer.profiles.focus_action = control_key(tool, "save");
+            self.tools.native_transfer.profiles.error = Some(Error::Invalid.message().into());
             return;
         };
-        let expected = self.native_transfer.profiles.selected.clone();
+        let expected = self.tools.native_transfer.profiles.selected.clone();
         self.request_migration_profile(Request::Save { expected, draft });
     }
 
     pub(crate) fn delete_migration_profile(&mut self, tx: &mut Tx) {
-        let tool = self.native_transfer.tool;
+        let tool = self.tools.native_transfer.tool;
         if let Some(key) = control_key(tool, "delete") {
             tx.focus(key, true);
         }
         if tool != NativeTool::Transfer {
-            if let Some(revision) = self.native_transfer.profiles.selected.clone() {
+            if let Some(revision) = self.tools.native_transfer.profiles.selected.clone() {
                 self.request_migration_profile(Request::Delete(revision));
             }
         }
     }
 
     fn migration_profile_draft(&self, tool: NativeTool) -> Option<Draft> {
-        let state = &self.native_transfer;
+        let state = &self.tools.native_transfer;
         let name = state.profiles.name.text.trim();
         if name.is_empty() || state.source.loading || state.target.loading {
             return None;
@@ -218,7 +218,7 @@ impl AppState {
     }
 
     fn request_migration_profile(&mut self, request: Request) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let Some(kind) = state.tool.profile_kind() else {
             return;
         };
@@ -256,7 +256,7 @@ impl AppState {
         kind: Kind,
         result: Result<Reply, Error>,
     ) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let form = &mut state.profiles;
         if state.tool.profile_kind() != Some(kind) || epoch != form.epoch || !form.sending {
             return;
@@ -359,7 +359,7 @@ impl AppState {
     }
 
     pub(crate) fn finish_migration_profile_load(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.source.loading || state.target.loading {
             return;
         }
@@ -547,8 +547,8 @@ impl AppState {
     }
 
     pub(crate) fn restore_migration_profile_focus(&mut self, tx: &mut Tx) {
-        let form = &mut self.native_transfer.profiles;
-        if !form.busy() && !self.native_transfer.schema_objects.busy() && form.error.is_none() {
+        let form = &mut self.tools.native_transfer.profiles;
+        if !form.busy() && !self.tools.native_transfer.schema_objects.busy() && form.error.is_none() {
             if let Some(key) = form.focus_action.take() {
                 tx.focus(key, true);
             }

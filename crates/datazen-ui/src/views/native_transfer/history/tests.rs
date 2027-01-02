@@ -203,14 +203,14 @@ fn mounted_migration_history_during_compare_and_sync_selects_and_restores_focus(
         state.set_native_tool(tool);
         let comparison_finished = match tool {
             NativeTool::SchemaDiff => {
-                state.native_transfer.comparing_schema = true;
+                state.tools.native_transfer.comparing_schema = true;
                 AdapterDelivery::NativeSchemaCompared {
                     epoch: 0,
                     result: Err("Comparison failed".into()),
                 }
             }
             NativeTool::SyncPreview => {
-                state.native_transfer.previewing_sync = true;
+                state.tools.native_transfer.previewing_sync = true;
                 AdapterDelivery::NativeSyncPreviewed {
                     epoch: 0,
                     result: Err("Preview failed".into()),
@@ -230,7 +230,7 @@ fn mounted_migration_history_during_compare_and_sync_selects_and_restores_focus(
 
         rt.state.deliver_host_job(comparison_finished);
         rt.frame(0.0);
-        assert!(!rt.state.native_transfer.busy());
+        assert!(!rt.state.tools.native_transfer.busy());
         assert!(rt.find("migration-run-loading").is_some());
 
         rt.state
@@ -342,19 +342,19 @@ fn mounted_sync_recovery_rejects_busy_submission_and_ignores_retired_results() {
     press(&mut rt, Key::Enter);
     tab_to(&mut rt, "migration-run-reconcile");
 
-    rt.state.native_transfer.previewing_sync = true;
+    rt.state.tools.native_transfer.previewing_sync = true;
     press(&mut rt, Key::Enter);
     assert!(rt.find("migration-run-error").is_some());
     assert!(recoveries.borrow().is_empty());
-    rt.state.native_transfer.previewing_sync = false;
+    rt.state.tools.native_transfer.previewing_sync = false;
     tab_to(&mut rt, "migration-run-reconcile");
     press(&mut rt, Key::Enter);
     assert_eq!(recoveries.borrow().as_slice(), &[(epoch, row)]);
-    assert!(rt.state.native_transfer.history_reconciling);
+    assert!(rt.state.tools.native_transfer.history_reconciling);
 
     press(&mut rt, Key::Escape);
     assert!(has_focus(&rt, "migration-history-open"));
-    assert!(!rt.state.native_transfer.history_reconciling);
+    assert!(!rt.state.tools.native_transfer.history_reconciling);
     rt.state
         .deliver_host_job(AdapterDelivery::NativeSyncHistoryRecovered {
             epoch,
@@ -366,7 +366,7 @@ fn mounted_sync_recovery_rejects_busy_submission_and_ignores_retired_results() {
         });
     rt.frame(0.0);
     rt.settle_all();
-    assert!(rt.state.native_transfer.sync_recovery_scope.is_none());
+    assert!(rt.state.tools.native_transfer.sync_recovery_scope.is_none());
     assert!(rt.find("migration-run-history").is_none());
     assert_eq!(recoveries.borrow().len(), 1);
 }

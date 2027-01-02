@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut Vec<El>) -> El {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let form = &native.formal_sync;
     let k = kit(dark);
     let Some(metadata) = form
@@ -89,7 +89,7 @@ pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut 
 
 fn scope<'a>(state: &'a mut AppState, table: &str) -> &'a mut SourceDraft {
     state
-        .native_transfer
+        .tools.native_transfer
         .source_selections
         .entry(table.to_owned())
         .or_default()

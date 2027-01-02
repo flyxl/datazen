@@ -16,7 +16,7 @@ use crate::{
 };
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
-    let form = &state.native_transfer.database_transfer;
+    let form = &state.tools.native_transfer.database_transfer;
     if form.running {
         return layout::full_column("data-transfer-result").child(
             crate::views::native_transfer::wizard_chrome::card(dark)

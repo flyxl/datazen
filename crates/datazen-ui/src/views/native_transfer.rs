@@ -93,7 +93,7 @@ pub(super) fn label(key: &str, value: impl Into<String>, theme: tok::Theme) -> E
 
 fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
     let prefix = side.key();
-    let endpoint = state.native_transfer.side(side);
+    let endpoint = state.tools.native_transfer.side(side);
     let mut panel = layout::stack(format!("native-transfer-{prefix}"), 5.0);
     panel = panel.child(label(
         "native-transfer-side",
@@ -143,7 +143,7 @@ fn endpoint_details(
     quick: bool,
 ) -> El {
     let prefix = side.key();
-    let endpoint = state.native_transfer.side(side);
+    let endpoint = state.tools.native_transfer.side(side);
     if endpoint.loading {
         return panel.child(label("native-transfer-loading", "Reading catalog…", theme));
     }
@@ -171,7 +171,7 @@ fn endpoint_details(
         .as_deref()
         .unwrap_or_else(|| t("schemaTree.noTables"));
     panel = panel.child(label("native-transfer-selected-table", current, theme));
-    if state.native_transfer.tool != NativeTool::Transfer {
+    if state.tools.native_transfer.tool != NativeTool::Transfer {
         panel = panel.children(named_table_picker::mount(state, side, theme));
     } else if catalog.sql_scope.is_some() {
         let mut list = row().w_full().gap(5.0).flex_wrap();
@@ -210,21 +210,21 @@ fn endpoint_details(
     }
     if let Some(column) = endpoint.selected_column().filter(|_| {
         quick
-            && state.native_transfer.tool == NativeTool::Transfer
-            && !state.native_transfer.mapping.open
+            && state.tools.native_transfer.tool == NativeTool::Transfer
+            && !state.tools.native_transfer.mapping.open
     }) {
         panel = panel.child(button(
             format!("native-transfer-{prefix}-column"),
             format!("Column: {column}"),
             theme,
             move |state| {
-                state.native_transfer.step_column(side);
+                state.tools.native_transfer.step_column(side);
             },
         ));
     }
     if side == TransferSide::Target
         && catalog.read_only
-        && state.native_transfer.tool == NativeTool::Transfer
+        && state.tools.native_transfer.tool == NativeTool::Transfer
     {
         panel = panel.child(label(
             "native-transfer-read-only",
@@ -241,7 +241,7 @@ pub(super) fn view(
     dark: bool,
     root_layer: &mut Vec<El>,
 ) -> El {
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     let mut tools = row().gap(8.0);
     for tool in [
         NativeTool::Transfer,
@@ -273,7 +273,7 @@ pub(super) fn view(
         .padding(10.0)
         .scroll(ScrollSpec::default())
         .child(tools);
-    if state.native_tools_backup_open && state.supports_tools_backup() {
+    if state.tools.native_tools_backup_open && state.supports_tools_backup() {
         return page.child(backup_section(state, theme));
     }
     let (title, history_layer) =
@@ -298,7 +298,7 @@ fn transfer_content(
     dark: bool,
     embedded: bool,
 ) -> (El, Vec<El>) {
-    let transfer = &state.native_transfer;
+    let transfer = &state.tools.native_transfer;
     let mut layer = Vec::new();
     let mut page = page.child(label(
         "native-transfer-scope",
@@ -392,7 +392,7 @@ fn transfer_content(
                 "Edit column mappings"
             },
             theme,
-            |s| s.native_transfer.toggle_mapping_editor(),
+            |s| s.tools.native_transfer.toggle_mapping_editor(),
         ));
     }
     if transfer.mapping.open {
@@ -402,8 +402,8 @@ fn transfer_content(
                 .shrink()
                 .child(
                     ColumnMappingEditor::new(&transfer.mapping.editor)
-                        .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
-                        .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
+                        .editor_mut(|s: &mut AppState| &mut s.tools.native_transfer.mapping.editor)
+                        .on_change(|s, patch| s.tools.native_transfer.change_editor_mappings(patch))
                         .build(dark, &mut layer),
                 ),
         );
@@ -412,7 +412,7 @@ fn transfer_content(
             "native-transfer-map",
             "Map selected columns",
             theme,
-            |s| s.native_transfer.add_pair(),
+            |s| s.tools.native_transfer.add_pair(),
         ));
         for (index, (left, right)) in transfer.pairs.iter().enumerate() {
             page = page.child(
@@ -427,7 +427,7 @@ fn transfer_content(
                         format!("native-transfer-remove-{index}"),
                         "Remove",
                         theme,
-                        move |s| s.native_transfer.remove_pair(index),
+                        move |s| s.tools.native_transfer.remove_pair(index),
                     )),
             );
         }
@@ -457,7 +457,7 @@ fn transfer_content(
 
 fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El> {
     let name = |side: TransferSide, fallback: &str| {
-        let choice = &state.native_transfer.side(side).catalog.as_ref()?.choice;
+        let choice = &state.tools.native_transfer.side(side).catalog.as_ref()?.choice;
         let profile = state
             .visible_profile(&choice.connection_id)
             .map_or(fallback, |profile| profile.name.as_str());
@@ -489,7 +489,7 @@ fn schema_diff_content(
     dark: bool,
     embedded: bool,
 ) -> El {
-    let comparison = &state.native_transfer;
+    let comparison = &state.tools.native_transfer;
     let mut page = page
         .child(label(
             "native-schema-scope",
@@ -600,7 +600,7 @@ fn sync_preview_content(
     dark: bool,
     embedded: bool,
 ) -> El {
-    let sync = &state.native_transfer;
+    let sync = &state.tools.native_transfer;
     let mut page = page
         .child(label(
             "native-sync-scope",

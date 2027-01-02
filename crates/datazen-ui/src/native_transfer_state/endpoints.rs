@@ -254,7 +254,7 @@ impl AppState {
         identity: &str,
         choice: TransferChoice,
     ) {
-        let Some((current, catalog)) = self.native_transfer.named_file_catalog_lease(tool, side)
+        let Some((current, catalog)) = self.tools.native_transfer.named_file_catalog_lease(tool, side)
         else {
             return;
         };
@@ -284,7 +284,7 @@ impl AppState {
         file: String,
     ) {
         if self
-            .native_transfer
+            .tools.native_transfer
             .schema_catalog_retry_owner(side)
             .as_ref()
             != Some(&(lease, choice.clone(), file.clone()))
@@ -296,7 +296,7 @@ impl AppState {
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
         let engines = self.desktop.native_migration_engines();
-        let tool = self.native_transfer.tool;
+        let tool = self.tools.native_transfer.tool;
         let allow_sql = tool == NativeTool::Transfer
             || (self.migration_servers_enabled()
                 && self.visible_profiles().iter().any(|profile| {
@@ -316,14 +316,14 @@ impl AppState {
         let engines = self.desktop.native_migration_engines();
         let file = engines.is_file(&profile.engine);
         if file && !engines.valid_file_scope(Some(&source.database), source.schema.as_deref()) {
-            self.native_transfer.source.error =
+            self.tools.native_transfer.source.error =
                 Some(crate::i18n::with_language(self.builtin_language(), || {
                     crate::i18n::t("migration.prefillScopeUnavailable").to_owned()
                 }));
             return;
         }
         if !file
-            && (self.native_transfer.tool != NativeTool::SyncPreview
+            && (self.tools.native_transfer.tool != NativeTool::SyncPreview
                 || self.desktop.supports_native_data_sync())
         {
             self.choose_transfer(
@@ -341,8 +341,8 @@ impl AppState {
             return;
         }
         self.choose_migration_connection(TransferSide::Source, source.connection);
-        if !file && self.native_transfer.source.loading {
-            self.native_transfer.source.prefill_namespace = Some((source.database, source.schema));
+        if !file && self.tools.native_transfer.source.loading {
+            self.tools.native_transfer.source.prefill_namespace = Some((source.database, source.schema));
         }
     }
 
@@ -352,18 +352,18 @@ impl AppState {
         selection: String,
         schema: bool,
     ) {
-        self.native_transfer.endpoint_picker = None;
+        self.tools.native_transfer.endpoint_picker = None;
         if side == TransferSide::Target {
-            let selectable = match self.native_transfer.tool {
+            let selectable = match self.tools.native_transfer.tool {
                 NativeTool::SyncPreview => self.desktop.supports_native_data_sync(),
-                NativeTool::Transfer => !schema && !self.native_transfer.sql_file.active,
+                NativeTool::Transfer => !schema && !self.tools.native_transfer.sql_file.active,
                 NativeTool::SchemaDiff => self.desktop.supports_native_schema_deploy(),
             };
             if !selectable {
                 return;
             }
         }
-        let Some(catalog) = self.native_transfer.side(side).catalog.as_ref() else {
+        let Some(catalog) = self.tools.native_transfer.side(side).catalog.as_ref() else {
             return;
         };
         let Some(mut scope) = catalog.sql_scope.clone() else {
@@ -398,15 +398,15 @@ impl AppState {
         side: TransferSide,
         connection_id: String,
     ) {
-        if self.native_transfer.tool == NativeTool::SyncPreview
+        if self.tools.native_transfer.tool == NativeTool::SyncPreview
             && side == TransferSide::Target
             && !connection_id.is_empty()
             && !self.native_sync_target_supported(&connection_id)
         {
-            self.native_transfer.endpoint_picker = None;
+            self.tools.native_transfer.endpoint_picker = None;
             return;
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         state.endpoint_picker = None;
         if state.busy() {
             return;
@@ -460,12 +460,12 @@ impl AppState {
         expected_identity: Option<String>,
         schema_file: Option<String>,
     ) {
-        if self.native_transfer.busy() {
+        if self.tools.native_transfer.busy() {
             return;
         }
         let expected_database_catalog = if self.using_database_transfer() && choice.table.is_some()
         {
-            self.native_transfer
+            self.tools.native_transfer
                 .side(side)
                 .catalog
                 .as_ref()
@@ -475,7 +475,7 @@ impl AppState {
             None
         };
         let endpoint_changed =
-            self.native_transfer
+            self.tools.native_transfer
                 .side(side)
                 .active
                 .as_ref()
@@ -483,20 +483,20 @@ impl AppState {
                     active.connection_id != choice.connection_id
                         || active.requested_scope != choice.requested_scope
                 });
-        if self.native_transfer.tool == NativeTool::SchemaDiff {
+        if self.tools.native_transfer.tool == NativeTool::SchemaDiff {
             self.invalidate_schema_plan();
             if endpoint_changed {
-                self.native_transfer.schema_objects.clear();
+                self.tools.native_transfer.schema_objects.clear();
             }
         }
-        if self.native_transfer.tool == NativeTool::SyncPreview {
+        if self.tools.native_transfer.tool == NativeTool::SyncPreview {
             self.reset_formal_sync();
         }
-        if side == TransferSide::Source && self.native_transfer.sql_file.active && endpoint_changed
+        if side == TransferSide::Source && self.tools.native_transfer.sql_file.active && endpoint_changed
         {
-            self.native_transfer.sql_file.clear_tables();
+            self.tools.native_transfer.sql_file.clear_tables();
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.busy() {
             return;
         }

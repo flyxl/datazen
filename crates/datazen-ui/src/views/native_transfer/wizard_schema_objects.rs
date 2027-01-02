@@ -9,7 +9,7 @@ use crate::{
 use rune::{El, TextStyle};
 
 pub(super) fn picker(state: &AppState, dark: bool, stacked: bool) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let form = &draft.schema_objects;
     let picker = &form.picker;
     let cross_dialect = draft.schema_cross_dialect();
@@ -41,7 +41,7 @@ pub(super) fn picker(state: &AppState, dark: bool, stacked: bool) -> El {
         )
         .stacked(stacked)
         .groups(&form.kind_overrides, |state, side, kind| {
-            let overrides = &mut state.native_transfer.schema_objects.kind_overrides;
+            let overrides = &mut state.tools.native_transfer.schema_objects.kind_overrides;
             if let Some(index) = overrides.iter().position(|entry| *entry == (side, kind)) {
                 overrides.remove(index);
             } else {

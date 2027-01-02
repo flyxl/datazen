@@ -53,7 +53,7 @@ fn selected_names<'a>(
     state: &'a AppState,
     anchor: &'a (TransferEndpoint, TransferEndpoint),
 ) -> Vec<PairNames<'a>> {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if draft.needs_sync_scope_review() {
         return Vec::new();
     }
@@ -69,7 +69,7 @@ fn selected_names<'a>(
 }
 
 fn inspected_mappings(state: &AppState) -> Option<&[MappingInspection]> {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if draft.formal_sync.mapping_includes_unmapped == draft.sync_profile_pairs.is_none() {
         draft.formal_sync.mapping_inspections.as_deref()
     } else {
@@ -87,7 +87,7 @@ fn matched_mapping(rows: &[MappingInspection], table: PairNames<'_>) -> bool {
 
 fn can_use_mapping(state: &AppState, table: PairNames<'_>) -> bool {
     !state.using_formal_sync()
-        || state.native_transfer.sync_recovery_scope.is_some()
+        || state.tools.native_transfer.sync_recovery_scope.is_some()
         || inspected_mappings(state).is_some_and(|rows| matched_mapping(rows, table))
 }
 
@@ -100,7 +100,7 @@ pub(crate) fn sync_tables_for_profile(
     mapping_names(state, &anchor)
         .into_iter()
         .map(|(source, target)| {
-            let enabled = !state.native_transfer.sync_excluded_tables.contains(source);
+            let enabled = !state.tools.native_transfer.sync_excluded_tables.contains(source);
             let source_selection = state.formal_sync_scope(source).ok()?;
             Some(datazen_ui_api::native_migration_profiles::Table {
                 source_table: source.to_owned(),
@@ -130,7 +130,7 @@ fn selected_endpoint(endpoint: &EndpointState) -> Option<TransferEndpoint> {
 }
 
 fn selected_pair(state: &AppState) -> Option<(TransferEndpoint, TransferEndpoint)> {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if draft.tool != NativeTool::SyncPreview
         || !(state.formal_sync_ready() || draft.comparison_request().is_ok())
     {
@@ -144,7 +144,7 @@ fn mapping_names<'a>(
     (source, target): &'a (TransferEndpoint, TransferEndpoint),
 ) -> Vec<PairNames<'a>> {
     let mut candidates: Vec<PairNames<'_>> = vec![(&source.table, &target.table)];
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if draft.sync_recovery_scope.is_some() || !state.using_formal_sync() {
         return candidates;
     }
@@ -213,7 +213,7 @@ fn mapping_rows<'a>(
 }
 
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let formal = state.using_formal_sync() && draft.sync_recovery_scope.is_none();
     let inspections = formal.then(|| inspected_mappings(state)).flatten();
     let mapping_inspecting =
@@ -255,8 +255,8 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         let Some(anchor) = toggle_pair.as_ref() else {
             return;
         };
-        if state.native_transfer.step != MigrationStep::Objects
-            || state.native_transfer.busy()
+        if state.tools.native_transfer.step != MigrationStep::Objects
+            || state.tools.native_transfer.busy()
             || toggle_pair != selected_pair(state)
             || !mapping_names(state, anchor)
                 .into_iter()
@@ -264,7 +264,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         {
             return;
         }
-        let excluded = &mut state.native_transfer.sync_excluded_tables;
+        let excluded = &mut state.tools.native_transfer.sync_excluded_tables;
         if !excluded.remove(&table) {
             excluded.insert(table);
         }
@@ -298,7 +298,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     return;
                 };
                 if endpoints == selected_pair(state) {
-                    if state.native_transfer.sync_excluded_tables.contains(&table) {
+                    if state.tools.native_transfer.sync_excluded_tables.contains(&table) {
                         return;
                     }
                     if let Some(pair) = mapping_names(state, anchor)
@@ -366,7 +366,7 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
         (TransferSide::Source, "sync.source"),
         (TransferSide::Target, "sync.target"),
     ] {
-        let endpoint = state.native_transfer.side(side);
+        let endpoint = state.tools.native_transfer.side(side);
         let Some(catalog) = endpoint
             .catalog
             .as_ref()
@@ -404,7 +404,7 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
                         },
                         theme,
                         move |state| {
-                            let current = state.native_transfer.side(side).catalog.as_ref();
+                            let current = state.tools.native_transfer.side(side).catalog.as_ref();
                             if current.is_some_and(|catalog| {
                                 catalog.identity == expected_identity
                                     && catalog.sql_scope == expected_scope
@@ -433,7 +433,7 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn table_choices(state: &AppState, dark: bool) -> Option<El> {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let has_options = |side: TransferSide| {
         native
             .named_file_catalog_lease(NativeTool::SyncPreview, side)

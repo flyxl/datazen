@@ -124,7 +124,7 @@ fn endpoint(id: &str, table: &str, target: &mut EndpointState) {
 
 fn draft() -> AppState {
     let mut state = AppState::default();
-    let native = &mut state.native_transfer;
+    let native = &mut state.tools.native_transfer;
     native.tool = NativeTool::SyncPreview;
     native.step = MigrationStep::Objects;
     endpoint("source", "source_table", &mut native.source);
@@ -135,7 +135,7 @@ fn draft() -> AppState {
 fn multiple_tables() -> AppState {
     let mut state = draft();
     state.desktop = Box::new(FormalAdapter);
-    let source = state.native_transfer.source.catalog.as_mut().unwrap();
+    let source = state.tools.native_transfer.source.catalog.as_mut().unwrap();
     source.tables.extend(
         [
             "target_table",
@@ -146,7 +146,7 @@ fn multiple_tables() -> AppState {
         ]
         .map(str::to_owned),
     );
-    let target = state.native_transfer.target.catalog.as_mut().unwrap();
+    let target = state.tools.native_transfer.target.catalog.as_mut().unwrap();
     target.tables.extend(
         [
             "source_table",
@@ -159,8 +159,8 @@ fn multiple_tables() -> AppState {
         .map(str::to_owned),
     );
     let anchor = selected_pair(&state).expect("formal test fixture has a selected pair");
-    state.native_transfer.formal_sync.mapping_includes_unmapped = true;
-    state.native_transfer.formal_sync.mapping_inspections = Some(
+    state.tools.native_transfer.formal_sync.mapping_includes_unmapped = true;
+    state.tools.native_transfer.formal_sync.mapping_inspections = Some(
         mapping_names(&state, &anchor)
             .into_iter()
             .map(owned_pair)
@@ -320,11 +320,11 @@ fn formal_catalogs_offer_only_unique_exact_matches_and_the_distinct_anchor() {
 #[test]
 fn recovered_history_keeps_its_single_anchor_and_requires_scope_confirmation() {
     let mut state = multiple_tables();
-    state.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Review(
+    state.tools.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Review(
         NativeSyncHistoryReview::UnavailableScope,
     ));
     assert!(selected_tables(&state).is_empty());
-    state.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
+    state.tools.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
     assert_eq!(
         selected_tables(&state),
         vec![pair("source_table", "target_table")]
@@ -334,11 +334,11 @@ fn recovered_history_keeps_its_single_anchor_and_requires_scope_confirmation() {
 #[test]
 fn sync_objects_rejects_a_loading_or_stale_catalog() {
     let mut state = draft();
-    state.native_transfer.target.loading = true;
+    state.tools.native_transfer.target.loading = true;
     assert!(!object_selected(&state));
-    state.native_transfer.target.loading = false;
+    state.tools.native_transfer.target.loading = false;
     state
-        .native_transfer
+        .tools.native_transfer
         .target
         .catalog
         .as_mut()
@@ -359,7 +359,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     state.desktop = Box::new(CaptureAdapter(jobs.clone(), cancels.clone()));
     let tables = selected_tables(&state);
     let cache_ptr = |s: &AppState| {
-        s.native_transfer
+        s.tools.native_transfer
             .formal_sync
             .mapping_inspections
             .as_ref()
@@ -368,14 +368,14 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     };
     let pointer = cache_ptr(&state);
     let cached = state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .mapping_inspections
         .clone()
         .unwrap();
     let table = &tables[0].source_table;
     let range = state
-        .native_transfer
+        .tools.native_transfer
         .source_selections
         .entry(table.clone())
         .or_default();
@@ -401,7 +401,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     state.compare_formal_sync(tables.clone());
     assert_eq!(cancels.get(), 1);
     assert_eq!(cache_ptr(&state), pointer);
-    assert!(state.native_transfer.formal_sync.comparing());
+    assert!(state.tools.native_transfer.formal_sync.comparing());
     let epoch = match jobs.borrow().as_slice() {
         [AdapterJob::NativeDataSync {
             epoch,
@@ -428,11 +428,11 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
         "late inspection cannot replace the cache"
     );
     state.finish_formal_sync(epoch, Err("comparison failed".to_owned()));
-    assert!(state.native_transfer.step == MigrationStep::Objects);
+    assert!(state.tools.native_transfer.step == MigrationStep::Objects);
     assert_eq!(cache_ptr(&state), pointer);
     assert_eq!(
         state
-            .native_transfer
+            .tools.native_transfer
             .formal_sync
             .operation_error
             .as_ref()
@@ -444,7 +444,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     assert_eq!(jobs.borrow().len(), 1);
 
     let range = state
-        .native_transfer
+        .tools.native_transfer
         .source_selections
         .get_mut(table)
         .unwrap();
@@ -456,10 +456,10 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
         pointer,
         "invalid draft retains inspected rows"
     );
-    assert!(state.native_transfer.step == MigrationStep::Objects);
+    assert!(state.tools.native_transfer.step == MigrationStep::Objects);
     assert_eq!(
         state
-            .native_transfer
+            .tools.native_transfer
             .formal_sync
             .operation_error
             .as_ref()
@@ -473,7 +473,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
         "invalid range never requests comparison"
     );
     assert_eq!(
-        state.native_transfer.source_selections[table]
+        state.tools.native_transfer.source_selections[table]
             .range
             .limit_edit
             .text,
@@ -481,7 +481,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     );
     assert_eq!(
         state
-            .native_transfer
+            .tools.native_transfer
             .formal_sync
             .mapping_inspections
             .as_ref(),
@@ -491,7 +491,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     state.reset_formal_sync();
     assert_eq!(cancels.get(), 3);
     assert!(state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .mapping_inspections
         .is_none());
@@ -511,7 +511,7 @@ fn comparison_moves_inspections_across_reset_error_and_reopen() {
     reordered.reverse();
     state.inspect_formal_sync_mappings(reordered.clone());
     assert!(state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .mapping_inspections
         .is_none());
@@ -547,7 +547,7 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
     let mut state = multiple_tables();
     state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
     let incompatible = state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .mapping_inspections
         .as_mut()
@@ -608,12 +608,12 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
             })),
         );
         assert_eq!(
-            rt.state.native_transfer.formal_sync.scope_table.as_ref(),
+            rt.state.tools.native_transfer.formal_sync.scope_table.as_ref(),
             Some(&mapping)
         );
         assert_eq!(
             rt.state
-                .native_transfer
+                .tools.native_transfer
                 .formal_sync
                 .scope_metadata
                 .as_ref()
@@ -680,14 +680,14 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
         );
     }
     assert_eq!(
-        rt.state.native_transfer.source_selections["source_table"]
+        rt.state.tools.native_transfer.source_selections["source_table"]
             .range
             .start_edit
             .text,
         "9007199254740993"
     );
     assert_eq!(
-        rt.state.native_transfer.source_selections["people"]
+        rt.state.tools.native_transfer.source_selections["people"]
             .range
             .start_edit
             .text,
@@ -695,7 +695,7 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
     );
     assert!(!rt
         .state
-        .native_transfer
+        .tools.native_transfer
         .source_selections
         .contains_key("purchases"));
 }
@@ -704,8 +704,8 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
 fn server_catalog_table_choice_requests_the_exact_current_scope() {
     let jobs = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();
-    state.native_transfer.tool = NativeTool::SyncPreview;
-    state.native_transfer.step = MigrationStep::Objects;
+    state.tools.native_transfer.tool = NativeTool::SyncPreview;
+    state.tools.native_transfer.step = MigrationStep::Objects;
     state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
     for (side, id, database, read_only) in [
         (TransferSide::Source, "source", "source_db", true),
@@ -713,8 +713,8 @@ fn server_catalog_table_choice_requests_the_exact_current_scope() {
     ] {
         let catalog = server_catalog(id, database, read_only);
         let endpoint = match side {
-            TransferSide::Source => &mut state.native_transfer.source,
-            TransferSide::Target => &mut state.native_transfer.target,
+            TransferSide::Source => &mut state.tools.native_transfer.source,
+            TransferSide::Target => &mut state.tools.native_transfer.target,
         };
         endpoint.active = Some(catalog.choice.clone());
         endpoint.catalog = Some(catalog);
@@ -831,8 +831,8 @@ fn mapping_navigation_reuses_web_tool_tab_and_popup_failure_contract() {
             MigrationOperation::DataTransfer
         ]
     );
-    assert!(state.native_transfer.step == MigrationStep::Objects);
-    assert!(state.native_transfer.tool == NativeTool::SyncPreview);
+    assert!(state.tools.native_transfer.step == MigrationStep::Objects);
+    assert!(state.tools.native_transfer.tool == NativeTool::SyncPreview);
 }
 
 #[test]
@@ -847,9 +847,9 @@ fn mapping_navigation_uses_existing_embedded_route_without_detached_port() {
     let mut tx = Tx::default();
     open_migration_tool(&mut state, &mut tx, NativeTool::SchemaDiff);
     assert_eq!(state.active, crate::types::Section::Tools);
-    assert!(state.native_transfer.tool == NativeTool::SchemaDiff);
+    assert!(state.tools.native_transfer.tool == NativeTool::SchemaDiff);
     open_migration_tool(&mut state, &mut tx, NativeTool::Transfer);
-    assert!(state.native_transfer.tool == NativeTool::Transfer);
+    assert!(state.tools.native_transfer.tool == NativeTool::Transfer);
     assert!(opened.borrow().is_empty());
 }
 
@@ -861,7 +861,7 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
     let mut state = multiple_tables();
     state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
     let mappings = state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .mapping_inspections
         .as_mut()
@@ -946,7 +946,7 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
         "display and selection never dispatch a data read"
     );
 
-    rt.state.native_transfer.sync_profile_pairs = Some(candidates.clone());
+    rt.state.tools.native_transfer.sync_profile_pairs = Some(candidates.clone());
     rt.state.inspect_formal_sync_mappings(candidates);
     let epoch = match jobs.borrow().last().unwrap() {
         AdapterJob::NativeDataSync {
@@ -993,7 +993,7 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
     rt.frame(0.0);
     assert!(rt.find("data-sync-mapping-row-source_only->").is_none());
     assert!(rt.find("data-sync-mapping-row-->target_only").is_none());
-    rt.state.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
+    rt.state.tools.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
     rt.invalidate();
     rt.frame(0.0);
     assert_eq!(

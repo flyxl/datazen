@@ -71,14 +71,14 @@ fn escape_is_the_cancel_answer_and_a_settled_ask_cannot_settle_twice() {
     );
     assert!(has_key(&rt, "extension-card-acme.bill-audit-name"));
     assert!(
-        rt.state.wapp_remove_request.is_none(),
+        rt.state.wapp.wapp_remove_request.is_none(),
         "Escape answered cancel"
     );
-    assert!(rt.state.wapp_action_error.is_none(), "Escape ran no remove");
+    assert!(rt.state.wapp.wapp_action_error.is_none(), "Escape ran no remove");
 
     rt.state.answer_remove_wapp(true);
     assert!(
-        rt.state.wapp_action_error.is_none(),
+        rt.state.wapp.wapp_action_error.is_none(),
         "the second answer changed nothing"
     );
 }
@@ -89,7 +89,7 @@ fn install_dialog_keyboard_cancel_returns_focus_to_its_parent_action() {
         let mut rt = page_runtime(vec![sample_wapp()], size, false);
         tab_to(&mut rt, "extension-install-button");
         activate_focused(&mut rt);
-        assert!(rt.state.install_wapp_open && has_key(&rt, "install-wapp-dialog"));
+        assert!(rt.state.wapp.install_wapp_open && has_key(&rt, "install-wapp-dialog"));
         assert_ne!(
             focused_key(&rt).as_deref(),
             Some("extension-install-button"),
@@ -98,16 +98,16 @@ fn install_dialog_keyboard_cancel_returns_focus_to_its_parent_action() {
 
         tab_to(&mut rt, "extension-install-cancel");
         activate_focused(&mut rt);
-        assert!(!rt.state.install_wapp_open);
+        assert!(!rt.state.wapp.install_wapp_open);
         assert_eq!(
             focused_key(&rt).as_deref(),
             Some("extension-install-button"),
             "keyboard Cancel returns focus to the Install action at {size:?}"
         );
-        assert!(rt.state.install_wapp_preview.is_none());
-        assert!(!rt.state.install_wapp_installing);
+        assert!(rt.state.wapp.install_wapp_preview.is_none());
+        assert!(!rt.state.wapp.install_wapp_installing);
         assert_eq!(
-            rt.state.wapps.len(),
+            rt.state.wapp.wapps.len(),
             1,
             "Cancel does not change the registry"
         );
@@ -134,7 +134,7 @@ fn uninstall_dialog_escape_returns_focus_without_starting_a_remove() {
             Some("extension-card-datazen.sample-uninstall"),
             "Escape returns focus to the Uninstall action at {size:?}"
         );
-        assert!(rt.state.wapp_remove_request.is_none());
+        assert!(rt.state.wapp.wapp_remove_request.is_none());
         assert!(has_key(&rt, "extension-card-datazen.sample-name"));
     }
 }

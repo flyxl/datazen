@@ -42,10 +42,10 @@ pub(super) fn confirm<'a>(
     pairs: impl Iterator<Item = (&'a str, &'a str)>,
     execute: fn(&mut AppState, &mut Tx),
 ) {
-    if !state.native_transfer.confirm_open {
+    if !state.tools.native_transfer.confirm_open {
         return;
     }
-    let intro = match state.native_transfer.profiles.transfer_options.write_mode {
+    let intro = match state.tools.native_transfer.profiles.transfer_options.write_mode {
         TransferWriteMode::Insert => return,
         TransferWriteMode::TruncateInsert => t("transfer.executeConfirm.introTruncate"),
         TransferWriteMode::DropCreateInsert => t("transfer.executeConfirm.introDrop"),
@@ -71,11 +71,11 @@ pub(super) fn confirm<'a>(
                 },
             )));
     let confirm = move |state: &mut AppState, tx: &mut Tx| {
-        state.native_transfer.confirm_open = false;
+        state.tools.native_transfer.confirm_open = false;
         execute(state, tx);
     };
     let close = |state: &mut AppState, tx: &mut Tx| {
-        state.native_transfer.confirm_open = false;
+        state.tools.native_transfer.confirm_open = false;
         tx.return_focus("data-transfer-execute", true);
     };
     Dialog::new(
@@ -107,7 +107,7 @@ pub(super) fn confirm<'a>(
 }
 
 pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     if !state.native_transfer_error_scope() {
         return;
     }
@@ -136,7 +136,7 @@ pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>)
         _ => return,
     };
     let close = move |state: &mut AppState, tx: &mut Tx| {
-        let draft = &mut state.native_transfer;
+        let draft = &mut state.tools.native_transfer;
         draft.operation_error_copy_until = None;
         if draft.sql_file.active {
             draft.sql_file.operation_error_open = false;
@@ -155,7 +155,7 @@ pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .copy_button(true)
                 .copied(draft.operation_error_copy_until.is_some())
                 .on_copy_tx(|state: &mut AppState, tx: &mut Tx| {
-                    state.native_transfer.operation_error_copy_until = Some(tx.clock() + 1.5);
+                    state.tools.native_transfer.operation_error_copy_until = Some(tx.clock() + 1.5);
                 })
                 .build::<AppState>(&k),
         )

@@ -18,7 +18,7 @@ impl AppState {
             if self.active == Section::Tools {
                 self.retire_native_migration_history();
                 self.retire_native_transfer_worker_error();
-                self.native_tools_backup_open = true;
+                self.tools.native_tools_backup_open = true;
             }
         }
     }
@@ -27,9 +27,9 @@ impl AppState {
         &mut self,
         tool: crate::native_transfer_state::NativeTool,
     ) {
-        self.native_tools_backup_open = false;
+        self.tools.native_tools_backup_open = false;
         self.set_native_tool(tool);
-        if self.native_transfer.tool == tool {
+        if self.tools.native_transfer.tool == tool {
             crate::views::native_transfer::limitations::open(self);
         }
     }
@@ -42,8 +42,8 @@ impl AppState {
         if self.settings_table_import_available() {
             return true;
         }
-        self.import_step = 0;
-        self.import_error = Some(SETTINGS_IMPORT_UNAVAILABLE.into());
+        self.tools.import_step = 0;
+        self.tools.import_error = Some(SETTINGS_IMPORT_UNAVAILABLE.into());
         false
     }
 
@@ -51,41 +51,37 @@ impl AppState {
         if !self.require_settings_import() {
             return;
         }
-        if self.import_source.text.trim().is_empty() {
-            self.import_error = Some("a source is required".into());
+        if self.tools.import_source.text.trim().is_empty() {
+            self.tools.import_error = Some("a source is required".into());
             return;
         }
-        self.import_error = None;
+        self.tools.import_error = None;
         if self.desktop.supports_native_transfer() {
             self.sync_desktop_connections();
         }
-        self.import_step = 1;
+        self.tools.import_step = 1;
     }
 
     pub fn import_finish(&mut self) {
         if !self.require_settings_import() {
             return;
         }
-        if self.import_target.text.trim().is_empty() {
-            self.import_error = Some("a target table is required".into());
+        if self.tools.import_target.text.trim().is_empty() {
+            self.tools.import_error = Some("a target table is required".into());
             return;
         }
-        self.import_error = None;
+        self.tools.import_error = None;
         if self.desktop.supports_native_transfer() {
             self.start_csv_review();
         } else {
-            self.import_step = 2;
+            self.tools.import_step = 2;
         }
-    }
-    pub fn import_back(&mut self) {
-        self.import_step = 0;
-        self.import_error = None;
     }
 
     pub(crate) fn current_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
         if self.connect_loading.is_some()
             || self.active != Section::Tools
-            || !self.native_tools_backup_open
+            || !self.tools.native_tools_backup_open
         {
             return None;
         }
@@ -95,8 +91,8 @@ impl AppState {
     }
 
     pub(crate) fn backup_start_available(&self) -> bool {
-        !self.backup_picker_open
-            && self.backup_job.is_none_or(|job| {
+        !self.tools.backup_picker_open
+            && self.tools.backup_job.is_none_or(|job| {
                 self.desktop.host_job_progress(job).is_some_and(|progress| {
                     matches!(progress.status.as_str(), "completed" | "failed" | "stopped")
                 })
@@ -111,8 +107,8 @@ impl AppState {
         let Some(source) = self.current_backup_source() else {
             return;
         };
-        self.backup_picker_open = true;
-        self.backup_error = None;
+        self.tools.backup_picker_open = true;
+        self.tools.backup_error = None;
         let options = FileDialogOptions {
             title: "Backup the live database".into(),
             file_name: Some("datazen-backup.sql".into()),
@@ -129,50 +125,50 @@ impl AppState {
         source: &datazen_ui_api::NativeBackupSource,
         result: FileDialogResult,
     ) {
-        if !std::mem::take(&mut self.backup_picker_open) {
+        if !std::mem::take(&mut self.tools.backup_picker_open) {
             return;
         }
         let path = match result {
             Ok(Some(path)) => path,
             Ok(None) => {
-                self.backup_error = Some("the backup was cancelled; nothing was written".into());
+                self.tools.backup_error = Some("the backup was cancelled; nothing was written".into());
                 return;
             }
             Err(_) => {
-                self.backup_error =
+                self.tools.backup_error =
                     Some("The save dialog is unavailable; nothing was written.".into());
                 return;
             }
         };
         if self.current_backup_source().as_ref() != Some(source) {
-            self.backup_error =
+            self.tools.backup_error =
                 Some("The source connection changed. Choose the backup output again.".into());
             return;
         }
         match self.desktop.start_native_backup(source, &path) {
             Ok(job) => {
-                self.backup_job = Some(job);
-                self.backup_error = None;
-                self.backup_snapshot = self.desktop.host_job_progress(job);
+                self.tools.backup_job = Some(job);
+                self.tools.backup_error = None;
+                self.tools.backup_snapshot = self.desktop.host_job_progress(job);
             }
-            Err(error) => self.backup_error = Some(error),
+            Err(error) => self.tools.backup_error = Some(error),
         }
     }
 
     pub fn stop_backup(&mut self) {
-        let Some(job) = self.backup_job else { return };
+        let Some(job) = self.tools.backup_job else { return };
         match self.desktop.stop_host_job(job) {
             Ok(()) => {
-                self.backup_error = None;
-                self.backup_snapshot = self.desktop.host_job_progress(job);
+                self.tools.backup_error = None;
+                self.tools.backup_snapshot = self.desktop.host_job_progress(job);
             }
-            Err(error) => self.backup_error = Some(error),
+            Err(error) => self.tools.backup_error = Some(error),
         }
     }
 
     pub fn refresh_backup_progress(&mut self) {
-        if let Some(job) = self.backup_job {
-            self.backup_snapshot = self.desktop.host_job_progress(job);
+        if let Some(job) = self.tools.backup_job {
+            self.tools.backup_snapshot = self.desktop.host_job_progress(job);
         }
     }
 }
@@ -188,27 +184,27 @@ mod tests {
             .spawn(|| {
                 let mut state = AppState::without_demo_data();
                 assert!(!state.settings_table_import_available());
-                state.import_source = rune::TextEdit::new("/synthetic/input.csv");
-                state.import_target = rune::TextEdit::new("customers");
+                state.tools.import_source = rune::TextEdit::new("/synthetic/input.csv");
+                state.tools.import_target = rune::TextEdit::new("customers");
                 state.import_next();
-                assert_eq!(state.import_step, 0);
+                assert_eq!(state.tools.import_step, 0);
                 assert_eq!(
-                    state.import_error.as_deref(),
+                    state.tools.import_error.as_deref(),
                     Some(SETTINGS_IMPORT_UNAVAILABLE)
                 );
 
-                state.import_step = 1;
+                state.tools.import_step = 1;
                 state.import_finish();
-                assert_eq!(state.import_step, 0);
+                assert_eq!(state.tools.import_step, 0);
                 assert_eq!(
-                    state.import_error.as_deref(),
+                    state.tools.import_error.as_deref(),
                     Some(SETTINGS_IMPORT_UNAVAILABLE)
                 );
-                assert!(!state.native_csv.busy());
-                assert!(state.native_csv.review.is_none());
-                assert!(state.native_csv.inserted.is_none());
-                assert_eq!(state.import_source.text, "/synthetic/input.csv");
-                assert_eq!(state.import_target.text, "customers");
+                assert!(!state.tools.native_csv.busy());
+                assert!(state.tools.native_csv.review.is_none());
+                assert!(state.tools.native_csv.inserted.is_none());
+                assert_eq!(state.tools.import_source.text, "/synthetic/input.csv");
+                assert_eq!(state.tools.import_target.text, "customers");
 
                 let mut runtime = rune::Runtime::new(
                     state,

@@ -14,7 +14,7 @@ fn transfer(step: MigrationStep) -> AppState {
 
 fn sql_file(step: MigrationStep) -> AppState {
     let mut s = transfer(step);
-    let file = &mut s.native_transfer.sql_file;
+    let file = &mut s.tools.native_transfer.sql_file;
     file.active = true;
     file.destination = Some(NativeSqlFileDestination {
         token: "tok".into(),
@@ -56,11 +56,11 @@ fn reviewed(destructive: bool) -> AppState {
         }],
     };
     if destructive {
-        let options = &mut s.native_transfer.profiles.transfer_options;
+        let options = &mut s.tools.native_transfer.profiles.transfer_options;
         options.write_mode = TransferWriteMode::DropCreateInsert;
         options.confirmed_destructive = true;
     }
-    let form = &mut s.native_transfer.database_transfer;
+    let form = &mut s.tools.native_transfer.database_transfer;
     form.ddl.seed(&review);
     form.review = Some(review);
     s
@@ -94,7 +94,7 @@ fn transfer_chrome_and_step_rail_lay_out_at_both_sizes() {
             "rail {rail:?} above body {body:?}"
         );
         assert_eq!(node(&rt, "data-transfer-status-bar").rect[3], 40.0);
-        assert!(rt.state.native_transfer.step == Endpoints);
+        assert!(rt.state.tools.native_transfer.step == Endpoints);
         assert!(!node(&rt, "data-transfer-back").focusable);
         assert!(node(&rt, "data-transfer-next").focusable);
         assert!(!has(&rt, "data-transfer-execute"));
@@ -128,7 +128,7 @@ fn sql_file_destination_keeps_source_and_replaces_the_target_column() {
         NativeSqlFileEncoding::Utf8Bom,
     ] {
         let mut s = sql_file(Endpoints);
-        s.native_transfer.sql_file.encoding = encoding;
+        s.tools.native_transfer.sql_file.encoding = encoding;
         let rt = mount(s, DESIGN, true);
         for key in [
             "data-transfer-sql-file-endpoints",
@@ -181,7 +181,7 @@ fn destructive_setup_requires_confirmation_then_rechecks_batch_size() {
         TransferWriteMode::DropCreateInsert,
     ] {
         let mut s = transfer(Setup);
-        s.native_transfer.profiles.transfer_options.write_mode = mode;
+        s.tools.native_transfer.profiles.transfer_options.write_mode = mode;
         let rt = mount(s, DESIGN, true);
         node(&rt, "data-transfer-destructive-confirm");
         assert_eq!(
@@ -190,8 +190,8 @@ fn destructive_setup_requires_confirmation_then_rechecks_batch_size() {
         );
         assert!(!node(&rt, "data-transfer-next").focusable);
         let mut s = transfer(Setup);
-        s.native_transfer.profiles.transfer_options.write_mode = mode;
-        s.native_transfer
+        s.tools.native_transfer.profiles.transfer_options.write_mode = mode;
+        s.tools.native_transfer
             .profiles
             .transfer_options
             .confirmed_destructive = true;
@@ -199,7 +199,7 @@ fn destructive_setup_requires_confirmation_then_rechecks_batch_size() {
         assert!(node(&rt, "data-transfer-next").focusable);
     }
     let mut s = transfer(Setup);
-    s.native_transfer.sql_file.batch_size.text = "501".into();
+    s.tools.native_transfer.sql_file.batch_size.text = "501".into();
     let rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-batch-size-error");
     assert!(!node(&rt, "data-transfer-next").focusable);
@@ -208,7 +208,7 @@ fn destructive_setup_requires_confirmation_then_rechecks_batch_size() {
 #[test]
 fn structure_and_data_mode_displays_the_collation_option() {
     let mut s = transfer(Setup);
-    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    s.tools.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
     let rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-mode-both");
     node(&rt, "data-transfer-use-target-default-collation");
@@ -218,7 +218,7 @@ fn structure_and_data_mode_displays_the_collation_option() {
 #[test]
 fn object_step_gates_empty_selection_and_shows_target_and_status_for_real_rows() {
     let mut s = transfer(Objects);
-    s.native_transfer
+    s.tools.native_transfer
         .source
         .catalog
         .as_mut()
@@ -259,7 +259,7 @@ fn object_list_modes_keep_geometry_and_distinct_selection_owners() {
                 );
             }
             let enabled = |state: &AppState, name: &str| {
-                let draft = &state.native_transfer;
+                let draft = &state.tools.native_transfer;
                 draft.database_transfer.enabled(
                     name,
                     draft.target.catalog.as_ref().unwrap(),
@@ -269,7 +269,7 @@ fn object_list_modes_keep_geometry_and_distinct_selection_owners() {
             assert!(enabled(&db.state, "t1") && enabled(&db.state, "t2"));
             click(&mut db, "data-transfer-table-check-0");
             assert!(!enabled(&db.state, "t1") && enabled(&db.state, "t2"));
-            assert!(db.state.native_transfer.sql_file.table_selected("t1"));
+            assert!(db.state.tools.native_transfer.sql_file.table_selected("t1"));
             click(&mut db, "data-transfer-deselect-all");
             assert!(!enabled(&db.state, "t1") && !enabled(&db.state, "t2"));
             assert!(!node(&db, "data-transfer-next").focusable);
@@ -277,9 +277,9 @@ fn object_list_modes_keep_geometry_and_distinct_selection_owners() {
             assert!(enabled(&db.state, "t1") && enabled(&db.state, "t2"));
             assert!(node(&db, "data-transfer-next").focusable);
 
-            assert!(file.state.native_transfer.sql_file.table_selected("t1"));
+            assert!(file.state.tools.native_transfer.sql_file.table_selected("t1"));
             click(&mut file, "data-transfer-table-check-0");
-            let draft = &file.state.native_transfer;
+            let draft = &file.state.tools.native_transfer;
             assert!(!draft.sql_file.table_selected("t1"));
             assert!(draft.sql_file.table_selected("t2"));
             assert!(enabled(&file.state, "t1"));
@@ -295,7 +295,7 @@ fn object_list_modes_keep_geometry_and_distinct_selection_owners() {
 #[test]
 fn a_long_object_list_fits_the_narrow_design_without_horizontal_overflow() {
     let mut s = transfer(Objects);
-    s.native_transfer.source.catalog.as_mut().unwrap().tables =
+    s.tools.native_transfer.source.catalog.as_mut().unwrap().tables =
         (0..40).map(|i| format!("t{i}")).collect();
     let rt = mount(s, MINIMUM, true);
     let body = node(&rt, "migration-wizard-content").rect;
@@ -315,8 +315,8 @@ fn mapping_rail_preserves_file_and_database_focus_and_width() {
     for size in [MINIMUM, DESIGN] {
         for dark in [false, true] {
             let mut db = transfer(Mapping);
-            db.native_transfer.database_transfer.active = Some("t1".into());
-            db.native_transfer.database_transfer.editor.table.create_new = false;
+            db.tools.native_transfer.database_transfer.active = Some("t1".into());
+            db.tools.native_transfer.database_transfer.editor.table.create_new = false;
             let db = mount(db, size, dark);
             let file = mount(sql_file(Mapping), size, dark);
             let width = node(&db, rail).rect[2];
@@ -341,8 +341,8 @@ fn mapping_rail_preserves_file_and_database_focus_and_width() {
 fn mapping_step_uses_the_same_gate_for_the_notice_and_next_action() {
     for read_only in [false, true] {
         let mut s = transfer(Mapping);
-        s.native_transfer.database_transfer.active = Some("t1".into());
-        s.native_transfer.target.catalog.as_mut().unwrap().read_only = read_only;
+        s.tools.native_transfer.database_transfer.active = Some("t1".into());
+        s.tools.native_transfer.target.catalog.as_mut().unwrap().read_only = read_only;
         let rt = mount(s, DESIGN, true);
         node(&rt, "data-transfer-mapping-step");
         node(&rt, "data-transfer-mapping-editor-t1");
@@ -354,7 +354,7 @@ fn mapping_step_uses_the_same_gate_for_the_notice_and_next_action() {
 #[test]
 fn failed_preview_shows_retry_and_returns_to_mapping_without_executing() {
     let mut s = sql_file(Preview);
-    s.native_transfer.sql_file.error = Some("backend refused".into());
+    s.tools.native_transfer.sql_file.error = Some("backend refused".into());
     let mut rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-preview-error");
     node(&rt, "data-transfer-preview-error-message");
@@ -363,7 +363,7 @@ fn failed_preview_shows_retry_and_returns_to_mapping_without_executing() {
     assert!(!has(&rt, "data-transfer-next"));
     assert!(!has(&rt, "data-transfer-ddl-preview-0"));
     click(&mut rt, "data-transfer-preview-back-mapping");
-    assert!(rt.state.native_transfer.step == Mapping);
+    assert!(rt.state.tools.native_transfer.step == Mapping);
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn preview_includes_the_editable_table_ddl_index_copy_plan_and_warning() {
 #[test]
 fn destructive_statements_stay_in_the_confirmed_write_plan() {
     let mut s = reviewed(true);
-    s.native_transfer
+    s.tools.native_transfer
         .database_transfer
         .review
         .as_mut()
@@ -412,19 +412,19 @@ fn destructive_statements_stay_in_the_confirmed_write_plan() {
     node(&rt, "data-transfer-execute-confirm-table-t1");
     click(&mut rt, "data-transfer-execute-confirm-cancel");
     assert!(!has(&rt, "data-transfer-execute-confirm-dialog"));
-    assert!(!rt.state.native_transfer.database_transfer.running);
+    assert!(!rt.state.tools.native_transfer.database_transfer.running);
 }
 
 #[test]
 fn sql_file_ddl_is_plain_and_execution_disables_resubmission() {
     let mut s = sql_file(Preview);
-    s.native_transfer.sql_file.review = Some(NativeSqlFileReview {
+    s.tools.native_transfer.sql_file.review = Some(NativeSqlFileReview {
         fingerprint: "review".into(),
         statements: vec!["CREATE TABLE t1(id INTEGER)".into()],
         estimated_rows: Some(10),
         tables: vec![],
     });
-    s.native_transfer.sql_file.running = true;
+    s.tools.native_transfer.sql_file.running = true;
     let rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-ddl-preview-0");
     node(&rt, "data-transfer-copy-ddl-0");
@@ -433,7 +433,7 @@ fn sql_file_ddl_is_plain_and_execution_disables_resubmission() {
     assert!(!node(&rt, "data-transfer-execute").focusable);
     assert!(node(&rt, "data-transfer-cancel").focusable);
     let mut s = sql_file(Result);
-    s.native_transfer.sql_file.running = true;
+    s.tools.native_transfer.sql_file.running = true;
     let rt = mount(s, DESIGN, true);
     assert!(has_text(&rt, t("transfer.executing")));
     assert!(!node(&rt, "data-transfer-next").focusable);
@@ -443,7 +443,7 @@ fn sql_file_ddl_is_plain_and_execution_disables_resubmission() {
 fn pending_reconciliation_blocks_re_review_and_backward_navigation() {
     for blocked in [true, false] {
         let mut s = transfer(Result);
-        s.native_transfer.database_transfer.reconciliation_required = blocked;
+        s.tools.native_transfer.database_transfer.reconciliation_required = blocked;
         let rt = mount(s, DESIGN, true);
         node(&rt, "data-transfer-result");
         assert_eq!(node(&rt, "data-transfer-next").focusable, !blocked);
@@ -455,8 +455,8 @@ fn pending_reconciliation_blocks_re_review_and_backward_navigation() {
 #[test]
 fn transfer_operation_error_closes_and_returns_to_the_unreviewed_preview() {
     let mut s = transfer(Preview);
-    s.native_transfer.database_transfer.operation_error_open = true;
-    s.native_transfer.database_transfer.error = Some("boom".into());
+    s.tools.native_transfer.database_transfer.operation_error_open = true;
+    s.tools.native_transfer.database_transfer.error = Some("boom".into());
     let mut rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-error-dialog-title");
     node(&rt, "data-transfer-error");
@@ -472,13 +472,13 @@ fn transfer_operation_error_closes_and_returns_to_the_unreviewed_preview() {
 #[test]
 fn transfer_limitations_are_mounted_only_while_open() {
     let mut s = transfer(Endpoints);
-    s.native_transfer.limitations = Some(false);
+    s.tools.native_transfer.limitations = Some(false);
     let mut rt = mount(s, DESIGN, true);
     node(&rt, "data-transfer-limitations");
     node(&rt, "data-transfer-limitations-dialog");
     click(&mut rt, "data-transfer-limitations-close");
     assert!(!has(&rt, "data-transfer-limitations-dialog"));
-    assert!(rt.state.native_transfer.limitations.is_none());
+    assert!(rt.state.tools.native_transfer.limitations.is_none());
 }
 
 #[test]
@@ -522,7 +522,7 @@ fn ddl_copy_targets_distinguish_drop_statements_from_table_definitions() {
 #[test]
 fn transfer_across_the_same_physical_identity_cannot_leave_endpoints() {
     let mut s = transfer(Endpoints);
-    s.native_transfer.target.catalog.as_mut().unwrap().identity = "source".into();
+    s.tools.native_transfer.target.catalog.as_mut().unwrap().identity = "source".into();
     let rt = mount(s, MINIMUM, true);
     node(&rt, "data-transfer-source");
     node(&rt, "data-transfer-target");
@@ -535,7 +535,7 @@ fn actual_mapping_parent_owns_the_target_draft_and_existing_target_picker() {
     use rune::{Key, KeyEvent};
 
     let mut s = transfer(Mapping);
-    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    s.tools.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
     s.select_database_mapping("t1");
     let mut rt = mount(s, DESIGN, false);
     assert!(has(&rt, "data-transfer-target-table-trigger"));
@@ -628,10 +628,10 @@ fn actual_mapping_mounts_only_parent_owned_scope_and_keeps_it_during_column_chan
     use crate::views::{TransferRecordset, TransferRecordsetBound};
     for (size, dark) in [(MINIMUM, false), (DESIGN, true)] {
         let mut s = transfer(Mapping);
-        s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+        s.tools.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
         s.select_database_mapping("t1");
         let source = s
-            .native_transfer
+            .tools.native_transfer
             .source_selections
             .entry("t1".into())
             .or_default();
@@ -681,7 +681,7 @@ fn actual_mapping_mounts_only_parent_owned_scope_and_keeps_it_during_column_chan
             assert!(!has(&rt, old), "no retired duplicate control {old}");
         }
         click(&mut rt, "data-transfer-auto-match");
-        let source = &rt.state.native_transfer.source_selections["t1"];
+        let source = &rt.state.tools.native_transfer.source_selections["t1"];
         assert_eq!(source.request().unwrap(), selection);
         assert_eq!(source.range.start_edit.text, "100");
         assert_eq!(source.range.limit_edit.text, "250");
@@ -700,7 +700,7 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
     use datazen_ui_api::native_database_transfer::Request;
     use rune::{Key, KeyEvent};
     let mut s = reviewed(true);
-    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    s.tools.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let retired = std::rc::Rc::new(std::cell::Cell::new(0));
     s.desktop = Box::new(WindowAdapter {
@@ -713,7 +713,7 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
     click(&mut rt, key);
     assert!(
         rt.state
-            .native_transfer
+            .tools.native_transfer
             .database_transfer
             .ddl
             .editor("t1")
@@ -734,7 +734,7 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
         }
         assert_eq!(
             rt.state
-                .native_transfer
+                .tools.native_transfer
                 .database_transfer
                 .ddl
                 .editor("t1")
@@ -743,7 +743,7 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
             expected
         );
     }
-    let form = &rt.state.native_transfer.database_transfer;
+    let form = &rt.state.tools.native_transfer.database_transfer;
     assert!(form.ddl.dirty);
     assert_eq!(form.ddl.last_edited.as_deref(), Some("t1"));
     assert!(retired.get() >= 4);
@@ -769,8 +769,8 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
         row.ddl_override.as_deref(),
         Some("-- draft\nCREATE TABLE t1(id INTEGER)")
     );
-    assert!(rt.state.native_transfer.database_transfer.reviewing);
-    assert!(!rt.state.native_transfer.database_transfer.running);
+    assert!(rt.state.tools.native_transfer.database_transfer.reviewing);
+    assert!(!rt.state.tools.native_transfer.database_transfer.running);
     assert!(!has(&rt, key));
 }
 
@@ -778,8 +778,8 @@ fn actual_transfer_ddl_editor_types_multiline_and_rereviews_before_any_apply() {
 fn actual_transfer_editor_accepts_the_generated_review_seed_and_keeps_the_user_draft() {
     use rune::{Key, KeyEvent};
     let mut s = reviewed(true);
-    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
-    let form = &mut s.native_transfer.database_transfer;
+    s.tools.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    let form = &mut s.tools.native_transfer.database_transfer;
     let next = form.review.as_mut().unwrap();
     next.statements[0].sql = "CREATE TABLE t1(id INTEGER, value TEXT)".into();
     form.ddl.seed(next);
@@ -793,7 +793,7 @@ fn actual_transfer_editor_accepts_the_generated_review_seed_and_keeps_the_user_d
         rt.frame(1.0 / 60.0);
     }
     let draft = "-- user\nCREATE TABLE t1(id INTEGER, value TEXT)";
-    let form = &mut rt.state.native_transfer.database_transfer;
+    let form = &mut rt.state.tools.native_transfer.database_transfer;
     assert_eq!(form.ddl.editor("t1").unwrap().text, draft);
     let next = form.review.as_mut().unwrap();
     next.statements[0].sql = "CREATE TABLE t1(id INTEGER, updated TEXT)".into();

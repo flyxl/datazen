@@ -18,7 +18,7 @@ pub(in crate::views::native_transfer) fn preview(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let form = &draft.sql_file;
     let mut contents = crate::ui::layout::stack("data-transfer-preview", 12.0);
     if form.reviewing || draft.reviewing.is_some() {
@@ -61,7 +61,7 @@ pub(in crate::views::native_transfer) fn preview(
 }
 
 fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let form = &state.native_transfer.sql_file;
+    let form = &state.tools.native_transfer.sql_file;
     if form.review.is_none() {
         return panel.children(
             form.error
@@ -70,7 +70,7 @@ fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>
         );
     }
     if let Some(review) = &form.review {
-        let mode = match state.native_transfer.profiles.transfer_options.write_mode {
+        let mode = match state.tools.native_transfer.profiles.transfer_options.write_mode {
             TransferWriteMode::Insert => "insert",
             TransferWriteMode::TruncateInsert => "truncateInsert",
             TransferWriteMode::DropCreateInsert => "dropCreateInsert",
@@ -175,7 +175,7 @@ pub(in crate::views::native_transfer) fn result(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let draft = &state.native_transfer;
+    let draft = &state.tools.native_transfer;
     let file = &draft.sql_file;
     let c = colors(dark);
     let mut contents = wizard_chrome::card(dark)

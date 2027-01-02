@@ -1,5 +1,5 @@
 use super::*;
-use datazen_ui_api::types::wapp::{WappAiToolSummary, WappPermission};
+use datazen_ui_api::types::wapp::{WappAiToolSummary, WappPermission, WappSummary};
 
 #[test]
 fn registry_delivery_retains_the_typed_summary_and_rejects_stale_generations() {
@@ -22,26 +22,26 @@ fn registry_delivery_retains_the_typed_summary_and_rejects_stale_generations() {
         }]),
     };
     let mut state = AppState::default();
-    state.wapps_pending = Some(7);
+    state.wapp.wapps_pending = Some(7);
     assert!(!state.deliver_wapp_list(WappListDelivery {
         generation: 6,
         result: Ok(vec![row.clone()]),
     }));
-    assert!(state.wapps.is_empty());
-    assert_eq!(state.wapps_pending, Some(7));
+    assert!(state.wapp.wapps.is_empty());
+    assert_eq!(state.wapp.wapps_pending, Some(7));
     assert!(state.deliver_wapp_list(WappListDelivery {
         generation: 7,
         result: Ok(vec![row.clone()]),
     }));
-    assert_eq!(state.wapps, vec![row.clone()]);
-    assert!(state.wapps_loaded && state.wapps_snapshot_known);
-    assert_eq!(state.wapps_pending, None);
+    assert_eq!(state.wapp.wapps, vec![row.clone()]);
+    assert!(state.wapp.wapps_loaded && state.wapp.wapps_snapshot_known);
+    assert_eq!(state.wapp.wapps_pending, None);
 
-    state.wapps_pending = Some(8);
+    state.wapp.wapps_pending = Some(8);
     assert!(state.deliver_wapp_list(WappListDelivery {
         generation: 8,
         result: Err(WappListError::Unreadable),
     }));
-    assert_eq!(state.wapps, vec![row]);
-    assert_eq!(state.wapps_list_problem, Some(WappListError::Unreadable));
+    assert_eq!(state.wapp.wapps, vec![row]);
+    assert_eq!(state.wapp.wapps_list_problem, Some(WappListError::Unreadable));
 }

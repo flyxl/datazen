@@ -30,12 +30,12 @@ impl AppState {
 
     fn native_migration_history_operation(&self) -> Option<MigrationOperation> {
         if self.active != Section::Tools
-            || self.native_tools_backup_open
+            || self.tools.native_tools_backup_open
             || !self.desktop.supports_native_migration_history()
         {
             return None;
         }
-        let transfer = &self.native_transfer;
+        let transfer = &self.tools.native_transfer;
         if transfer.tool == NativeTool::Transfer
             && (transfer.busy() || transfer.mapping.open)
             && !self.in_migration_child_window()
@@ -46,7 +46,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_native_migration_history(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         state.history_reconciling = false;
         state.history_reconcile_error = None;
         if state.history.take().is_some() {
@@ -58,7 +58,7 @@ impl AppState {
         let Some(operation) = self.native_migration_history_operation() else {
             return;
         };
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.history.is_some() {
             return;
         }
@@ -82,7 +82,7 @@ impl AppState {
         if self.native_migration_history_operation() != Some(operation) {
             return;
         }
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.history_epoch != epoch
             || !matches!(state.history, Some(MigrationHistoryLoad::Loading))
         {
@@ -104,17 +104,17 @@ impl AppState {
 
     fn select_native_migration_history_row(&mut self, epoch: u64, id: String) {
         if self.native_migration_history_operation().is_none()
-            || self.native_transfer.history_epoch != epoch
-            || self.native_transfer.history_reconciling
+            || self.tools.native_transfer.history_epoch != epoch
+            || self.tools.native_transfer.history_reconciling
         {
             return;
         }
         if let Some(MigrationHistoryLoad::Ready { rows, selected }) =
-            &mut self.native_transfer.history
+            &mut self.tools.native_transfer.history
         {
             if rows.iter().any(|row| row.id == id) {
                 *selected = Some(id);
-                self.native_transfer.history_reconcile_error = None;
+                self.tools.native_transfer.history_reconcile_error = None;
             }
         }
     }
@@ -123,7 +123,7 @@ impl AppState {
         if self.native_migration_history_operation() != Some(MigrationOperation::DataSync) {
             return;
         }
-        let transfer = &mut self.native_transfer;
+        let transfer = &mut self.tools.native_transfer;
         if transfer.history_epoch != epoch || transfer.history_reconciling {
             return;
         }
@@ -165,18 +165,18 @@ impl AppState {
         if self.native_migration_history_operation() != Some(MigrationOperation::DataSync) {
             return;
         }
-        let transfer = &mut self.native_transfer;
+        let transfer = &mut self.tools.native_transfer;
         if transfer.history_epoch != epoch || !transfer.history_reconciling {
             return;
         }
         transfer.history_reconciling = false;
         match result {
             Ok(scope) => {
-                self.native_transfer.restore_sync_history_scope(scope);
+                self.tools.native_transfer.restore_sync_history_scope(scope);
                 self.retire_native_migration_history();
             }
             Err(error) => {
-                self.native_transfer.history_reconcile_error = Some(match error {
+                self.tools.native_transfer.history_reconcile_error = Some(match error {
                     NativeSyncHistoryError::ChangedRun => {
                         "migrationHistory.syncReconcileRunChanged"
                     }
@@ -227,23 +227,23 @@ fn build(state: &AppState, dark: bool, viewport_height: Option<f32>) -> Vec<El> 
     let Some(operation) = state.native_migration_history_operation() else {
         return Vec::new();
     };
-    let epoch = state.native_transfer.history_epoch;
-    let history = state.native_transfer.history.as_ref();
+    let epoch = state.tools.native_transfer.history_epoch;
+    let history = state.tools.native_transfer.history.as_ref();
     let mut dialog = MigrationRunHistoryDialog::<AppState>::new(operation)
         .open(history.is_some())
         .open_epoch(epoch)
         .on_open(AppState::open_native_migration_history)
         .on_close(move |s| {
-            if s.native_transfer.history_epoch == epoch {
+            if s.tools.native_transfer.history_epoch == epoch {
                 s.retire_native_migration_history();
             }
         })
         .on_select(move |s, id| s.select_native_migration_history_row(epoch, id));
     if operation == MigrationOperation::DataSync {
         dialog = dialog
-            .reconciling(state.native_transfer.history_reconciling)
+            .reconciling(state.tools.native_transfer.history_reconciling)
             .on_reconcile(move |s, id| s.recover_native_sync_history(epoch, &id));
-        if let Some(key) = state.native_transfer.history_reconcile_error {
+        if let Some(key) = state.tools.native_transfer.history_reconcile_error {
             dialog = dialog.error(Some(crate::i18n::t(key).to_string()));
         }
     }

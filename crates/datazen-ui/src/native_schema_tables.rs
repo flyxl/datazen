@@ -142,7 +142,7 @@ impl NativeTransferState {
 
 impl AppState {
     pub(crate) fn toggle_schema_table(&mut self, name: &str) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let mut selected: HashSet<_> = state
             .selected_schema_tables()
             .into_iter()
@@ -158,7 +158,7 @@ impl AppState {
     }
 
     pub(crate) fn select_all_schema_tables(&mut self, selected: bool) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         state.schema_tables.selected = Some(
             state
                 .schema_table_picks()
@@ -173,7 +173,7 @@ impl AppState {
     }
 
     pub(crate) fn compare_native_schema(&mut self) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if state.tool != NativeTool::SchemaDiff
             || state.busy()
             || state.source.loading
@@ -198,7 +198,7 @@ impl AppState {
     }
 
     fn compare_next_schema_table(&mut self, endpoints: SchemaEndpoints) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         let tables = &mut state.schema_tables;
         while let Some(pick) = tables.pending.pop_front() {
             let Some(source) = pick.source_name else {
@@ -232,7 +232,7 @@ impl AppState {
         epoch: u32,
         result: Result<NativeSchemaDiff, String>,
     ) {
-        let state = &mut self.native_transfer;
+        let state = &mut self.tools.native_transfer;
         if !state.comparing_schema
             || state.step != MigrationStep::Compare
             || state

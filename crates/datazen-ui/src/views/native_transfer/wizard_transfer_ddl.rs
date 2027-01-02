@@ -21,7 +21,7 @@ pub(super) fn statement_card(
     dark: bool,
 ) -> El {
     let c = colors(dark);
-    let form = &state.native_transfer.database_transfer;
+    let form = &state.tools.native_transfer.database_transfer;
     let (suffix, kind) = match statement.kind {
         StatementKind::CreateTable => ("", None),
         StatementKind::CreateIndex => ("-index", Some("transfer.ddlKind.index")),
@@ -41,7 +41,7 @@ pub(super) fn statement_card(
     let copy = move |state: &mut AppState, tx: &mut Tx| {
         let code = if editable {
             state
-                .native_transfer
+                .tools.native_transfer
                 .database_transfer
                 .ddl
                 .editor(&source)
@@ -156,8 +156,8 @@ fn editor(state: &AppState, source: &str, edit: &TextEdit, dark: bool) -> El {
         }));
     let key = editor_key(source);
     let spans = highlight_with_palette(&edit.text, syntax);
-    let preview = &state.native_transfer.database_transfer;
-    let field = if preview.reviewing || state.native_transfer.confirm_open {
+    let preview = &state.tools.native_transfer.database_transfer;
+    let field = if preview.reviewing || state.tools.native_transfer.confirm_open {
         text(edit.text.clone()).font(font).spans(spans)
     } else {
         let write = source.to_owned();
@@ -170,7 +170,7 @@ fn editor(state: &AppState, source: &str, edit: &TextEdit, dark: bool) -> El {
             .spans(spans)
             .on_edit(move |state: &mut AppState| {
                 state
-                    .native_transfer
+                    .tools.native_transfer
                     .database_transfer
                     .ddl
                     .editor_mut(&write)
@@ -178,7 +178,7 @@ fn editor(state: &AppState, source: &str, edit: &TextEdit, dark: bool) -> El {
             .on_input_change(move |state: &mut AppState, _| state.database_ddl_changed(&change))
             .on_submit(move |state: &mut AppState, _| {
                 state
-                    .native_transfer
+                    .tools.native_transfer
                     .database_transfer
                     .ddl
                     .editor_mut(&newline)

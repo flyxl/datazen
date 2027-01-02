@@ -2,7 +2,7 @@ use super::{AppState, NativeTool};
 
 impl AppState {
     pub(crate) fn migration_servers_enabled(&self) -> bool {
-        match self.native_transfer.tool {
+        match self.tools.native_transfer.tool {
             NativeTool::Transfer => true,
             NativeTool::SchemaDiff => self.desktop.supports_native_schema_deploy(),
             NativeTool::SyncPreview => self.desktop.supports_native_data_sync(),

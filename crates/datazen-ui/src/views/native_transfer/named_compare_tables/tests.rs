@@ -99,7 +99,7 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.desktop = Box::new(CatalogOnly(jobs.clone()));
-        state.native_transfer.tool = tool;
+        state.tools.native_transfer.tool = tool;
         let requested = choice("source", "exact.table");
         let source = choice("source", "first");
         let source_catalog = catalog(
@@ -108,20 +108,20 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
         let target = choice("target", "existing");
         let target_catalog = catalog(target.clone(), "target-file", &["existing", "exact.table"]);
 
-        state.native_transfer.source.active = Some(source);
-        state.native_transfer.source.catalog = Some(source_catalog.clone());
+        state.tools.native_transfer.source.active = Some(source);
+        state.tools.native_transfer.source.catalog = Some(source_catalog.clone());
         let old_epoch = state
-            .native_transfer
+            .tools.native_transfer
             .named_file_catalog_lease(tool, Source)
             .unwrap()
             .0;
-        state.native_transfer.target.active = Some(target);
-        state.native_transfer.target.catalog = Some(target_catalog.clone());
+        state.tools.native_transfer.target.active = Some(target);
+        state.tools.native_transfer.target.catalog = Some(target_catalog.clone());
 
         state.set_native_tool(NativeTool::Transfer);
         state.set_native_tool(tool);
         let epoch = state
-            .native_transfer
+            .tools.native_transfer
             .named_file_catalog_lease(tool, Source)
             .unwrap()
             .0;
@@ -166,7 +166,7 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
             "stale notices and invalid choices cannot start reads"
         );
         assert_eq!(
-            state.native_transfer.source.catalog.as_ref(),
+            state.tools.native_transfer.source.catalog.as_ref(),
             Some(&source_catalog)
         );
 
@@ -221,20 +221,20 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
 
         let replacement = catalog(requested, "replaced-file", &["exact.table"]);
         if tool == NativeTool::SchemaDiff {
-            rt.state.native_transfer.schema_catalog_read_completed(
+            rt.state.tools.native_transfer.schema_catalog_read_completed(
                 send_epoch,
                 Source,
                 Ok(replacement),
             );
         } else {
             rt.state
-                .native_transfer
+                .tools.native_transfer
                 .read_completed(send_epoch, Source, Ok(replacement));
         }
-        assert!(rt.state.native_transfer.source.catalog.is_none());
-        assert!(rt.state.native_transfer.source.error.is_some());
+        assert!(rt.state.tools.native_transfer.source.catalog.is_none());
+        assert!(rt.state.tools.native_transfer.source.error.is_some());
         assert_eq!(
-            rt.state.native_transfer.target.catalog.as_ref(),
+            rt.state.tools.native_transfer.target.catalog.as_ref(),
             Some(&target_catalog)
         );
     }

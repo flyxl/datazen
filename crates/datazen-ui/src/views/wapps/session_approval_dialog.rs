@@ -125,14 +125,14 @@ mod tests {
         let request_session = Button::new("Request database session")
             .variant(ButtonVariant::Outline)
             .on_press(|state: &mut AppState| {
-                state.wapp_session_approval = Some(request());
-                state.wapp_session_approval_epoch =
-                    state.wapp_session_approval_epoch.wrapping_add(1);
+                state.wapp.wapp_session_approval = Some(request());
+                state.wapp.wapp_session_approval_epoch =
+                    state.wapp.wapp_session_approval_epoch.wrapping_add(1);
             })
             .build(k)
             .key("wapp-session-approval-origin");
-        if let Some(request) = state.wapp_session_approval.as_ref() {
-            view(request, state.wapp_session_approval_epoch, false).build(k, &mut layer);
+        if let Some(request) = state.wapp.wapp_session_approval.as_ref() {
+            view(request, state.wapp.wapp_session_approval_epoch, false).build(k, &mut layer);
         }
         rune_kit::root(col().w_full().h_full().child(request_session), layer)
     }
@@ -164,11 +164,11 @@ mod tests {
         for action in ["allow", "cancel", "close", "escape"] {
             let host = Rc::new(HostProbe::default());
             let mut state = AppState::default();
-            state.wapp_page_surface_host = Some(host.clone());
+            state.wapp.wapp_page_surface_host = Some(host.clone());
             let mut rt = Runtime::new(state, scene, (720.0, 520.0), Env::new(false, 1.0));
             click(&mut rt, "wapp-session-approval-origin");
             assert!(
-                rt.state.wapp_session_approval.is_some(),
+                rt.state.wapp.wapp_session_approval.is_some(),
                 "{action} opens a request"
             );
             assert!(rt.find("wapp-session-approval-dialog").is_some());
@@ -191,7 +191,7 @@ mod tests {
             }
 
             assert!(
-                rt.state.wapp_session_approval.is_none(),
+                rt.state.wapp.wapp_session_approval.is_none(),
                 "{action} dismisses the request"
             );
             assert!(
@@ -206,9 +206,9 @@ mod tests {
     fn production_main_window_mounts_the_approval_in_its_modal_layer() {
         let host = Rc::new(HostProbe::default());
         let mut state = AppState::default();
-        state.wapp_page_surface_host = Some(host.clone());
-        state.wapp_session_approval = Some(request());
-        state.wapp_session_approval_epoch = 1;
+        state.wapp.wapp_page_surface_host = Some(host.clone());
+        state.wapp.wapp_session_approval = Some(request());
+        state.wapp.wapp_session_approval_epoch = 1;
         let mut rt = Runtime::new(
             state,
             crate::app::view,
@@ -230,7 +230,7 @@ mod tests {
         }
         click(&mut rt, "wapp-session-approval-allow");
 
-        assert!(rt.state.wapp_session_approval.is_none());
+        assert!(rt.state.wapp.wapp_session_approval.is_none());
         assert_eq!(host.0.borrow().as_slice(), &[true]);
     }
 }

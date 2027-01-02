@@ -19,7 +19,7 @@ use crate::{
 use super::wizard_chrome::{card, nav_button};
 
 pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
-    let options = &state.native_transfer.profiles.sync_options;
+    let options = &state.tools.native_transfer.profiles.sync_options;
     let choices: [(&str, &str, bool, fn(&mut SyncOptions)); 2] = [
         (
             "data-sync-insert",
@@ -42,7 +42,7 @@ pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             Checkbox::new(key, checked)
                 .label(t(label))
                 .on_toggle(move |s: &mut AppState| {
-                    update(&mut s.native_transfer.profiles.sync_options)
+                    update(&mut s.tools.native_transfer.profiles.sync_options)
                 })
                 .build(kit(dark))
         }))
@@ -50,10 +50,10 @@ pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             Checkbox::new("data-sync-delete", options.delete)
                 .label(t("sync.optionDelete"))
                 .on_toggle(|s: &mut AppState| {
-                    if s.native_transfer.profiles.sync_options.delete {
-                        s.native_transfer.profiles.sync_options.delete = false;
+                    if s.tools.native_transfer.profiles.sync_options.delete {
+                        s.tools.native_transfer.profiles.sync_options.delete = false;
                     } else {
-                        s.native_transfer.formal_sync.enable_delete_open = true;
+                        s.tools.native_transfer.formal_sync.enable_delete_open = true;
                     }
                 })
                 .build(kit(dark)),
@@ -72,15 +72,15 @@ pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .label(t("sync.conflictPolicyLabel"))
         .current(Some(names[selected]))
         .values(&["abort", "skip", "force"])
-        .open(state.native_transfer.formal_sync.conflict_open)
+        .open(state.tools.native_transfer.formal_sync.conflict_open)
         .on_toggle(|s: &mut AppState| {
-            s.native_transfer.formal_sync.conflict_open =
-                !s.native_transfer.formal_sync.conflict_open;
+            s.tools.native_transfer.formal_sync.conflict_open =
+                !s.tools.native_transfer.formal_sync.conflict_open;
         })
-        .on_close(|s: &mut AppState| s.native_transfer.formal_sync.conflict_open = false)
+        .on_close(|s: &mut AppState| s.tools.native_transfer.formal_sync.conflict_open = false)
         .on_choose(|s: &mut AppState, value, _| {
-            s.native_transfer.formal_sync.conflict_open = false;
-            s.native_transfer.profiles.sync_options.conflict_policy = match value {
+            s.tools.native_transfer.formal_sync.conflict_open = false;
+            s.tools.native_transfer.profiles.sync_options.conflict_policy = match value {
                 "skip" => SyncConflictPolicy::Skip,
                 "force" => SyncConflictPolicy::Force,
                 _ => SyncConflictPolicy::Abort,
@@ -132,7 +132,7 @@ fn execute(state: &mut AppState, _: &mut Tx) {
 }
 
 pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     let form = &native.formal_sync;
     let read_only = native
         .target
@@ -187,7 +187,7 @@ pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
 }
 
 pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
-    let form = &state.native_transfer.formal_sync;
+    let form = &state.tools.native_transfer.formal_sync;
     let c = colors(dark);
     let mut panel = layout::stack("data-sync-sql-preview", 12.0).children(form.busy().then(|| {
         label(
@@ -236,7 +236,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                             },
                         )
                         .on_press(move |s: &mut AppState| {
-                            s.native_transfer.formal_sync.sql_filter = operation
+                            s.tools.native_transfer.formal_sync.sql_filter = operation
                         })
                         .build_keyed(kit(dark), format!("data-sync-sql-filter-{index}"))
                     }),
@@ -299,7 +299,7 @@ fn matches_preview_filter(sql: &str, filter: Option<Operation>) -> bool {
 }
 
 fn copy_preview_sql(state: &mut AppState, tx: &mut Tx) {
-    let form = &state.native_transfer.formal_sync;
+    let form = &state.tools.native_transfer.formal_sync;
     if let Some(preview) = &form.preview {
         let statements = preview
             .statements
@@ -315,7 +315,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
     use crate::views::data_sync::{
         DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, JobRecoveryVerdict,
     };
-    let native = &state.native_transfer;
+    let native = &state.tools.native_transfer;
     if native.tool != super::NativeTool::SyncPreview {
         return None;
     }
@@ -351,13 +351,13 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
         })
         .on_cancel_job_tx(|state, id, tx| {
             if state
-                .native_transfer
+                .tools.native_transfer
                 .formal_sync
                 .active_job
                 .as_ref()
                 .is_some_and(|job| job.id == id)
             {
-                if state.native_transfer.formal_sync.comparing() {
+                if state.tools.native_transfer.formal_sync.comparing() {
                     state.cancel_formal_sync_comparison(tx);
                 } else {
                     state.cancel_formal_sync_execution();
@@ -372,9 +372,9 @@ pub(super) fn result(state: &AppState, dark: bool) -> El {
     use crate::views::data_sync::{
         data_sync_result_step::DataSyncResultStep, mapping_view::CompareSummaryStats,
     };
-    let result = state.native_transfer.formal_sync.result.as_ref();
+    let result = state.tools.native_transfer.formal_sync.result.as_ref();
     let initially_incompatible = state
-        .native_transfer
+        .tools.native_transfer
         .formal_sync
         .comparison
         .as_ref()
@@ -389,11 +389,11 @@ pub(super) fn result(state: &AppState, dark: bool) -> El {
 
     row().w_full().justify_center().child(
         DataSyncResultStep::<AppState>::new(result, stats)
-            .explain_loading(state.native_transfer.sync_explanation.pending())
+            .explain_loading(state.tools.native_transfer.sync_explanation.pending())
             .on_copy_report_tx(copy_result)
             .on_explain_diff(explanation::open)
             .on_re_compare_tx(|state, tx| {
-                state.native_transfer.step = crate::native_transfer_state::MigrationStep::Objects;
+                state.tools.native_transfer.step = crate::native_transfer_state::MigrationStep::Objects;
                 state.reset_formal_sync();
                 tx.focus("native-sync-compare", true);
             })
@@ -413,11 +413,11 @@ fn result_label(outcome: DataSyncExecutionOutcome) -> &'static str {
 }
 
 fn copy_result(state: &mut AppState, tx: &mut Tx) {
-    if let Some(result) = &state.native_transfer.formal_sync.result {
+    if let Some(result) = &state.tools.native_transfer.formal_sync.result {
         let key = result_label(result.outcome);
         let mut lines = vec![t(key).to_owned()];
         let initially_incompatible = state
-            .native_transfer
+            .tools.native_transfer
             .formal_sync
             .comparison
             .as_ref()
