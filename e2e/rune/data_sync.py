@@ -655,3 +655,102 @@ class DataSyncJourneys:
         with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
             self.assertEqual(db.execute("SELECT id,note FROM a_records ORDER BY id").fetchall(), target_rows)
             self.assertEqual(db.execute("SELECT * FROM z_control").fetchall(), [(1, "target control")])
+
+    def test_manual_composite_recordset_edits_choose_only_exact_bigint_rows(self):
+        """Real detached Sync tuple inputs, Enter commits and reviewed exact scope."""
+        target = self.root / "manual-sync-tuple-target.sqlite"
+        start = 9007199254740993
+        source_rows = [
+            ("A", start - 1, "source outside lower"),
+            ("A", start, "desired update"),
+            ("A", start + 1, "desired insert"),
+            ("A", start + 2, "source outside limit"),
+            ("B", start, "source outside region"),
+            ("a", start, "source outside case"),
+        ]
+        target_rows = [
+            ("A", start - 1, "target outside lower"),
+            ("A", start, "old selected row"),
+            ("A", start + 2, "target outside limit"),
+            ("B", start, "target outside region"),
+            ("a", start, "target outside case"),
+        ]
+        for path, rows, control in ((self.db, source_rows, "source control"),
+                                    (target, target_rows, "target control")):
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript("""
+                    CREATE TABLE a_records (region TEXT NOT NULL, id BIGINT NOT NULL,
+                        note TEXT, PRIMARY KEY(region,id)) WITHOUT ROWID;
+                    CREATE TABLE z_control (id INTEGER PRIMARY KEY, note TEXT);
+                """)
+                db.executemany("INSERT INTO a_records VALUES (?, ?, ?)", rows)
+                db.execute("INSERT INTO z_control VALUES (1, ?)", (control,))
+                db.commit()
+        self.sync_wizard_profiles(target)
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+
+        def independent_rows(path):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT region,id,note FROM a_records ORDER BY region,id").fetchall()
+
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            selected = db.execute("SELECT region,id,note FROM a_records WHERE (region,id)>=(?,?) "
+                                  "ORDER BY region,id LIMIT 2", ("A", start)).fetchall()
+        self.assertEqual(selected, [("A", start, "desired update"), ("A", start + 1, "desired insert")])
+        self.assertEqual(independent_rows(self.db), source_rows)
+        self.assertEqual(independent_rows(target), target_rows)
+
+        row = "data-sync-mapping-row-a_records->a_records"
+        actions = [
+            *self.sync_wizard_start(), tap(10.0, "data-sync-next"),
+            tap(14.8, "data-sync-mapping-row-z_control->z_control-include"),
+            tap(16.5, f"{row}-data-sync-recordset"),
+            tap(18.5, "data-sync-recordset-toggle"),
+            {"t": 19.5, "type": "wheel", "key": "data-sync-mapping-panel-list-scroll-area", "dy": -130},
+            tap(21.0, "data-sync-recordset-start-0"),
+            {"t": 21.3, "type": "paste", "text": "A"},
+            {"t": 21.9, "type": "key", "name": "Enter"},
+            tap(23.0, "data-sync-recordset-start-1"),
+            {"t": 23.3, "type": "paste", "text": str(start)},
+            {"t": 24.0, "type": "key", "name": "Enter"},
+            {"t": 25.0, "type": "wheel", "key": "data-sync-mapping-panel-list-scroll-area", "dy": -180},
+            tap(26.5, "data-sync-recordset-limit"),
+            {"t": 26.8, "type": "paste", "text": "2"},
+            {"t": 27.5, "type": "key", "name": "Enter"},
+            {"t": 29.0, "type": "wheel", "key": "data-sync-mapping-panel-list-scroll-area", "dy": 900},
+            tap(31.0, f"{row}-data-sync-recordset"),
+            tap(33.0, "native-sync-compare"),
+            tap(42.0, "data-sync-compare-table-a_records"),
+        ]
+        compared = self.replay(actions, until=48.0, fps=15, timeout=300, size="1440x900",
+                               desktop=desktop_backdrop(self.root), window="data-sync-singleton",
+                               theme="light", checkpoints=(15.9, 19.1, 24.6, 28.2),
+                               snap=self.artifacts / "manual-sync-composite-reviewed.png" if self.artifacts else None)
+        objects, enabled, typed, limited = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(4)
+        ]
+        self.expect_rendered(objects, key=f"{row}-status", text="Matched")
+        self.expect_rendered(objects, key="data-sync-mapping-row-z_control->z_control-status", text="Disabled")
+        self.expect_rendered(enabled, key="data-sync-recordset-tuple-order", text="region → id")
+        self.expect_rendered(typed, text="A", within="data-sync-recordset-start-0")
+        self.expect_rendered(typed, text=str(start), within="data-sync-recordset-start-1")
+        self.expect_rendered(limited, text="2", within="data-sync-recordset-limit")
+        self.assertFalse(visible(limited, key="data-sync-recordset-limit-error"))
+        self.expect_rendered(compared, key="data-sync-compare-table-a_records")
+        self.assertFalse(visible(compared, key="data-sync-compare-table-z_control"))
+        self.expect_rendered(compared, key="data-sync-summary-inserts", text="+1 inserts")
+        self.expect_rendered(compared, key="data-sync-summary-updates", text="~1 updates")
+        for op, row_id in (("UPDATE", start), ("INSERT", start + 1)):
+            matching = [node for node in compared["elements"]
+                        if (node.get("key") or "").startswith("data-sync-diff-row-")
+                        and not node.get("exiting")
+                        and op in self.sync_texts(compared, node["key"])
+                        and f"A, {row_id}" in self.sync_texts(compared, node["key"])]
+            self.assertEqual(len(matching), 1, (op, row_id))
+        self.expect_sync_files_unchanged(originals)
+        self.assertEqual(independent_rows(self.db), source_rows)
+        self.assertEqual(independent_rows(target), target_rows)
+        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT * FROM z_control").fetchall(), [(1, "target control")])
+        print("Independent SQL selected exactly two original BIGINT keys; source/target bytes and control unchanged.",
+              flush=True)
