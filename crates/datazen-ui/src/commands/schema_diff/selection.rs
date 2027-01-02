@@ -6,36 +6,6 @@ use super::identity::{
 
 pub type ObjectLoadErrors = Vec<(SchemaDiffObjectKindVm, String)>;
 
-pub use datazen_sql::schema::DatabaseObject;
-
-pub fn normalize_object(
-    object: &DatabaseObject,
-    kind: SchemaDiffObjectKindVm,
-) -> SchemaDiffObjectIdentityVm {
-    SchemaDiffObjectIdentityVm {
-        kind,
-        schema: object.schema.clone(),
-        name: object.name.clone(),
-        signature: object.signature.clone(),
-        target_schema: object.target_schema.clone(),
-        target_name: object.target_name.clone(),
-    }
-}
-
-pub fn list_objects_fold(
-    answers: &[(SchemaDiffObjectKindVm, Result<Vec<DatabaseObject>, String>)],
-) -> (Vec<SchemaDiffObjectIdentityVm>, ObjectLoadErrors) {
-    let mut objects = Vec::new();
-    let mut errors: ObjectLoadErrors = Vec::new();
-    for (kind, answer) in answers {
-        match answer {
-            Ok(rows) => objects.extend(rows.iter().map(|row| normalize_object(row, *kind))),
-            Err(message) => errors.push((*kind, message.clone())),
-        }
-    }
-    (objects, errors)
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CatalogLoadState {
     #[default]

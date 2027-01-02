@@ -202,6 +202,17 @@ fn scoped(object: &DatabaseObject, endpoint: &SchemaDiffEndpoint) -> bool {
         && (object.kind != "trigger" || object.target_schema.as_deref().is_none_or(in_scope))
 }
 
+fn catalog_object(kind: ObjectKind, object: DatabaseObject) -> SchemaObject {
+    SchemaObject {
+        kind: kind.as_str().into(),
+        schema: object.schema,
+        name: object.name,
+        signature: object.signature,
+        target_schema: object.target_schema,
+        target_name: object.target_name,
+    }
+}
+
 async fn catalog(endpoint: &SchemaDiffEndpoint) -> ObjectCatalog {
     let mut result = ObjectCatalog::default();
     for kind in KINDS {
@@ -210,14 +221,7 @@ async fn catalog(endpoint: &SchemaDiffEndpoint) -> ObjectCatalog {
                 objects
                     .into_iter()
                     .filter(|object| scoped(object, endpoint))
-                    .map(|object| SchemaObject {
-                        kind: kind.as_str().into(),
-                        schema: object.schema,
-                        name: object.name,
-                        signature: object.signature,
-                        target_schema: object.target_schema,
-                        target_name: object.target_name,
-                    }),
+                    .map(|object| catalog_object(kind, object)),
             ),
             Err(_) => result.errors.push((
                 kind.as_str().into(),
@@ -695,3 +699,7 @@ pub(super) async fn save_config(
     crate::jobs::save_new_bytes(&destination, &bytes)
         .map_err(|_| "Could not save the Schema Compare configuration.".into())
 }
+
+#[cfg(test)]
+#[path = "live_schema_objects/catalog_tests.rs"]
+mod catalog_tests;

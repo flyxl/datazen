@@ -495,6 +495,16 @@ fn sqlite_schema_objects_discover_views_and_triggers_and_block_opaque_deployment
         else {
             panic!("missing catalog {answers:?}")
         };
+        assert_eq!(
+            source_catalog
+                .objects
+                .iter()
+                .map(|object| (object.kind.as_str(), object.name.as_str()))
+                .collect::<Vec<_>>(),
+            [("view", "entry_ids"), ("trigger", "count_entry")]
+        );
+        assert!(source_catalog.errors.is_empty());
+        assert!(target_catalog.errors.is_empty());
         let view = source_catalog
             .objects
             .iter()

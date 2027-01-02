@@ -1,16 +1,5 @@
 use super::*;
 
-fn object(kind: SchemaDiffObjectKindVm, name: &str, schema: Option<&str>) -> DatabaseObject {
-    DatabaseObject {
-        kind: kind.wire_str().to_owned(),
-        schema: schema.map(str::to_owned),
-        name: name.to_owned(),
-        signature: None,
-        target_schema: None,
-        target_name: None,
-    }
-}
-
 fn identity(
     kind: SchemaDiffObjectKindVm,
     name: &str,
@@ -38,52 +27,6 @@ fn the_kind_walk_is_the_react_order() {
             "procedure",
             "trigger"
         ]
-    );
-}
-
-#[test]
-fn normalize_takes_the_kind_from_the_walk_and_survives_the_optionals() {
-    let mut trigger_row = object(SchemaDiffObjectKindVm::Trigger, "trg", Some("dbo"));
-    trigger_row.target_schema = Some("dbo".to_owned());
-    trigger_row.target_name = Some("orders".to_owned());
-    let normalized = normalize_object(&trigger_row, SchemaDiffObjectKindVm::Trigger);
-    assert_eq!(normalized.kind, SchemaDiffObjectKindVm::Trigger);
-    assert_eq!(normalized.schema.as_deref(), Some("dbo"));
-    assert_eq!(normalized.target_name.as_deref(), Some("orders"));
-    let odd_row = object(SchemaDiffObjectKindVm::View, "v", None);
-    let normalized = normalize_object(&odd_row, SchemaDiffObjectKindVm::Sequence);
-    assert_eq!(normalized.kind, SchemaDiffObjectKindVm::Sequence);
-    assert_eq!(normalized.signature, None);
-    assert_eq!(normalized.target_schema, None);
-}
-
-#[test]
-fn the_fold_collects_rows_and_captures_per_kind_errors() {
-    let answers = vec![
-        (
-            SchemaDiffObjectKindVm::View,
-            Ok(vec![object(SchemaDiffObjectKindVm::View, "v1", None)]),
-        ),
-        (
-            SchemaDiffObjectKindVm::Type,
-            Err("no permission".to_owned()),
-        ),
-        (
-            SchemaDiffObjectKindVm::Function,
-            Ok(vec![object(
-                SchemaDiffObjectKindVm::Function,
-                "f1",
-                Some("public"),
-            )]),
-        ),
-    ];
-    let (objects, errors) = list_objects_fold(&answers);
-    assert_eq!(objects.len(), 2);
-    assert_eq!(objects[0].name, "v1");
-    assert_eq!(objects[1].name, "f1");
-    assert_eq!(
-        errors,
-        vec![(SchemaDiffObjectKindVm::Type, "no permission".to_owned())]
     );
 }
 

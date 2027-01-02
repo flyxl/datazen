@@ -254,3 +254,6 @@ impl AppState {
 pub(crate) fn catalog_busy(form: &SchemaObjectsForm) -> bool {
     matches!(form.picker.catalog_load_state(), CatalogLoadState::Loading)
 }
+
+#[cfg(test)]
+mod tests;
