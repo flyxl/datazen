@@ -1926,7 +1926,6 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tokio",
- "tracing",
  "urlencoding",
  "uuid",
  "wiremock",
@@ -1940,6 +1939,7 @@ dependencies = [
  "datazen-driver-api",
  "reqwest",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

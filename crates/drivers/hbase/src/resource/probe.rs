@@ -12,7 +12,7 @@
 //!   * [`EndpointLiveness::Gone`] — the driver no longer holds a client for this
 //!     handle. Nothing can be said about the cluster, but every handle onto this
 //!     resource is certainly dead, and this is the *only* case
-//!     [`resource_health_of`](super::observation::resource_health_of) reports as
+//!     the shared resource observation reports as
 //!     lost;
 //!   * [`EndpointLiveness::Unreachable`] — the request failed in transport. A
 //!     network failure is not proof the cluster is gone, so this is `Degraded`;
@@ -29,18 +29,7 @@ use datazen_driver_api::ConnectionHandle;
 
 use crate::hbase::HBaseDriver;
 
-/// The outcome of one liveness probe, split by what each outcome actually proves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EndpointLiveness {
-    /// The endpoint answered with a success status.
-    Answered,
-    /// The endpoint answered, but not with a status this client can use.
-    AnsweredNotUsable,
-    /// The request never completed: refused, timed out, or unresolvable.
-    Unreachable,
-    /// The driver no longer holds a client for this handle.
-    Gone,
-}
+use datazen_driver_http_support::buffered_resource::EndpointLiveness;
 
 /// One authenticated round trip against the resource's own endpoint.
 pub(crate) async fn probe_liveness(

@@ -21,8 +21,8 @@ use super::support::{
     acquire_request, config, execution_id, provider, refusal_reason, scope, unacquired_handle,
     BudgetLedger,
 };
-use crate::resource::payload::decode_command_result;
 use crate::vector::VectorDriver;
+use datazen_driver_http_support::buffered_resource::decode_command_result;
 
 async fn opened() -> (crate::resource::VectorResourceProvider, ResourceHandle) {
     let provider = provider();
@@ -327,8 +327,8 @@ fn a_multi_statement_result_is_split_into_statements_and_rows() {
         ],
         "totalTimeMs": 5
     });
-    let (statements, chunks) =
-        decode_command_result(&payload).expect("a multi-result payload is a valid answer");
+    let (statements, chunks) = decode_command_result::<VectorDriver>(&payload)
+        .expect("a multi-result payload is a valid answer");
     assert_eq!(statements.len(), 2);
     // One chunk per statement, indexed by position, so a caller reading the
     // sink can line rows up with the statements it is told about.
@@ -344,7 +344,7 @@ fn a_multi_statement_result_is_split_into_statements_and_rows() {
 fn a_writes_result_is_reported_without_inventing_rows() {
     let payload = serde_json::json!({ "rowsAffected": 7 });
     let (statements, chunks) =
-        decode_command_result(&payload).expect("a row count is a valid answer");
+        decode_command_result::<VectorDriver>(&payload).expect("a row count is a valid answer");
     assert!(
         statements.is_empty(),
         "a row count is not a statement result and must not be reported as one"
@@ -362,7 +362,7 @@ fn a_payload_that_only_mentions_a_row_count_is_not_that_payload() {
     // The `execute` shape is exactly one key. Anything wider is somebody
     // else's payload, and reading a row count out of it would be a guess.
     let payload = serde_json::json!({ "rowsAffected": 7, "warnings": [] });
-    let error = decode_command_result(&payload)
+    let error = decode_command_result::<VectorDriver>(&payload)
         .expect_err("a two-key object is not the single row-count shape");
     let reason = refusal_reason(&error);
     assert!(
@@ -374,7 +374,7 @@ fn a_payload_that_only_mentions_a_row_count_is_not_that_payload() {
 #[test]
 fn a_payload_that_is_neither_shape_is_refused_with_its_keys_named() {
     let payload = serde_json::json!({ "totalTimeMs": 12 });
-    let error = decode_command_result(&payload)
+    let error = decode_command_result::<VectorDriver>(&payload)
         .expect_err("an unrecognised payload must not decode to an empty success");
     let reason = refusal_reason(&error);
     assert!(
@@ -397,7 +397,8 @@ fn an_empty_result_set_still_terminates_with_a_statement() {
                       "executionTimeMs": 0 }],
         "totalTimeMs": 0
     });
-    let (statements, chunks) = decode_command_result(&payload).expect("no rows is still a result");
+    let (statements, chunks) =
+        decode_command_result::<VectorDriver>(&payload).expect("no rows is still a result");
     assert_eq!(statements.len(), 1);
     assert_eq!(
         chunks.len(),
@@ -409,8 +410,9 @@ fn an_empty_result_set_still_terminates_with_a_statement() {
 
 #[test]
 fn an_array_payload_is_refused_by_its_length() {
-    let error = decode_command_result(&serde_json::json!([{ "id": 1 }, { "id": 2 }]))
-        .expect_err("an array is not a shape any command of this driver returns");
+    let error =
+        decode_command_result::<VectorDriver>(&serde_json::json!([{ "id": 1 }, { "id": 2 }]))
+            .expect_err("an array is not a shape any command of this driver returns");
     let reason = refusal_reason(&error);
     assert!(
         reason.contains("array of 2 item(s)"),

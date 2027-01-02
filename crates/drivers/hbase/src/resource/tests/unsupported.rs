@@ -17,8 +17,8 @@ use datazen_driver_api::session::{
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError};
 
 use crate::hbase::HBaseDriver;
-use crate::resource::payload::decode_command_result;
 use crate::resource::HBaseResourceProvider;
+use datazen_driver_http_support::buffered_resource::decode_command_result;
 
 use super::support::{
     acquire_request, baseline, config_for, execution_id, provider, refusal_reason, scope,
@@ -421,8 +421,8 @@ fn a_catalog_listing_is_refused_by_the_shape_that_arrived() {
             serde_json::json!({ "schema": { "name": "books" } }),
         ),
     ] {
-        let error =
-            decode_command_result(&payload).expect_err("a catalog object is not a result set");
+        let error = decode_command_result::<HBaseDriver>(&payload)
+            .expect_err("a catalog object is not a result set");
         let reason = refusal_reason(&error);
         assert!(
             reason.contains("ResultChunk"),
@@ -446,7 +446,7 @@ fn a_catalog_listing_is_refused_by_the_shape_that_arrived() {
 fn the_two_shipped_shapes_decode_and_nothing_else_does() {
     // A result set: statements and chunks both carry through, with the chunk's
     // statement index pointing at the statement it came from.
-    let (statements, chunks) = decode_command_result(&serde_json::json!({
+    let (statements, chunks) = decode_command_result::<HBaseDriver>(&serde_json::json!({
         "results": [
             {
                 "sql": "scan books",
@@ -469,8 +469,9 @@ fn the_two_shipped_shapes_decode_and_nothing_else_does() {
 
     // The `execute` acknowledgement: no statement text, but a row count, so it
     // is one chunk rather than zero.
-    let (statements, chunks) = decode_command_result(&serde_json::json!({ "rowsAffected": 7 }))
-        .expect("the execute acknowledgement is decodable");
+    let (statements, chunks) =
+        decode_command_result::<HBaseDriver>(&serde_json::json!({ "rowsAffected": 7 }))
+            .expect("the execute acknowledgement is decodable");
     assert!(statements.is_empty());
     assert_eq!(chunks.len(), 1);
     assert_eq!(chunks[0].rows_affected, Some(7));
@@ -485,7 +486,8 @@ fn the_two_shipped_shapes_decode_and_nothing_else_does() {
         serde_json::json!("scan books"),
         serde_json::json!(42),
     ] {
-        let error = decode_command_result(&payload).expect_err("this shape is not decoded");
+        let error =
+            decode_command_result::<HBaseDriver>(&payload).expect_err("this shape is not decoded");
         assert!(matches!(error, ResourceError::OperationNotSupported { .. }));
         assert_eq!(refusal_reason(&error).contains("ResultChunk"), true);
     }
@@ -503,8 +505,8 @@ fn a_result_set_missing_a_required_field_is_refused_rather_than_half_read() {
         "results": [{ "columns": [], "rows": [], "rowsAffected": null, "executionTimeMs": 1, "truncated": false }],
         "totalTimeMs": 1
     });
-    let error =
-        decode_command_result(&payload).expect_err("a result set without `sql` is not read");
+    let error = decode_command_result::<HBaseDriver>(&payload)
+        .expect_err("a result set without `sql` is not read");
     assert!(matches!(error, ResourceError::OperationNotSupported { .. }));
 
     let payload = serde_json::json!({
@@ -518,6 +520,6 @@ fn a_result_set_missing_a_required_field_is_refused_rather_than_half_read() {
         }],
         "totalTimeMs": 1
     });
-    decode_command_result(&payload)
+    decode_command_result::<HBaseDriver>(&payload)
         .expect_err("camelCase is the wire name; a snake_case column is a drift, not a row");
 }

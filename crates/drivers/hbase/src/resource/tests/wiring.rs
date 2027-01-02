@@ -19,11 +19,12 @@ use datazen_driver_api::resource::ResourceProvider;
 use datazen_driver_api::DatabaseDriverFactory;
 
 use crate::hbase::HBaseDriver;
-use crate::resource::capabilities::{
-    hbase_capability_evidence, hbase_capability_registry, hbase_capability_set,
-    hbase_namespace_shape, HBASE_PROVIDER_ID,
-};
+use crate::resource::capabilities::{hbase_capability_evidence, HBASE_PROVIDER_ID};
 use crate::HBaseFactory;
+use datazen_driver_http_support::buffered_resource::{
+    capability_registry, capability_set as hbase_capability_set,
+    namespace_shape as hbase_namespace_shape,
+};
 
 use super::support::provider;
 
@@ -204,7 +205,7 @@ fn every_declared_capability_carries_a_written_reason() {
 /// the default, so the declared set has to overwrite it explicitly.
 #[test]
 fn the_registry_is_overwritten_rather_than_inherited() {
-    let registry = hbase_capability_registry();
+    let registry = capability_registry::<HBaseDriver>();
     assert_eq!(registry.provider_id, HBASE_PROVIDER_ID);
     assert_ne!(registry.capabilities, CapabilitySet::default());
     assert_eq!(registry.capabilities, hbase_capability_set());
@@ -215,7 +216,7 @@ fn the_registry_is_overwritten_rather_than_inherited() {
 /// nothing ever confirmed.
 #[test]
 fn the_capability_registry_carries_the_snapshot_that_backed_it() {
-    let snapshot = hbase_capability_registry().snapshot();
+    let snapshot = capability_registry::<HBaseDriver>().snapshot();
     assert_eq!(snapshot.driver_id, HBASE_PROVIDER_ID);
     assert!(
         !snapshot.confirmed.is_empty(),

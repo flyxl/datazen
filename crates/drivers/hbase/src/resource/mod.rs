@@ -1,45 +1,47 @@
-//! HBase's implementation of the resource contract.
-//!
-//! This is a hand-written [`ResourceProvider`], not a shell over a legacy
-//! adapter: `HBaseDriver` had no `LegacyResourceAdapter` to reuse, so every one
-//! of the contract's **14 methods** is answered explicitly in
-//! [`provider::contract`]. Nine of them do real work against the driver's own
-//! Stargate client pool; the remaining five answer `Unsupported` *as* an explicit
-//! value, never as a silent `Ok(())`.
-//!
-//! Why the split matters for a driver with no SQL, no schema and no
-//! transactions:
-//!
-//! * `describe_resource`, `acquire_resource`, `execute_on_resource`,
-//!   `close_resource` and `observe_session` run against the driver's real
-//!   `reqwest` client pool.
-//! * `begin_transaction`, `commit_transaction` and `rollback_transaction`
-//!   return `Err(ResourceError::OperationNotSupported)`. HBase itself does have
-//!   MVCC and coprocessor transactions, but *this driver* exposes none of them:
-//!   it speaks the Stargate REST API, which has no transaction endpoint, and
-//!   the driver already refuses writes outright
-//!   ([`HBaseDriver::execute`](crate::hbase::HBaseDriver::execute)), so a
-//!   transaction here would cover nothing.
-//! * `change_context` returns `Unsupported` rather than a fake in-place switch:
-//!   the Stargate namespace is the base URL and there is no second one.
-//! * `request_cancel` returns [`CancelDisposition::Unsupported`] and never calls
-//!   `cancel_query`, which is a no-op `Ok(())` in this driver.
-//! * `reset_resource` returns [`ResetDisposition::Discard`]: nothing is replayed
-//!   and nothing can be proven clean, so the resource is never handed out again
-//!   without a full re-acquire.
-//!
-//! Every cell of [`capabilities::hbase_capability_set`] carries a reason, and
-//! the two domains this provider cannot honestly fill in — `data` and `backup` —
-//! are left `Unknown` rather than guessed. See that module for why.
-
 mod capabilities;
-mod observation;
-mod payload;
 mod probe;
-mod provider;
-mod registry;
 
 #[cfg(test)]
 mod tests;
 
-pub use provider::HBaseResourceProvider;
+use crate::hbase::HBaseDriver;
+use datazen_driver_api::{async_trait, ConnectionHandle};
+use datazen_driver_http_support::buffered_resource::{
+    BufferedReadOnlyHttpDriver, BufferedReadOnlyHttpProvider, EndpointLiveness,
+};
+
+pub type HBaseResourceProvider = BufferedReadOnlyHttpProvider<HBaseDriver>;
+
+#[async_trait]
+impl BufferedReadOnlyHttpDriver for HBaseDriver {
+    const PROVIDER_ID: &'static str = capabilities::HBASE_PROVIDER_ID;
+    const DRIVER_VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    const CAPABILITY_REVISION: u64 = 1;
+    const REST_API: &'static str = "Stargate REST API";
+    const NO_TRANSACTIONS: &'static str =
+        "the Stargate REST API exposes no transaction endpoint, and this \
+                                driver refuses writes outright (HBaseDriver::execute), so there \
+                                is no transaction on this resource to begin, commit or roll back";
+    const PIN_REFUSAL: &'static str =
+        "the scope requires pinning a server-side handle for streaming, and this driver \
+                 issues none: a scan is read to exhaustion and its scanner deleted inside one \
+                 command, so nothing survives the call that could be pinned";
+
+    fn capability_evidence() -> Vec<(&'static str, String)> {
+        capabilities::hbase_capability_evidence()
+    }
+
+    fn unsupported_result_shape(shape: &str) -> String {
+        format!(
+            "the command returned {}, which the ResultSink channel cannot carry as a ResultChunk \
+             — a Stargate catalog listing is an object, not a row set. Reporting it as an empty \
+             success would hide the result; run this command through the driver command API on a \
+             connection handle instead.",
+            shape
+        )
+    }
+
+    async fn read_only_http_liveness(&self, handle: &ConnectionHandle) -> EndpointLiveness {
+        probe::probe_liveness(self, handle).await
+    }
+}

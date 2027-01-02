@@ -21,25 +21,7 @@ pub struct VectorDriver {
     clients: RwLock<HashMap<String, (reqwest::Client, String)>>,
 }
 
-/// What one round trip proved about a session.
-///
-/// Every variant is a *measured* outcome. There is deliberately no variant that
-/// means "probably fine": [`EndpointLiveness::Unreachable`] stays separate from
-/// [`EndpointLiveness::Gone`] because only the second one proves that every
-/// handle onto this resource is dead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndpointLiveness {
-    /// The endpoint answered with a success status on this client's own
-    /// credentials and address.
-    Answered,
-    /// The endpoint answered, but not with success — bad credentials, missing
-    /// route, server error. It is there; this client cannot use it.
-    AnsweredNotUsable,
-    /// No answer at all: DNS, TLS, refused or timed out.
-    Unreachable,
-    /// The driver holds no client for this handle. Proven gone.
-    Gone,
-}
+pub use datazen_driver_http_support::buffered_resource::EndpointLiveness;
 
 impl VectorDriver {
     pub fn new() -> Self {

@@ -17,3 +17,4 @@ datazen-driver-api = { workspace = true }
 reqwest = { version = "0.13.3", features = ["json", "cookies", "stream", "query", "form"] }
 base64 = "0.22"
 serde_json = "1"
+tracing = "0.1"

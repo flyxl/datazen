@@ -18,12 +18,13 @@ use datazen_driver_api::namespace::NamespaceTarget;
 use datazen_driver_api::resource::ResourceProvider;
 use datazen_driver_api::DatabaseDriverFactory;
 
-use crate::resource::capabilities::{
-    vector_capability_evidence, vector_capability_registry, vector_capability_set,
-    vector_namespace_shape, VECTOR_PROVIDER_ID,
-};
+use crate::resource::capabilities::{vector_capability_evidence, VECTOR_PROVIDER_ID};
 use crate::vector::VectorDriver;
 use crate::VectorFactory;
+use datazen_driver_http_support::buffered_resource::{
+    capability_registry, capability_set as vector_capability_set,
+    namespace_shape as vector_namespace_shape,
+};
 
 use super::support::provider;
 
@@ -191,7 +192,7 @@ fn every_declared_capability_carries_a_written_reason() {
 
 #[test]
 fn the_capability_registry_carries_the_snapshot_that_backed_it() {
-    let snapshot = vector_capability_registry().snapshot();
+    let snapshot = capability_registry::<VectorDriver>().snapshot();
     assert_eq!(snapshot.driver_id, VECTOR_PROVIDER_ID);
     assert!(
         !snapshot.confirmed.is_empty(),

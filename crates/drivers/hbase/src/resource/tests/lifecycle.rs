@@ -455,7 +455,7 @@ async fn a_client_the_driver_no_longer_holds_is_reported_as_lost() {
     // Drop the client behind the provider's back. The registry entry is
     // deliberately left alone, so the probe has to notice on its own.
     let connection = provider
-        .connection_of_for_test(&handle)
+        .connection_handle(&handle)
         .expect("a live resource has a connection");
     provider
         .driver()

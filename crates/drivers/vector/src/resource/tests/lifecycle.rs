@@ -414,7 +414,7 @@ async fn a_resource_whose_client_is_gone_is_reported_lost() {
     // Drop the client from the driver's pool behind the provider's back — what
     // a driver restart looks like from here.
     let connection = provider
-        .connection_of_for_test(&handle)
+        .connection_handle(&handle)
         .expect("the resource has a driver connection");
     provider
         .driver()

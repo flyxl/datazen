@@ -4,6 +4,8 @@
 use datazen_driver_api::*;
 use std::time::Duration;
 
+pub mod buffered_resource;
+
 pub fn build_http_client(
     timeout_secs: u32,
     username: Option<&str>,

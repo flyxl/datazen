@@ -1,44 +1,44 @@
-//! Qdrant's implementation of the resource contract.
-//!
-//! This is a hand-written [`ResourceProvider`], not a shell over a legacy
-//! adapter: `VectorDriver` had no `LegacyResourceAdapter` to reuse, so every
-//! one of the contract's **14 methods** is answered explicitly in
-//! [`provider::contract`]. Nine of them do real work against the driver's own
-//! machinery; the remaining five answer `Unsupported` *as* an explicit value,
-//! never as a silent `Ok(())`.
-//!
-//! Why the split matters for a driver with no SQL, no schema and no
-//! transactions:
-//!
-//! * `describe_resource`, `acquire_resource`, `execute_on_resource`,
-//!   `close_resource` and `observe_session` run against the driver's real
-//!   `reqwest` client pool.
-//! * `begin_transaction`, `commit_transaction` and `rollback_transaction`
-//!   return `Err(ResourceError::OperationNotSupported)` — the Qdrant REST API
-//!   this driver speaks exposes no transaction endpoint, and the driver already
-//!   refuses writes outright
-//!   ([`VectorDriver::execute`](crate::vector::VectorDriver::execute)), so a
-//!   transaction here would cover nothing.
-//! * `change_context` returns `Unsupported` rather than a fake in-place switch:
-//!   an instance has exactly one namespace and it is fixed by the connection
-//!   URL.
-//! * `request_cancel` returns [`CancelDisposition::Unsupported`] and never calls
-//!   `cancel_query`, which is a no-op `Ok(())` in this driver.
-//! * `reset_resource` returns [`ResetDisposition::Discard`]: nothing is replayed
-//!   and nothing can be proven clean, so the resource is never handed out again
-//!   without a full re-acquire.
-//!
-//! Every cell of [`capabilities::vector_capability_set`] carries a reason, and
-//! the two domains this provider cannot honestly fill in — `data` and `backup` —
-//! are left `Unknown` rather than guessed. See that module for why.
-
 mod capabilities;
-mod observation;
-mod payload;
-mod provider;
-mod registry;
 
 #[cfg(test)]
 mod tests;
 
-pub use provider::VectorResourceProvider;
+use crate::vector::VectorDriver;
+use datazen_driver_api::{async_trait, ConnectionHandle};
+use datazen_driver_http_support::buffered_resource::{
+    BufferedReadOnlyHttpDriver, BufferedReadOnlyHttpProvider, EndpointLiveness,
+};
+
+pub type VectorResourceProvider = BufferedReadOnlyHttpProvider<VectorDriver>;
+
+#[async_trait]
+impl BufferedReadOnlyHttpDriver for VectorDriver {
+    const PROVIDER_ID: &'static str = capabilities::VECTOR_PROVIDER_ID;
+    const DRIVER_VERSION: &'static str = env!("CARGO_PKG_VERSION");
+    const CAPABILITY_REVISION: u64 = 1;
+    const REST_API: &'static str = "Qdrant REST API";
+    const NO_TRANSACTIONS: &'static str =
+        "the Qdrant REST API exposes no transaction endpoint, and this \
+                                driver refuses writes outright (VectorDriver::execute), so there \
+                                is no transaction on this resource to begin, commit or roll back";
+    const PIN_REFUSAL: &'static str =
+        "the scope requires pinning a server-side handle for streaming, and this driver \
+                 issues none: query results are materialised in full before the first chunk is \
+                 produced";
+
+    fn capability_evidence() -> Vec<(&'static str, String)> {
+        capabilities::vector_capability_evidence()
+    }
+
+    fn unsupported_result_shape(shape: &str) -> String {
+        format!(
+            "the command returned a payload this provider cannot decode: {}. Reporting it as an \
+             empty success would be indistinguishable from a read that really returned no rows",
+            shape
+        )
+    }
+
+    async fn read_only_http_liveness(&self, handle: &ConnectionHandle) -> EndpointLiveness {
+        self.probe_liveness(handle).await
+    }
+}
