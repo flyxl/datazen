@@ -270,14 +270,17 @@ class ToolbarJourney(DatabaseViewJourney):
         self.addCleanup(server.shutdown)
         endpoint = f"http://127.0.0.1:{server.server_port}/v1"
         profile = [
-            tap(.5, "rail-settings"), tap(1.3, "settings-nav-ai"), tap(2.0, "add-ai-model-button"),
-            *fill(2.8, "ai-profile-form-name", "Local filter fixture"),
-            *fill(3.6, "ai-profile-form-api-key", "fixture-model-key"),
-            *fill(4.4, "ai-profile-form-endpoint", endpoint),
-            *fill(5.2, "ai-profile-form-model", "fixture"),
-            tap(6.0, "ai-profile-save"),
+            tap(.5, "rail-settings"), tap(1.3, "settings-nav-ai"),
+            {"t": 1.8, "type": "wheel", "key": "settings-content", "dy": -1500},
+            tap(2.5, "add-ai-model-button"),
+            *fill(3.3, "ai-profile-form-name", "Local filter fixture"),
+            *fill(4.1, "ai-profile-form-api-key", "fixture-model-key"),
+            *fill(4.9, "ai-profile-form-endpoint", endpoint),
+            *fill(5.7, "ai-profile-form-model", "fixture"),
+            tap(6.5, "ai-profile-save"),
+            {"t": 7.2, "type": "wheel", "key": "settings-content", "dy": -700},
         ]
-        configured = self.replay(profile, until=7.0)
+        configured = self.replay(profile, until=8.0)
         self.expect_rendered(configured, key="ai-models-list")
         self.assertNotIn(b"fixture-model-key", (self.root / "ai/profiles.enc").read_bytes())
         with closing(sqlite3.connect(self.db)) as database:
