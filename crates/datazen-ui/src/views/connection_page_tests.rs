@@ -429,6 +429,76 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
 }
 
 #[test]
+fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
+    use datazen_ui_api::AdapterDelivery;
+    for (language, expected) in [
+        (BuiltinLanguage::English, "The SSH tunnel could not be opened."),
+        (BuiltinLanguage::SimplifiedChinese, "无法打开 SSH 隧道。"),
+    ] {
+        let connection = datazen_ui_api::ConnectionProfile {
+            id: "pending".into(),
+            name: "Pending".into(),
+            engine: "postgresql".into(),
+            host: None,
+        };
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = AppState::default();
+        state.desktop = Box::new(RefreshAdapter {
+            list_calls: Rc::default(), list_failures: 0, jobs: jobs.clone(),
+            connection: connection.clone(), navigator_attachment: None,
+        });
+        state.desktop_connections = Some(vec![connection]);
+        let view: fn(&AppState, &mut rune::Cx<AppState>) -> rune::El = match language {
+            BuiltinLanguage::English => |state, cx| {
+                crate::i18n::with_language(BuiltinLanguage::English, || connection_page(state, cx))
+            },
+            BuiltinLanguage::SimplifiedChinese => |state, cx| {
+                crate::i18n::with_language(BuiltinLanguage::SimplifiedChinese, || connection_page(state, cx))
+            },
+        };
+        let mut rt = Runtime::new(state, view, (960.0, 720.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        click(&mut rt, "connection-pending");
+        let generation = rt.state.connect_loading.expect("connection pending");
+        rt.update(|state, _| state.deliver_host_job(AdapterDelivery::ConnectionOpened {
+            generation,
+            id: "pending".into(),
+            catalog: Err("The SSH tunnel could not be opened.".into()),
+        }));
+        rt.settle_all();
+        rt.frame(0.0);
+        assert!(has_key(&rt, "connection-open-error-message"));
+        assert_eq!(
+            rt.elements().into_iter()
+                .find(|node| node.key.as_deref() == Some("connection-open-error-detail") && !node.exiting)
+                .and_then(|node| node.text),
+            Some(expected.into()),
+        );
+        assert!(rt.state.recent_connection_ids.is_empty());
+        click(&mut rt, "connection-open-retry");
+        let retry_generation = rt.state.connect_loading.expect("retry must request a new open");
+        assert_ne!(retry_generation, generation);
+        rt.update(|state, _| state.deliver_host_job(AdapterDelivery::ConnectionOpened {
+            generation: retry_generation,
+            id: "pending".into(),
+            catalog: Err(concat!(
+                "The SSH tunnel could not be opened.\n",
+                "/private/synthetic-path password=synthetic-secret"
+            ).into()),
+        }));
+        rt.settle_all();
+        rt.frame(0.0);
+        assert!(!has_key(&rt, "connection-open-error-detail"));
+        assert!(has_key(&rt, "connection-open-error-message"));
+        assert!(rt.elements().iter().all(|node| node.text.as_deref().is_none_or(|text|
+            !text.contains("/private/synthetic-path") && !text.contains("synthetic-secret")
+        )));
+        assert!(rt.state.recent_connection_ids.is_empty());
+        assert_eq!(jobs.borrow().len(), 2);
+    }
+}
+
+#[test]
 fn failed_connection_and_home_share_the_content_lane_at_640px() {
     use datazen_ui_api::AdapterDelivery;
 

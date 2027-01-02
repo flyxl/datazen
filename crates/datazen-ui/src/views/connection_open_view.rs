@@ -148,6 +148,7 @@ fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
     // The host replaces tunneled open errors with these fixed sentences. Never
     // render the adapter's raw failure, which may include paths or credentials.
     let detail = match sentence.as_str() {
+        "The SSH tunnel could not be opened." => Some(t("conn.sshTunnelOpenFailed")),
         "The database connection through the tunnel failed." => Some(t("conn.tunnelConnectFailed")),
         "The database catalog could not be loaded through the tunnel." => {
             Some(t("conn.tunnelCatalogFailed"))

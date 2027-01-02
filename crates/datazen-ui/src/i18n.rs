@@ -134,6 +134,10 @@ fn local_labels(key: &str) -> Option<Labels> {
         "common.clear" => ("清除", "Clear"),
         "common.file" => ("文件", "File"),
         "common.remove" => ("移除", "Remove"),
+        "conn.sshTunnelOpenFailed" => (
+            "无法打开 SSH 隧道。",
+            "The SSH tunnel could not be opened.",
+        ),
         "conn.tunnelConnectFailed" => (
             "无法通过隧道连接数据库。",
             "The database connection through the tunnel failed.",
