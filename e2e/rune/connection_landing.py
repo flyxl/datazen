@@ -397,12 +397,20 @@ class ConnectionLandingJourney(ConnectionLandingNarrowJourney):
             {"t": 6.0, "type": "paste", "text": "SELECT 42 AS close_probe;"},
             tap(7.0, "sql-run"),
             *close_tab(9.0, "tab-close-2"),
-            *close_tab(10.3, "tab-close-1"),
-        ], until=11.5, size=size, theme=theme, checkpoints=(8.8, 10.0))
+            tap(10.2, "unsaved-query-discard"),
+            *close_tab(11.6, "tab-close-1"),
+        ], until=12.8, size=size, theme=theme, checkpoints=(8.8, 10.0, 11.3))
         completed = json.loads((self.root / "tree.0.json").read_bytes())
         self.expect_rendered(completed, text="42", within="result-cell-0-0")
         self.expect_rendered(completed, key="query-artifact-export-button-0")
-        restored = json.loads((self.root / "tree.1.json").read_bytes())
+        pending = json.loads((self.root / "tree.1.json").read_bytes())
+        for control in ("unsaved-query-dialog", "unsaved-query-cancel", "unsaved-query-discard",
+                        "unsaved-query-save"):
+            self.expect_rendered(pending, key=control)
+        self.expect_rendered(pending, key="tab-2")
+        self.expect_rendered(pending, text="42", within="result-cell-0-0")
+        restored = json.loads((self.root / "tree.2.json").read_bytes())
+        self.assertFalse(visible(restored, key="unsaved-query-dialog"))
         self.expect_rendered(restored, key="tab-1")
         self.expect_rendered(restored, text="fixture-ada", within="cell-0-1")
         self.assertFalse(visible(restored, key="tab-2"))
