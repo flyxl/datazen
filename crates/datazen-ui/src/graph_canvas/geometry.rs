@@ -71,12 +71,20 @@ pub(crate) fn graph_anchor_offset(
     anchor: &GraphAnchor,
     metrics: GraphMetrics,
 ) -> Option<f32> {
-    let y = if let Some(name) = &anchor.column {
+    graph_column_offset(node, anchor.column.as_deref(), metrics)
+}
+
+pub(super) fn graph_column_offset(
+    node: &GraphNode,
+    column: Option<&str>,
+    metrics: GraphMetrics,
+) -> Option<f32> {
+    let y = if let Some(name) = column {
         let mut rows = node
             .columns
             .iter()
             .enumerate()
-            .filter(|(_, c)| &c.id == name);
+            .filter(|(_, c)| c.id == name);
         let (i, _) = rows.next()?;
         if rows.next().is_some() {
             return None;

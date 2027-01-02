@@ -14,7 +14,7 @@ pub use interaction::{GraphAction, GraphDrag, GraphEvent, GraphInteraction};
 mod label_placement;
 pub use dashed_edge::DashedEdge;
 pub(crate) use geometry::graph_anchor_offset;
-use geometry::{anchor_y, edge_arrow};
+use geometry::{edge_arrow, graph_column_offset};
 pub use geometry::{edge_points, edge_points_with};
 #[cfg(not(target_arch = "wasm32"))]
 mod export_text_outline;
@@ -194,15 +194,30 @@ fn rendered_edge_points<'a>(
         None => edge_points_with(view, edge, decor.metrics).map(Cow::Owned),
     }
 }
+type BorrowedAnchor<'a> = (&'a str, Option<&'a str>);
+
 fn touched_read_only_ports<'a>(
     view: &'a GraphView,
     decor: &GraphDecorations,
-) -> HashSet<&'a GraphAnchor> {
+) -> HashSet<BorrowedAnchor<'a>> {
     view.edges
         .iter()
         .filter(|edge| rendered_edge_points(view, edge, decor).is_some())
         .flat_map(|edge| [&edge.from, &edge.to])
+        .map(|anchor| (anchor.node.as_str(), anchor.column.as_deref()))
         .collect()
+}
+
+fn read_only_port_y(
+    touched: &HashSet<BorrowedAnchor<'_>>,
+    node: &GraphNode,
+    column: &str,
+    metrics: GraphMetrics,
+) -> Option<f32> {
+    if !touched.contains(&(node.id.as_str(), Some(column))) {
+        return None;
+    }
+    Some(node.position.y + graph_column_offset(node, Some(column), metrics)?)
 }
 
 fn phase(d: &rune::Drag) -> GraphDrag {
@@ -542,14 +557,7 @@ pub fn render_decorated_graph<S: 'static>(
                 continue;
             }
             for (i, c) in n.columns.iter().enumerate() {
-                let a = GraphAnchor {
-                    node: id.clone(),
-                    column: Some(c.id.clone()),
-                };
-                if !visible_ports.contains(&a) {
-                    continue;
-                }
-                let Some(y) = anchor_y(n, &a, m) else {
+                let Some(y) = read_only_port_y(&visible_ports, n, c.id.as_str(), m) else {
                     continue;
                 };
                 let slot = i.to_string();

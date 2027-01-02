@@ -52,9 +52,78 @@ fn read_only_relation_ports_are_only_touched_valid_rows() {
     let visible = touched_read_only_ports(&graph, &GraphDecorations::default());
     assert_eq!(
         visible,
-        HashSet::from([&graph.edges[0].from, &graph.edges[0].to])
+        HashSet::from([("a", Some("id")), ("b", Some("id"))])
     );
-    assert!(!visible.contains(&anchor("unused")));
+    assert!(!visible.contains(&("unused", Some("id"))));
+}
+
+#[test]
+fn read_only_port_geometry_preserves_exact_names_duplicates_and_header_identity() {
+    let mut left = node("raw.schema", 0.0, 10.0);
+    let first = left.columns[0].clone();
+    left.columns.extend([
+        first.clone(),
+        GraphColumn {
+            id: "".into(),
+            ..first.clone()
+        },
+        GraphColumn {
+            id: "Case".into(),
+            ..first
+        },
+    ]);
+    let mut right = node("other", 300.0, 40.0);
+    right.summary = Some("collapsed".into());
+    let edges: Vec<_> = [None, Some("id"), Some(""), Some("case"), Some("missing")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| GraphEdge {
+            id: i.to_string(),
+            from: GraphAnchor {
+                node: left.id.clone(),
+                column: name.map(String::from),
+            },
+            to: anchor("other"),
+            label: None,
+            selectable: false,
+            selected: false,
+        })
+        .collect();
+    let decor = GraphDecorations {
+        edge_routes: Some(Rc::new(
+            edges
+                .iter()
+                .map(|e| (e.id.clone(), vec![[0.0, 0.0], [1.0, 1.0]]))
+                .collect(),
+        )),
+        ..GraphDecorations::default()
+    };
+    let graph = GraphView {
+        owner: 1,
+        key_prefix: "er".into(),
+        viewport: GraphViewport::default(),
+        nodes: vec![left, right],
+        edges,
+        armed: None,
+        link_preview: None,
+    };
+    let touched = touched_read_only_ports(&graph, &decor);
+    let left = &graph.nodes[0];
+    let right = &graph.nodes[1];
+    let metrics = decor.metrics;
+    assert!(touched.contains(&("raw.schema", None)));
+    assert!(touched.contains(&("raw.schema", Some(""))));
+    let header = touched.get(&("raw.schema", None)).unwrap();
+    assert!(std::ptr::eq(
+        header.0.as_ptr(),
+        graph.edges[0].from.node.as_ptr()
+    ));
+    assert_eq!(read_only_port_y(&touched, left, "id", metrics), None);
+    assert_eq!(read_only_port_y(&touched, left, "", metrics), Some(86.5));
+    assert_eq!(read_only_port_y(&touched, left, "case", metrics), None);
+    assert_eq!(read_only_port_y(&touched, left, "Case", metrics), None);
+    assert_eq!(read_only_port_y(&touched, left, "missing", metrics), None);
+    assert_eq!(read_only_port_y(&touched, right, "id", metrics), Some(54.5));
 }
 
 #[test]
@@ -487,7 +556,7 @@ fn explicit_routes_borrow_exact_points_without_changing_legacy_fallback() {
     let valid_ports = touched_read_only_ports(&graph, &decor);
     assert_eq!(
         valid_ports,
-        HashSet::from([&graph.edges[0].from, &graph.edges[0].to])
+        HashSet::from([("a", Some("id")), ("b", Some("id"))])
     );
 
     let fallback = GraphDecorations::default();

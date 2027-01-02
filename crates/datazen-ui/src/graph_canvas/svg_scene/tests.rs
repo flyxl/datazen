@@ -109,3 +109,98 @@ fn same_edge_geometry_and_bundled_outlines_for_svg_and_png() {
         Err(SceneError::Invalid)
     );
 }
+
+#[test]
+fn read_only_svg_exports_ports_for_exact_unique_rows_in_original_side_order() {
+    use crate::graph_canvas::GraphColumn;
+    let make_node = |id: &str, x, column_ids: &[&str]| GraphNode {
+        id: id.into(),
+        title: id.into(),
+        position: GraphPoint { x, y: 10.0 },
+        columns: column_ids
+            .iter()
+            .map(|name| GraphColumn {
+                id: (*name).into(),
+                label: (*name).into(),
+                kind: None,
+                checked: None,
+                linkable: false,
+            })
+            .collect(),
+        summary: None,
+        selected: false,
+        removable: false,
+    };
+    let nodes = vec![
+        make_node("a", 0.0, &["dup", "dup", "id"]),
+        make_node("b", 300.0, &["id"]),
+    ];
+    let edges: Vec<_> = [Some("id"), Some("dup"), None, Some("stale")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| GraphEdge {
+            id: i.to_string(),
+            from: GraphAnchor {
+                node: "a".into(),
+                column: name.map(String::from),
+            },
+            to: GraphAnchor {
+                node: "b".into(),
+                column: Some("id".into()),
+            },
+            label: None,
+            selectable: false,
+            selected: false,
+        })
+        .collect();
+    let decor = GraphDecorations {
+        read_only_ports: true,
+        edge_routes: Some(std::rc::Rc::new(
+            edges
+                .iter()
+                .map(|e| (e.id.clone(), vec![[200.0, 40.0], [300.0, 40.0]]))
+                .collect(),
+        )),
+        ..GraphDecorations::default()
+    };
+    let view = GraphView {
+        owner: 1,
+        key_prefix: "er".into(),
+        viewport: GraphViewport::default(),
+        nodes,
+        edges,
+        armed: None,
+        link_preview: None,
+    };
+    let palette = GraphPalette {
+        background: Color::WHITE,
+        card: Color::WHITE,
+        text: Color::BLACK,
+        muted: Color::BLACK,
+        accent: Color::BLACK,
+    };
+    let svg = viewport_svg(&view, palette, &decor, [639.0, 464.0]).unwrap();
+    let row_ports: Vec<_> = svg
+        .match_indices("<circle")
+        .map(|(start, _)| svg[start..].split('>').next().unwrap())
+        .filter(|circle| circle.contains("r=\"2.9\""))
+        .map(|circle| circle.split(" stroke-width").next().unwrap())
+        .collect();
+    assert_eq!(
+        row_ports,
+        [
+            "<circle cx=\"0.00\" cy=\"86.50\" r=\"2.9\"",
+            "<circle cx=\"200.00\" cy=\"86.50\" r=\"2.9\"",
+            "<circle cx=\"300.00\" cy=\"48.50\" r=\"2.9\"",
+            "<circle cx=\"500.00\" cy=\"48.50\" r=\"2.9\"",
+        ]
+    );
+    assert_eq!(
+        svg.matches("r=\"3.2\"").count(),
+        4,
+        "header ports remain separate"
+    );
+    let bytes =
+        render_viewport_export(&view, palette, &decor, [639.0, 464.0], ExportFormat::Svg).unwrap();
+    assert_eq!(svg.as_bytes(), bytes.as_slice());
+}

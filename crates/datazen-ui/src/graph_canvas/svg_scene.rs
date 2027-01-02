@@ -1,10 +1,10 @@
 use std::fmt::Write;
 
 use super::export_text_outline::{ExportOutliner, OutlineError, TextPaths};
-use super::geometry::{anchor_y, edge_arrow};
+use super::geometry::edge_arrow;
 use super::{
-    label_placement, rendered_edge_points, touched_read_only_ports, GraphAnchor, GraphDecorations,
-    GraphPalette, GraphSearchTone, GraphView,
+    label_placement, read_only_port_y, rendered_edge_points, touched_read_only_ports, GraphAnchor,
+    GraphDecorations, GraphPalette, GraphSearchTone, GraphView,
 };
 use crate::constants::{APP_FONTS, BUNDLED_FONT_FAMILIES};
 use rune::{tok::TextStyle, Color};
@@ -513,14 +513,8 @@ fn viewport_svg(
                 dot(&mut out, side, center, 3.2, ink, outline);
                 if n.summary.is_none() {
                     for c in &n.columns {
-                        let a = GraphAnchor {
-                            node: n.id.clone(),
-                            column: Some(c.id.clone()),
-                        };
-                        if touched.contains(&a) {
-                            if let Some(y) = anchor_y(n, &a, m) {
-                                dot(&mut out, side, y, 2.9, ink, outline);
-                            }
+                        if let Some(y) = read_only_port_y(&touched, n, c.id.as_str(), m) {
+                            dot(&mut out, side, y, 2.9, ink, outline);
                         }
                     }
                 }
