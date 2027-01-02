@@ -70,8 +70,10 @@ class TcpTransferJourneys:
             profile(target, "xfer-dst", labels[target.engine], **(target_options or {})),
         ])
 
-    def run_detached_postgresql_write_mode(self, config, mode, option):
+    def run_detached_postgresql_write_mode(self, config, mode, option, *, review_edited_ddl_only=False):
         """Exercise the detached production wizard through a destructive write mode."""
+        if review_edited_ddl_only:
+            self.assertEqual(mode, "DropCreateInsert")
         source = DisposableSql("postgresql", config)
         target = DisposableSql("postgresql", config, alternate=True)
         table = "rune_mode_" + uuid.uuid4().hex[:12]
@@ -196,6 +198,86 @@ class TcpTransferJourneys:
         self.expect_rendered(objects, key=f"data-transfer-table-check-{table_index}")
         self.expect_rendered(objects, text=table, within=f"data-transfer-table-row-{table_index}")
         self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
+
+        if review_edited_ddl_only:
+            editor_key = f"data-transfer-ddl-editor-{table}"
+
+            def editor_text(tree):
+                self.expect_rendered(tree, key=editor_key)
+                nodes = [node for node in tree["elements"]
+                         if node.get("key") == editor_key and not node.get("exiting")
+                         and node.get("opacity", 0) > 0]
+                self.assertEqual(len(nodes), 1)
+                value = nodes[0].get("text")
+                self.assertIsInstance(value, str)
+                self.assertTrue(value.strip(), "reviewed CREATE draft must contain real SQL")
+                return value
+
+            def unchanged():
+                self.assertEqual(rows(source, source_relation, include_marker=False), source_before)
+                self.assertEqual(rows(target, target_relation, include_marker=True), target_before)
+                self.assertEqual(columns(source, source_relation), ["id", "label"])
+                self.assertEqual(columns(target, target_relation), ["id", "label", "target_marker"])
+                self.assertFalse(list(self.root.rglob("migration-runs.json")))
+
+            def review_confirmation(tree):
+                self.expect_rendered(tree, key="data-transfer-execute-confirm-dialog")
+                self.expect_rendered(tree, key="data-transfer-execute-confirm-cancel")
+                self.expect_rendered(tree, key="data-transfer-execute-confirm-proceed")
+                self.expect_rendered(tree, key=f"data-transfer-execute-confirm-table-{table}")
+                self.assertFalse(visible(tree, key=editor_key), "reviewed DDL must not be editable while confirming")
+                self.assertFalse(visible(tree, key="data-transfer-result"))
+
+            before = editor_text(preview)
+            unchanged()
+            draft_actions = [
+                *actions, tap(20.0, editor_key),
+                {"t": 20.4, "type": "key", "name": "Home"},
+                {"t": 20.8, "type": "key", "name": "Enter"},
+            ]
+            draft = self.replay(
+                draft_actions, until=22.0, timeout=120, checkpoints=(19.4, 22.0),
+                desktop=desktop, window=window, theme=THEME, size="1000x720",
+            )
+            self.assertEqual(editor_text(json.loads((self.root / "tree.0.json").read_bytes())), before)
+            edited = editor_text(draft)
+            self.assertEqual(len(edited), len(before) + 1)
+            self.assertTrue(any(
+                ch == "\n" and (index == 0 or before[index - 1:index] == "\n")
+                and edited[:index] + edited[index + 1:] == before
+                for index, ch in enumerate(edited)
+            ), "physical Home/Enter must insert exactly one newline at a line start, preserving every SQL byte")
+            self.assertFalse(visible(draft, key="data-transfer-execute-confirm-dialog"))
+            self.assertFalse(visible(draft, key="data-transfer-result"))
+            save_stage("ddl-draft", draft)
+            unchanged()
+
+            review_actions = [*draft_actions, tap(22.8, "data-transfer-execute")]
+            confirmed_review = self.replay(
+                review_actions, until=26.5, timeout=120, checkpoints=(22.0, 26.5),
+                desktop=desktop, window=window, theme=THEME, size="1000x720",
+            )
+            self.assertEqual(editor_text(json.loads((self.root / "tree.0.json").read_bytes())), edited)
+            review_confirmation(confirmed_review)
+            save_stage("ddl-reviewed", confirmed_review)
+            unchanged()
+
+            cancelled = self.replay(
+                [*review_actions, tap(27.0, "data-transfer-execute-confirm-cancel")],
+                until=29.5, timeout=120, checkpoints=(22.0, 26.5, 29.5),
+                desktop=desktop, window=window, theme=THEME, size="1000x720",
+            )
+            self.assertEqual(editor_text(json.loads((self.root / "tree.0.json").read_bytes())), edited)
+            review_confirmation(json.loads((self.root / "tree.1.json").read_bytes()))
+            self.assertEqual(editor_text(cancelled), edited)
+            self.expect_rendered(cancelled, key="data-transfer-execute")
+            self.assertTrue(any(node.get("key") == "data-transfer-execute" and node.get("focused")
+                                and not node.get("exiting") for node in cancelled["elements"]))
+            self.assertFalse(visible(cancelled, key="data-transfer-execute-confirm-dialog"))
+            self.assertFalse(visible(cancelled, key="data-transfer-result"))
+            save_stage("ddl-cancelled", cancelled)
+            unchanged()
+            return
 
         result = self.replay(
             [*actions, tap(20.0, "data-transfer-execute"),
@@ -781,6 +863,11 @@ def with_sql_transfer_journeys(suite, configs):
         suite.test_detached_postgresql_drop_create_insert_replaces_target_structure_and_rows = (
             lambda self: self.run_detached_postgresql_write_mode(
                 configs["postgresql"], "DropCreateInsert", 2,
+            )
+        )
+        suite.test_detached_postgresql_edited_ddl_is_rereviewed_and_cancelled_without_write = (
+            lambda self: self.run_detached_postgresql_write_mode(
+                configs["postgresql"], "DropCreateInsert", 2, review_edited_ddl_only=True,
             )
         )
         suite.test_detached_postgresql_transfer_cancels_during_target_write = (
