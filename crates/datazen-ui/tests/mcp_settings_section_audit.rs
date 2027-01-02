@@ -7,8 +7,7 @@ use datazen_ui::views::mcp_settings_section::McpSettingsSection;
 use datazen_ui::views::mcp_settings_section_state::{
     build_mcp_agent_snippet, format_mcp_cli_command, ApplyPortPlan, HttpTogglePlan, McpAgentTarget,
     McpAuditDecision, McpAuditRecordVm, McpConnectionVm, McpPermissionMode,
-    McpSettingsSectionState, ReloadIfRunning, StdioTogglePlan, MCP_AUDIT_LIMIT, MCP_COPIED_WINDOW,
-    MCP_POLL_INTERVAL, MCP_SAVED_WINDOW,
+    McpSettingsSectionState, MCP_COPIED_WINDOW, MCP_SAVED_WINDOW,
 };
 use datazen_ui_api::{McpHttpStatus, McpHttpTransport, NativeMcpServerSettings};
 
@@ -50,7 +49,6 @@ struct AuditState {
     section: McpSettingsSectionState,
     dark: bool,
     now: f64,
-    stdio_toggles: Vec<bool>,
     http_toggles: Vec<bool>,
     ports_applied: usize,
     regenerated: usize,
@@ -74,7 +72,6 @@ impl AuditState {
             section: McpSettingsSectionState::new(),
             dark: true,
             now: 100.0,
-            stdio_toggles: Vec::new(),
             http_toggles: Vec::new(),
             ports_applied: 0,
             regenerated: 0,
@@ -105,43 +102,10 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         |s: &mut AuditState| &mut s.section.namespace_scope,
         |s: &mut AuditState| &mut s.section.http_port,
     )
-    .on_toggle_enabled(|s, next| {
-        s.stdio_toggles.push(next);
-        if let StdioTogglePlan::Apply { enabled, .. } = s.section.begin_toggle_enabled(next) {
-            s.section.stdio_enabled = enabled;
-            s.section.note_toggle_done();
-        }
-    })
-    .on_toggle_http(|s, next| {
-        s.http_toggles.push(next);
-        match s.section.begin_toggle_http(next) {
-            HttpTogglePlan::Enable { port } => {
-                s.section
-                    .note_http_enabled(status(next, next, port), Some("tok-123".to_owned()));
-            }
-            HttpTogglePlan::Disable => {
-                s.section.note_http_disabled(status(false, false, 0));
-            }
-            _ => {}
-        }
-    })
-    .on_apply_port(|s| {
-        s.ports_applied += 1;
-        if let ApplyPortPlan::Apply { port, .. } = s.section.begin_apply_http_port() {
-            s.section
-                .note_http_port_applied(port, Some(status(true, true, port)), None);
-        }
-    })
-    .on_regenerate_token(|s| {
-        s.regenerated += 1;
-        s.section.begin_regenerate_token();
-        s.section
-            .note_http_regenerated(status(true, true, 8080), Some("tok-456".to_owned()));
-    })
-    .on_permission_change(|s, mode| {
-        s.permissions.push(mode);
-        let _ = s.section.begin_permission_change(mode);
-    })
+    .on_toggle_http(|s, next| s.http_toggles.push(next))
+    .on_apply_port(|s| s.ports_applied += 1)
+    .on_regenerate_token(|s| s.regenerated += 1)
+    .on_permission_change(|s, mode| s.permissions.push(mode))
     .on_toggle_tool(|s, tool| {
         s.tools_toggled.push(tool.clone());
         let next = s.section.toggle_tool(&tool).to_vec();
@@ -149,23 +113,21 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_toggle_allowed(|s, id| {
         s.allowed_toggled.push(id.clone());
-        s.section.settings.allowed_connection_ids = s.section.toggle_allowed(&id).to_vec();
+        s.section.toggle_allowed(&id);
     })
     .on_enable_all(|s| {
         s.enable_alls += 1;
-        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(true).to_vec();
+        s.section.set_all_tools_enabled(true);
     })
     .on_disable_all(|s| {
         s.disable_alls += 1;
-        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(false).to_vec();
+        s.section.set_all_tools_enabled(false);
     })
     .on_save_tools(|s| {
         s.tools_saved += 1;
-        let _ = s.section.begin_save_tools(s.now);
     })
     .on_save_scope(|s| {
         s.scope_saved += 1;
-        let _ = s.section.begin_save_scope(s.now);
     })
     .on_copy_snippet(|s| {
         s.snippet_copies += 1;
@@ -181,7 +143,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_refresh_audit(|s| {
         s.audit_refreshes += 1;
-        s.section.begin_load_audit();
     })
     .build(&mut layer);
     col().max_w(720.0).h_full().child(section).children(layer)
@@ -272,29 +233,7 @@ fn parse_http_port_follows_the_number_rule() {
 }
 
 #[test]
-fn the_stdio_toggle_reverts_a_failed_enable() {
-    let mut state = McpSettingsSectionState::new();
-    state.stdio_enabled = false;
-    let StdioTogglePlan::Apply { enabled: true, .. } = state.begin_toggle_enabled(true) else {
-        panic!("the first toggle applies");
-    };
-    assert!(state.toggling);
-    state.note_toggle_error(true, "spawn failed".to_owned());
-    assert_eq!(state.toggle_error.as_deref(), Some("spawn failed"));
-    assert!(!state.toggling);
-    assert_eq!(state.stdio_enabled, false, "the revert write");
-    let _ = state.begin_toggle_enabled(false);
-    state.note_toggle_error(false, "stop failed".to_owned());
-    assert_eq!(state.stdio_enabled, false);
-    state.toggling = true;
-    assert!(matches!(
-        state.begin_toggle_enabled(true),
-        StdioTogglePlan::Refused
-    ));
-}
-
-#[test]
-fn the_http_flows_walk_the_react_paths() {
+fn http_intent_validation_never_claims_a_successful_host_write() {
     let mut state = McpSettingsSectionState::new();
     state.http_port = TextEdit::new("99999".to_owned());
     assert!(matches!(
@@ -302,60 +241,38 @@ fn the_http_flows_walk_the_react_paths() {
         HttpTogglePlan::InvalidPort
     ));
     assert_eq!(state.http_error.as_deref(), Some("mcp.http.portInvalid"));
-
-    state.http_port = TextEdit::new("8423".to_owned());
-    let HttpTogglePlan::Enable { port } = state.begin_toggle_http(true) else {
-        panic!("a valid port enables");
-    };
-    assert_eq!(port, 8423);
-    state.note_http_enabled(status(true, true, 8424), Some("tok".to_owned()));
-    assert_eq!(state.settings.http_enabled, true);
-    assert_eq!(
-        state.settings.http_port, 8424,
-        "configuredPort, not the request"
-    );
-    assert_eq!(state.http_token.as_deref(), Some("tok"));
     assert!(!state.http_toggling);
 
-    state.note_http_regenerated(status(true, true, 8424), Some("tok2".to_owned()));
-    assert_eq!(state.http_token.as_deref(), Some("tok2"));
+    state.http_port = TextEdit::new("8423".to_owned());
+    assert_eq!(
+        state.begin_toggle_http(true),
+        HttpTogglePlan::Enable { port: 8423 }
+    );
+    assert!(state.http_toggling);
+    assert_eq!(state.begin_toggle_http(true), HttpTogglePlan::Refused);
+    assert!(!state.settings.http_enabled);
+    assert!(state.http_status.is_none());
+    assert!(state.http_token.is_none());
 
-    state.note_http_disabled(status(false, false, 0));
-    assert_eq!(state.http_token, None);
-    assert_eq!(state.settings.http_enabled, false);
+    state.note_http_error("host refused".to_owned());
+    assert!(!state.http_toggling);
+    assert_eq!(state.http_error.as_deref(), Some("host refused"));
+    assert!(!state.settings.http_enabled);
 
     state.http_port = TextEdit::new("nope".to_owned());
-    assert!(matches!(
-        state.begin_apply_http_port(),
-        ApplyPortPlan::InvalidPort
-    ));
+    assert_eq!(state.begin_apply_http_port(), ApplyPortPlan::InvalidPort);
     state.http_port = TextEdit::new("9000".to_owned());
-    state.http_status = Some(status(true, true, 8424));
-    let ApplyPortPlan::Apply { port, reload } = state.begin_apply_http_port() else {
-        panic!("a valid port applies");
-    };
-    assert_eq!(port, 9000);
     assert_eq!(
-        reload,
-        ReloadIfRunning::Reload,
-        "the running listener re-enables"
+        state.begin_apply_http_port(),
+        ApplyPortPlan::Apply { port: 9000 }
     );
-    state.note_http_port_applied(9000, None, None);
-    assert_eq!(
-        state.settings.http_port, 9000,
-        "the REQUESTED port persists"
-    );
+    assert_ne!(state.settings.http_port, 9000);
+    assert!(state.http_toggling);
 }
 
 #[test]
-fn the_reload_predicate_and_the_dirty_rules() {
+fn the_dirty_rules() {
     let mut state = McpSettingsSectionState::new();
-    assert_eq!(state.reload_if_running(), ReloadIfRunning::Skip);
-    state.running = true;
-    assert_eq!(state.reload_if_running(), ReloadIfRunning::Reload);
-    state.running = false;
-    state.http_status = Some(status(true, true, 1));
-    assert_eq!(state.reload_if_running(), ReloadIfRunning::Reload);
 
     state.settings.allowed_databases = vec!["app".to_owned(), "ops".to_owned()];
     state.database_scope = TextEdit::new("ops, app".to_owned());
@@ -425,17 +342,15 @@ fn the_carried_agent_config_rules() {
 fn the_windows_and_constants() {
     assert_eq!(MCP_COPIED_WINDOW, 2.0);
     assert_eq!(MCP_SAVED_WINDOW, 2.0);
-    assert_eq!(MCP_POLL_INTERVAL, 3.0);
-    assert_eq!(MCP_AUDIT_LIMIT, 50);
     let mut state = McpSettingsSectionState::new();
     assert!(!state.copied(100.0));
     state.note_copied(100.0);
     assert!(state.copied(101.9));
     assert!(!state.copied(102.0), "the copy window closes at +2s");
-    let _ = state.begin_save_tools(100.0);
+    state.begin_save_tools(100.0);
     assert!(state.tools_saved(101.9));
     assert!(!state.tools_saved(102.0));
-    let _ = state.begin_save_scope(100.0);
+    state.begin_save_scope(100.0);
     assert!(state.scope_saved(101.9));
     assert!(!state.scope_saved(102.0));
 }
@@ -443,7 +358,6 @@ fn the_windows_and_constants() {
 #[test]
 fn resync_seeds_the_drafts() {
     let mut state = McpSettingsSectionState::new();
-    state.stdio_enabled = true;
     state.settings = NativeMcpServerSettings {
         disabled_tools: vec!["t1".to_owned()],
         allowed_connection_ids: vec!["c1".to_owned()],
@@ -536,8 +450,8 @@ fn borrowed_dirty_comparison_matches_original_sorted_multiset_and_scope_order() 
 fn mount_renders_the_rows_and_headings() {
     let rt = rt(AuditState::empty());
     assert!(has(&rt, "mcp-settings-title"));
-    assert!(has(&rt, "mcp-stdio-toggle"));
-    assert!(has(&rt, "mcp-stdio-status"));
+    assert!(!has(&rt, "mcp-stdio-toggle"));
+    assert!(!has(&rt, "mcp-stdio-status"));
     assert!(has(&rt, "mcp-http-toggle"));
     assert!(has(&rt, "mcp-http-port"));
     assert!(has(&rt, "mcp-http-apply-port"));
@@ -563,45 +477,42 @@ fn mount_renders_the_rows_and_headings() {
 }
 
 #[test]
-fn the_status_lines_follow_the_polls() {
-    let mut scene = AuditState::empty();
-    scene.section.running = false;
-    let stopped = rt(scene.clone());
+fn the_status_lines_render_http_snapshot_only() {
+    let scene = AuditState::empty();
+    let mut runtime = rt(scene);
     assert_eq!(
-        text_of(&stopped, "mcp-stdio-status-label"),
-        datazen_ui::i18n::t("mcp.stopped")
+        text_of(&runtime, "mcp-http-status-dot-label"),
+        datazen_ui::i18n::t("mcp.http.stopped")
     );
-    let mut running = rt(scene);
-    running.update(|s, _| s.section.deliver_status(true));
-    settle(&mut running);
+    runtime.update(|s, _| s.section.deliver_http_status(Some(status(true, true, 8424))));
+    settle(&mut runtime);
     assert_eq!(
-        text_of(&running, "mcp-stdio-status-label"),
-        datazen_ui::i18n::t("mcp.running")
+        text_of(&runtime, "mcp-http-status-dot-label"),
+        datazen_ui::i18n::t("mcp.http.running")
     );
+    assert!(has(&runtime, "mcp-http-actual-port"));
+    assert!(!has(&runtime, "mcp-stdio-status"));
 }
 
 #[test]
-fn the_permission_and_http_flows_render() {
+fn the_permission_and_http_controls_emit_intents_without_faking_receipts() {
     let mut scene = AuditState::empty();
     scene.section.http_port = TextEdit::new("8423".to_owned());
     let mut rt = rt(scene);
+    let baseline = rt.state.section.settings.permission_mode;
     press(&mut rt, "mcp-permission-radio-read_only");
     assert_eq!(rt.state.permissions, [McpPermissionMode::ReadOnly]);
-    assert_eq!(
-        rt.state.section.settings.permission_mode,
-        McpPermissionMode::ReadOnly
-    );
+    assert_eq!(rt.state.section.settings.permission_mode, baseline);
     press(&mut rt, "mcp-http-toggle");
     assert_eq!(rt.state.http_toggles, [true]);
-    assert!(has(&rt, "mcp-http-token"));
-    assert!(has(&rt, "mcp-http-token-once"));
-    assert!(has(&rt, "mcp-http-copy"));
+    assert!(!has(&rt, "mcp-http-token"));
+    assert!(!rt.state.section.settings.http_enabled);
     press(&mut rt, "mcp-http-apply-port");
     assert_eq!(rt.state.ports_applied, 1);
-    assert_eq!(rt.state.section.settings.http_port, 8423);
     press(&mut rt, "mcp-http-regenerate");
     assert_eq!(rt.state.regenerated, 1);
-    assert_eq!(rt.state.section.http_token.as_deref(), Some("tok-456"));
+    assert!(rt.state.section.http_token.is_none());
+    assert!(!has(&rt, "mcp-http-copy"));
 }
 
 #[test]
@@ -621,7 +532,8 @@ fn the_tools_block_renders_and_fires() {
     assert!(rt.state.section.tools_dirty());
     press(&mut rt, "mcp-tools-save");
     assert_eq!(rt.state.tools_saved, 1);
-    assert!(has(&rt, "mcp-tools-saved"));
+    assert!(!has(&rt, "mcp-tools-saved"));
+    assert!(rt.state.section.settings.disabled_tools.is_empty());
     press(&mut rt, "mcp-tools-disable-all");
     assert_eq!(rt.state.section.disabled_tools.len(), 2);
     press(&mut rt, "mcp-tools-enable-all");
@@ -647,6 +559,7 @@ fn the_allowlist_renders_and_fires() {
     press(&mut rt, "mcp-allowlist-conn-123456789");
     assert_eq!(rt.state.allowed_toggled, ["conn-123456789".to_owned()]);
     assert_eq!(rt.state.section.allowed_ids, ["conn-123456789"]);
+    assert!(rt.state.section.settings.allowed_connection_ids.is_empty());
 }
 
 #[test]
@@ -663,6 +576,8 @@ fn the_audit_table_renders_rows() {
     let mut refresh = rt(scene);
     press(&mut refresh, "mcp-audit-refresh");
     assert_eq!(refresh.state.audit_refreshes, 1);
+    assert_eq!(refresh.state.section.audit_rows.len(), 2);
+    assert!(!refresh.state.section.audit_loading);
 }
 
 #[test]

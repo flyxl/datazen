@@ -103,3 +103,68 @@ fn mounted_stdio_create_rename_and_reopen_without_process() {
     assert_eq!(row["enabled"], false);
     assert_eq!(row["enabledForAi"], false);
 }
+
+
+#[cfg(target_os = "linux")]
+#[test]
+fn mounted_mcp_server_has_no_launch_mutation_in_isolated_profile() {
+    use datazen_ui_api::{ports::McpPort, NativeMcpLaunchPermission as P};
+
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path();
+    let original = br#"{"ui":{"language":"en","themeMode":"light"}}"#;
+    let settings = data.join("settings.json");
+    fs::write(&settings, original).unwrap();
+    let repository =
+        Arc::new(FileConnectionRepository::open(&data.join("connections.json")).unwrap());
+    let mut adapter = LiveAdapter::with_data_dir(repository, data);
+    assert_eq!(adapter.native_mcp_launch_permission(), P::Unavailable);
+    assert!(!adapter.change_native_mcp_launch_permission(P::Disabled, true));
+    assert!(!adapter.change_native_mcp_launch_permission(P::Enabled, false));
+
+    let mut rt = Runtime::new(
+        start_shared_app_state(Some(Box::new(adapter))),
+        view,
+        (960.0, 900.0),
+        Env::new(false, 1.0),
+    );
+    rt.poll = Some(app_poll);
+    rt.frame(0.0);
+    press(&mut rt, "rail-settings");
+    press(&mut rt, "settings-nav-mcpServer");
+    assert_eq!(rt.state.settings_section(), "mcpServer");
+    for key in [
+        "native-mcp-command",
+        "native-mcp-enable-command",
+        "native-mcp-permission-status",
+        "native-mcp-refresh",
+    ] {
+        assert!(rt.find(key).is_some(), "missing actual CLI control {key}");
+    }
+    for key in [
+        "native-mcp-enable",
+        "native-mcp-disable",
+        "mcp-stdio-toggle",
+        "mcp-stdio-status",
+        "mcp-http-toggle",
+        "mcp-agent-snippet",
+        "mcp-audit",
+    ] {
+        assert!(rt.find(key).is_none(), "unexpected control {key}");
+    }
+    press(&mut rt, "native-mcp-refresh");
+    let status = rt
+        .elements()
+        .into_iter()
+        .find(|element| {
+            !element.exiting && element.key.as_deref() == Some("native-mcp-permission-status")
+        })
+        .and_then(|element| element.text)
+        .expect("mounted permission status");
+    assert_eq!(status, datazen_ui::i18n::t("settings.nativeMcpProfileUnavailable"));
+    assert!(rt.find("native-mcp-enable").is_none());
+    assert!(rt.find("native-mcp-disable").is_none());
+    assert!(rt.find("native-mcp-permission-outcome").is_none());
+    drop(rt);
+    assert_eq!(fs::read(settings).unwrap(), original);
+}

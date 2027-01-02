@@ -21,9 +21,7 @@ use crate::hooks::use_i18n::UseI18n;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 use crate::ui::toggle::{Checkbox, Switch};
 use crate::views::settings::setting_hint::SettingHint;
-use crate::views::settings::settings_ui::{
-    plain_row, section_title, setting_row, toggle_row, ToggleRow as ToggleRowSpec,
-};
+use crate::views::settings::settings_ui::{section_title, setting_row};
 
 const DOT: f32 = 8.0;
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
@@ -44,7 +42,6 @@ pub struct McpSettingsSection<'a, S: 'static> {
 
 crate::ui::callback_group! {
     Callbacks<S> for McpSettingsSection<'_, S> {
-        on_toggle_enabled(&mut S, bool);
         on_toggle_http(&mut S, bool);
         on_apply_port(&mut S);
         on_regenerate_token(&mut S);
@@ -106,44 +103,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             t("mcp.title"),
             Some(t("mcp.description")),
         ));
-
-        if !self.native_http_only {
-            body = body.child(toggle_row::<S>(
-                &k,
-                layer,
-                ToggleRowSpec {
-                    key: "mcp-stdio-toggle".to_owned(),
-                    label: t("mcp.enabled"),
-                    hint: Some(t("mcp.enabledHint")),
-                    checked: state.stdio_enabled,
-                    disabled: state.toggling,
-                },
-                self.callbacks
-                    .on_toggle_enabled
-                    .clone()
-                    .unwrap_or_else(|| Rc::new(|_s: &mut S, _v: bool| {})),
-            ));
-
-            body = body.child(plain_row(
-                &k,
-                "mcp-stdio-status-row",
-                t("mcp.status"),
-                status_dot(
-                    &k,
-                    state.running,
-                    if state.running {
-                        t("mcp.running")
-                    } else {
-                        t("mcp.stopped")
-                    },
-                    "mcp-stdio-status",
-                ),
-            ));
-
-            if let Some(message) = &state.toggle_error {
-                body = body.child(error_line(&k, "mcp-toggle-error", message));
-            }
-        }
 
         body = body.child(self.http_block(&k, layer));
 

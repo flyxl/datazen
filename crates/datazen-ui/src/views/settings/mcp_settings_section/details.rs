@@ -140,21 +140,19 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
     pub(super) fn tools_save_row(&self, k: &Kit, now: f64) -> El {
         let state = self.state;
         let mut footer = row().key("mcp-tools-footer").gap(12.0).center_y();
-        footer.push_if(!state.draft_override && state.tools_saved(now), || {
+        footer.push_if(state.tools_saved(now), || {
             k.success_text(t("mcp.saved"), TEXT_XS)
                 .key("mcp-tools-saved")
         });
-        if !state.draft_override {
-            let mut save = Button::new(t("common.save"))
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Regular);
-            if !state.all_tools.is_empty() && !state.tools_dirty() {
-                save = save.state(State::Disabled).disabled(true);
-            } else {
-                save = save.on_optional_press(&self.callbacks.on_save_tools);
-            }
-            footer = footer.child(save.build_keyed(k, "mcp-tools-save"));
+        let mut save = Button::new(t("common.save"))
+            .variant(ButtonVariant::Submit)
+            .control_size(ControlSize::Regular);
+        if !state.all_tools.is_empty() && !state.tools_dirty() {
+            save = save.state(State::Disabled).disabled(true);
+        } else {
+            save = save.on_optional_press(&self.callbacks.on_save_tools);
         }
+        footer = footer.child(save.build_keyed(k, "mcp-tools-save"));
         footer
     }
 

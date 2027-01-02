@@ -123,6 +123,46 @@ fn server_enable_binds_loopback_and_returns_new_token_once() {
 }
 
 #[test]
+fn applying_port_and_policy_while_running_uses_host_reconfigure_and_readback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_settings(dir.path(), serde_json::json!({"futureSetting": {"keep": 17}}));
+    let mut host = adapter(dir.path());
+    let initial = host.set_native_mcp_server_http_enabled(true, 0).unwrap();
+    assert!(initial.status.running);
+    assert!(initial.status.token.is_some());
+    let old_port = initial.status.port.unwrap();
+
+    let occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let requested = occupied.local_addr().unwrap().port();
+    assert_ne!(old_port, requested);
+    let mut changed = initial.settings.clone();
+    changed.http_port = requested;
+    changed.permission_mode = datazen_ui_api::McpPermissionMode::ReadOnly;
+    assert!(host.write_native_mcp_server_settings(changed.clone()).is_err());
+    let restored = host.read_native_mcp_server_settings().unwrap();
+    assert_eq!(restored.settings, initial.settings);
+    assert!(restored.status.running);
+    assert!(restored.status.token.is_none());
+
+    drop(occupied);
+    let saved = host.write_native_mcp_server_settings(changed.clone()).unwrap();
+    assert_eq!(saved.settings, changed);
+    assert_eq!(saved.status.configured_port, requested);
+    assert_eq!(saved.status.port, Some(requested));
+    assert!(saved.status.running);
+    assert!(saved.status.token.is_none());
+    let document: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(document["futureSetting"]["keep"], 17);
+    assert_eq!(document["mcpPermissionMode"], "read_only");
+    assert_eq!(document["mcpHttpPort"], requested);
+    let disabled = host.set_native_mcp_server_http_enabled(false, requested).unwrap();
+    assert!(!disabled.status.running);
+    assert!(!disabled.settings.http_enabled);
+    assert!(disabled.status.token.is_none());
+}
+
+#[test]
 fn token_file_snapshot_restores_previous_credential_after_failed_rotation() {
     let dir = tempfile::tempdir()
         .unwrap_or_else(|error| panic!("create isolated MCP token: {error}"));

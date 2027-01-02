@@ -31,7 +31,6 @@ fn apply_snapshot(
 ) {
     let section = &mut state.native_mcp_settings;
     section.settings = settings;
-    section.stdio_enabled = false;
     section.resync_from_settings();
     section.all_tools = vec![QUERY_TOOL.to_owned()];
     section.connections = state
@@ -143,7 +142,7 @@ pub(crate) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             return;
         }
         let plan = state.native_mcp_settings.begin_apply_http_port();
-        let super::mcp_settings_section_state::ApplyPortPlan::Apply { port, .. } = plan else {
+        let super::mcp_settings_section_state::ApplyPortPlan::Apply { port } = plan else {
             return;
         };
         let mut settings = current_settings(&state.native_mcp_settings);
@@ -599,14 +598,69 @@ mod tests {
             vec!["app", "archive"]
         );
         assert_eq!(shared.borrow().settings.allowed_namespaces, vec!["public"]);
+        assert!(rt.state.native_mcp_settings.scope_saved_until.is_some());
 
         press(&mut rt, "mcp-tools-disable-all");
         press(&mut rt, "mcp-tools-save");
         assert_eq!(shared.borrow().settings.disabled_tools, vec!["query"]);
+        assert!(rt.state.native_mcp_settings.saved_until.is_some());
         assert_eq!(
             shared.borrow().settings.allowed_connection_ids,
             vec!["conn-a"]
         );
+    }
+
+    #[test]
+    fn http_controls_use_only_host_receipts_for_port_token_and_policy() {
+        let shared = Rc::new(RefCell::new(snapshot()));
+        let mut rt = runtime(shared.clone(), false, (1440.0, 1200.0), true);
+        rt.frame(0.0);
+        assert!(!shared.borrow().settings.http_enabled);
+        assert!(rt.find("mcp-http-token").is_none());
+        assert!(rt.find("mcp-stdio-toggle").is_none());
+        assert!(rt.find("mcp-stdio-status").is_none());
+        assert!(rt.find("mcp-agent-snippet").is_none());
+        assert!(rt.find("mcp-audit").is_none());
+
+        press(&mut rt, "mcp-permission-radio-read_only");
+        assert_eq!(
+            shared.borrow().settings.permission_mode,
+            datazen_ui_api::McpPermissionMode::ReadOnly
+        );
+        press(&mut rt, "mcp-http-toggle");
+        assert_eq!(shared.borrow().settings.http_port, 0);
+        assert_eq!(shared.borrow().status.port, Some(43127));
+        assert!(rt.find("mcp-http-actual-port").is_some());
+        assert!(rt.find("mcp-http-token-once").is_some());
+        assert!(rt.find("mcp-http-copy").is_some());
+
+        rt.update(|state, _| {
+            state.native_mcp_settings.http_port = TextEdit::new("8423");
+        });
+        rt.frame(0.0);
+        assert_eq!(shared.borrow().settings.http_port, 0);
+        press(&mut rt, "mcp-http-apply-port");
+        assert_eq!(shared.borrow().settings.http_port, 8423);
+        assert_eq!(rt.state.native_mcp_settings.settings.http_port, 8423);
+        press(&mut rt, "mcp-http-regenerate");
+        assert_eq!(
+            rt.state.native_mcp_settings.http_token.as_deref(),
+            Some("isolated-test-token-e456")
+        );
+        assert!(rt
+            .state
+            .native_mcp_settings
+            .http_status
+            .as_ref()
+            .unwrap()
+            .token
+            .is_none());
+        press(&mut rt, "mcp-http-toggle");
+        assert!(!shared.borrow().status.running);
+        assert!(!shared.borrow().settings.http_enabled);
+        assert!(rt.state.native_mcp_settings.http_token.is_none());
+        assert!(rt.find("mcp-http-token").is_none());
+        assert!(rt.find("mcp-http-copy").is_none());
     }
 
     #[test]

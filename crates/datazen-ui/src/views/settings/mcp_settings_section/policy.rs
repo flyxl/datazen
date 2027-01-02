@@ -125,17 +125,15 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             k.success_text(t("mcp.scope.saved"), TEXT_XS)
                 .key("mcp-scope-saved")
         });
-        if !state.draft_override {
-            let mut save = Button::new(t("mcp.scope.save"))
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Regular);
-            if !state.scope_dirty() {
-                save = save.state(State::Disabled).disabled(true);
-            } else {
-                save = save.on_optional_press(&self.callbacks.on_save_scope);
-            }
-            footer = footer.child(save.build_keyed(k, "mcp-scope-save"));
+        let mut save = Button::new(t("mcp.scope.save"))
+            .variant(ButtonVariant::Submit)
+            .control_size(ControlSize::Regular);
+        if !state.scope_dirty() {
+            save = save.state(State::Disabled).disabled(true);
+        } else {
+            save = save.on_optional_press(&self.callbacks.on_save_scope);
         }
+        footer = footer.child(save.build_keyed(k, "mcp-scope-save"));
 
         let content = layout::stack("mcp-scope", 12.0)
             .child(

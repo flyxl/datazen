@@ -31,20 +31,11 @@ fn null_normalizations_are_explicit_where_react_writes_them() {
 }
 
 #[test]
-fn mcp_shapers_match_the_react_literal() {
+fn mcp_approval_and_client_shapers_match_the_react_literal() {
     use datazen_ui::commands::ai::mcp::*;
-    assert_eq!(mcp_http_enable_request(None).value, json!({}));
-    assert_eq!(
-        mcp_http_enable_request(Some(8080)).value,
-        json!({ "port": 8080 })
-    );
     assert_eq!(
         mcp_respond_approval_request("req-1", "allow").value,
         json!({ "requestId": "req-1", "decision": "allow" })
-    );
-    assert_eq!(
-        mcp_list_audit_log_request(None).value,
-        json!({ "limit": null })
     );
     assert_eq!(
         mcp_client_disconnect_request("srv-1").value,
@@ -59,7 +50,6 @@ fn mcp_shapers_match_the_react_literal() {
         .value,
         json!({ "serverId": "srv", "toolName": "query", "arguments": { "sql": "SELECT 1" } })
     );
-    assert_eq!(mcp_get_status_request().stub, E2eStubPolicy::NativeOnly);
 }
 
 #[test]

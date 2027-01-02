@@ -5,14 +5,6 @@ use rune::TextEdit;
 pub use datazen_ui_api::McpPermissionMode;
 use datazen_ui_api::{McpHttpStatus, NativeMcpServerSettings};
 
-use crate::commands::ai::mcp::{
-    mcp_get_status_request, mcp_http_disable_request, mcp_http_enable_request,
-    mcp_http_regenerate_token_request, mcp_http_status_request, mcp_list_all_tools_request,
-    mcp_list_audit_log_request, mcp_reload_request, mcp_start_stdio_request, mcp_stop_request,
-};
-use crate::commands::ai::AiRequest;
-
-
 crate::state_macros::named_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum McpAuditDecision {
@@ -101,20 +93,6 @@ pub fn format_mcp_cli_command(command: &str) -> String {
 
 pub const MCP_COPIED_WINDOW: f64 = 2.0;
 pub const MCP_SAVED_WINDOW: f64 = 2.0;
-pub const MCP_POLL_INTERVAL: f64 = 3.0;
-pub const MCP_AUDIT_LIMIT: i64 = 50;
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum ReloadIfRunning {
-    Skip,
-    Reload,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum StdioTogglePlan {
-    Refused,
-    Apply { enabled: bool, request: AiRequest },
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HttpTogglePlan {
@@ -127,14 +105,12 @@ pub enum HttpTogglePlan {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ApplyPortPlan {
     InvalidPort,
-    Apply { port: u16, reload: ReloadIfRunning },
+    Apply { port: u16 },
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct McpSettingsSectionState {
     pub settings: NativeMcpServerSettings,
-    pub stdio_enabled: bool,
-    pub draft_override: bool,
     pub all_tools: Vec<String>,
     pub connections: Vec<McpConnectionVm>,
     pub disabled_tools: Vec<String>,
@@ -146,9 +122,6 @@ pub struct McpSettingsSectionState {
     pub audit_loading: bool,
     pub audit_error: Option<String>,
     pub saved_until: Option<f64>,
-    pub running: bool,
-    pub toggling: bool,
-    pub toggle_error: Option<String>,
     pub http_status: Option<McpHttpStatus>,
     pub http_port: TextEdit,
     pub http_toggling: bool,
@@ -164,15 +137,6 @@ impl McpSettingsSectionState {
     }
 
 
-    pub fn on_mount(&self) -> [AiRequest; 4] {
-        [
-            mcp_list_all_tools_request(),
-            mcp_list_audit_log_request(Some(MCP_AUDIT_LIMIT)),
-            mcp_get_status_request(),
-            mcp_http_status_request(),
-        ]
-    }
-
     pub fn resync_from_settings(&mut self) {
         self.disabled_tools
             .clone_from(&self.settings.disabled_tools);
@@ -183,69 +147,11 @@ impl McpSettingsSectionState {
         self.http_port = TextEdit::new(self.settings.http_port.to_string());
     }
 
-    pub fn deliver_tools(&mut self, tools: Vec<String>) {
-        self.all_tools = tools;
-    }
-
-    pub fn begin_load_audit(&mut self) {
-        self.audit_loading = true;
-        self.audit_error = None;
-    }
-
-    pub fn deliver_audit(&mut self, rows: Vec<McpAuditRecordVm>) {
-        self.audit_rows = rows;
-        self.audit_loading = false;
-    }
-
-    pub fn deliver_audit_error(&mut self, message: String) {
-        self.audit_error = Some(message);
-        self.audit_loading = false;
-    }
-
-    pub fn deliver_status(&mut self, running: bool) {
-        self.running = running;
-    }
-
     pub fn deliver_http_status(&mut self, mut status: Option<McpHttpStatus>) {
         if let Some(status) = &mut status {
             status.token = None;
         }
         self.http_status = status;
-    }
-
-
-    pub fn reload_if_running(&self) -> ReloadIfRunning {
-        if !self.running && !self.http_status.as_ref().is_some_and(|s| s.running) {
-            ReloadIfRunning::Skip
-        } else {
-            ReloadIfRunning::Reload
-        }
-    }
-
-    pub fn begin_toggle_enabled(&mut self, enabled: bool) -> StdioTogglePlan {
-        if self.toggling {
-            return StdioTogglePlan::Refused;
-        }
-        self.toggling = true;
-        self.toggle_error = None;
-        let request = if enabled {
-            mcp_start_stdio_request()
-        } else {
-            mcp_stop_request()
-        };
-        StdioTogglePlan::Apply { enabled, request }
-    }
-
-    pub fn note_toggle_done(&mut self) {
-        self.toggling = false;
-    }
-
-    pub fn note_toggle_error(&mut self, enabled: bool, message: String) {
-        self.toggle_error = Some(message);
-        self.toggling = false;
-        if enabled {
-            self.stdio_enabled = false;
-        }
     }
 
 
@@ -285,16 +191,7 @@ impl McpSettingsSectionState {
         };
         self.http_toggling = true;
         self.http_error = None;
-        let http_runs =
-            self.http_status.as_ref().is_some_and(|s| s.running) || self.settings.http_enabled;
-        ApplyPortPlan::Apply {
-            port,
-            reload: if http_runs {
-                ReloadIfRunning::Reload
-            } else {
-                ReloadIfRunning::Skip
-            },
-        }
+        ApplyPortPlan::Apply { port }
     }
 
     pub fn begin_regenerate_token(&mut self) {
@@ -303,57 +200,11 @@ impl McpSettingsSectionState {
         self.http_token = None;
     }
 
-    pub fn note_http_enabled(&mut self, status: McpHttpStatus, token: Option<String>) {
-        self.settings.http_enabled = true;
-        self.settings.http_port = status.configured_port;
-        if let Some(token) = token {
-            self.http_token = Some(token);
-        }
-        self.deliver_http_status(Some(status));
-        self.http_toggling = false;
-    }
-
-    pub fn note_http_port_applied(
-        &mut self,
-        requested_port: u16,
-        status: Option<McpHttpStatus>,
-        token: Option<String>,
-    ) {
-        self.settings.http_port = requested_port;
-        if let Some(status) = status {
-            self.deliver_http_status(Some(status));
-            if let Some(token) = token {
-                self.http_token = Some(token);
-            }
-        }
-        self.http_toggling = false;
-    }
-
-    pub fn note_http_regenerated(&mut self, status: McpHttpStatus, token: Option<String>) {
-        if let Some(token) = token {
-            self.http_token = Some(token);
-        }
-        self.deliver_http_status(Some(status));
-        self.http_toggling = false;
-    }
-
-    pub fn note_http_disabled(&mut self, status: McpHttpStatus) {
-        self.http_token = None;
-        self.settings.http_enabled = false;
-        self.deliver_http_status(Some(status));
-        self.http_toggling = false;
-    }
-
     pub fn note_http_error(&mut self, message: String) {
         self.http_error = Some(message);
         self.http_toggling = false;
     }
 
-
-    pub fn begin_permission_change(&mut self, mode: McpPermissionMode) -> ReloadIfRunning {
-        self.settings.permission_mode = mode;
-        self.reload_if_running()
-    }
 
     pub fn toggle_tool(&mut self, tool: &str) -> &[String] {
         if self.disabled_tools.iter().any(|n| n == tool) {
@@ -382,9 +233,8 @@ impl McpSettingsSectionState {
         &self.disabled_tools
     }
 
-    pub fn begin_save_tools(&mut self, now: f64) -> ReloadIfRunning {
+    pub fn begin_save_tools(&mut self, now: f64) {
         self.saved_until = Some(now + MCP_SAVED_WINDOW);
-        self.reload_if_running()
     }
 
     pub fn parse_scope(text: &str) -> Vec<String> {
@@ -401,9 +251,8 @@ impl McpSettingsSectionState {
         )
     }
 
-    pub fn begin_save_scope(&mut self, now: f64) -> ReloadIfRunning {
+    pub fn begin_save_scope(&mut self, now: f64) {
         self.scope_saved_until = Some(now + MCP_SAVED_WINDOW);
-        self.reload_if_running()
     }
 
     pub fn tools_dirty(&self) -> bool {
@@ -455,20 +304,4 @@ fn unordered_lists_differ<L: AsRef<str>, R: AsRef<str>>(left: &[L], right: &[R])
     left.sort_unstable();
     right.sort_unstable();
     left != right
-}
-
-pub fn mcp_reload_request_for_plan() -> AiRequest {
-    mcp_reload_request()
-}
-
-pub fn mcp_http_enable_request_for(port: i64) -> AiRequest {
-    mcp_http_enable_request(Some(port))
-}
-
-pub fn mcp_http_disable_request_for() -> AiRequest {
-    mcp_http_disable_request()
-}
-
-pub fn mcp_http_regenerate_token_request_for() -> AiRequest {
-    mcp_http_regenerate_token_request()
 }
