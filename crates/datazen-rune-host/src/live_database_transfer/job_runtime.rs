@@ -508,3 +508,7 @@ fn object_ids<'a>(
     objects.dedup();
     objects
 }
+
+#[cfg(test)]
+#[path = "job_runtime/recovery_receipt_tests.rs"]
+mod recovery_receipt_tests;
