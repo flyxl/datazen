@@ -1,4 +1,5 @@
 //! File-backed profile port and process-local profile revisions.
+use super::fresh_profile;
 use async_trait::async_trait;
 use datazen::connection::application::ConnectionService;
 use datazen::connection::domain::profile::{ProfileRecord, ProfileRepository, ProfileScope};
