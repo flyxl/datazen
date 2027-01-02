@@ -23,7 +23,7 @@
 //! | `quickLookOpen` per field | [`DetailPanelState::quick_look`] |
 //! | `presentationColumn` | [`DetailPanelState::presentation_column`] |
 //! | `isBlobType` / `isJsonValue` / `prettyJson` imports | [`super::quick_look_dialog`] (T378's file, started early) |
-//! | `ColumnPresentationDialog` mount | the ported dialog view, wired through [`DetailPanel::presentation_dialog`] |
+//! | `ColumnPresentationDialog` | actual host-owned dialog mounted independently of the drawer |
 //!
 //! ## Deliberate boundaries
 //!
@@ -88,8 +88,6 @@ use rune::{text_input, Key, KeyEvent, ScrollSpec, TextEdit};
 use serde_json::Value;
 
 use super::column_presentation_dialog::ValuePresentationSnapshot;
-use super::column_presentation_dialog_state::ColumnPresentationDialogState;
-use super::column_presentation_dialog_view::ColumnPresentationDialog as PresentationDialogView;
 use super::column_presentation_plan::{
     build_column_presentation_plan, ColumnSource, PresentationPlanColumn, PresentationResult,
     TimestampPresenter,
@@ -495,8 +493,6 @@ pub struct DetailPanel<'a, S> {
     presentation_source: Option<&'a ColumnSource>,
     presentation_registry: Option<&'a ValuePresentationRegistry>,
     presentation_presenter: Option<&'a TimestampPresenter>,
-    presentation_dialog: Option<&'a ColumnPresentationDialogState>,
-    presentation_dialog_host: Option<Rc<dyn Fn(&mut S) -> &mut ColumnPresentationDialogState>>,
     on_field_edit: Option<Rc<dyn Fn(&mut S, usize, &str, Value)>>,
     host: Option<Rc<dyn Fn(&mut S) -> &mut DetailPanelState>>,
     on_open_column_presentation: Option<Rc<dyn Fn(&mut S, &str)>>,
@@ -530,8 +526,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             presentation_source: None,
             presentation_registry: None,
             presentation_presenter: None,
-            presentation_dialog: None,
-            presentation_dialog_host: None,
             on_field_edit: None,
             host: None,
             on_open_column_presentation: None,
@@ -638,19 +632,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         pub presentation_presenter: &'a TimestampPresenter => Some;
     }
 
-    /// The column-presentation dialog's state and the accessor that drives
-    /// it (T09's aside entry). The drawer mounts the dialog when the state
-    /// is open; the open/close bridging is the host's press wiring.
-    pub fn presentation_dialog(
-        mut self,
-        state: &'a ColumnPresentationDialogState,
-        host: impl Fn(&mut S) -> &mut ColumnPresentationDialogState + 'static,
-    ) -> Self {
-        self.presentation_dialog = Some(state);
-        self.presentation_dialog_host = Some(Rc::new(host));
-        self
-    }
-
     crate::ui::callbacks! {
         /// React `onFieldEdit(row, col, value)` — the drawer's edit commits.
         /// Without it the fields never offer the editor (`editable &&
@@ -666,10 +647,10 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         on_open_column_presentation(&mut S, &str);
     }
 
-    /// Build the aside (and the presentation dialog's layer element while it
-    /// is open). `None` — a closed drawer — mounts nothing, as React's
-    /// `if (!open) return null`.
-    pub fn build(mut self, dark: bool, layer: &mut Vec<El>) -> Option<El> {
+    /// Build the aside. The real host mounts the shared presentation dialog
+    /// separately. Keep the existing layer argument for the legacy builder's
+    /// callers; a closed drawer mounts nothing.
+    pub fn build(mut self, dark: bool, _layer: &mut Vec<El>) -> Option<El> {
         if !self.open {
             return None;
         }
@@ -732,33 +713,6 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             }
         };
         aside = aside.child(body);
-
-        // The column-presentation dialog's mount (T09): the same dialog the
-        // grid header menu opens, wired with the same snapshot / registry /
-        // presenter the drawer reads. The mount condition is the dialog
-        // state's own open flag plus a column that still exists.
-        let presentation_dialog_host = self.presentation_dialog_host.clone();
-        if let (Some(dialog_state), Some(snapshot), Some(registry), Some(host)) = (
-            self.presentation_dialog,
-            self.presentation_snapshot,
-            self.presentation_registry,
-            presentation_dialog_host,
-        ) {
-            let column_exists = self
-                .columns
-                .iter()
-                .any(|column| column.name == dialog_state.config().column_name);
-            if dialog_state.is_open() && column_exists {
-                let mut dialog = PresentationDialogView::new(dialog_state)
-                    .snapshot(snapshot)
-                    .registry(registry)
-                    .host_mut(move |s: &mut S| host(s));
-                if let Some(presenter) = self.presentation_presenter {
-                    dialog = dialog.presenter(Rc::clone(presenter));
-                }
-                dialog.build(dark, layer);
-            }
-        }
 
         Some(aside)
     }

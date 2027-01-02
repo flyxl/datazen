@@ -2,8 +2,8 @@
 //! shared with the coder tests: the search journey through the runtime
 //! (type, filter, no-match, clear), the aside's exact geometry in both
 //! palettes, the twelve-column list, the missing-field NULL arm, the
-//! presentation entry's conditional mount, the dialog mount gate, the
-//! zh-CN pack's exact badge and blob lines, and the commit chain's wire
+//! presentation entry's conditional mount, the zh-CN pack's exact badge
+//! and blob lines, and the commit chain's wire
 //! shapes (exponents, the space-padded refusal, fractions, object
 //! round-trips).
 
@@ -11,9 +11,6 @@ use rune::{col, row, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{json, Value};
 
 use datazen_ui::components::data_table::column_presentation_dialog::ValuePresentationSnapshot;
-use datazen_ui::components::data_table::column_presentation_dialog_state::{
-    ColumnPresentationDialogConfig, ColumnPresentationDialogState,
-};
 use datazen_ui::components::data_table::column_presentation_plan::ColumnSource;
 use std::rc::Rc;
 use datazen_ui::support::value_presentation::registry::ValuePresentationRegistry;
@@ -26,8 +23,7 @@ fn column(id: &str, name: &str, ty: &str) -> Column {
     Column::new(id, name).ty(ty)
 }
 
-/// The audit's host: like the coder probe, plus the presentation dialog's
-/// own state (for the mount gate) and a flag for the entry's existence.
+/// The audit's host: like the coder probe, plus a flag for the presentation entry.
 #[derive(Clone)]
 struct Scene {
     panel: datazen_ui::components::data_table::detail_panel::DetailPanelState,
@@ -38,7 +34,6 @@ struct Scene {
     entry: bool,
     edits: Vec<(usize, String, Value)>,
     presentations: Vec<String>,
-    dialog: ColumnPresentationDialogState,
     snapshot: ValuePresentationSnapshot,
     registry: Rc<ValuePresentationRegistry>,
 }
@@ -53,16 +48,6 @@ fn scene(columns: Vec<Column>, row: Option<Value>) -> Scene {
         entry: true,
         edits: Vec::new(),
         presentations: Vec::new(),
-        dialog: ColumnPresentationDialogState::new(ColumnPresentationDialogConfig {
-            column_name: "note".to_owned(),
-            column_type: Some("text".to_owned()),
-            cell_type_hints: None,
-            source: None,
-            sample_value: None,
-            current_override: None,
-            has_on_save: false,
-            has_on_enable_time_display: false,
-        }),
         snapshot: ValuePresentationSnapshot::default(),
         registry: Rc::new(ValuePresentationRegistry::new()),
     }
@@ -81,7 +66,6 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         .selected_rows(1)
         .presentation_snapshot(&s.snapshot)
         .presentation_registry(&s.registry)
-        .presentation_dialog(&s.dialog, |s: &mut Scene| &mut s.dialog)
         .on_field_edit(|s, row, column, value| {
             s.edits.push((row, column.to_owned(), value));
         })
@@ -92,9 +76,8 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         });
     }
     let aside = drawer.build(s.dark, &mut layer).expect("the audit opens the drawer");
-    // The real host composes a grid beside the drawer and owns the overlay
-    // layer the dialogs render into (the `connection_page` shape: a grow
-    // slot for the grid, the aside flush right, the layer mounted once).
+    // A grow slot for the grid and the aside flush right. Actual dialogs
+    // now belong to the host, not this legacy fixture.
     row().w_full().h_full().key("audit-root")
         .child(col().grow(1.0).min_h(0.0))
         .child(aside)
@@ -251,7 +234,7 @@ fn the_type_label_renders_the_raw_type_name() {
 }
 
 // ---------------------------------------------------------------------------
-// The entry's conditional mount and the dialog gate
+// The entry's conditional mount
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -266,26 +249,9 @@ fn the_presentation_entry_mounts_only_when_the_host_wired_it() {
     );
 }
 
-#[test]
-fn the_presentation_dialog_mounts_only_for_an_open_state_and_a_living_column() {
-    let columns = vec![column("a", "note", "varchar")];
-    let mut s = scene(columns.clone(), Some(json!({"note": "x"})));
-
-    // Closed state: nothing in the layer.
-    let mut rt = runtime(s.clone(), (1440.0, 816.0));
-    assert!(!has(&rt, "column-presentation-dialog"));
-
-    // Open for a column the drawer no longer shows: still nothing.
-    s.dialog.open_dialog(&s.snapshot);
-    s.columns = Vec::new();
-    rt = runtime(s.clone(), (1440.0, 816.0));
-    assert!(!has(&rt, "column-presentation-dialog"), "a dropped column unmounts the dialog");
-
-    // Open for a column the drawer shows: the shared dialog mounts.
-    s.columns = columns;
-    rt = runtime(s, (1440.0, 816.0));
-    assert!(has(&rt, "column-presentation-dialog"));
-}
+// The former separate synthetic dialog mount is now covered by the actual
+// host-owned Detail presentation tests, including a stale open page and
+// a physically removed SQLite column. The remaining generic cases stay.
 
 // ---------------------------------------------------------------------------
 // The pack's exact strings

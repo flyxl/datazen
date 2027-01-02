@@ -108,3 +108,9 @@
 - React 参考的 pretty JSON aside 与实际 raw label、类型声明广泛的 QuickLook/Scalar inline 行为存在已知范围差距；真实 raw/typed provenance 更优先。不得用有损 display 推断传输类型。
 - 300 修正真实 Native `f0d74e9` SHA `9d485ad389940f774cc0ae858a4e8c8cbecdaed420e1f7a1e2721458ecad36f0` CPU-mounted SQLite6/6（非截图）；同源 Host SHA `93d59a7e71753c1fd268549b449e10425ff176af3efe2470afbe0e580f3adf8e` fresh marker loopback PG 显式 strict1/1。首次旧 Native 选择 blur red 和 PG OS-keychain 初次环境失败均保留，不能抹去。
 - 后续仅在此新增 actual owned tests 通过后，分片去真实无调用者的旧分支；真实 renderer keys、布局、Raw/NULL/unknown、QuickLook/Presentation/Inline owner 与既有验收不变。再跑同封签 Native actual Query/Detail/Presentation/owner/QuickLook+strict、WASM/真实数据库适用范围。
+
+## 302 同源真实替代证据：仅旧重复 Modal mount 退役
+
+- c24c678 产品 Native SHA `dcb07fab2b412eb5ae7fe4c285a71c2e72a3e08f0e550f1dec6647905009eeea`：真实 Disposable SQLite8/8（含物理 DROP fixture column、显式 Refresh 后旧字段无入口、新字段能打开、其他行和设置不变），真实 marker loopback PG1/1。
+- 同源码官方 UI ELF SHA `d59a987e429d2a035ed19c6b17b4498ab4abdaa5095094d4a7061ba8257d440d`：1157 passed、0 failed、2 explicit microbench ignored；其中 `data_grid::freeze::tests::presentation_owner::actual_detail_presentation_mounts_only_for_open_current_living_column` 实际通过（真实打开/关闭、旧 page owner 与物理缺列的新 page owner 均 fail closed、无新增写；新存在列可打开），另两个基准按原口径显式执行均通过。
+- 本次只退役 `DetailPanel::presentation_dialog` 的旧重复 modal mount 和无生产消费者的 fixture 字段。原 `detail_panel_audit::the_presentation_dialog_mounts_only_for_an_open_state_and_a_living_column` 由上述更强的实际 owner test 与实际 SQLite E2E 替代；其余原 54 项和旧 generic JSON branch 仍保留。实际共享 dialog 仍由 `native_column_presentation::mount` 唯一挂载，不更改该 owner、计划、显示值或可写权限。
