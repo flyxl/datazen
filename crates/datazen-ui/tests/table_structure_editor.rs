@@ -324,12 +324,18 @@ fn native_index_draft_uses_its_owner_and_local_remove_gate() {
     assert!(has_key(&rt, "structure-index-method-draft-1-hash"));
     click(&mut rt, "structure-index-method-draft-1-hash");
     assert_eq!(rt.state.vm.indexes[0].index_type.as_deref(), Some("hash"));
-    rt.state.vm.previewing = true;
+    // Runtime::update publishes the external worker transition, whereas a
+    // direct mutation of the fixture's public state leaves the committed tree
+    // untouched until a handler invalidates it.
+    rt.update(|probe, _| probe.vm.previewing = true);
     rt.frame(0.0);
     assert!(!element(&rt, "structure-index-remove-draft-1").focusable);
     assert!(has_key(&rt, "structure-index-head-3"));
-    rt.state.vm.previewing = false;
+    click(&mut rt, "structure-index-remove-draft-1");
+    assert_eq!(rt.state.vm.indexes.len(), 1, "previewing must prevent removal");
+    rt.update(|probe, _| probe.vm.previewing = false);
     rt.frame(0.0);
+    assert!(element(&rt, "structure-index-remove-draft-1").focusable);
     click(&mut rt, "structure-index-remove-draft-1");
     assert!(rt.state.vm.indexes.is_empty());
 }
