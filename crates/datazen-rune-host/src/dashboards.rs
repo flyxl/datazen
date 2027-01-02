@@ -130,6 +130,37 @@ struct DashboardDocument {
 }
 
 impl DashboardDocument {
+    fn binding_board(&self, id: &str) -> Result<Dashboard, NativeWorkflowDashboardBindError> {
+        use NativeWorkflowDashboardBindError as Error;
+        let record = self
+            .dashboards
+            .iter()
+            .find(|record| record.id == id)
+            .ok_or(Error::BoardNotFound)?;
+        let mut rows: Vec<_> = self
+            .widgets
+            .iter()
+            .filter(|row| row.dashboard_id == id)
+            .collect();
+        rows.sort_by_key(|row| row.sort_order);
+        let widgets = rows
+            .into_iter()
+            .map(dashboard_rules::widget_from_record)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Error::InvalidCatalog)?;
+        Ok(dashboard_rules::dashboard_from_record(record, widgets))
+    }
+
+    fn binding_widget_order(&self, board_id: &str) -> Result<i32, NativeWorkflowDashboardBindError> {
+        self.widgets
+            .iter()
+            .filter(|row| row.dashboard_id == board_id)
+            .map(|row| row.sort_order)
+            .max()
+            .map_or(Some(0), |last| last.checked_add(1))
+            .ok_or(NativeWorkflowDashboardBindError::InvalidCatalog)
+    }
+
     fn remove_board(&mut self, id: &str) {
         self.dashboards.retain(|record| record.id != id);
         self.widgets.retain(|widget| widget.dashboard_id != id);

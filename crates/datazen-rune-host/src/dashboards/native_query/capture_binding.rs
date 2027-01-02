@@ -199,25 +199,7 @@ impl FileDashboardStore {
             return Err(Error::InvalidCatalog);
         }
         let board = match target {
-            NativeWorkflowDashboardTarget::Existing { id } => {
-                let row = current
-                    .dashboards
-                    .iter()
-                    .find(|board| board.id == id)
-                    .ok_or(Error::BoardNotFound)?;
-                let mut widgets = current
-                    .widgets
-                    .iter()
-                    .filter(|widget| widget.dashboard_id == id)
-                    .collect::<Vec<_>>();
-                widgets.sort_by_key(|widget| widget.sort_order);
-                let widgets = widgets
-                    .into_iter()
-                    .map(dashboard_rules::widget_from_record)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| Error::InvalidCatalog)?;
-                dashboard_rules::dashboard_from_record(row, widgets)
-            }
+            NativeWorkflowDashboardTarget::Existing { id } => current.binding_board(&id)?,
             NativeWorkflowDashboardTarget::New { name } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -270,14 +252,7 @@ impl FileDashboardStore {
         if candidate.widgets.iter().any(|row| row.id == widget_id) {
             return Err(Error::CatalogChanged);
         }
-        let order = candidate
-            .widgets
-            .iter()
-            .filter(|row| row.dashboard_id == board.id)
-            .map(|row| row.sort_order)
-            .max()
-            .map_or(Some(0), |last| last.checked_add(1))
-            .ok_or(Error::InvalidCatalog)?;
+        let order = candidate.binding_widget_order(&board.id)?;
         let mut row = dashboard_rules::dashboard_to_record(&board);
         row.updated_at = chrono::Utc::now().to_rfc3339();
         if let Some(existing) = candidate

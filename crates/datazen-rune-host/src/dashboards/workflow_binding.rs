@@ -49,25 +49,7 @@ impl FileDashboardStore {
         }
         let mut candidate = current.clone();
         let board = match target {
-            NativeWorkflowDashboardTarget::Existing { id } => {
-                let record = candidate
-                    .dashboards
-                    .iter()
-                    .find(|row| row.id == id)
-                    .ok_or(Error::BoardNotFound)?;
-                let mut rows: Vec<_> = candidate
-                    .widgets
-                    .iter()
-                    .filter(|row| row.dashboard_id == id)
-                    .collect();
-                rows.sort_by_key(|row| row.sort_order);
-                let widgets = rows
-                    .into_iter()
-                    .map(dashboard_rules::widget_from_record)
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| Error::InvalidCatalog)?;
-                dashboard_rules::dashboard_from_record(record, widgets)
-            }
+            NativeWorkflowDashboardTarget::Existing { id } => candidate.binding_board(&id)?,
             NativeWorkflowDashboardTarget::New { name } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -96,14 +78,7 @@ impl FileDashboardStore {
         if candidate.widgets.iter().any(|row| row.id == widget.id) {
             return Err(Error::CatalogChanged);
         }
-        let order = candidate
-            .widgets
-            .iter()
-            .filter(|row| row.dashboard_id == board.id)
-            .map(|row| row.sort_order)
-            .max()
-            .map_or(Some(0), |last| last.checked_add(1))
-            .ok_or(Error::InvalidCatalog)?;
+        let order = candidate.binding_widget_order(&board.id)?;
         let row = candidate
             .dashboards
             .iter_mut()

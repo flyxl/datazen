@@ -238,3 +238,54 @@ fn refuses_wrong_targets_hidden_workflows_and_stale_files_without_writes() {
     assert_eq!(std::fs::read(&workflows).unwrap(), workflow_bytes);
     assert_eq!(entries_without_writer_lock(root.path()), 2);
 }
+
+#[test]
+fn binding_projection_preserves_board_scope_stable_ties_and_checked_widget_order() {
+    let mut document = two_boards();
+    let board = empty_dashboard("ops", "Same");
+    let make_row = |id: &str, dashboard: &str, order: i32| {
+        let mut widget = visible_workflow_widget(
+            &board,
+            "saved-id",
+            id.into(),
+            ViewMode::Table,
+            None,
+        );
+        widget.id = id.into();
+        dashboard_rules::widget_to_record(&widget, dashboard, order)
+    };
+    assert_eq!(document.binding_widget_order("ops"), Ok(0));
+    assert!(matches!(
+        document.binding_board("missing"),
+        Err(Error::BoardNotFound)
+    ));
+    document.widgets = vec![
+        make_row("first-tie", "ops", 7),
+        make_row("foreign", "default", i32::MAX),
+        make_row("earlier", "ops", 2),
+        make_row("second-tie", "ops", 7),
+    ];
+    let before = document.widgets.clone();
+    let projected = document.binding_board("ops").unwrap();
+    assert_eq!(projected.id, "ops");
+    assert_eq!(projected.name, "Same");
+    assert_eq!(
+        projected.widgets.iter().map(|widget| widget.id.as_str()).collect::<Vec<_>>(),
+        ["earlier", "first-tie", "second-tie"],
+    );
+    assert_eq!(
+        document.binding_board("default").unwrap().widgets[0].id,
+        "foreign",
+    );
+    assert_eq!(document.binding_widget_order("ops"), Ok(8));
+    assert_eq!(
+        document.binding_widget_order("default"),
+        Err(Error::InvalidCatalog),
+    );
+    assert_eq!(document.widgets, before);
+    document.widgets[0].view_mode = "not-a-view-mode".into();
+    assert!(matches!(
+        document.binding_board("ops"),
+        Err(Error::InvalidCatalog)
+    ));
+}
