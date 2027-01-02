@@ -27,7 +27,7 @@
 //! rqlite has no schema level: `DatabaseDriver::has_schema_level` is the default
 //! `false` and `get_databases` reports only `main`. The attached-database name rqlite
 //! routes by arrives as the `database` argument and is quoted as a SQLite schema
-//! qualifier (`RqliteDriver::effective_database`, blank falling back to `main`), so the
+//! qualifier (`sqlite_http::effective_database`, blank falling back to `main`), so the
 //! shape declares an **optional** `Database` level and nothing else. A caller that
 //! supplies a `Schema` or a `Catalog` is refused with
 //! `ResourceError::NonexistentNamespaceLevel` rather than having the value silently
@@ -224,10 +224,10 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "statefulSession",
             "Unsupported: `connect` opens no physical session. The only state it files is a \
              pooled `reqwest::Client` plus a base URL under a fresh `rqlite_<uuid>` key \
-             (rqlite.rs:12, inserted at rqlite.rs:180-183), and `disconnect` only removes that \
-             map entry (rqlite.rs:190-193). Every statement is an independent POST to \
+             (sqlite_http.rs:27-30, inserted at sqlite_http.rs:134-138), and `disconnect` only removes that \
+             map entry (sqlite_http.rs:145-148). Every statement is an independent POST to \
              `/db/query?level=strong` carrying nothing but its own SQL \
-             (rqlite.rs:35-38), and no server-assigned session id is ever stored. The corpus \
+             (rqlite.rs:23-27), and no server-assigned session id is ever stored. The corpus \
              already rules this exact architecture Unsupported for mysql \
              (mysql/src/resource_capabilities.rs:74), so `Unknown` here would discard evidence \
              the repository already holds. Measured absent."
@@ -238,17 +238,17 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "PerRequest: there is no session to switch, and the attached database is \
              addressed on every call instead of being held as resource state. \
              `database` is a parameter of the trait methods themselves — \
-             `get_tables(&self, handle, database: &str, schema)` (rqlite.rs:199-209) and \
-             `get_table_schema(..., database: &str, ...)` (rqlite.rs:231-242) — and it \
+             `get_tables(&self, handle, database: &str, schema)` (sqlite_http.rs:154-165) and \
+             `get_table_schema(..., database: &str, ...)` (sqlite_http.rs:167-187) — and it \
              is interpolated into the outgoing catalog SQL as a quoted schema qualifier: \
              `SELECT name FROM \"<db>\".sqlite_master ...` and `PRAGMA \"<db>\".table_info(...)` \
-             (rqlite.rs:74-89, via `effective_database` rqlite.rs:58-65 and `quote_schema` \
-             rqlite.rs:69-71). So supplying a different `database` demonstrably changes \
+             (sqlite_http.rs:71-85, via `effective_database` sqlite_http.rs:58-65 and `quote_schema` \
+             sqlite_http.rs:67-69). So supplying a different `database` demonstrably changes \
              which namespace is read; the resource itself is only the base URL fixed at \
              `connect`. `effective_database` is a pure function of its argument — no \
              mutable pool or handle state is consulted or written. That is precisely \
              `PerRequest`, and it is not `Unsupported`: the hard-coded \
-             `vec![\"main\"]` from `get_databases` (rqlite.rs:195-197) describes the \
+             `vec![\"main\"]` from `get_databases` (sqlite_http.rs:150-152) describes the \
              default node's ATTACH set, not a limit on what the catalog SQL can address."
                 .to_string(),
         ),
@@ -258,7 +258,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              every call (resource_adapter.rs:397-402) and `execute_on_resource` pins \
              `context_before`/`context_after` to `unobserved()` (resource_adapter.rs:377-378). \
              This crate issues no read-back call that could replace either — `query_json` only \
-             parses the body of the statement it just sent (rqlite.rs:30-51). Measured absent."
+             parses the body of the statement it just sent (rqlite.rs:18-39). Measured absent."
                 .to_string(),
         ),
         (
@@ -270,7 +270,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              (resource_adapter.rs:380-382). The crate side agrees: \
              `DatabaseDriver::begin_transaction` is the trait default and errors \
              (traits.rs:602-609), and `execute` posts a bare `{\"q\": sql}` body with no \
-             `BEGIN`/`COMMIT` anywhere around it (rqlite.rs:348-372). Measured absent."
+             `BEGIN`/`COMMIT` anywhere around it (rqlite.rs:138-164). Measured absent."
                 .to_string(),
         ),
         (
@@ -279,7 +279,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              `execute_on_resource` returns an empty `session_handles` because this path \
              registers none (resource_adapter.rs:387), and this crate keeps no cursor or \
              statement registry — `query_multi` and `query_with_params` are one-line \
-             delegations that re-issue the whole statement (rqlite.rs:291-309, rqlite.rs:339-346) \
+             delegations that re-issue the whole statement (sqlite_http.rs:189-213, sqlite_http.rs:243-250) \
              — so there is no handle to offer. But nothing here ever probed a handle-holding \
              session either, so the record says 'not investigated' rather than claiming a \
              measured refusal."
@@ -289,7 +289,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "resetForReuse",
             "Unsupported: `reset_resource` always answers `ResetDisposition::Discard` \
              (resource_adapter.rs:499-505), and the crate has no baseline to replay — \
-             `disconnect` only removes a map entry (rqlite.rs:190-193). There is no verified \
+             `disconnect` only removes a map entry (sqlite_http.rs:145-148). There is no verified \
              baseline return, so `Verified` would hand back a resource whose state nobody \
              checked."
                 .to_string(),
@@ -299,7 +299,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "Unknown, and the adapter owns this cell. `LegacyResourceAdapter::new` overwrites \
              it from `supports_query_execution_cancel()` (resource_adapter.rs:148-152), which \
              for rqlite is the trait default `false` (traits.rs:817-819); `cancel_query` agrees \
-             by refusing (rqlite.rs:393-398) instead of reporting a cancellation that never \
+             by refusing (sqlite_http.rs:273-275, rqlite.rs:166-168) instead of reporting a cancellation that never \
              happened. The value recorded here is the value the adapter installs, so the two \
              views agree rather than merely not contradicting."
                 .to_string(),
@@ -308,7 +308,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "snapshots",
             "Unsupported: neither this crate nor the adapter implements `begin_read_snapshot`, \
              so the trait default answers `DriverError::Unsupported` (traits.rs:734-741). \
-             `level=strong` on the query endpoint (rqlite.rs:36) is a per-statement consistency \
+             `level=strong` on the query endpoint (rqlite.rs:24) is a per-statement consistency \
              level, not a pinnable snapshot scope, so it cannot stand in for one."
                 .to_string(),
         ),
@@ -320,7 +320,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              (resource_adapter.rs:416-424) can never open one. `isolation_levels: []` therefore \
              reads as 'no level can be honoured' — naming a level would advertise an option the \
              driver silently ignores, since `execute` posts a bare `{\"q\": sql}` body \
-             (rqlite.rs:348-372) and no `SET TRANSACTION` is ever issued. `savepoints` is left at \
+             (rqlite.rs:138-164) and no `SET TRANSACTION` is ever issued. `savepoints` is left at \
              its `Unknown` default rather than forced to `Unsupported` \
              (capabilities.rs:216-224) because the savepoint question is only reachable through \
              a transaction this driver cannot open — the blank is 'never probed', which is the \
@@ -334,7 +334,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              overridden in this crate, so it answers `Unknown` (traits.rs:156-158), and \
              `DdlAtomicitySupport::atomicity_for` fails closed to `Unknown` for any absent key \
              (capabilities.rs:240-245). rqlite would in fact execute a DDL statement through \
-             `execute` (rqlite.rs:348-372), but a single-request statement is not the \
+             `execute` (rqlite.rs:138-164), but a single-request statement is not the \
              multi-statement migration atomicity this field asks about, and filing a value per \
              operation would assert something nobody has measured."
                 .to_string(),
@@ -342,13 +342,13 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
         (
             "data",
             "BufferedReadWrite, not StreamingReadWrite: rows are read (`query_json` then \
-             `result_from_json`, rqlite.rs:30-51 and rqlite.rs:91-136) and written (`execute` \
-             reads `rows_affected` off the reply, rqlite.rs:348-372), so both directions are \
+             `result_from_json`, rqlite.rs:18-39 and rqlite.rs:52-97) and written (`execute` \
+             reads `rows_affected` off the reply, rqlite.rs:138-164), so both directions are \
              real — only `streamingResults` is denied. `query_json` awaits `resp.text()` and \
-             parses it with `from_str` (rqlite.rs:42-50), and `query_stream` awaits that same \
+             parses it with `from_str` (rqlite.rs:30-38), and `query_stream` awaits that same \
              body before replaying it through one `stream_decoded_rows` call \
-             (rqlite.rs:311-337); nothing is pulled incrementally over the wire. `rows_affected` \
-             is `None` for every result rqlite returns (rqlite.rs:133), so the write claim is \
+             (sqlite_http.rs:215-241); nothing is pulled incrementally over the wire. `rows_affected` \
+             is `None` for every result rqlite returns (rqlite.rs:94), so the write claim is \
              about reaching the server, not about a row count."
                 .to_string(),
         ),
@@ -357,8 +357,8 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "declined: `Unknown`, not `Unsupported`, because this crate has no backup command at \
              all to measure the absence of. `command_definitions` is a closed list of query / \
              execute / query_stream plus the schema-catalog and schema-object commands \
-             (rqlite.rs:400-409), with no artifact producer or consumer in it, and \
-             `get_databases` returns a hard-coded `vec![\"main\"]` (rqlite.rs:195-197) rather \
+             (sqlite_http.rs:277-286), with no artifact producer or consumer in it, and \
+             `get_databases` returns a hard-coded `vec![\"main\"]` (sqlite_http.rs:150-152) rather \
              than exporting one. `ui/meta.ts:15` setting `supportsBackup: true` is host metadata, \
              not code in this crate, so it cannot support a capability claim here. The blank says \
              'not investigated', which is the weaker and truthful claim."

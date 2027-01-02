@@ -24,7 +24,7 @@
 //! # Namespace
 //!
 //! Turso is the same shape as rqlite: `has_schema_level` is the default `false`,
-//! `TursoDriver::effective_database` falls back to `main` when the configured name is
+//! `sqlite_http::effective_database` falls back to `main` when the configured name is
 //! blank, and the database name is quoted as a SQLite schema qualifier. The shape
 //! declares an **optional** `Database` level and nothing else, so a `Schema` or
 //! `Catalog` is refused by name.
@@ -225,11 +225,11 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "statefulSession",
             "Unsupported: `connect` opens no physical session. It files a \
              `reqwest::Client` and the base URL under a fresh `turso_<uuid>` key \
-             minted at turso.rs:250, and returns that id — the whole of the driver's \
+             minted at sqlite_http.rs:134, and returns that id — the whole of the driver's \
              state is `clients: RwLock<HashMap<String, (reqwest::Client, String)>>` \
-             at turso.rs:11-12. Every statement independently builds its own \
+             at sqlite_http.rs:27-30. Every statement independently builds its own \
              `POST {base}/v2/pipeline` carrying a single `execute` \
-             (turso.rs:35-39), so no session-establishing call is ever issued and no \
+             (turso.rs:20-24), so no session-establishing call is ever issued and no \
              server-assigned session id is ever stored; the driver can neither \
              address nor reuse a server-side session across statements. A pooled \
              HTTP client is not a server-side session — the corpus already rules \
@@ -245,12 +245,12 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "PerRequest: there is no session to switch, and the database is addressed on \
              every call instead of being held as resource state. The database name is never \
              stored on the resource: `effective_database` resolves a blank to `main` \
-             (turso.rs:60-67), `quote_schema` renders it as a per-statement qualifier \
-             (turso.rs:71-73), and `list_tables_sql`/`table_info_sql` bake that qualifier \
-             into the SQL text (turso.rs:76-91) which `get_tables` passes to `pipeline` \
-             (turso.rs:76-91). The resource itself is the base URL fixed at `connect` \
-             (turso.rs:243-259) and its only mutation is `disconnect`'s `remove` \
-             (turso.rs:261-264). So the driver can neither switch a live session in place \
+             (sqlite_http.rs:58-65), `quote_schema` renders it as a per-statement qualifier \
+             (sqlite_http.rs:67-69), and `list_tables_sql`/`table_info_sql` bake that qualifier \
+             into the SQL text (sqlite_http.rs:71-85) which `get_tables` passes to `pipeline` \
+             (sqlite_http.rs:71-85). The resource itself is the base URL fixed at `connect` \
+             (sqlite_http.rs:127-143) and its only mutation is `disconnect`'s `remove` \
+             (sqlite_http.rs:145-148). So the driver can neither switch a live session in place \
              nor show that a switch needs a replacement resource — and because the supplied \
              name is baked into the statement that is actually sent, supplying a different \
              one demonstrably reads a different namespace. `RequiresReplacement` would name a \
@@ -264,7 +264,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              unmeasured blank. This crate contains no context read-back call: \
              `command_definitions` is a closed list of query, execute, \
              query_stream and the schema catalog/object commands with nothing that \
-             reports session context (turso.rs:429-438), and the adapter answers \
+             reports session context (sqlite_http.rs:277-286), and the adapter answers \
              `observe_session` with `SessionObservation::unobservable()` \
              unconditionally (resource_adapter.rs:397-402). `Partial` would promise a \
              half-answered observation that never arrives."
@@ -276,7 +276,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              `TursoDriver` never overrides `begin_transaction`, so it takes the trait \
              default that errors \"Not supported for this driver type\" \
              (traits.rs:602-609), and `command_definitions` publishes no transaction \
-             command to invoke instead (turso.rs:429-438). The adapter refuses commit \
+             command to invoke instead (sqlite_http.rs:277-286). The adapter refuses commit \
              and rollback outright for the same reason \
              (resource_adapter.rs:429-449). There is no BEGIN/COMMIT/ROLLBACK \
              anywhere in this crate to observe."
@@ -286,8 +286,8 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "sessionScopedHandles",
             "declined: SessionScopedHandleSupport::Unknown. There is no cursor, \
              prepared statement or transaction handle to mint: the handle is the \
-             connection itself (turso.rs:243-259), and a statement is built inline \
-             for one request and thrown away (turso.rs:37-39) with no registry keyed \
+             connection itself (sqlite_http.rs:127-143), and a statement is built inline \
+             for one request and thrown away (turso.rs:22-24) with no registry keyed \
              by anything but the connection id. Nothing was measured because nothing \
              was ever opened, so `Unknown` is the honest record — `Unsupported` would \
              assert a probe that this crate never ran."
@@ -298,7 +298,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "declined: ResetForReuse::Unsupported — there is no verified baseline \
              replay in this crate, and no baseline to replay. The only lifecycle \
              call is `disconnect`, which removes the map entry and nothing else \
-             (turso.rs:261-264); no teardown-then-reverify sequence exists to \
+             (sqlite_http.rs:145-148); no teardown-then-reverify sequence exists to \
              measure. The adapter correspondingly answers \
              `ResetDisposition::Discard` (resource_adapter.rs:499-506). `Verified` \
              would open a reuse feature on the strength of a `remove` call."
@@ -316,7 +316,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              truthful one and the one the adapter forces, so the factory view and \
              the provider view cannot drift. The absence of the protocol is \
              independently visible: `cancel_query` is an explicit \
-             `DriverError::Unsupported` (turso.rs:422-427) rather than the old \
+             `DriverError::Unsupported` (sqlite_http.rs:273-275, turso.rs:204-206) rather than the old \
              `Ok(())` that reported a cancellation which never happened."
                 .to_string(),
         ),
@@ -324,9 +324,9 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
             "snapshots",
             "declined: SnapshotSupport::Unsupported — measured absence. There is no \
              snapshot operation in this crate: `command_definitions` publishes no \
-             snapshot command (turso.rs:429-438), and the request shape is a single \
+             snapshot command (sqlite_http.rs:277-286), and the request shape is a single \
              `POST {base}/v2/pipeline` carrying one `execute` statement \
-             (turso.rs:30-53), so nothing is pinned or held server-side across \
+             (turso.rs:15-38), so nothing is pinned or held server-side across \
              statements for a snapshot to name."
                 .to_string(),
         ),
@@ -336,7 +336,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              `savepoints: Unknown`, `max_open_transactions: None`. There is no \
              transaction to hand an isolation option to: `begin_transaction` is the \
              trait default error (traits.rs:602-609) and no transaction command is \
-             published (turso.rs:429-438). An empty list reads as \"cannot confirm \
+             published (sqlite_http.rs:277-286). An empty list reads as \"cannot confirm \
              any level\", which is the whole truth here; a named level would name a \
              guarantee no statement in this crate could exercise."
                 .to_string(),
@@ -355,16 +355,16 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
         (
             "data",
             "DataSupport::BufferedReadWrite — the one filled cell. Read: `query` \
-             (turso.rs:317-329) returns a materialized `QueryResult` built by \
-             `result_from_json`. Write: `execute` posts the statement through \
+             (sqlite_http.rs:189-201) returns a materialized `QueryResult` built by \
+             `result_from_json` (turso.rs:89-132). Write: `execute` posts the statement through \
              `pipeline` and reports `rows_written` from the response \
-             (turso.rs:388-402, :398-401), so both directions are real. Only \
+             (turso.rs:186-202, 198-201), so both directions are real. Only \
              `streamingResults` is denied: `pipeline` awaits `resp.text()` \
-             (turso.rs:44-47) and parses the whole body with `serde_json::from_str` \
-             (turso.rs:51) before returning (turso.rs:30-53), and `query_stream` \
-             awaits that same complete body (turso.rs:351-377) and only then replays \
+             (turso.rs:29-32) and parses the whole body with `serde_json::from_str` \
+             (turso.rs:36) before returning (turso.rs:15-38), and `query_stream` \
+             awaits that same complete body (sqlite_http.rs:215-241) and only then replays \
              the already-materialized `Vec` through `stream_decoded_rows` \
-             (turso.rs:365-374). No row is emitted before the entire result set is \
+             (sqlite_http.rs:229-238). No row is emitted before the entire result set is \
              in memory, so `StreamingReadWrite` would be a false claim."
                 .to_string(),
         ),
@@ -374,7 +374,7 @@ pub(crate) fn capability_evidence() -> Vec<(&'static str, String)> {
              consumes a backup artifact and no backup or restore command is \
              published — `command_definitions` is a closed list of query, execute, \
              query_stream and the schema catalog/object commands \
-             (turso.rs:429-438). `ui/meta.ts` nevertheless sets `supportsBackup: \
+             (sqlite_http.rs:277-286). `ui/meta.ts` nevertheless sets `supportsBackup: \
              true`, which only gates the frontend Backup window and is backed by no \
              Rust here; repeating it as `ArtifactOnly`/`ArtifactAndRestore` would \
              restate an unbacked claim in the contract, and `Unsupported` would \

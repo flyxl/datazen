@@ -1935,12 +1935,14 @@ dependencies = [
 name = "datazen-driver-http-support"
 version = "0.0.8"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "datazen-driver-api",
  "reqwest",
  "serde_json",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

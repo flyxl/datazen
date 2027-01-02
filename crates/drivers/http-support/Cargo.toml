@@ -13,11 +13,14 @@ license = "GPL-3.0-or-later"
 exclude = ["tests/support/**"]
 
 [dependencies]
+async-trait = "0.1"
 datazen-driver-api = { workspace = true }
 reqwest = { version = "0.13.3", features = ["json", "cookies", "stream", "query", "form"] }
 base64 = "0.22"
 serde_json = "1"
 tracing = "0.1"
+tokio = { version = "1", features = ["sync"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }
