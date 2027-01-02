@@ -69,6 +69,7 @@ function setup(
     | 'stale'
     | 'artifactIndex'
     | 'table401'
+    | 'tableInvalidUtf8'
     | 'delayQuery'
     | 'deferredCatalog'
     | 'catalogOpaque'
@@ -243,6 +244,7 @@ function setup(
           { code: 'Unauthenticated', message: 'private detail' },
           { status: 401 },
         );
+      if (failure === 'tableInvalidUtf8') return new Response(new Uint8Array([0x22, 0xff, 0x22]));
       return new Response(wirePage, { headers: { 'content-type': 'application/json' } });
     }
     throw new Error(`Unexpected route ${path}`);
@@ -283,7 +285,7 @@ describe('Rune Web data adapter', () => {
     expect((await openConnection(dispatch)).dbSessionId).toBe('session-a');
     const reads = fetcher.mock.calls.filter(([url]) => String(url).includes('/connections'));
     expect(reads.map(([url]) => String(url))).toEqual(['/api/v1/connections', '/api/v1/connections/profile-a']);
-    expect(await dispatch('readTable', wireRead)).toBe(wirePage);
+    expect(await dispatch('readTable', wireRead)).toEqual(new TextEncoder().encode(wirePage));
     const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807'));
     const { chunks } = result as { chunks: Uint8Array[] };
     expect(chunks).toEqual([new TextEncoder().encode(wireQuery)]);
@@ -297,12 +299,19 @@ describe('Rune Web data adapter', () => {
     await expect(dispatch('readTable', wireRead)).rejects.toThrow('Open a connection');
   });
 
+  it('passes invalid UTF-8 bytes unchanged to the Rust table decoder', async () => {
+    const { dispatch } = setup('tableInvalidUtf8');
+    await openConnection(dispatch);
+    expect(await dispatch('readTable', wireRead)).toEqual(new Uint8Array([0x22, 0xff, 0x22]));
+  });
+
   it('uses the authorized raw preview route exactly once without reading or executing SQL', async () => {
     const { dispatch, commands, fetcher } = setup();
     await openConnection(dispatch);
     const before = fetcher.mock.calls.length;
     const raw = await dispatch('previewTableRead', wireRead);
-    expect(JSON.parse(String(raw))).toMatchObject({ dataSql: 'SELECT exact', countKind: 'exact' });
+    expect(raw).toBeInstanceOf(Uint8Array);
+    expect(JSON.parse(new TextDecoder().decode(raw as Uint8Array))).toMatchObject({ dataSql: 'SELECT exact', countKind: 'exact' });
     expect(fetcher.mock.calls.slice(before).map(([url]) => String(url))).toEqual([
       '/api/v1/table-data/read-sql-previews',
     ]);
@@ -487,7 +496,7 @@ describe('Rune Web data adapter', () => {
     expect(closes).toEqual([]);
     await expect(dispatch('retireQueryTab', ['session-a', 1])).resolves.toBe(true);
     expect(closes).toEqual(['session-a']);
-    expect(await dispatch('readTable', wireRead)).toBe(wirePage);
+    expect(await dispatch('readTable', wireRead)).toEqual(new TextEncoder().encode(wirePage));
     await run(3, 'main', 23);
     await run(2, 'main', 24);
     expect(executes).toEqual(['session-a', 'session-2', 'session-a', 'session-3', 'session-4']);

@@ -139,8 +139,8 @@ impl WebAdapter {
             Ok(body) => self.enqueue("readTable", body, move |result| {
                 Some(deliver(
                     result
-                        .and_then(reply_text)
-                        .and_then(|text| read.decode(&text)),
+                        .and_then(read_reply_bytes)
+                        .and_then(|bytes| read.decode(&bytes)),
                 ))
             }),
             Err(error) => self.mailbox.push(deliver(Err(error))),
@@ -168,12 +168,6 @@ async fn call(dispatch: &Function, operation: &str, argument: &JsValue) -> Resul
 async fn call_raw(dispatch: &Function, operation: &str, argument: &JsValue) -> Result<JsValue, JsValue> {
     let promise = dispatch.call2(&JsValue::UNDEFINED, &operation.into(), argument)?;
     JsFuture::from(Promise::resolve(&promise)).await
-}
-
-fn reply_text(reply: JsValue) -> Result<String, String> {
-    reply
-        .as_string()
-        .ok_or_else(|| "The browser did not return a server response.".into())
 }
 
 fn catalog_blocks(value: JsValue) -> Result<impl Iterator<Item = Result<Vec<u8>, String>>, String> {
@@ -801,8 +795,8 @@ impl DesktopAdapter for WebAdapter {
                     Ok(body) => self.enqueue("previewTableRead", body, move |result| {
                         Some(AdapterDelivery::TableReadPreview {
                             epoch,
-                            result: result.and_then(reply_text).and_then(|text| {
-                                serde_json::from_str(&text).map_err(|_| {
+                            result: result.and_then(read_reply_bytes).and_then(|bytes| {
+                                serde_json::from_slice(&bytes).map_err(|_| {
                                     "The server returned an invalid SQL preview.".into()
                                 })
                             }),

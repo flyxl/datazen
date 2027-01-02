@@ -389,8 +389,8 @@ pub(super) struct Read {
 }
 
 impl Read {
-    pub(super) fn decode(self, source: &str) -> Result<NativeTablePage, String> {
-        let result: TableDataResult = serde_json::from_str(source).map_err(|_| INVALID_PAGE)?;
+    pub(super) fn decode(self, source: &[u8]) -> Result<NativeTablePage, String> {
+        let result: TableDataResult = serde_json::from_slice(source).map_err(|_| INVALID_PAGE)?;
         if result.page != self.page
             || result.page_size != self.page_size
             || result.rows.len() > self.page_size as usize
@@ -701,17 +701,28 @@ mod tests {
             if kind.is_none() {
                 payload.as_object_mut().expect("page object").remove("totalRowsKind");
             }
-            let page = read(1).decode(&payload.to_string()).expect("valid page");
+            let page = read(1).decode(payload.to_string().as_bytes()).expect("valid page");
             assert_eq!(page.row_count, reported);
             assert_eq!(page.page.total_rows, legacy);
         }
     }
 
     #[test]
+    fn raw_table_bytes_preserve_unicode_and_reject_invalid_utf8() {
+        let payload = r#"{"columns":[{"name":"c","dataType":"TEXT","nullable":true}],"rows":[["试验🔢"]],"page":1,"pageSize":2}"#;
+        let page = read(1).decode(payload.as_bytes()).expect("valid UTF-8 page");
+        assert_eq!(page.page.rows, [["试验🔢"]]);
+        let mut invalid = payload.as_bytes().to_vec();
+        let start = payload.find('试').unwrap();
+        invalid[start] = 0xff;
+        assert!(read(1).decode(&invalid).is_err(), "do not display a replacement glyph for invalid wire bytes");
+    }
+
+    #[test]
     fn page_keeps_wire_int64_and_does_not_invent_cell_or_count_provenance() {
         let payload = r#"{"columns":[{"name":"c","dataType":"BIGINT","nullable":true}],"rows":[[9223372036854775807],[null]],"page":1,"pageSize":2,"totalRows":null,"totalRowsKind":"unsupported"}"#;
-        assert!(read(0).decode(payload).is_err());
-        let page = read(1).decode(payload).expect("valid second page");
+        assert!(read(0).decode(payload.as_bytes()).is_err());
+        let page = read(1).decode(payload.as_bytes()).expect("valid second page");
         assert_eq!(page.page.rows, [["9223372036854775807"], ["NULL"]]);
         assert_eq!(page.row_count, NativeTableRowCount::Unknown);
         assert_eq!(
@@ -726,10 +737,10 @@ mod tests {
         // An untrusted wire claim cannot upgrade a read-only Web page into
         // the Native driver's retained typed edit authority.
         let claimed = payload.replace("\"columns\":", "\"primitiveIdentityProven\":true,\"columns\":");
-        let unproven = read(1).decode(&claimed).expect("otherwise valid wire page");
+        let unproven = read(1).decode(claimed.as_bytes()).expect("otherwise valid wire page");
         assert!(unproven.page.read_only.is_some() && !unproven.primitive_identity_proven);
         assert!(read(1)
-            .decode(&payload.replace("[null]", "[null, true]"))
+            .decode(payload.replace("[null]", "[null, true]").as_bytes())
             .is_err());
     }
 }

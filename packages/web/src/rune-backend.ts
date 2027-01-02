@@ -92,7 +92,7 @@ function readyForQuery(session: SessionView, database: string): boolean {
   );
 }
 
-type RawTableRead = (request: string, preview?: boolean) => Promise<string>;
+type RawTableRead = (request: string, preview?: boolean) => Promise<Uint8Array>;
 
 async function* readChunks(client: BackendClient, execution: ExecutionView) {
   for (const artifactId of execution.artifactIds) {

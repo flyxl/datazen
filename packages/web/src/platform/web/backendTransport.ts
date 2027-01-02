@@ -125,8 +125,8 @@ export interface RuneReadPorts {
 }
 
 export interface WebBackendTransport extends BackendTransport {
-  /** Already-encoded table request and raw response; Rust reads each number losslessly. */
-  readTableDataJson(body: string, preview?: boolean): Promise<string>;
+  /** Already-encoded table request and raw JSON bytes; WASM decodes once without a JS string. */
+  readTableDataJson(body: string, preview?: boolean): Promise<Uint8Array>;
   /** Bind a preference port to this mounted page's authenticated login. */
   bindLanguagePreference(identity: LanguageLogin): LanguagePreferencePort;
   /** Capture the current signed login before the boot identity request. */
@@ -355,7 +355,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         method,
       );
       if (!response.ok) throw await rejectionOf(response, method);
-      return response.text();
+      return new Uint8Array(await response.arrayBuffer());
     },
 
     async call<K extends keyof MethodMap>(
