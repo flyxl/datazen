@@ -229,9 +229,14 @@ fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
     rt.settle_all();
     rt.frame(0.0);
     assert_eq!(rt.state.connection_engine.text, "mysql");
-    assert_eq!(rt.state.connection_port.text, "3306");
     assert!(rt.find("connection-address-input").is_some());
     assert!(rt.find("connection-port-input").is_some());
+    let port = rt.elements().into_iter().find(|node| {
+        !node.exiting && node.key.as_deref() == Some("input")
+            && node.path.split('/').any(|key| key == "connection-port-input")
+    }).expect("the live port editor is mounted");
+    assert_eq!(port.text.as_deref(), Some("3306"));
+    assert!(port.visible[2] > 0.0 && port.visible[3] > 0.0);
     assert!(rt.find("new-conn-db-type-field-trigger").is_none());
     assert!(rt.find("new-conn-group-field-trigger").is_none());
 }
