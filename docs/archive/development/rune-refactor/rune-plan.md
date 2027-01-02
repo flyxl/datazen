@@ -2,7 +2,17 @@
 
 适用快照为 `refactor/rune-simplify` 的 `822e36ef8` 及上次审查时的工作树。本文是待实施方案。配套材料包括[可调减量测算表](rune-budget.html)、[按文件统计](rune-production.csv)、[架构复核](review.md)、[性能实验](performance.md)和[原始数据与复现程序](rune-performance.zip)。
 
-## 第317轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+## 第318轮指定功能实绩与未完成闸（2027-01-02，当前权威状态）
+
+精确当前91d5628（317发布dd3ff28，四独立候选及22路径后像逐一精确），Workflow merge/transform所有权+7、owned结果单元格/Server原wire编码+30、Dashboard借用PlotCell+33、Navigator借用目录/分组+10，均为经独立实测的局部性能成本，**净增80，不是减量**。UI214,847 / UIAPI25,428 / Host77,481＝317,756（+49），外围7,779（+31），**严格325,535（+80），距236,138仍需净减89,397**；历史基线472,278累计少146,743（31.07%）。测试/纯搬移/未经实测候选不计，生产TS无变。
+
+详见[交接台账](../rune-simplify-handoff.md)。精确当前官方120唯一actual PASS（Core14、Host5、UI34、Navigator flat53与mounted9、Server5；0失败/ignored），Native/WASM/Pro兼容check实际绿，四条真实默认Native SQLite旅程（600多批次、Dashboard保留语句刷新、Navigator类别搜索和分组删除/重启）均通过。新真实生产Server CLI本地认证SQLite HTTP fixture1/1（800行、重复列、max i64、拒绝sink尾部读取、真实零行元数据、独立DB文件字节不变；三个marker只计一次），无PG query/browser。首次Host与Navigator standalone自动demo链接均真实SIGBUS exit101、零测试；首红和1s target/TMP采样保留，精确退役后同源warm实际通过，不推因果。Navigator sidebar原stock实际通过、外层多行docstring匹配红用原始日志纠正，不重跑；保留原红。最终聚合 e6459d9992f593fe8a957851baa4fa73ab84511c5faca5fec26029a900f571d3。
+
+局部独立对照Workflow9,520轨迹、Dashboard5,256轨迹、Navigator22 cases和真实owned wire全部等价；申请次数/字节显著减少，数字控制纯编码debug相对旧实现仍有约0.25–0.30ms/1000×20回退，已披露而非宣称全路径收益。阶段分配与耗时不是全Workflow/SQL/DB/HTTP/UI帧或峰值RSS，局部见证不叠加官方120/Native4/HTTP1。
+
+**验收节奏更新（本轮用户23:43指示，覆盖此前每五轮截图规则）：** 没有直接Server生产源码变更的轮次，不例行重复Server/HTTP真实验收；保留受影响Core/Host/UI及共享契约正确性、Native/WASM/Pro兼容，阶段末统一做与累计修改对应的真实Server/HTTP闸。直接Server变更仅做其受影响正式与必要真实路径；318直接修改driver_exec，故当前Server5+真实HTTP1仍已执行。Tauri 0.3.0同场景视觉改为阶段末累计受影响页面真实基线/对照，不再每五轮例行重复；无直接UI变化尤不需反复截图。保留每五轮预算刷新独立规则。累计Grid/Find/Filter、SQL/Export、MCP、迁移Wizard、Settings、Navigator/Connection、Dashboard/Workflow、History、Onboarding S1+等实际同场景视觉闸**仍开放**；本轮Dashboard stock真实PNG不等于Tauri baseline。旧S0仅Welcome。完整Pro React功能及现行≥90%覆盖、真实Web browser/default detached/system chooser/Driver与全平台正式包、低优先隔夜断连仍未闭；不触发新CI/Mac/WGSL/Driver-wide或发布。继续真实功能、安全与可维护性优先，不将待验下一轮候选计入本轮。
+
+## 第317轮指定功能实绩与未完成闸（历史验收）
 
 精确当前eb0ec903（基于316发布41b925e，四独立候选/19后像逐一精确），Workflow borrowed path−46、typed Native preview−8、Server Language共享leaf−7，以及SchemaDiff真实identity/请求限界selector+6局部性能成本，净−55。UI214,804 / UIAPI25,428 / Host77,475＝317,707（−8），外围7,748（−47），**严格325,455（−55），距236,138仍需净减89,317**；历史472,278累计少146,823（31.09%）。搬移/测试/未经实测候选和无关删除不计，非Rust生产无变。
 
@@ -99,7 +109,7 @@
 - 原生进程内没有跨语言或网络要求，JSON 值树不是必要的传递格式。当前 `table_browsing/api.rs` 的标准 commandResult/rows 解包、`live.rs::structured_conditions` 的 DTO→JSON→DTO 以及 `live_query_command.rs` 的 JSON 结果块消费是优先核查并逐步移除的转换点。`NativeTablePage` 的显示字符串和 typed rows 并存路径逐步收敛到同一份有类型的行块；先证明现有复制、排序、过滤、二进制与 NULL 语义不回退，再移除旧存储。
 - JSON 仅保留在确有需要的边界：现有 Web HTTP/SSE、MCP JSON-RPC 等外部协议；开放式 Driver 动态命令、扩展参数和 JSON Schema；已有 JSON 配置/工作流与产物的持久化兼容；数据库本身的 JSON/JSONB、文档值。持久化的旧结果采用受控兼容解码，读取后交付强类型结果；不得把兼容编码格式扩散回 Native 热路径。标准查询、读表、表结构、筛选和结果块应使用有类型接口，不以削弱第三方驱动兼容或 Web/Wapp 行为为代价。仅在协议/持久化适配器做必要编码，真正的业务值转换和显示格式化不算重复 DTO 转换。
 - 分轮实施：先统一读表与筛选的标准契约（Driver API 能力、Core 用例、Host 按值投递），再统一查询流与已授权结果块读取，最后让 Grid、导出、图表、查询标签重用同一原始结果。每轮保留旧行为对照、可独立回退和必要的受控兼容边界，收口后删除重复类型和转换，不长期并存两套生产路径。Host/UI 不根据 SQLite、PG、MySQL 等引擎名分流；能力与语义由 Driver API/驱动声明。共享实现的新增生产代码计入原减半口径。
-- 验证不能只数删行或假定 move/`Arc` 一定提速。对真实隔离库及同一输入，校验 NULL 与空串、精确数值、时间、真实 JSON 与二进制的区分，列顺序/重复列、计数/语句索引、结果来源/owner/epoch、鉴权、事务、取消、迟到回执、编辑/导出/恢复。记录各阶段转换次数、分配、p50/p95、峰值 RSS、首帧和多标签存活量，按照本方案第五节以及每五轮 Tauri 0.3.0 同场景对照执行，不能用移除校验或有损转换换性能。
+- 验证不能只数删行或假定 move/`Arc` 一定提速。对真实隔离库及同一输入，校验 NULL 与空串、精确数值、时间、真实 JSON 与二进制的区分，列顺序/重复列、计数/语句索引、结果来源/owner/epoch、鉴权、事务、取消、迟到回执、编辑/导出/恢复。记录各阶段转换次数、分配、p50/p95、峰值 RSS、首帧和多标签存活量，按照本方案第五节以及阶段末累计受影响页面 Tauri 0.3.0 同场景真实对照执行，不能用移除校验或有损转换换性能。
 
 ### Web Rune-only 与共享数据契约（2027-01-01）
 
@@ -209,9 +219,9 @@ React/Tauri → Rune 迁移曾因任务依赖尚未完工，先搭建可编译�
 
 1. **每轮先建立对照。** 固定构建方式、数据集、窗口、字号和主题。记录同一范围前后生产行数与外围增量，使用 `python3 scripts/rune-loc/audit.py` 并核对无关清理。保留独立可回退的提交边界。
 2. **验证语义和依赖。** 跑受影响的内核、UI、UI API、Host 单测和集成测试，执行 `node scripts/check-ddd-layers.mjs` 与 `node scripts/check-platform-crate-boundaries.mjs`。另查 Host 业务模块对实现别名和引擎名的使用。以旧行为为对照覆盖 NULL、空串、极端数字、时间、JSON 数组与二进制、坏掩码和错误分类。
-3. **每轮连接真实数据库。** 隔离 SQLite 跑打开表、翻页、编辑、切换、预览、保存或回滚、查询与导出。涉及具体驱动时补对应服务库，专属断言归驱动目录。记录成功、失败、取消和过期回执。
+3. **每轮受影响真实路径。** 隔离 SQLite 按变化选择打开表、翻页、编辑、切换、预览、保存或回滚、查询与导出；涉及具体驱动时补对应服务库，专属断言归驱动目录。记录成功、失败、取消和过期回执。无直接Server生产源码变更，不例行重复Server/HTTP实际；直接Server变更测试受影响路径，阶段末集中累计真实Server/HTTP验收。共享DTO/权限/资源语义正确性与受影响正式、Native/WASM/Pro兼容门槛不取消。
 4. **量用户体验。** 计时从提交至首帧和完全可交互，记录 p50、p95、帧耗时、解码块数、分配与峰值 RSS。分开测 100、1,000、10,000 行和二进制样本，记录 1、5、20 个标签打开、关闭后的存活量。固定条件下重复测量，出现稳定回退时暂停推广并定位。日志不含 SQL、用户数据或凭据。
-5. **每五轮视觉对照。** 与 Tauri 0.3.0 在同一数据和交互状态下对照，检查一级菜单、输入底色、按钮圆角、系统字体、末列填充、焦点和滚动。跨平台变更分别记录 macOS、Windows、Linux 实机结果和 wasm 编译结果，不能用交叉编译代替原生交互。
+5. **阶段末累计受影响页面视觉对照。** 依据本轮用户最新验收节奏，不再每五轮例行重复；实际存在界面变化则持续记录待对照场景，阶段末与 Tauri 0.3.0 在同一数据和交互状态下真实对照，检查一级菜单、输入底色、按钮圆角、系统字体、末列填充、焦点和滚动。跨平台变更分别记录 macOS、Windows、Linux 实机结果和 wasm 编译结果，不能用交叉编译代替原生交互。
 6. **结果分类。** 正确性、权限或 UI 退化直接退回该变化。只提速但净增代码的改动单列成本，达到减量但稳定拖慢关键操作的改动不得推广。最终同时核对严格减量、端到端性能、功能、架构和截图。
 
 ### 专项：超大源码模块可读性与宏审计（2027-01-02）
