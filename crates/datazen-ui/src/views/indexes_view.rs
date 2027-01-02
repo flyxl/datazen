@@ -374,6 +374,11 @@ pub(super) fn load_status<S: 'static>(
         );
     }
     if let Some(error) = error {
+        let error = if error.is_empty() {
+            t("indexes.loadFailed")
+        } else {
+            error
+        };
         let pointer = retry.clone();
         let retry_button =
             crate::ui::button::regular(t("common.retry"), rune_kit::ButtonVariant::Outline)

@@ -19,6 +19,43 @@ use datazen_ui::views::indexes_view::{
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
+#[path = "indexes_view/connected_fixture.rs"]
+mod connected_fixture;
+
+#[test]
+fn connected_live_actions_header_keeps_the_existing_action_owner() {
+    let mut mounted = connected_fixture::Mounted::loaded(MIN, false, connected_fixture::structure());
+    mounted.expect_text("connected-index-header-actions", t("indexes.colActions"));
+    assert!(mounted.has("idx-delete-index-idx_users_email"));
+    assert!(!mounted.has("idx-delete-index-users_pkey"));
+    assert!(!mounted.has("idx-delete-index-idx_unknown"));
+    mounted.set_safe(true);
+    assert!(!mounted.has("connected-index-header-actions"));
+    assert!(!mounted.has("idx-delete-index-idx_users_email"));
+    mounted.expect_text("connected-index-name-1", "idx_users_email");
+    mounted.no_submit();
+}
+
+#[test]
+fn connected_empty_worker_error_preserves_the_translated_failure_and_retry() {
+    let mut mounted = connected_fixture::Mounted::new(MIN, false);
+    assert!(mounted.has("idx-loading"));
+    let old = mounted.generation();
+    mounted.deliver(Err(String::new()));
+    mounted.expect_text("idx-error-text", t("indexes.loadFailed"));
+    mounted.press("idx-retry");
+    assert!(mounted.has("idx-loading"));
+    assert_ne!(mounted.generation(), old);
+    mounted.deliver_generation(old, Err("stale error".into()));
+    assert!(mounted.has("idx-loading"));
+    mounted.deliver(Ok(datazen_ui_api::TableStructure::default()));
+    mounted.expect_text("indexes-empty", t("indexes.noIndexes"));
+    assert!(mounted.has("idx-create-first"));
+    assert!(!mounted.has("idx-error"));
+    mounted.no_submit();
+}
+
+
 #[test]
 fn mounted_indexes_distinguish_loading_failure_and_loaded_empty() {
     use datazen_ui::test_support::{

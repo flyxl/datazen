@@ -218,7 +218,9 @@ fn connected_index_rows(
     ];
     let mut header = panel::header("indexes-header", "index", &fields, theme);
     if can_drop {
-        header = header.child(row().w(68.0).min_w(68.0));
+        header = header.child(
+            Field("actions", t("indexes.colActions"), Fixed(68.0)).heading("index", theme),
+        );
     }
     let mut rows = layout::flexible_column("connected-indexes-rows");
     for (index, item) in indexes.iter().enumerate() {

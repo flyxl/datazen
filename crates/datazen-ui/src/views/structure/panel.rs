@@ -112,6 +112,14 @@ impl Field {
         }
     }
 
+    pub(super) fn heading(self, prefix: &str, theme: tok::Theme) -> El {
+        self.cell(
+            format!("connected-{prefix}-header-{}", self.0),
+            self.1.to_owned(),
+            theme.text_secondary,
+        )
+    }
+
     pub(super) fn value(self, prefix: &str, index: usize, label: String, theme: tok::Theme) -> El {
         self.cell(
             format!("connected-{prefix}-{}-{index}", self.0),
@@ -131,13 +139,7 @@ pub(super) fn line(key: String, theme: tok::Theme) -> El {
 pub(super) fn header(key: &str, prefix: &str, fields: &[Field], theme: tok::Theme) -> El {
     line(key.to_owned(), theme)
         .fill(theme.bg)
-        .children(fields.iter().map(|f| {
-            f.cell(
-                format!("connected-{prefix}-header-{}", f.0),
-                f.1.to_owned(),
-                theme.text_secondary,
-            )
-        }))
+        .children(fields.iter().map(|f| f.heading(prefix, theme)))
 }
 
 #[cfg(test)]
