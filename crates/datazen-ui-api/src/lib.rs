@@ -453,7 +453,10 @@ pub use sql_transaction_guard::{
     analyze_transaction_sql, is_aborted_transaction_error, strip_sql_noise, TransactionSqlAnalysis,
 };
 pub use table_schema_for_sql::{generate_table_sql_with_fallbacks, GenerateFallbackOptions};
-pub use table_sql_actions::{build_safe_table_sql_template, quote_table_identifier, TableContext};
+pub use table_sql_actions::{
+    build_no_primary_key_edit_template, build_safe_table_sql_template, quote_table_identifier,
+    TableContext,
+};
 pub use table_structure::{
     ColumnDraft, ColumnSpec, ForeignKeySpec, InboundRef, IndexSpec, NativeForeignKeyActions,
     NativeForeignKeyActionsRequest, NativeIndexChange, NativeIndexReview, NativeIndexReviewReply,

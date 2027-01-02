@@ -43,3 +43,16 @@ pub fn build_safe_table_sql_template(
         )),
     }
 }
+
+pub fn build_no_primary_key_edit_template(
+    context: &TableContext,
+    registry: &DatabaseRegistry,
+) -> String {
+    let quoted_table = quote_table_identifier(context, registry);
+    [
+        "-- This table has no primary key: the grid cannot safely address a row.",
+        "-- Select the rows first, then write the UPDATE/DELETE against the same predicate.",
+        &format!("SELECT * FROM {quoted_table} WHERE /* e.g. id = 123 */;"),
+    ]
+    .join("\n")
+}

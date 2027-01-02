@@ -83,3 +83,24 @@ fn crate_root_reexports_the_table_sql_action_surface() {
         Some("SELECT * FROM `sales`.`order``items`;".to_owned())
     );
 }
+
+#[test]
+fn the_no_primary_key_escape_hatch_is_a_read_first_select_draft() {
+    let registry = registry();
+    let context = context();
+    let template = crate::build_no_primary_key_edit_template(&context, &registry);
+    let lines = template.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].starts_with("-- This table has no primary key"));
+    assert!(lines[1].starts_with("-- Select the rows first, then write the UPDATE/DELETE"));
+    assert_eq!(
+        lines[2],
+        "SELECT * FROM `sales`.`order``items` WHERE /* e.g. id = 123 */;"
+    );
+    assert!(template.ends_with(';'));
+
+    assert_ne!(
+        Some(template),
+        build_safe_table_sql_template(&context, TableSqlActionKind::Select, &registry)
+    );
+}
