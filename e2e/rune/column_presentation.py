@@ -256,6 +256,75 @@ class ColumnPresentationJourneys:
         )
         self.assertEqual(settings_path.read_bytes(), original)
 
+    def test_detail_presentation_refresh_retires_a_physically_removed_column(self):
+        settings, _ = self._column_presentation_fixture()
+        settings_before = settings.read_bytes()
+        source = self.db.as_uri() + "?mode=ro"
+
+        def inspect():
+            with closing(sqlite3.connect(source, uri=True)) as db:
+                return (
+                    [row[1] for row in db.execute("PRAGMA table_info(customers)")],
+                    db.execute("SELECT id, customer_name FROM customers ORDER BY id").fetchall(),
+                )
+
+        columns, rows_before = inspect()
+        self.assertEqual(columns, ["id", "customer_name", "joined_on"])
+        after_fixture_drop = []
+
+        def drop_fixture_column():
+            # This is the test's disposable database and only this explicit
+            # fixture operation changes its schema. No user database is read.
+            self.assertEqual(inspect(), (columns, rows_before))
+            self.assertEqual(settings.read_bytes(), settings_before)
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute("ALTER TABLE customers DROP COLUMN joined_on")
+            self.assertEqual(inspect(), (["id", "customer_name"], rows_before))
+            after_fixture_drop.append(self.db.read_bytes())
+
+        old = "detail-field-presentation-joined_on"
+        live = "detail-field-presentation-id"
+        dialog = "column-presentation-dialog"
+        route = [
+            *OPEN, tap(4.3, "cell-0-0"), tap(4.9, "content-toolbar-detail-toggle"),
+            tap(5.9, old), key(6.8, "Escape"),
+            {"t": 7.4, "type": "mark", "name": "drop-fixture-column"},
+            tap(8.0, "table-data-refresh"),
+            tap(9.4, "cell-0-0"), tap(10.0, "content-toolbar-detail-toggle"),
+            tap(11.0, live),
+        ]
+        tree = self.replay(
+            route, until=11.8, size="960x640", theme=THEME,
+            checkpoints=(6.5, 7.2, 10.8),
+            marker_callbacks={"drop-fixture-column": drop_fixture_column},
+            snap=self.artifacts / "detail-presentation-after-removed-column.png" if self.artifacts else None,
+        )
+        snapshots = [
+            json.loads((self.root / f"tree.{i}.json").read_text(encoding="utf-8"))
+            for i in range(3)
+        ]
+        opened, closed, refreshed = snapshots
+        self.expect_rendered(opened, key=dialog)
+        self.expect_rendered(opened, key=old)
+        self.assertFalse(visible(closed, key=dialog))
+        self.assertTrue(visible(closed, key=old))
+        self.assertFalse(visible(refreshed, key=dialog))
+        self.expect_rendered(refreshed, key="detail-panel")
+        self.expect_rendered(refreshed, key=live)
+        self.assertFalse(visible(refreshed, key=old))
+        self.assertFalse(visible(refreshed, text="joined_on", within="detail-panel"))
+        self.expect_rendered(tree, key=dialog)
+        self.assertFalse(visible(tree, key=old))
+        self.assertEqual(inspect(), (["id", "customer_name"], rows_before))
+        self.assertEqual(settings.read_bytes(), settings_before)
+        self.assertEqual(len(after_fixture_drop), 1)
+        self.assertEqual(self.db.read_bytes(), after_fixture_drop[0])
+        if self.artifacts:
+            for name, snapshot in zip(("opened", "closed", "refreshed"), snapshots):
+                (self.artifacts / f"detail-presentation-removed-column-{name}.tree.json").write_text(
+                    json.dumps(snapshot, ensure_ascii=False), encoding="utf-8"
+                )
+
     def test_real_detail_and_grid_share_the_active_column_presentation(self):
         """Same real SQLite field, actual Detail Display saves, raw and NULL stay raw."""
         settings_path, initial = self._column_presentation_fixture()
