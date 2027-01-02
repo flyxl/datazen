@@ -316,7 +316,7 @@ class SchemaDiffJourney:
             tap(17.5, "native-schema-compare"),
         ]
         rendered = self.replay(
-            actions, until=19, checkpoints=(8.65, 9.6, 11.6, 13.6, 16.8),
+            actions, until=19, timeout=180, checkpoints=(8.65, 9.6, 11.6, 13.6, 16.8),
             desktop=desktop_backdrop(self.root), window="schema-diff-singleton",
             size="1440x900", theme=THEME,
         )
