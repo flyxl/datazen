@@ -171,9 +171,12 @@ async fn earlier_ack_cannot_verify_later_unknown_rows_in_recovery() {
     {
         let target = actual.target.state.lock().unwrap();
         assert_eq!(target.commit_calls, 2);
+        assert_eq!(target.committed.len(), 2);
         assert_eq!(
-            target.committed.len(),
-            4,
+            committed_two_column_rows(&target.committed),
+            (1..=4)
+                .map(|id| vec![Value::Integer(id), Value::String(format!("v{id}"))])
+                .collect::<Vec<_>>(),
             "controlled second commit did take effect, but acknowledgement was lost"
         );
         assert_eq!(target.execute_calls, 2);
@@ -221,7 +224,17 @@ async fn source_cleanup_fence_is_durable_without_inventing_unknown_target_rows()
     assert_eq!(actual.result.progress.committed.get(), 6);
     assert_eq!(actual.result.progress.unknown.get(), 0);
     assert_eq!(actual.details.commit_boundaries.len(), 3);
-    assert_eq!(actual.target.state.lock().unwrap().committed.len(), 6);
+    {
+        let target = actual.target.state.lock().unwrap();
+        assert_eq!(target.committed.len(), 3);
+        assert_eq!(
+            committed_two_column_rows(&target.committed),
+            (1..=6)
+                .map(|id| vec![Value::Integer(id), Value::String(format!("v{id}"))])
+                .collect::<Vec<_>>()
+        );
+        assert_eq!((target.commit_calls, target.execute_calls), (3, 3));
+    }
     assert!(actual
         .target
         .state

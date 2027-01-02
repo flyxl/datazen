@@ -171,8 +171,9 @@ async fn exercise(mutation: Option<Mutation>) {
     assert!(!checkpoint.is_invalidated());
     assert!(checkpoint.token().is_some());
     let prior = target.state.lock().unwrap().committed.clone();
+    assert_eq!(prior.len(), 1);
     assert_eq!(
-        prior,
+        committed_two_column_rows(&prior),
         vec![
             vec![Value::Integer(1), Value::String("v1".into())],
             vec![Value::Integer(2), Value::String("v2".into())],
@@ -226,8 +227,9 @@ async fn exercise(mutation: Option<Mutation>) {
             actual.result.result.outcome,
             Some(TableExecutionOutcome::Committed)
         );
+        assert_eq!(state.committed.len(), 3);
         assert_eq!(
-            state.committed,
+            committed_two_column_rows(&state.committed),
             (1..=6)
                 .map(|id| vec![Value::Integer(id), Value::String(format!("v{id}"))])
                 .collect::<Vec<_>>()

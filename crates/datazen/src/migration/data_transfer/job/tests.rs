@@ -74,6 +74,20 @@ struct State {
     commit_error_on_call: Option<usize>,
 }
 
+fn committed_two_column_rows(batches: &[Vec<Value>]) -> Vec<Vec<Value>> {
+    batches
+        .iter()
+        .flat_map(|batch| {
+            assert_eq!(
+                batch.len(),
+                4,
+                "each actual two-row fixture batch records four bound values"
+            );
+            batch.chunks_exact(2).map(|row| row.to_vec())
+        })
+        .collect()
+}
+
 /// 慢目标闸门：execute_with_params / commit 第一次命中时等待释放。
 struct SlowGate {
     entered: tokio::sync::Notify,
