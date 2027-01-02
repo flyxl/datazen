@@ -24,7 +24,7 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .child(super::hub::search_panel(state, dark));
     }
     let vm = navigator_toolbar::NavigatorToolbarVm {
-        search_query: state.navigator_filter.clone(),
+        search_query: state.connection.navigator_filter.clone(),
     };
     let mut children = Vec::new();
     navigator_toolbar::build_mounted(
@@ -49,14 +49,14 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     state.refresh_catalog();
                 }
             })),
-            on_collapse_sidebar: Some(Rc::new(|state| state.navigator_hidden = true)),
+            on_collapse_sidebar: Some(Rc::new(|state| state.connection.navigator_hidden = true)),
             on_search_values: state.available_navigator_value_search().map(|_| {
                 Rc::new(super::navigator::native_value_search::open)
                     as Rc<dyn Fn(&mut AppState, &mut rune::Tx)>
             }),
             ..Default::default()
         },
-        Rc::new(|state| &mut state.navigator_filter),
+        Rc::new(|state| &mut state.connection.navigator_filter),
         dark,
         &mut children,
     );

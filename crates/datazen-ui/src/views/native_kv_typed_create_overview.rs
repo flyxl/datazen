@@ -102,7 +102,7 @@ pub(in super::super) fn overview_launcher(
         .or_else(|| attach_target(vm, db).map(Target::Attach))?;
     let launch = move |s: &mut AppState, tx: &mut Tx| match &target {
         Target::Existing(expected) => {
-            if !s.native_kv.as_ref().is_some_and(|vm| {
+            if !s.connection.native_kv.as_ref().is_some_and(|vm| {
                 foreground(s, vm) && overview_target(vm).as_ref() == Some(expected)
             }) {
                 return;
@@ -121,17 +121,17 @@ pub(in super::super) fn overview_launcher(
             }
         }
         Target::Attach(expected) => {
-            if !s.native_kv.as_ref().is_some_and(|vm| {
+            if !s.connection.native_kv.as_ref().is_some_and(|vm| {
                 foreground(s, vm) && attach_target(vm, expected.db).as_ref() == Some(expected)
             }) {
                 return;
             }
             let request = s
-                .native_kv
+                .connection.native_kv
                 .as_mut()
                 .and_then(|vm| vm.activate_database(expected.db, true));
             let Some(request) = request else { return };
-            if let Some(vm) = s.native_kv.as_mut() {
+            if let Some(vm) = s.connection.native_kv.as_mut() {
                 vm.typed_create.pending_overview = Some(PendingOverview {
                     connection: expected.connection.clone(),
                     generation: expected.generation,

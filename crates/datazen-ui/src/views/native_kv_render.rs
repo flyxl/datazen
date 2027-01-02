@@ -53,7 +53,7 @@ pub(super) fn redis_workbench(
         theme,
     )
     .on_press(|s: &mut AppState| {
-        if let Some(vm) = &mut s.native_kv {
+        if let Some(vm) = &mut s.connection.native_kv {
             vm.tree_mode = !vm.tree_mode;
         }
     });
@@ -131,7 +131,7 @@ pub(super) fn redis_workbench(
                                 .width(72.0)
                                 .placeholder("Search keys")
                                 .on_edit(|s: &mut AppState| {
-                                    s.native_kv
+                                    s.connection.native_kv
                                         .as_mut()
                                         .map(|vm| &mut vm.filter)
                                         .unwrap_or(&mut s.detached_input)
@@ -143,9 +143,9 @@ pub(super) fn redis_workbench(
                                             rune::Key::Enter | rune::Key::Escape
                                         )
                                         || s.active != crate::types::Section::Workspace
-                                        || s.desktop_connection.as_deref()
+                                        || s.connection.desktop_connection.as_deref()
                                             != Some(search_connection.as_str())
-                                        || !s.native_kv.as_ref().is_some_and(|vm| {
+                                        || !s.connection.native_kv.as_ref().is_some_and(|vm| {
                                             vm.tab_owner()
                                                 == (search_connection.as_str(), search_session)
                                                 && vm.tool_view_epoch == search_view_epoch
@@ -164,10 +164,10 @@ pub(super) fn redis_workbench(
                                         return true;
                                     }
                                     if event.key == rune::Key::Escape {
-                                        if s.connect_loading.is_some() || !s.kv_can_leave() {
+                                        if s.connection.connect_loading.is_some() || !s.kv_can_leave() {
                                             return true;
                                         }
-                                        if let Some(vm) = &mut s.native_kv {
+                                        if let Some(vm) = &mut s.connection.native_kv {
                                             vm.filter.clear();
                                         }
                                     }
@@ -272,7 +272,7 @@ pub(super) fn redis_workbench(
 const DB_ACTIONS: &str = "native-kv-db-picker";
 
 fn close_database_actions(s: &mut AppState, tx: &mut rune::Tx) {
-    if let Some(vm) = s.native_kv.as_mut() {
+    if let Some(vm) = s.connection.native_kv.as_mut() {
         vm.db_picker_open = false;
         tx.focus(DB_ACTIONS, tx.by_keys());
     }

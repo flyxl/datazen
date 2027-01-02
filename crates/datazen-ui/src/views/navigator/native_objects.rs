@@ -69,9 +69,8 @@ enum MenuAction {
 impl NavigatorObjects {
     pub(crate) fn current(&self, state: &AppState) -> Option<&Attachment> {
         let attachment = self.attachment.as_ref()?;
-        (state.desktop_connection.as_deref() == Some(&attachment.connection)
-            && state.navigator_value_search_session_generation == Some(attachment.generation)
-            && state.connect_loading.is_none())
+        (state.connection.matches_session(&attachment.connection, attachment.generation)
+            && state.connection.connect_loading.is_none())
         .then_some(attachment)
     }
 
@@ -90,7 +89,7 @@ impl NavigatorObjects {
 
 pub(crate) fn begin(state: &mut AppState, operation: Operation) -> Result<Pending, String> {
     let attachment = state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .ok_or("The connection changed before the Navigator request could run.")?
         .clone();
@@ -102,39 +101,38 @@ pub(crate) fn begin(state: &mut AppState, operation: Operation) -> Result<Pendin
 
 pub(crate) fn refresh_counts(state: &mut AppState) {
     if !state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .is_some_and(|attachment| attachment.database_counts)
     {
         return;
     }
-    if state.navigator_objects.counts_pending.is_some() {
-        state.navigator_objects.counts_refresh_requested = true;
+    if state.connection.navigator_objects.counts_pending.is_some() {
+        state.connection.navigator_objects.counts_refresh_requested = true;
         return;
     }
-    state.navigator_objects.counts_pending = begin(state, Operation::DatabaseCounts).ok();
+    state.connection.navigator_objects.counts_pending = begin(state, Operation::DatabaseCounts).ok();
 }
 
 pub(crate) fn attach(state: &mut AppState) {
     clear(state);
-    state.navigator_objects.attachment = state
+    state.connection.navigator_objects.attachment = state
         .desktop
         .native_navigator_objects_attachment()
         .filter(|attachment| {
-            state.desktop_connection.as_deref() == Some(&attachment.connection)
-                && state.navigator_value_search_session_generation == Some(attachment.generation)
+            state.connection.matches_session(&attachment.connection, attachment.generation)
         });
-    if state.navigator_objects.attachment.is_none() {
+    if state.connection.navigator_objects.attachment.is_none() {
         return;
     }
     refresh_counts(state);
     if let Some(database) = state
-        .navigator_objects
+        .connection.navigator_objects
         .attachment
         .as_ref()
         .and_then(|owner| owner.default_database.as_ref())
         .filter(|name| {
-            state.desktop_catalog.as_ref().is_some_and(|catalog| {
+            state.connection.desktop_catalog.as_ref().is_some_and(|catalog| {
                 catalog
                     .databases
                     .iter()
@@ -151,87 +149,87 @@ pub(crate) fn clear(state: &mut AppState) {
     super::native_monitor::clear(state);
     super::native_batch_export::clear(state);
     let ids: Vec<_> = state
-        .navigator_objects
+        .connection.navigator_objects
         .tabs
         .keys()
         .copied()
         .chain(
             state
-                .navigator_objects
+                .connection.navigator_objects
                 .browser
                 .as_ref()
                 .map(|browser| browser.tab),
         )
         .chain(
             state
-                .navigator_objects
+                .connection.navigator_objects
                 .privileges
                 .as_ref()
                 .map(|panel| panel.tab),
         )
         .chain(
             state
-                .navigator_objects
+                .connection.navigator_objects
                 .document
                 .as_ref()
                 .map(|panel| panel.tab),
         )
         .collect();
-    state.navigator_objects = NavigatorObjects::default();
+    state.connection.navigator_objects = NavigatorObjects::default();
     for id in ids {
         state.tabs.close(id);
     }
 }
 
 pub(crate) fn close_tab(state: &mut AppState, id: u32) {
-    state.navigator_objects.tabs.remove(&id);
+    state.connection.navigator_objects.tabs.remove(&id);
     if state
-        .navigator_objects
+        .connection.navigator_objects
         .document
         .as_ref()
         .is_some_and(|panel| panel.tab == id)
     {
-        state.navigator_objects.document = None;
+        state.connection.navigator_objects.document = None;
     }
     if state
-        .navigator_objects
+        .connection.navigator_objects
         .privileges
         .as_ref()
         .is_some_and(|panel| panel.tab == id)
     {
-        state.navigator_objects.privileges = None;
+        state.connection.navigator_objects.privileges = None;
     }
     if state
-        .navigator_objects
+        .connection.navigator_objects
         .browser
         .as_ref()
         .is_some_and(|browser| browser.tab == id)
     {
-        state.navigator_objects.browser = None;
+        state.connection.navigator_objects.browser = None;
     }
 }
 
 pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
-    let owns_tab = state.navigator_objects.tabs.contains_key(&id)
+    let owns_tab = state.connection.navigator_objects.tabs.contains_key(&id)
         || state
-            .navigator_objects
+            .connection.navigator_objects
             .browser
             .as_ref()
             .is_some_and(|panel| panel.tab == id)
         || state
-            .navigator_objects
+            .connection.navigator_objects
             .document
             .as_ref()
             .is_some_and(|panel| panel.tab == id)
         || state
-            .navigator_objects
+            .connection.navigator_objects
             .privileges
             .as_ref()
             .is_some_and(|panel| panel.tab == id);
     owns_tab
         .then(|| {
             state
-                .navigator_objects
+                .connection.navigator_objects
                 .attachment
                 .as_ref()
                 .map(|attachment| attachment.connection.as_str())
@@ -241,9 +239,9 @@ pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
 
 fn refresh(state: &mut AppState, database: &str, kind: SchemaKind) {
     let key = (database.to_owned(), kind);
-    if state.navigator_objects.lists_pending.contains_key(&key)
+    if state.connection.navigator_objects.lists_pending.contains_key(&key)
         || !state
-            .navigator_objects
+            .connection.navigator_objects
             .current(state)
             .is_some_and(|attachment| {
                 attachment.object_kinds.contains(&kind)
@@ -259,7 +257,7 @@ fn refresh(state: &mut AppState, database: &str, kind: SchemaKind) {
             kind,
         },
     ) {
-        state.navigator_objects.lists_pending.insert(key, pending);
+        state.connection.navigator_objects.lists_pending.insert(key, pending);
     }
 }
 
@@ -272,7 +270,7 @@ pub(crate) fn receive(pending: &Pending) -> Option<Result<Reply, String>> {
 }
 
 pub(crate) fn has_pending(state: &AppState) -> bool {
-    let navigator = &state.navigator_objects;
+    let navigator = &state.connection.navigator_objects;
     navigator.browser.as_ref().is_some_and(browser::pending)
         || navigator
             .privileges
@@ -285,7 +283,7 @@ pub(crate) fn has_pending(state: &AppState) -> bool {
 }
 
 pub(crate) fn poll(state: &mut AppState) -> bool {
-    let Some(attachment) = state.navigator_objects.current(state).cloned() else {
+    let Some(attachment) = state.connection.navigator_objects.current(state).cloned() else {
         return false;
     };
     if !has_pending(state) {
@@ -296,7 +294,7 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         return true;
     }
     let mut changed = false;
-    if let Some(browser) = &mut state.navigator_objects.browser {
+    if let Some(browser) = &mut state.connection.navigator_objects.browser {
         changed |= browser::poll(browser);
     }
     changed |= privileges::poll(state);
@@ -308,7 +306,7 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
         counts_pending,
         tabs,
         ..
-    } = &mut state.navigator_objects;
+    } = &mut state.connection.navigator_objects;
     if let Some(answer) = counts_pending.as_ref().and_then(receive) {
         *counts_pending = None;
         if let Ok(Reply::DatabaseCounts(updated)) = answer {
@@ -338,8 +336,8 @@ pub(crate) fn poll(state: &mut AppState) -> bool {
             }));
         changed = true;
     }
-    if state.navigator_objects.counts_pending.is_none()
-        && std::mem::take(&mut state.navigator_objects.counts_refresh_requested)
+    if state.connection.navigator_objects.counts_pending.is_none()
+        && std::mem::take(&mut state.connection.navigator_objects.counts_refresh_requested)
     {
         refresh_counts(state);
     }
@@ -353,7 +351,7 @@ pub(super) fn populate(
     params: &mut BuildFlatRowsParams,
 ) -> Vec<String> {
     let Some(attachment) = state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .filter(|attachment| attachment.connection == id)
     else {
@@ -378,7 +376,7 @@ pub(super) fn populate(
         }
         for kind in &attachment.object_kinds {
             let Some(objects) = state
-                .navigator_objects
+                .connection.navigator_objects
                 .objects
                 .get(&(database.name.clone(), *kind))
             else {
@@ -414,7 +412,7 @@ pub(super) fn populate(
     }
     params
         .expanded_cats
-        .extend(state.navigator_objects.expanded.iter().cloned());
+        .extend(state.connection.navigator_objects.expanded.iter().cloned());
     attachment
         .object_kinds
         .iter()
@@ -423,16 +421,16 @@ pub(super) fn populate(
 }
 
 pub(super) fn collapse_all(state: &mut AppState) {
-    state.navigator_objects.expanded.clear();
+    state.connection.navigator_objects.expanded.clear();
 }
 
 pub(super) fn toggle(state: &mut AppState, key: &str, database: &str, kind: SchemaKind) {
-    if state.navigator_objects.expanded.remove(key) {
+    if state.connection.navigator_objects.expanded.remove(key) {
         return;
     }
-    state.navigator_objects.expanded.insert(key.to_owned());
+    state.connection.navigator_objects.expanded.insert(key.to_owned());
     if !state
-        .navigator_objects
+        .connection.navigator_objects
         .objects
         .contains_key(&(database.to_owned(), kind))
     {
@@ -452,7 +450,7 @@ pub(super) fn target(state: &AppState, row: &NavigatorRow) -> Option<(Attachment
         return None;
     };
     let kind = SchemaKind::from_id(cat_id)?;
-    let attachment = state.navigator_objects.current(state)?;
+    let attachment = state.connection.navigator_objects.current(state)?;
     if attachment.connection != *connection_id {
         return None;
     }
@@ -468,14 +466,14 @@ pub(super) fn target(state: &AppState, row: &NavigatorRow) -> Option<(Attachment
         },
     };
     state
-        .navigator_objects
+        .connection.navigator_objects
         .valid_target(&target)
         .then(|| (attachment.clone(), target))
 }
 
 fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
     let pending = begin(state, Operation::Definition(target));
-    let Some(tab) = state.navigator_objects.tabs.get_mut(&id) else {
+    let Some(tab) = state.connection.navigator_objects.tabs.get_mut(&id) else {
         return;
     };
     tab.definition.begin_load();
@@ -487,14 +485,14 @@ fn refresh_definition(state: &mut AppState, id: u32, target: ObjectTarget) {
 
 pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: ObjectTarget) {
     if matches!(target.object.kind, SchemaKind::Sequence | SchemaKind::Type)
-        || state.navigator_objects.current(state) != Some(attachment)
-        || !state.navigator_objects.valid_target(&target)
+        || state.connection.navigator_objects.current(state) != Some(attachment)
+        || !state.connection.navigator_objects.valid_target(&target)
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(attachment)
     {
         return;
     }
     if let Some(id) = state
-        .navigator_objects
+        .connection.navigator_objects
         .tabs
         .iter()
         .find_map(|(id, tab)| (tab.target == target).then_some(*id))
@@ -506,7 +504,7 @@ pub(super) fn open(state: &mut AppState, attachment: &Attachment, target: Object
         return;
     };
     state.select_tab(id);
-    state.navigator_objects.tabs.insert(
+    state.connection.navigator_objects.tabs.insert(
         id,
         ObjectTab {
             target: target.clone(),
@@ -527,16 +525,16 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     {
         return Some(browser);
     }
-    let attachment = state.navigator_objects.current(state)?.clone();
+    let attachment = state.connection.navigator_objects.current(state)?.clone();
     let id = state.tabs.selected()?.id;
-    let tab = state.navigator_objects.tabs.get(&id)?;
+    let tab = state.connection.navigator_objects.tabs.get(&id)?;
     let target = tab.target.clone();
     let definition = database_object_view::build_read_only(
         &tab.target.object,
         &tab.definition,
         move |state: &mut AppState| {
             if state.tabs.selected().is_some_and(|tab| tab.id == id)
-                && state.navigator_objects.current(state) == Some(&attachment)
+                && state.connection.navigator_objects.current(state) == Some(&attachment)
             {
                 refresh_definition(state, id, target.clone());
             }
@@ -551,7 +549,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(super) fn bind_context(el: El, state: &AppState, row: &NavigatorRow) -> El {
-    let Some(attachment) = state.navigator_objects.current(state).cloned() else {
+    let Some(attachment) = state.connection.navigator_objects.current(state).cloned() else {
         return el;
     };
     let action = match row {
@@ -567,12 +565,12 @@ pub(super) fn bind_context(el: El, state: &AppState, row: &NavigatorRow) -> El {
         return el;
     };
     el.on_secondary_press(move |state: &mut AppState, point, _| {
-        if state.navigator_objects.current(state) != Some(&attachment) {
+        if state.connection.navigator_objects.current(state) != Some(&attachment) {
             return;
         }
-        state.navigator_connection_menu = None;
-        state.navigator_table_structure_menu = None;
-        state.navigator_objects.menu = Some(MenuRequest {
+        state.connection.navigator_connection_menu = None;
+        state.connection.navigator_table_structure_menu = None;
+        state.connection.navigator_objects.menu = Some(MenuRequest {
             lease: Rc::new(()),
             attachment: attachment.clone(),
             action: action.clone(),
@@ -582,18 +580,18 @@ pub(super) fn bind_context(el: El, state: &AppState, row: &NavigatorRow) -> El {
 }
 
 fn consume_menu(state: &mut AppState, lease: &Rc<()>) -> Option<MenuRequest> {
-    let menu = state.navigator_objects.menu.as_ref()?;
+    let menu = state.connection.navigator_objects.menu.as_ref()?;
     Rc::ptr_eq(&menu.lease, lease)
-        .then(|| state.navigator_objects.menu.take())
+        .then(|| state.connection.navigator_objects.menu.take())
         .flatten()
 }
 
 pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(menu) = state.navigator_objects.menu.as_ref() else {
+    let Some(menu) = state.connection.navigator_objects.menu.as_ref() else {
         return;
     };
     if state.active != Section::Workspace
-        || state.navigator_objects.current(state) != Some(&menu.attachment)
+        || state.connection.navigator_objects.current(state) != Some(&menu.attachment)
     {
         return;
     }
@@ -614,11 +612,11 @@ pub(crate) fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             let Some(menu) = consume_menu(state, &action) else {
                 return;
             };
-            if state.navigator_objects.current(state) != Some(&menu.attachment) {
+            if state.connection.navigator_objects.current(state) != Some(&menu.attachment) {
                 return;
             }
             match menu.action {
-                MenuAction::Copy(target) if state.navigator_objects.valid_target(&target) => {
+                MenuAction::Copy(target) if state.connection.navigator_objects.valid_target(&target) => {
                     tx.copy(target.object.name)
                 }
                 MenuAction::Refresh(database, kind) => refresh(state, &database, kind),

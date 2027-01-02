@@ -50,18 +50,15 @@ fn unique_open_target(catalog: &Catalog, result: Relation<'_>) -> bool {
 impl AppState {
     fn native_object_search_scope(&self) -> Option<(&str, u32)> {
         if !matches!(self.active, Section::Connections | Section::Workspace)
-            || self.connect_loading.is_some()
-            || self.desktop_catalog.is_none()
-            || self.native_kv.is_some()
+            || self.connection.connect_loading.is_some()
+            || self.connection.desktop_catalog.is_none()
+            || self.connection.native_kv.is_some()
             || (self.tabs.selected_table().is_some()
                 && (self.grid.editing || self.grid.dirty_cells() != 0))
         {
             return None;
         }
-        Some((
-            self.desktop_connection.as_deref()?,
-            self.navigator_value_search_session_generation?,
-        ))
+        self.connection.session_scope()
     }
 
     pub(crate) fn native_object_search_is_available(&self) -> bool {
@@ -69,7 +66,7 @@ impl AppState {
     }
 
     pub(crate) fn native_object_search_is_current(&self) -> bool {
-        self.native_object_search
+        self.connection.native_object_search
             .scope
             .as_ref()
             .is_some_and(|scope| {
@@ -82,7 +79,7 @@ impl AppState {
         let Some((connection, generation)) = self.native_object_search_scope() else {
             return;
         };
-        let Some(catalog) = self.desktop_catalog.as_ref() else {
+        let Some(catalog) = self.connection.desktop_catalog.as_ref() else {
             return;
         };
         let index = SearchIndex::capture(catalog, self.desktop_profile(connection));
@@ -91,23 +88,23 @@ impl AppState {
             generation,
         });
         self.close_navigator_value_search();
-        self.native_object_search.epoch = self.native_object_search.epoch.wrapping_add(1);
-        self.native_object_search.scope = Some(scope);
-        self.native_object_search.query = TextEdit::default();
-        self.native_object_search.query.focused = true;
-        self.native_object_search.index = index;
+        self.connection.native_object_search.epoch = self.connection.native_object_search.epoch.wrapping_add(1);
+        self.connection.native_object_search.scope = Some(scope);
+        self.connection.native_object_search.query = TextEdit::default();
+        self.connection.native_object_search.query.focused = true;
+        self.connection.native_object_search.index = index;
     }
 
     pub(crate) fn close_native_object_search(&mut self) {
-        if self.native_object_search.scope.take().is_some() {
-            self.native_object_search.query = TextEdit::default();
-            self.native_object_search.index = SearchIndex::default();
+        if self.connection.native_object_search.scope.take().is_some() {
+            self.connection.native_object_search.query = TextEdit::default();
+            self.connection.native_object_search.index = SearchIndex::default();
         }
     }
 
     fn native_object_search_owns(&self, epoch: u64, scope: &Scope) -> bool {
-        epoch == self.native_object_search.epoch
-            && self.native_object_search.scope.as_deref() == Some(scope)
+        epoch == self.connection.native_object_search.epoch
+            && self.connection.native_object_search.scope.as_deref() == Some(scope)
             && self.native_object_search_is_current()
     }
 
@@ -115,11 +112,11 @@ impl AppState {
         if !self.native_object_search_owns(epoch, scope) {
             return;
         }
-        let Some(result) = self.native_object_search.index.relation(position) else {
+        let Some(result) = self.connection.native_object_search.index.relation(position) else {
             return;
         };
         if !self
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .is_some_and(|catalog| unique_open_target(catalog, result))
         {
@@ -134,8 +131,8 @@ impl AppState {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if state.native_object_search_is_current() {
-        if let Some(scope) = &state.native_object_search.scope {
-            view::build(&state.native_object_search, scope, dark, layer);
+        if let Some(scope) = &state.connection.native_object_search.scope {
+            view::build(&state.connection.native_object_search, scope, dark, layer);
         }
     }
 }

@@ -25,10 +25,9 @@ impl Owner {
     }
     fn mounted(&self, s: &AppState) -> bool {
         s.active == crate::types::Section::Workspace
-            && s.connect_loading.is_none()
-            && s.desktop_connection.as_deref() == Some(self.route.connection.as_str())
-            && s.navigator_value_search_session_generation == Some(self.route.generation)
-            && s.native_kv.as_ref().and_then(Self::of).as_ref() == Some(self)
+            && s.connection.connect_loading.is_none()
+            && s.connection.matches_session(&self.route.connection, self.route.generation)
+            && s.connection.native_kv.as_ref().and_then(Self::of).as_ref() == Some(self)
     }
 }
 
@@ -122,7 +121,7 @@ fn launch(
     if !owner.mounted(s) {
         return;
     }
-    let Some(vm) = s.native_kv.as_mut() else {
+    let Some(vm) = s.connection.native_kv.as_mut() else {
         return;
     };
     if vm.tools.request.is_some()
@@ -209,7 +208,7 @@ fn save(s: &mut AppState, tx: &mut Tx, owner: &Owner, revision: u64) {
     if !owner.mounted(s) {
         return;
     }
-    let Some(vm) = s.native_kv.as_ref() else {
+    let Some(vm) = s.connection.native_kv.as_ref() else {
         return;
     };
     if vm.zip_pattern.revision != revision {
@@ -229,7 +228,7 @@ fn save(s: &mut AppState, tx: &mut Tx, owner: &Owner, revision: u64) {
         if !owner.mounted(s) {
             return;
         }
-        let Some(vm) = s.native_kv.as_ref() else {
+        let Some(vm) = s.connection.native_kv.as_ref() else {
             return;
         };
         if vm.tools.request.is_some()
@@ -262,7 +261,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
         .width(width)
         .on_edit(move |s: &mut AppState| {
             if edit_owner.mounted(s) {
-                if let Some(vm) = s.native_kv.as_mut() {
+                if let Some(vm) = s.connection.native_kv.as_mut() {
                     return &mut vm.zip_pattern.input;
                 }
             }
@@ -270,7 +269,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
         })
         .on_change(move |s: &mut AppState, _| {
             if change_owner.mounted(s) {
-                if let Some(vm) = s.native_kv.as_mut() {
+                if let Some(vm) = s.connection.native_kv.as_mut() {
                     invalidate(vm);
                 }
             }

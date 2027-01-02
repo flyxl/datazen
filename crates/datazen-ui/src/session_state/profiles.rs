@@ -3,11 +3,11 @@ use datazen_ui_api::native_navigator_objects::{EditorProfile, FileCatalog};
 
 impl AppState {
     fn live_profiles(&self) -> impl Iterator<Item = &ConnectionProfile> {
-        self.desktop_connections.iter().flatten()
+        self.connection.desktop_connections.iter().flatten()
     }
 
     pub(crate) fn has_file_table_profile(&self) -> bool {
-        self.desktop_connection.as_ref().is_some_and(|id| {
+        self.connection.desktop_connection.as_ref().is_some_and(|id| {
             self.live_profiles()
                 .any(|p| &p.id == id && self.is_canonical_file_engine(&p.engine))
         })
@@ -19,7 +19,7 @@ impl AppState {
     }
 
     pub(crate) fn active_file_catalog(&self) -> Option<FileCatalog<'_>> {
-        let id = self.desktop_connection.as_ref()?;
+        let id = self.connection.desktop_connection.as_ref()?;
         self.file_catalog(&self.unique_desktop_profile(id)?.engine)
     }
 
@@ -28,7 +28,7 @@ impl AppState {
     }
 
     pub(crate) fn current_desktop_profile(&self) -> Option<&ConnectionProfile> {
-        self.desktop_profile(self.desktop_connection.as_deref()?)
+        self.desktop_profile(self.connection.desktop_connection.as_deref()?)
     }
 
     pub(crate) fn unique_desktop_profile(&self, id: &str) -> Option<&ConnectionProfile> {
@@ -45,7 +45,7 @@ impl AppState {
     }
 
     pub(crate) fn visible_profiles(&self) -> &[ConnectionProfile] {
-        self.desktop_connections
+        self.connection.desktop_connections
             .as_deref()
             .unwrap_or_else(|| self.workspace.connections())
     }

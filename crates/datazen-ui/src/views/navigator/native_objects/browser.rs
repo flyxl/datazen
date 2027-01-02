@@ -32,7 +32,7 @@ fn supports(attachment: &Attachment, value: SchemaKind) -> bool {
 
 fn database<'a>(state: &'a AppState, attachment: &'a Attachment) -> Option<&'a str> {
     let selected = state
-        .navigator_search_database
+        .connection.navigator_search_database
         .as_ref()
         .filter(|(generation, _)| *generation == attachment.generation)
         .map(|(_, database)| database.as_str())
@@ -46,7 +46,7 @@ fn database<'a>(state: &'a AppState, attachment: &'a Attachment) -> Option<&'a s
 
 pub(crate) fn available(state: &AppState) -> bool {
     state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .is_some_and(|attachment| {
             database(state, attachment).is_some()
@@ -57,7 +57,7 @@ pub(crate) fn available(state: &AppState) -> bool {
 }
 
 pub(crate) fn open(state: &mut AppState) {
-    let Some(attachment) = state.navigator_objects.current(state).cloned() else {
+    let Some(attachment) = state.connection.navigator_objects.current(state).cloned() else {
         return;
     };
     let Some(database) = database(state, &attachment).map(str::to_owned) else {
@@ -70,7 +70,7 @@ pub(crate) fn open(state: &mut AppState) {
     let Some(first) = kinds.first().copied() else {
         return;
     };
-    if let Some(browser) = state.navigator_objects.browser.as_ref() {
+    if let Some(browser) = state.connection.navigator_objects.browser.as_ref() {
         let tab = browser.tab;
         if browser.owner.attachment == attachment
             && browser.owner.database == database
@@ -85,7 +85,7 @@ pub(crate) fn open(state: &mut AppState) {
     let Some(tab) = state.tabs.open(TabKind::Object, title) else {
         return;
     };
-    state.navigator_objects.browser = Some(Browser {
+    state.connection.navigator_objects.browser = Some(Browser {
         tab,
         owner: Rc::new(Owner {
             attachment,
@@ -101,7 +101,7 @@ pub(crate) fn open(state: &mut AppState) {
 }
 
 fn load(state: &mut AppState, value: SchemaKind) {
-    let Some(browser) = state.navigator_objects.browser.as_ref() else {
+    let Some(browser) = state.connection.navigator_objects.browser.as_ref() else {
         return;
     };
     if !supports(&browser.owner.attachment, value) {
@@ -112,7 +112,7 @@ fn load(state: &mut AppState, value: SchemaKind) {
         kind: value,
     };
     let new = begin(state, operation);
-    let Some(browser) = state.navigator_objects.browser.as_mut() else {
+    let Some(browser) = state.connection.navigator_objects.browser.as_mut() else {
         return;
     };
     browser.vm.begin_load(value);
@@ -126,7 +126,7 @@ fn load(state: &mut AppState, value: SchemaKind) {
 }
 
 fn select(state: &mut AppState, object: &SchemaObject) {
-    let Some(browser) = state.navigator_objects.browser.as_ref() else {
+    let Some(browser) = state.connection.navigator_objects.browser.as_ref() else {
         return;
     };
     if !browser.vm.objects.contains(object) {
@@ -137,7 +137,7 @@ fn select(state: &mut AppState, object: &SchemaObject) {
         object: object.clone(),
     };
     let operation = begin(state, Operation::Definition(target));
-    let Some(browser) = state.navigator_objects.browser.as_mut() else {
+    let Some(browser) = state.connection.navigator_objects.browser.as_mut() else {
         return;
     };
     browser.vm.select_object(object);
@@ -189,7 +189,7 @@ fn edit_target(state: &AppState, browser: &Browser) -> Option<Option<NativeQuery
     if owner.connection_read_only
         || owner.current.connection_id != browser.owner.attachment.connection
         || owner.live_generation != browser.owner.attachment.generation
-        || state.navigator_objects.current(state) != Some(&browser.owner.attachment)
+        || state.connection.navigator_objects.current(state) != Some(&browser.owner.attachment)
     {
         return None;
     }
@@ -202,11 +202,11 @@ fn owns(state: &AppState, tab: u32, owner: &Rc<Owner>) -> bool {
         .selected()
         .is_some_and(|selected| selected.id == tab)
         && state
-            .navigator_objects
+            .connection.navigator_objects
             .browser
             .as_ref()
             .is_some_and(|browser| browser.tab == tab && Rc::ptr_eq(&browser.owner, owner))
-        && state.navigator_objects.current(state) == Some(&owner.attachment)
+        && state.connection.navigator_objects.current(state) == Some(&owner.attachment)
 }
 
 fn dispatch(state: &mut AppState, tab: u32, owner: &Rc<Owner>, action: ObjectBrowserAction) {
@@ -233,7 +233,7 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
         if !owns(state, tab, &owner) {
             return;
         }
-        let Some(browser) = state.navigator_objects.browser.as_ref() else {
+        let Some(browser) = state.connection.navigator_objects.browser.as_ref() else {
             return;
         };
         if browser.vm.selected.as_ref() != Some(&selected) {
@@ -256,7 +256,7 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
 }
 
 pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
-    let browser = state.navigator_objects.browser.as_ref()?;
+    let browser = state.connection.navigator_objects.browser.as_ref()?;
     let tab = browser.tab;
     if !owns(state, tab, &browser.owner) {
         return None;

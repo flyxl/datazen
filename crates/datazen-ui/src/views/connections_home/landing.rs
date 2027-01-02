@@ -18,7 +18,7 @@ pub(super) fn landing(
     dark: bool,
     connections: Vec<ConnectionProfile>,
 ) -> El {
-    let parity_landing = state.desktop_connections.is_some() && state.connect_loading.is_none();
+    let parity_landing = state.connection.desktop_connections.is_some() && state.connection.connect_loading.is_none();
     let page_width = rune::memo::layout_size("connection-list").map_or(0.0, |[width, _]| width);
     let compact_landing = parity_landing && (page_width == 0.0 || page_width < 447.0);
     let inset_x = if parity_landing && !compact_landing {

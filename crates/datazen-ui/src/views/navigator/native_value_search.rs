@@ -34,17 +34,17 @@ struct Scan {
 impl AppState {
     pub fn available_navigator_value_search(&self) -> Option<NativeValueSearchScope> {
         if !matches!(self.active, Section::Connections | Section::Workspace)
-            || self.native_kv.is_some()
+            || self.connection.native_kv.is_some()
         {
             return None;
         }
         let owner = self
-            .navigator_objects
+            .connection.navigator_objects
             .current(self)
             .filter(|owner| owner.relation_reads)?;
-        let catalog = self.desktop_catalog.as_ref()?;
+        let catalog = self.connection.desktop_catalog.as_ref()?;
         let database = self
-            .navigator_search_database
+            .connection.navigator_search_database
             .as_ref()
             .filter(|(session, _)| *session == owner.generation)
             .map(|(_, name)| name.as_str())
@@ -62,25 +62,25 @@ impl AppState {
     }
 
     pub fn navigator_value_search_is_current(&self) -> bool {
-        self.native_value_search
+        self.connection.native_value_search
             .scope
             .as_ref()
             .is_some_and(|scope| self.available_navigator_value_search().as_ref() == Some(scope))
     }
 
     pub(crate) fn set_navigator_search_database(&mut self, database: &str) {
-        if let Some(owner) = self.navigator_objects.current(self) {
-            self.navigator_search_database = Some((owner.generation, database.to_owned()));
+        if let Some(owner) = self.connection.navigator_objects.current(self) {
+            self.connection.navigator_search_database = Some((owner.generation, database.to_owned()));
         }
     }
 
     pub fn close_navigator_value_search(&mut self) {
-        self.native_value_search = NativeValueSearch::default();
+        self.connection.native_value_search = NativeValueSearch::default();
     }
 }
 
 fn table_targets(state: &AppState, scope: &NativeValueSearchScope) -> Vec<TableVm> {
-    let Some(database) = state.desktop_catalog.as_ref().and_then(|catalog| {
+    let Some(database) = state.connection.desktop_catalog.as_ref().and_then(|catalog| {
         catalog
             .databases
             .iter()
@@ -105,7 +105,7 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     let Some(scope) = state.available_navigator_value_search() else {
         return;
     };
-    let Some(owner) = state.navigator_objects.current(state) else {
+    let Some(owner) = state.connection.navigator_objects.current(state) else {
         return;
     };
     if state.desktop.native_navigator_objects_attachment().as_ref() != Some(owner) {
@@ -119,7 +119,7 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
         tables: table_targets(state, &scope),
         ..Default::default()
     };
-    state.native_value_search = NativeValueSearch {
+    state.connection.native_value_search = NativeValueSearch {
         scope: Some(scope),
         vm,
         scan: None,
@@ -132,13 +132,13 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
 
 fn start(state: &mut AppState, request: StartRequest) {
     if !state.navigator_value_search_is_current()
-        || state.native_value_search.scan.is_some()
+        || state.connection.native_value_search.scan.is_some()
         || request.value.is_empty()
         || request.targets.is_empty()
     {
         return;
     }
-    let vm = &mut state.native_value_search.vm;
+    let vm = &mut state.connection.native_value_search.vm;
     if request.db_session_id != vm.db_session_id || request.database != vm.database {
         return;
     }
@@ -150,7 +150,7 @@ fn start(state: &mut AppState, request: StartRequest) {
         total: request.targets.len(),
         ..Default::default()
     });
-    state.native_value_search.scan = Some(Scan {
+    state.connection.native_value_search.scan = Some(Scan {
         targets: request.targets.into(),
         pending: None,
         mode: mode(request.mode),
@@ -186,7 +186,7 @@ fn target(
 }
 
 fn submit_next(state: &mut AppState) -> bool {
-    let search = &mut state.native_value_search;
+    let search = &mut state.connection.native_value_search;
     let (Some(scope), Some(scan), Some(progress)) =
         (&search.scope, &mut search.scan, &mut search.vm.progress)
     else {
@@ -216,7 +216,7 @@ fn submit_next(state: &mut AppState) -> bool {
     };
     match native_objects::begin(state, request) {
         Ok(pending) => {
-            if let Some(scan) = state.native_value_search.scan.as_mut() {
+            if let Some(scan) = state.connection.native_value_search.scan.as_mut() {
                 scan.pending = Some((entry, pending));
             }
         }
@@ -226,7 +226,7 @@ fn submit_next(state: &mut AppState) -> bool {
 }
 
 fn record(state: &mut AppState, entry: SearchTarget, answer: Result<Reply, String>) {
-    let Some(progress) = state.native_value_search.vm.progress.as_mut() else {
+    let Some(progress) = state.connection.native_value_search.vm.progress.as_mut() else {
         return;
     };
     let (matches, columns, reason) = match answer {
@@ -250,16 +250,16 @@ fn record(state: &mut AppState, entry: SearchTarget, answer: Result<Reply, Strin
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    if state.native_value_search.scope.is_some()
+    if state.connection.native_value_search.scope.is_some()
         && (!state.navigator_value_search_is_current()
             || state.desktop.native_navigator_objects_attachment().as_ref()
-                != state.navigator_objects.current(state))
+                != state.connection.navigator_objects.current(state))
     {
         state.close_navigator_value_search();
         return true;
     }
     let mut changed = false;
-    if let Some(scan) = state.native_value_search.scan.as_mut() {
+    if let Some(scan) = state.connection.native_value_search.scan.as_mut() {
         if let Some(answer) = scan
             .pending
             .as_ref()
@@ -272,7 +272,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
     changed |= submit_next(state);
-    let search = &state.native_value_search;
+    let search = &state.connection.native_value_search;
     if search
         .scan
         .as_ref()
@@ -289,23 +289,23 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn status(state: &mut AppState, next: SearchStatus) {
-    if let Some(progress) = state.native_value_search.vm.progress.as_mut() {
+    if let Some(progress) = state.connection.native_value_search.vm.progress.as_mut() {
         progress.status = next;
         if next == SearchStatus::Cancelled {
             progress.current = None;
-            state.native_value_search.scan = None;
+            state.connection.native_value_search.scan = None;
         }
     }
 }
 
 fn locate(state: &mut AppState, intent: LocateIntent) {
-    let Some(scope) = state.native_value_search.scope.as_ref().filter(|scope| {
+    let Some(scope) = state.connection.native_value_search.scope.as_ref().filter(|scope| {
         scope.database == intent.database && state.navigator_value_search_is_current()
     }) else {
         return;
     };
     let target = target(scope, &intent.table, intent.schema.as_deref());
-    let Some(catalog) = &state.desktop_catalog else {
+    let Some(catalog) = &state.connection.desktop_catalog else {
         return;
     };
     if !target.is_present_in(catalog) || intent.columns.is_empty() {
@@ -350,7 +350,7 @@ fn locate(state: &mut AppState, intent: LocateIntent) {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     dialog::database_value_search_dialog(
-        &state.native_value_search.vm,
+        &state.connection.native_value_search.vm,
         dark,
         layer,
         ValueSearchHostPort {
@@ -364,19 +364,19 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             on_cancel: Some(Rc::new(|state| status(state, SearchStatus::Cancelled))),
             on_locate: Some(Rc::new(locate)),
             on_mode: Some(Rc::new(|state, mode| {
-                state.native_value_search.vm.mode = mode
+                state.connection.native_value_search.vm.mode = mode
             })),
             on_scope: Some(Rc::new(|state, scope| {
-                state.native_value_search.vm.scope = scope
+                state.connection.native_value_search.vm.scope = scope
             })),
             on_type_scope: Some(Rc::new(|state, scope| {
-                state.native_value_search.vm.type_scope = scope
+                state.connection.native_value_search.vm.type_scope = scope
             })),
             on_toggle_target: Some(Rc::new(|state, target| {
                 if !state.navigator_value_search_is_current() {
                     return;
                 }
-                let vm = &mut state.native_value_search.vm;
+                let vm = &mut state.connection.native_value_search.vm;
                 if !vm.tables.iter().any(|table| {
                     table.table_type == "table" && table.name == target.table && table.schema == target.schema
                 }) {
@@ -387,20 +387,20 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 }
             })),
             on_toggle_summary: Some(Rc::new(|state, errors| {
-                let vm = &mut state.native_value_search.vm;
+                let vm = &mut state.connection.native_value_search.vm;
                 if errors {
                     vm.errors_expanded = !vm.errors_expanded;
                 } else {
                     vm.zero_expanded = !vm.zero_expanded;
                 }
             })),
-            value_edit: Some(Rc::new(|state| &mut state.native_value_search.vm.value)),
+            value_edit: Some(Rc::new(|state| &mut state.connection.native_value_search.vm.value)),
             picker_filter_edit: Some(Rc::new(|state| {
-                &mut state.native_value_search.vm.picker_filter
+                &mut state.connection.native_value_search.vm.picker_filter
             })),
             select_open: Some(Rc::new(|state, key| {
                 state
-                    .native_value_search
+                    .connection.native_value_search
                     .vm
                     .select_open_values
                     .entry(key.to_owned())

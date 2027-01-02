@@ -105,7 +105,7 @@ fn append(
             .px((6 + depth * 8) as f32)
             .expanded(!collapsed)
             .on_press(move |s: &mut AppState| {
-                if let Some(vm) = &mut s.native_kv {
+                if let Some(vm) = &mut s.connection.native_kv {
                     if !vm.collapsed_folders.remove(&route) {
                         vm.collapsed_folders.insert(route.clone());
                     }

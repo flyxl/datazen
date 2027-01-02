@@ -204,9 +204,8 @@ fn route(vm: &KvWorkbench) -> Option<(DatabaseToolRoute, u32)> {
 fn foreground(s: &AppState, vm: &KvWorkbench) -> bool {
     let (owner, generation) = vm.tab_owner();
     s.active == crate::types::Section::Workspace
-        && s.connect_loading.is_none()
-        && s.desktop_connection.as_deref() == Some(owner)
-        && s.navigator_value_search_session_generation == Some(generation)
+        && s.connection.connect_loading.is_none()
+        && s.connection.matches_session(owner, generation)
 }
 
 fn owned(s: &AppState, vm: &KvWorkbench) -> bool {
@@ -215,13 +214,13 @@ fn owned(s: &AppState, vm: &KvWorkbench) -> bool {
 
 fn current(s: &mut AppState) -> Option<&mut KvWorkbench> {
     if !s
-        .native_kv
+        .connection.native_kv
         .as_ref()
         .is_some_and(|vm| owned(s, vm) && vm.tools.request.is_none())
     {
         return None;
     }
-    s.native_kv.as_mut()
+    s.connection.native_kv.as_mut()
 }
 
 fn action(
@@ -234,7 +233,7 @@ fn action(
 }
 
 fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
-    s.native_kv
+    s.connection.native_kv
         .as_mut()
         .and_then(|vm| vm.typed_create.draft.as_mut())
         .map(|d| match part {
@@ -351,7 +350,7 @@ fn same_draft<'a>(
 }
 
 pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
-    let vm = s.native_kv.as_ref()?;
+    let vm = s.connection.native_kv.as_ref()?;
     if !owned(s, vm) || vm.tools.request.is_some() {
         return None;
     }

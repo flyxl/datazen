@@ -61,12 +61,12 @@ pub(crate) fn open(
     tx: &mut Tx,
 ) {
     let kind = action.kind();
-    if state.navigator_commands.pending.contains_key(&kind) || !current(state, &action, &token) {
+    if state.connection.navigator_commands.pending.contains_key(&kind) || !current(state, &action, &token) {
         return;
     }
     let ring = tx.by_keys() || tx.focus_visible();
     state
-        .navigator_commands
+        .connection.navigator_commands
         .request(action, token, opener, ring);
     tx.focus(format!("{}-close", kind.dialog()), ring);
 }
@@ -75,7 +75,7 @@ pub(crate) fn active(state: &AppState) -> Option<&Request> {
     use Kind::*;
     [Database, Relation, Truncate, Schema]
         .into_iter()
-        .find_map(|kind| match state.navigator_commands.pending.get(&kind)? {
+        .find_map(|kind| match state.connection.navigator_commands.pending.get(&kind)? {
             Pending::Confirm(r) if current(state, &r.action, &r.token) => Some(r),
             _ => None,
         })
@@ -116,14 +116,14 @@ pub(crate) fn mount(request: &Request, dark: bool, layer: &mut Vec<El>) {
 }
 
 fn answer(state: &mut AppState, kind: Kind, id: u64, accepted: bool, tx: &mut Tx) {
-    let Some(r) = state.navigator_commands.take_confirmation(kind, id) else {
+    let Some(r) = state.connection.navigator_commands.take_confirmation(kind, id) else {
         return;
     };
     if accepted && current(state, &r.action, &r.token) {
         match r.action.submit(&mut *state.desktop) {
             Ok(reply) => {
                 state
-                    .navigator_commands
+                    .connection.navigator_commands
                     .pending
                     .insert(kind, Pending::Running(r.action, reply));
             }
@@ -147,12 +147,12 @@ fn report_failure(state: &mut AppState, action: &Action) {
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     use Kind::*;
-    if state.navigator_commands.pending.is_empty() {
+    if state.connection.navigator_commands.pending.is_empty() {
         return false;
     }
     let mut dirty = false;
     for kind in [Database, Relation, Schema, Truncate] {
-        match state.navigator_commands.pending.get(&kind) {
+        match state.connection.navigator_commands.pending.get(&kind) {
             None => continue,
             Some(Pending::Confirm(request)) => {
                 if !current(state, &request.action, &request.token) {
@@ -167,7 +167,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                     continue;
                 }
                 let Some(Pending::Running(action, _)) =
-                    state.navigator_commands.pending.remove(&kind)
+                    state.connection.navigator_commands.pending.remove(&kind)
                 else {
                     continue;
                 };
@@ -192,7 +192,7 @@ fn complete(state: &mut AppState, action: Action) -> bool {
             if !same_session(state, &target) {
                 return true;
             }
-            if let Some(catalog) = state.desktop_catalog.as_mut() {
+            if let Some(catalog) = state.connection.desktop_catalog.as_mut() {
                 catalog.databases.retain(|d| d.name != db);
             }
             target.current.connection_id
@@ -211,7 +211,7 @@ fn complete(state: &mut AppState, action: Action) -> bool {
                 return true;
             }
             if let Some(node) = state
-                .desktop_catalog
+                .connection.desktop_catalog
                 .as_mut()
                 .and_then(|c| c.databases.iter_mut().find(|d| d.name == db))
             {
@@ -226,7 +226,7 @@ fn complete(state: &mut AppState, action: Action) -> bool {
             }) {
                 return true;
             }
-            if let Some(catalog) = state.desktop_catalog.as_mut() {
+            if let Some(catalog) = state.connection.desktop_catalog.as_mut() {
                 for schema in catalog
                     .databases
                     .iter_mut()
@@ -241,7 +241,7 @@ fn complete(state: &mut AppState, action: Action) -> bool {
             target.connection
         }
     };
-    state.desktop_connection = Some(connection);
+    state.connection.desktop_connection = Some(connection);
     state.refresh_catalog();
     true
 }

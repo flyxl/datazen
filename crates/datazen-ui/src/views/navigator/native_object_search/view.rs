@@ -22,7 +22,7 @@ pub(super) fn build(search: &SearchState, scope: &Rc<Scope>, dark: bool, layer: 
         .text_style(TextStyle::new(14.0, 400.0))
         .placeholder(t("objectSearch.native.placeholder"))
         .label(t("objectSearch.native.placeholder"))
-        .on_edit(|state: &mut AppState| &mut state.native_object_search.query);
+        .on_edit(|state: &mut AppState| &mut state.connection.native_object_search.query);
     let mut input_row = layout::aligned_row(format!("{ROOT}-input-row"), 6.0)
         .child(icon(&ICON_SEARCH, 16.0).color(k.c.text_muted))
         .child(field.build(dark));
@@ -37,7 +37,7 @@ pub(super) fn build(search: &SearchState, scope: &Rc<Scope>, dark: bool, layer: 
                 .label(t("filter.clear"))
                 .on_press(move |state: &mut AppState| {
                     if state.native_object_search_owns(epoch, &owner) {
-                        state.native_object_search.query = rune::TextEdit::default();
+                        state.connection.native_object_search.query = rune::TextEdit::default();
                     }
                 }),
         );

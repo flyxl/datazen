@@ -59,7 +59,7 @@ fn value_search(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -
                 theme,
             )
             .on_press(|s: &mut AppState| {
-                if let Some(vm) = &s.native_kv {
+                if let Some(vm) = &s.connection.native_kv {
                     let op = KvTool::SearchStart {
                         query: vm.tools.search.text.clone(),
                         pattern: vm.pattern.clone(),
@@ -164,7 +164,7 @@ fn files(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                         theme,
                     )
                     .on_press(|s: &mut AppState| {
-                        if let Some(vm) = s.native_kv.as_mut() {
+                        if let Some(vm) = s.connection.native_kv.as_mut() {
                             vm.tools.codec = vm.tools.codec.next();
                         }
                     }),
@@ -272,7 +272,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                 theme,
             )
             .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                if !s.native_kv.as_ref().is_some_and(|vm| {
+                if !s.connection.native_kv.as_ref().is_some_and(|vm| {
                     expected.is_some()
                         && vm.database_tool_route() == expected
                         && vm.pane.mark_scan_epoch == scan
@@ -282,7 +282,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                 }
                 let keys = keys.clone();
                 DatabasePickerKind::Export.choose(s, tx, move |s, path| {
-                    if s.native_kv.as_ref().is_some_and(|vm| {
+                    if s.connection.native_kv.as_ref().is_some_and(|vm| {
                         vm.pane.mark_scan_epoch == scan
                             && zip_export_keys(vm).as_deref() == Some(keys.as_slice())
                     }) {
@@ -303,7 +303,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                     theme,
                 )
                 .on_press(move |s: &mut AppState| {
-                    if let Some(vm) = s.native_kv.as_mut() {
+                    if let Some(vm) = s.connection.native_kv.as_mut() {
                         vm.tools.retire_delete_review();
                         if !vm.tools.export_keys.remove(&key) && vm.tools.export_keys.len() < 128 {
                             vm.tools.export_keys.insert(key.clone());
@@ -321,7 +321,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                 theme,
             )
             .on_press(|s: &mut AppState| {
-                if let Some(vm) = s.native_kv.as_mut() {
+                if let Some(vm) = s.connection.native_kv.as_mut() {
                     vm.tools.clear_marked();
                 }
             }),
@@ -411,12 +411,12 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                             .width(available.min(170.0))
                             .on_edit(move |s: &mut AppState| {
                                 if current_delete_scope(s, &field_ticket.scope)
-                                    && s.native_kv.as_ref().is_some_and(|vm| {
+                                    && s.connection.native_kv.as_ref().is_some_and(|vm| {
                                         vm.tools.delete_review.as_ref() == Some(&field_ticket)
                                     })
                                 {
                                     return &mut s
-                                        .native_kv
+                                        .connection.native_kv
                                         .as_mut()
                                         .expect("current review")
                                         .tools
@@ -432,7 +432,7 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                                     if !current_delete_scope(s, &submit_ticket.scope) {
                                         return;
                                     }
-                                    let Some(vm) = s.native_kv.as_mut() else {
+                                    let Some(vm) = s.connection.native_kv.as_mut() else {
                                         return;
                                     };
                                     if !vm.can_change_view() {
@@ -449,7 +449,7 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                                 if !current_delete_scope(s, &cancel_ticket.scope) {
                                     return;
                                 }
-                                if let Some(vm) = s.native_kv.as_mut() {
+                                if let Some(vm) = s.connection.native_kv.as_mut() {
                                     if vm.tools.delete_review.as_ref() == Some(&cancel_ticket) {
                                         vm.tools.retire_delete_review();
                                         tx.focus(cancel_ticket.origin, tx.by_keys());
@@ -474,7 +474,7 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                     if !current_delete_scope(s, &scope) {
                         return;
                     }
-                    if let Some(vm) = s.native_kv.as_mut() {
+                    if let Some(vm) = s.connection.native_kv.as_mut() {
                         if !vm
                             .tools
                             .delete_review

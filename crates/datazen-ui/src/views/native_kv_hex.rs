@@ -271,7 +271,7 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
             button = button.border(1.0, kit.c.border_focus);
         }
         let activate = move |s: &mut AppState, _: &mut rune::Tx| {
-            if let Some(active) = s.native_kv.as_mut() {
+            if let Some(active) = s.connection.native_kv.as_mut() {
                 r.set_decode(active, decode);
             }
         };
@@ -305,7 +305,7 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
             button = button.border(1.0, kit.c.border_focus);
         }
         let activate = move |s: &mut AppState, _: &mut rune::Tx| {
-            if let Some(active) = s.native_kv.as_mut() {
+            if let Some(active) = s.connection.native_kv.as_mut() {
                 r.set(active, mode);
             }
         };

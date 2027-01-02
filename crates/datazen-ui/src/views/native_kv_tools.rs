@@ -115,10 +115,9 @@ fn delete_scope(vm: &KvWorkbench) -> Option<DeleteScope> {
 
 fn current_delete_scope(s: &AppState, expected: &DeleteScope) -> bool {
     s.active == crate::types::Section::Workspace
-        && s.connect_loading.is_none()
-        && s.desktop_connection.as_deref() == Some(expected.route.connection.as_str())
-        && s.navigator_value_search_session_generation == Some(expected.route.generation)
-        && s.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
+        && s.connection.connect_loading.is_none()
+        && s.connection.matches_session(&expected.route.connection, expected.route.generation)
+        && s.connection.native_kv.as_ref().and_then(delete_scope).as_ref() == Some(expected)
 }
 
 pub(super) fn open_loaded_delete_review(
@@ -131,7 +130,7 @@ pub(super) fn open_loaded_delete_review(
     mode_epoch: u64,
     keys: &[String],
 ) {
-    let Some(vm) = s.native_kv.as_mut() else {
+    let Some(vm) = s.connection.native_kv.as_mut() else {
         return;
     };
     if !vm.writable || !vm.can_change_view() {
@@ -141,7 +140,7 @@ pub(super) fn open_loaded_delete_review(
     {
         return;
     }
-    let Some(scope) = s.native_kv.as_ref().and_then(delete_scope) else {
+    let Some(scope) = s.connection.native_kv.as_ref().and_then(delete_scope) else {
         return;
     };
     if !same_loaded_identity(&scope, expected_route, db, scan_epoch, mode_epoch, keys)
@@ -149,7 +148,7 @@ pub(super) fn open_loaded_delete_review(
     {
         return;
     }
-    if let Some(vm) = s.native_kv.as_mut() {
+    if let Some(vm) = s.connection.native_kv.as_mut() {
         vm.tools.start_delete_review(scope, origin);
         tx.scroll_center_in_instant(ALL_SCROLL, "native-kv-delete-confirm");
         tx.focus(DELETE_REVIEW_CANCEL, tx.by_keys());
@@ -307,14 +306,14 @@ impl ToolPanel {
 }
 
 fn event(s: &mut AppState, op: impl FnOnce(&ToolPanel) -> KvTool) {
-    if let Some(vm) = &s.native_kv {
+    if let Some(vm) = &s.connection.native_kv {
         let tool = op(&vm.tools);
         s.kv_tool(tool);
     }
 }
 
 fn terminal_submit(s: &mut AppState) {
-    let Some(vm) = s.native_kv.as_mut() else {
+    let Some(vm) = s.connection.native_kv.as_mut() else {
         return;
     };
     let text = vm.tools.command.text.clone();
@@ -344,7 +343,7 @@ fn tool_input<'a>(
     TextField::standard(key, value)
         .height(28.0)
         .on_edit(move |s: &mut AppState| {
-            s.native_kv
+            s.connection.native_kv
                 .as_mut()
                 .map(|vm| edit(&mut vm.tools))
                 .unwrap_or(&mut s.detached_input)

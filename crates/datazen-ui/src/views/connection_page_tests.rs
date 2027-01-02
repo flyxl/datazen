@@ -165,9 +165,9 @@ fn mounted_refresh_reloads_connection_inventory_and_open_sql_catalog() {
         connection: connection.clone(),
         navigator_attachment: None,
     });
-    state.desktop_connections = Some(vec![connection]);
-    state.desktop_connection = Some("live".into());
-    state.desktop_catalog = Some(datazen_ui_api::Catalog {
+    state.connection.desktop_connections = Some(vec![connection]);
+    state.connection.desktop_connection = Some("live".into());
+    state.connection.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: Vec::new(),
     });
 
@@ -184,7 +184,7 @@ fn mounted_refresh_reloads_connection_inventory_and_open_sql_catalog() {
     assert!(jobs.borrow().iter().any(|job| {
         matches!(job, datazen_ui_api::AdapterJob::OpenConnection { id, .. } if id == "live")
     }));
-    assert!(rt.state.connect_loading.is_some());
+    assert!(rt.state.connection.connect_loading.is_some());
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn mounted_rail_routes_each_entry_and_only_shows_the_database_tree_in_database_c
     page(&rt, Section::Connections, "connection-list");
     assert!(!has_key(&rt, "object-tree"));
 
-    rt.state.desktop_catalog = Some(datazen_ui_api::Catalog {
+    rt.state.connection.desktop_catalog = Some(datazen_ui_api::Catalog {
         databases: Vec::new(),
     });
     rt.invalidate();
@@ -306,7 +306,7 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
         connection: connection.clone(),
         navigator_attachment: None,
     });
-    state.desktop_connections = Some(vec![connection]);
+    state.connection.desktop_connections = Some(vec![connection]);
     let mut rt = Runtime::new(
         state,
         |state, cx| {
@@ -317,16 +317,16 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
     );
     rt.frame(0.0);
     click(&mut rt, "connection-pending");
-    let generation = rt.state.connect_loading.expect("connection pending");
+    let generation = rt.state.connection.connect_loading.expect("connection pending");
     assert!(has_key(&rt, "connection-open-pending"));
     assert!(has_key(&rt, "connection-open-spinner"));
     assert!(has_key(&rt, "connection-open-label"));
     assert_pending_status_fills_content_lane(&rt, "connection-open-pending");
     assert_eq!(
-        rt.state.connecting_connection_id.as_deref(),
+        rt.state.connection.connecting_connection_id.as_deref(),
         Some("pending")
     );
-    assert!(rt.state.recent_connection_ids.is_empty());
+    assert!(rt.state.connection.recent_connection_ids.is_empty());
     assert!(has_key(&rt, "nav-tree-loading-conn:pending"));
     assert!(!has_key(&rt, "nav-conn-recent-pending"));
     assert_eq!(
@@ -345,9 +345,9 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
         });
     rt.invalidate();
     rt.frame(0.0);
-    assert_eq!(rt.state.connect_loading, Some(generation));
+    assert_eq!(rt.state.connection.connect_loading, Some(generation));
     assert_eq!(
-        rt.state.connecting_connection_id.as_deref(),
+        rt.state.connection.connecting_connection_id.as_deref(),
         Some("pending")
     );
     assert!(has_key(&rt, "connection-open-pending"));
@@ -364,9 +364,9 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
     for _ in 0..120 {
         rt.frame(1.0 / 60.0);
     }
-    assert_eq!(rt.state.connect_loading, None);
-    assert_eq!(rt.state.connecting_connection_id, None);
-    assert!(rt.state.recent_connection_ids.is_empty());
+    assert_eq!(rt.state.connection.connect_loading, None);
+    assert_eq!(rt.state.connection.connecting_connection_id, None);
+    assert!(rt.state.connection.recent_connection_ids.is_empty());
     assert!(has_key(&rt, "connection-open-error"));
     assert!(has_key(&rt, "connection-open-error-message"));
     assert_eq!(
@@ -385,18 +385,18 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
     click(&mut rt, "connection-open-retry");
     let retry_generation = rt
         .state
-        .connect_loading
+        .connection.connect_loading
         .expect("Retry starts a new open request");
-    assert!(rt.state.desktop_error.is_none());
+    assert!(rt.state.connection.desktop_error.is_none());
     assert_ne!(retry_generation, generation);
     assert!(has_key(&rt, "connection-open-pending"));
     assert!(!has_key(&rt, "desktop-adapter-banner"));
     assert_pending_status_fills_content_lane(&rt, "connection-open-pending");
     assert_eq!(
-        rt.state.connecting_connection_id.as_deref(),
+        rt.state.connection.connecting_connection_id.as_deref(),
         Some("pending")
     );
-    assert!(rt.state.recent_connection_ids.is_empty());
+    assert!(rt.state.connection.recent_connection_ids.is_empty());
     assert_eq!(jobs.borrow().len(), 2);
 
     rt.state
@@ -420,8 +420,8 @@ fn pending_connection_ignores_stale_failure_and_allows_current_failure_retry() {
     click(&mut rt, "connection-open-close");
     assert!(!has_key(&rt, "connection-open-error"));
     assert!(has_key(&rt, "connection-list"));
-    assert!(rt.state.connecting_connection_id.is_none());
-    assert!(rt.state.failed_connection_open.is_none());
+    assert!(rt.state.connection.connecting_connection_id.is_none());
+    assert!(rt.state.connection.failed_connection_open.is_none());
 }
 
 #[test]
@@ -443,7 +443,7 @@ fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
             list_calls: Rc::default(), list_failures: 0, jobs: jobs.clone(),
             connection: connection.clone(), navigator_attachment: None,
         });
-        state.desktop_connections = Some(vec![connection]);
+        state.connection.desktop_connections = Some(vec![connection]);
         let view: fn(&AppState, &mut rune::Cx<AppState>) -> rune::El = match language {
             BuiltinLanguage::English => |state, cx| {
                 crate::i18n::with_language(BuiltinLanguage::English, || connection_page(state, cx))
@@ -455,7 +455,7 @@ fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
         let mut rt = Runtime::new(state, view, (960.0, 720.0), Env::new(false, 1.0));
         rt.frame(0.0);
         click(&mut rt, "connection-pending");
-        let generation = rt.state.connect_loading.expect("connection pending");
+        let generation = rt.state.connection.connect_loading.expect("connection pending");
         rt.update(|state, _| state.deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation,
             id: "pending".into(),
@@ -470,9 +470,9 @@ fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
                 .and_then(|node| node.text),
             Some(expected.into()),
         );
-        assert!(rt.state.recent_connection_ids.is_empty());
+        assert!(rt.state.connection.recent_connection_ids.is_empty());
         click(&mut rt, "connection-open-retry");
-        let retry_generation = rt.state.connect_loading.expect("retry must request a new open");
+        let retry_generation = rt.state.connection.connect_loading.expect("retry must request a new open");
         assert_ne!(retry_generation, generation);
         rt.update(|state, _| state.deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation: retry_generation,
@@ -489,7 +489,7 @@ fn ssh_open_refusal_shows_only_the_exact_localized_host_sentence() {
         assert!(rt.elements().iter().all(|node| node.text.as_deref().is_none_or(|text|
             !text.contains("/private/synthetic-path") && !text.contains("synthetic-secret")
         )));
-        assert!(rt.state.recent_connection_ids.is_empty());
+        assert!(rt.state.connection.recent_connection_ids.is_empty());
         assert_eq!(jobs.borrow().len(), 2);
     }
 }
@@ -512,10 +512,10 @@ fn failed_connection_and_home_share_the_content_lane_at_640px() {
         connection: connection.clone(),
         navigator_attachment: None,
     });
-    state.desktop_connections = Some(vec![connection]);
+    state.connection.desktop_connections = Some(vec![connection]);
     state.open_connection("narrow");
     let generation = state
-        .connect_loading
+        .connection.connect_loading
         .expect("the adapter accepted the open");
     state.deliver_host_job(AdapterDelivery::ConnectionOpened {
         generation,
@@ -581,10 +581,10 @@ fn connected_home_objects_action_opens_the_native_object_browser() {
             document_writes: false,
         }),
     });
-    state.desktop_connections = Some(vec![connection]);
+    state.connection.desktop_connections = Some(vec![connection]);
     state.open_connection("live");
     let generation = state
-        .connect_loading
+        .connection.connect_loading
         .expect("the adapter accepted the open");
     assert_eq!(generation, 1);
     state.deliver_host_job(AdapterDelivery::ConnectionOpened {
@@ -631,10 +631,10 @@ fn connected_home_returns_to_and_reopens_a_retained_recent_query_panel() {
         connection: connection.clone(),
         navigator_attachment: None,
     });
-    state.desktop_connections = Some(vec![connection]);
+    state.connection.desktop_connections = Some(vec![connection]);
     state.open_connection("live");
     let generation = state
-        .connect_loading
+        .connection.connect_loading
         .expect("the adapter accepted the open");
     state.deliver_host_job(AdapterDelivery::ConnectionOpened {
         generation,
@@ -742,7 +742,7 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
                 profile: profile.clone(),
                 jobs: jobs.clone(),
             });
-            state.desktop_connections = Some(vec![profile]);
+            state.connection.desktop_connections = Some(vec![profile]);
             state.active = Section::Connections;
             let mut rt = Runtime::new(state, connection_page, size, Env::new(dark, 1.0));
             rt.frame(0.0);
@@ -753,7 +753,7 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             click(&mut rt, "conn-open-redis-profile");
             let generation = rt
                 .state
-                .connect_loading
+                .connection.connect_loading
                 .expect("accepted real open request");
             assert_eq!(generation, 1);
             assert!(jobs.borrow().iter().any(|job| {
@@ -765,8 +765,8 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
                     id: "redis-profile".into(),
                     catalog: Ok(Catalog { databases: vec![] }),
                 });
-            assert!(rt.state.native_kv.is_none());
-            assert_eq!(rt.state.connect_loading, Some(generation));
+            assert!(rt.state.connection.native_kv.is_none());
+            assert_eq!(rt.state.connection.connect_loading, Some(generation));
 
             rt.state
                 .deliver_host_job(AdapterDelivery::ConnectionOpened {
@@ -825,7 +825,7 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             }
             assert_eq!(rt.state.active, Section::Workspace);
             assert_eq!(
-                rt.state.desktop_connection.as_deref(),
+                rt.state.connection.desktop_connection.as_deref(),
                 Some("redis-profile")
             );
             assert_eq!(rt.state.kv_lease_generation(), Some(17));
@@ -851,7 +851,7 @@ fn mounted_kv_home_uses_the_accepted_connection_owner_and_returns_to_real_landin
             }
             assert_eq!(rt.state.active, Section::Connections);
             assert_eq!(
-                rt.state.desktop_connection.as_deref(),
+                rt.state.connection.desktop_connection.as_deref(),
                 Some("redis-profile")
             );
             assert_eq!(rt.state.kv_lease_generation(), Some(17));

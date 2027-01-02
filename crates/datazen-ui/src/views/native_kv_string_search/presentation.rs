@@ -161,7 +161,7 @@ pub(in crate::views::native_kv) fn left_view(
                 if mounted_owner(state).as_ref() != Some(&owner) {
                     return;
                 }
-                let request = state.native_kv.as_mut().and_then(|vm| {
+                let request = state.connection.native_kv.as_mut().and_then(|vm| {
                     (vm.string_search.mode == Mode::Key)
                         .then(|| vm.refresh_keys())
                         .flatten()
@@ -194,7 +194,7 @@ pub(in crate::views::native_kv) fn left_view(
         .on_edit(move |s: &mut AppState| {
             if current(s, &edit_owner) {
                 if let Some(vm) = s
-                    .native_kv
+                    .connection.native_kv
                     .as_mut()
                     .filter(|vm| vm.string_search.mode == mode)
                 {
@@ -207,7 +207,7 @@ pub(in crate::views::native_kv) fn left_view(
             if ev.mods != Mods::default()
                 || !matches!(ev.key, Key::Enter | Key::Escape)
                 || !current(s, &keydown_owner)
-                || !s.native_kv.as_ref().is_some_and(|vm| {
+                || !s.connection.native_kv.as_ref().is_some_and(|vm| {
                     vm.string_search.mode == mode
                         && vm.string_search.run == run
                         && !vm.string_search.draft().is_composing()
@@ -218,7 +218,7 @@ pub(in crate::views::native_kv) fn left_view(
             if tx.key_repeat() {
                 return true;
             }
-            if s.native_kv.as_mut().is_some_and(|vm| {
+            if s.connection.native_kv.as_mut().is_some_and(|vm| {
                 vm.string_search
                     .clear_completed_all_from_query(&keydown_owner, mode, run, &ev.key)
             }) {
@@ -227,12 +227,12 @@ pub(in crate::views::native_kv) fn left_view(
             if ev.key == Key::Enter {
                 start(s, &keydown_owner, mode, run);
             } else if s
-                .native_kv
+                .connection.native_kv
                 .as_ref()
                 .is_some_and(|vm| vm.string_search.stop_available())
             {
                 stop(s, &keydown_owner, run);
-            } else if let Some(vm) = s.native_kv.as_mut() {
+            } else if let Some(vm) = s.connection.native_kv.as_mut() {
                 if vm.string_search.pending.is_none() {
                     vm.string_search.draft_mut().clear();
                 }

@@ -54,8 +54,8 @@ pub(crate) fn open(
     return_focus: String,
     ring: bool,
 ) {
-    if state.native_create_user.active
-        || state.native_create_user.target.is_some()
+    if state.connection.native_create_user.active
+        || state.connection.native_create_user.target.is_some()
         || crate::native_admin_create::active(state)
         || state.desktop.native_query_tool_target().as_ref() != Some(&target)
         || crate::native_admin_create::target_for(
@@ -102,7 +102,7 @@ pub(crate) fn open(
     };
     dialog.reset();
     dialog.focus_name_request = true;
-    state.native_create_user = NativeCreateUser {
+    state.connection.native_create_user = NativeCreateUser {
         dialog,
         active: true,
         target: Some(target),
@@ -116,7 +116,7 @@ pub(crate) fn open(
 }
 
 fn close(state: &mut AppState) {
-    let flow = &mut state.native_create_user;
+    let flow = &mut state.connection.native_create_user;
     flow.active = false;
     flow.definition = None;
     flow.dialog.reset();
@@ -126,7 +126,7 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
     match event {
         CreateUserAction::Close => close(state),
         CreateUserAction::Create { username, password } => {
-            let target = state.native_create_user.target.clone();
+            let target = state.connection.native_create_user.target.clone();
             let Some(target) = target.filter(|target| {
                 state.desktop.native_query_tool_target().as_ref() == Some(target)
                     && crate::native_admin_create::target_for(
@@ -138,7 +138,7 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
                     .as_ref()
                         == Some(target)
             }) else {
-                state.native_create_user.dialog.apply_create(
+                state.connection.native_create_user.dialog.apply_create(
                     Err(
                         "The active database connection changed. Reopen the dialog and try again."
                             .into(),
@@ -157,12 +157,12 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
                 fields,
             ) {
                 Ok(receiver) => {
-                    state.native_create_user.create_result = Some(receiver);
-                    state.native_create_user.create_username = Some(username);
+                    state.connection.native_create_user.create_result = Some(receiver);
+                    state.connection.native_create_user.create_username = Some(username);
                 }
                 Err(message) => {
                     state
-                        .native_create_user
+                        .connection.native_create_user
                         .dialog
                         .apply_create(Err(message), &username);
                 }
@@ -174,8 +174,8 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
             privileges,
             grant_option,
         } => {
-            let target = state.native_create_user.target.clone();
-            let attachment = state.native_create_user.attachment.clone();
+            let target = state.connection.native_create_user.target.clone();
+            let attachment = state.connection.native_create_user.attachment.clone();
             let valid = target.as_ref().is_some_and(|target| {
                 state.desktop.native_query_tool_target().as_ref() == Some(target)
                     && crate::native_admin_create::target_for(
@@ -198,7 +198,7 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
                     })
             });
             if !valid {
-                state.native_create_user.dialog.apply_grant(Err(
+                state.connection.native_create_user.dialog.apply_grant(Err(
                     "The privilege grant is unavailable for the current database connection."
                         .into(),
                 ));
@@ -218,9 +218,9 @@ fn dispatch_action(state: &mut AppState, event: CreateUserAction) {
                     },
                 },
             ) {
-                Ok(receiver) => state.native_create_user.grant_result = Some(receiver),
+                Ok(receiver) => state.connection.native_create_user.grant_result = Some(receiver),
                 Err(message) => {
-                    state.native_create_user.dialog.apply_grant(Err(message));
+                    state.connection.native_create_user.dialog.apply_grant(Err(message));
                 }
             }
         }
@@ -233,7 +233,7 @@ fn on_action() -> Rc<dyn Fn(&mut AppState, CreateUserAction)> {
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let flow = &mut state.native_create_user;
+    let flow = &mut state.connection.native_create_user;
     let mut dirty = false;
 
     if let Some(target) = flow.target.as_ref() {
@@ -302,15 +302,15 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.native_create_user.active
+    state.connection.native_create_user.active
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let on_action = on_action();
     let state_edit: Rc<dyn Fn(&mut AppState) -> &mut CreateUserState> =
-        Rc::new(|state| &mut state.native_create_user.dialog);
+        Rc::new(|state| &mut state.connection.native_create_user.dialog);
     crate::views::create_user_dialog::build::<AppState>(
-        &state.native_create_user.dialog,
+        &state.connection.native_create_user.dialog,
         None,
         Some(state_edit),
         Some(on_action),
@@ -330,19 +330,19 @@ mod closed_dialog_tests {
         let mut state = AppState::default();
         let (definition, pending) = mpsc::channel();
         let (reply, write) = mpsc::channel();
-        let flow = &mut state.native_create_user;
+        let flow = &mut state.connection.native_create_user;
         flow.active = true;
         flow.definition = Some(pending);
         flow.create_result = Some(write);
         flow.create_username = Some("guest".into());
         close(&mut state);
         assert!(definition.send(Err("late definition".into())).is_err());
-        assert!(state.native_create_user.create_result.is_some());
+        assert!(state.connection.native_create_user.create_result.is_some());
         assert!(!poll(&mut state, &mut Tx::default()));
         reply.send(Ok(())).unwrap();
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.native_create_user.create_result.is_none());
-        assert!(state.native_create_user.create_username.is_none());
+        assert!(state.connection.native_create_user.create_result.is_none());
+        assert!(state.connection.native_create_user.create_username.is_none());
         assert!(!poll(&mut state, &mut Tx::default()));
     }
 }

@@ -18,13 +18,13 @@ pub(in crate::views) fn build(
     dark: bool,
 ) -> El {
     let mut groups = HashMap::new();
-    if let Some(view) = &state.native_folders.view {
+    if let Some(view) = &state.connection.native_folders.view {
         for (id, group) in &view.memberships {
             groups.entry(id).or_insert(group);
         }
     }
     let metadata: HashMap<_, _> = state
-        .native_folders
+        .connection.native_folders
         .view
         .as_ref()
         .and_then(|v| v.navigator.as_ref())
@@ -34,8 +34,8 @@ pub(in crate::views) fn build(
         .collect();
     let mut vm = ConnectionCardListVm {
         connections: Vec::with_capacity(connections.len()),
-        filter: state.connection_search.clone(),
-        expanded: state.connections_show_all,
+        filter: state.connection.connection_search.clone(),
+        expanded: state.connection.connections_show_all,
         can_import: true,
         ..Default::default()
     };
@@ -49,8 +49,8 @@ pub(in crate::views) fn build(
         if state.connection_is_open(&id) {
             vm.active
                 .insert(id.clone(), CardConnectionStatus::Connected);
-        } else if state.connect_loading.is_some()
-            && state.connecting_connection_id.as_ref() == Some(&id)
+        } else if state.connection.connect_loading.is_some()
+            && state.connection.connecting_connection_id.as_ref() == Some(&id)
         {
             vm.active
                 .insert(id.clone(), CardConnectionStatus::Connecting);
@@ -70,24 +70,24 @@ pub(in crate::views) fn build(
     }
     let mut host = ConnectionCardListHostPort::<AppState>::default();
     host.on_connect = Some(Rc::new(|state, id| {
-        if state.connect_loading.is_some() {
+        if state.connection.connect_loading.is_some() {
             return;
         }
         if !state.connection_is_open(&id) {
             state.open_connection(&id);
         }
-        if state.connect_loading.is_none() && state.connection_is_open(&id) {
+        if state.connection.connect_loading.is_none() && state.connection_is_open(&id) {
             state.select_databases();
         }
     }));
     host.on_new_connection = Some(Rc::new(AppState::open_connection_dialog));
     host.on_import = Some(Rc::new(AppState::open_import_dialog));
     host.on_filter = Some(Rc::new(|state, value| {
-        state.connection_search = TextEdit::new(value);
+        state.connection.connection_search = TextEdit::new(value);
     }));
     host.on_expand = Some(Rc::new(|state, expanded| {
-        state.connections_show_all = expanded;
+        state.connection.connections_show_all = expanded;
     }));
-    host.filter_edit = Some(Rc::new(|state| &mut state.connection_search));
-    ranked_connection_card_list(&vm, dark, host, &state.recent_connection_ids)
+    host.filter_edit = Some(Rc::new(|state| &mut state.connection.connection_search));
+    ranked_connection_card_list(&vm, dark, host, &state.connection.recent_connection_ids)
 }

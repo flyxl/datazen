@@ -66,9 +66,9 @@ fn object(signature: &str) -> SchemaObject {
 fn fixture() -> (AppState, Rc<RefCell<Probe>>, Rc<Owner>, u32) {
     let mut state = AppState::default();
     state.active = Section::Workspace;
-    state.desktop_connection = Some("fixture".into());
-    state.navigator_value_search_session_generation = Some(7);
-    state.navigator_objects.attachment = Some(attachment());
+    state.connection.desktop_connection = Some("fixture".into());
+    state.connection.navigator_value_search_session_generation = Some(7);
+    state.connection.navigator_objects.attachment = Some(attachment());
     let tab = state
         .tabs
         .open(TabKind::Object, "Objects")
@@ -83,7 +83,7 @@ fn fixture() -> (AppState, Rc<RefCell<Probe>>, Rc<Owner>, u32) {
         vec![SchemaKind::Function, SchemaKind::Trigger],
     );
     vm.apply_load(Ok(vec![object("integer"), object("text")]));
-    state.navigator_objects.browser = Some(Browser {
+    state.connection.navigator_objects.browser = Some(Browser {
         tab,
         owner: Rc::clone(&owner),
         vm,
@@ -100,13 +100,13 @@ fn fixture() -> (AppState, Rc<RefCell<Probe>>, Rc<Owner>, u32) {
 #[test]
 fn actual_row_dispatch_keeps_the_exact_snapshot_and_current_membership() {
     let (mut state, probe, owner, tab) = fixture();
-    let old = Rc::clone(&state.navigator_objects.browser.as_ref().unwrap().vm.objects);
+    let old = Rc::clone(&state.connection.navigator_objects.browser.as_ref().unwrap().vm.objects);
     let open = || ObjectBrowserAction::OpenObject {
         objects: Rc::clone(&old),
         position: 1,
     };
     state
-        .navigator_objects
+        .connection.navigator_objects
         .browser
         .as_mut()
         .unwrap()
@@ -118,7 +118,7 @@ fn actual_row_dispatch_keeps_the_exact_snapshot_and_current_membership() {
         "the old position cannot redirect to a different live row"
     );
     state
-        .navigator_objects
+        .connection.navigator_objects
         .browser
         .as_mut()
         .unwrap()
@@ -137,7 +137,7 @@ fn actual_row_dispatch_keeps_the_exact_snapshot_and_current_membership() {
     }
     assert_eq!(
         state
-            .navigator_objects
+            .connection.navigator_objects
             .browser
             .as_ref()
             .unwrap()
@@ -148,7 +148,7 @@ fn actual_row_dispatch_keeps_the_exact_snapshot_and_current_membership() {
     );
     assert!(
         !state
-            .navigator_objects
+            .connection.navigator_objects
             .browser
             .as_ref()
             .unwrap()
@@ -169,14 +169,14 @@ fn actual_browser_rejects_stale_owner_generation_tab_and_unsupported_kind() {
         &stale,
         ObjectBrowserAction::Load(SchemaKind::Function),
     );
-    state.navigator_value_search_session_generation = Some(8);
+    state.connection.navigator_value_search_session_generation = Some(8);
     dispatch(
         &mut state,
         tab,
         &owner,
         ObjectBrowserAction::Load(SchemaKind::Function),
     );
-    state.navigator_value_search_session_generation = Some(7);
+    state.connection.navigator_value_search_session_generation = Some(7);
     let other = state.tabs.open(TabKind::Object, "Other").unwrap();
     assert!(state.tabs.select(other));
     dispatch(
@@ -211,7 +211,7 @@ fn actual_browser_rejects_stale_owner_generation_tab_and_unsupported_kind() {
         }
         _ => panic!("expected exact supported kind with its owned database"),
     }
-    let browser = state.navigator_objects.browser.as_ref().unwrap();
+    let browser = state.connection.navigator_objects.browser.as_ref().unwrap();
     assert!(browser.vm.loading);
     assert!(browser.vm.selected.is_none());
     assert!(browser.vm.ddl.is_empty());
@@ -220,7 +220,7 @@ fn actual_browser_rejects_stale_owner_generation_tab_and_unsupported_kind() {
 #[test]
 fn actual_worker_lists_move_typed_values_and_reject_unexpected_kinds() {
     let (mut state, _probe, _owner, _tab) = fixture();
-    let browser = state.navigator_objects.browser.as_mut().unwrap();
+    let browser = state.connection.navigator_objects.browser.as_mut().unwrap();
     let rows = vec![object("integer"), object("text")];
     let allocation = rows.as_ptr();
     let (send, receive) = mpsc::channel();

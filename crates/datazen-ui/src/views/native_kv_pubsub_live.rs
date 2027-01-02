@@ -117,13 +117,12 @@ impl Live {
 }
 
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    let Some(vm) = &mut state.native_kv else {
+    let Some(vm) = &mut state.connection.native_kv else {
         return false;
     };
     let active = state.active == crate::types::Section::Workspace
-        && state.connect_loading.is_none()
-        && state.desktop_connection.as_ref() == Some(&vm.connection_id)
-        && state.navigator_value_search_session_generation == Some(vm.session_generation);
+        && state.connection.connect_loading.is_none()
+        && state.connection.matches_session(&vm.connection_id, vm.session_generation);
     let owner = active.then(|| vm.pubsub_pane()).flatten();
     vm.pubsub.show(owner);
     let (Some((db, pane)), Some(due)) = (owner, vm.pubsub.due) else {

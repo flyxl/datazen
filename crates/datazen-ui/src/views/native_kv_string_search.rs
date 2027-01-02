@@ -379,12 +379,11 @@ fn pane_owner(vm: &KvWorkbench) -> Option<Owner> {
 }
 
 fn mounted_owner(state: &AppState) -> Option<Owner> {
-    if state.active != crate::types::Section::Workspace || state.connect_loading.is_some() {
+    if state.active != crate::types::Section::Workspace || state.connection.connect_loading.is_some() {
         return None;
     }
-    let owner = pane_owner(state.native_kv.as_ref()?)?;
-    (state.desktop_connection.as_deref() == Some(owner.connection_id.as_str())
-        && state.navigator_value_search_session_generation == Some(owner.session_generation))
+    let owner = pane_owner(state.connection.native_kv.as_ref()?)?;
+    (state.connection.matches_session(&owner.connection_id, owner.session_generation))
     .then_some(owner)
 }
 
@@ -412,7 +411,7 @@ fn receive<A: Clone, R>(
 
 fn send(state: &mut AppState, message: Request) {
     let receiver = state.desktop.begin_native_kv_string_search(message.clone());
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     vm.string_search.pending = match receiver {
@@ -428,7 +427,7 @@ fn send(state: &mut AppState, message: Request) {
 
 fn send_all(state: &mut AppState, message: AllRequest) {
     let receiver = state.desktop.begin_native_kv_all_search(message.clone());
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     vm.string_search.pending = match receiver {
@@ -443,7 +442,7 @@ fn send_all(state: &mut AppState, message: AllRequest) {
 }
 
 pub(super) fn retire(state: &mut AppState) {
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     vm.tools.retire_delete_review();
@@ -462,13 +461,13 @@ pub(super) fn retire(state: &mut AppState) {
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let owner = mounted_owner(state);
     let rebound = state
-        .native_kv
+        .connection.native_kv
         .as_ref()
         .is_some_and(|vm| vm.string_search.owner != owner);
     if rebound {
         retire(state);
         if owner.is_some() {
-            let Some(vm) = state.native_kv.as_mut() else {
+            let Some(vm) = state.connection.native_kv.as_mut() else {
                 return true;
             };
             vm.string_view_epoch = vm.string_view_epoch.wrapping_add(1);
@@ -481,7 +480,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             }
         }
     }
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return rebound;
     };
     let search = &mut vm.string_search;
@@ -522,7 +521,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 
 fn current(state: &AppState, owner: &Owner) -> bool {
     mounted_owner(state).as_ref() == Some(owner)
-        && state.native_kv.as_ref().is_some_and(|vm| {
+        && state.connection.native_kv.as_ref().is_some_and(|vm| {
             vm.string_search.owner.as_ref() == Some(owner) && vm.string_search.attached
         })
 }
@@ -539,7 +538,7 @@ fn show_mode(state: &mut AppState, tx: &mut Tx, owner: &Owner, mode: Mode) {
     if !current(state, owner) {
         return;
     }
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     let search = &mut vm.string_search;
@@ -569,7 +568,7 @@ fn start(state: &mut AppState, owner: &Owner, mode: Mode, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     let search = &vm.string_search;
@@ -601,7 +600,7 @@ fn next(state: &mut AppState, owner: &Owner, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     let search = &mut vm.string_search;
@@ -632,7 +631,7 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let Some(vm) = state.native_kv.as_mut() else {
+    let Some(vm) = state.connection.native_kv.as_mut() else {
         return;
     };
     let search = &mut vm.string_search;
@@ -663,7 +662,7 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
 
 fn open_hit(state: &mut AppState, owner: &Owner, mode: Mode, run: u64, key: &str, origin: Origin) {
     if !current(state, owner)
-        || !state.native_kv.as_ref().is_some_and(|vm| {
+        || !state.connection.native_kv.as_ref().is_some_and(|vm| {
             let search = &vm.string_search;
             search.mode == mode
                 && search.run == run

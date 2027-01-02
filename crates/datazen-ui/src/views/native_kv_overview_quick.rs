@@ -97,10 +97,9 @@ fn open_view(
     section: Option<tools::Section>,
 ) -> bool {
     if app.active != crate::types::Section::Workspace
-        || app.connect_loading.is_some()
-        || app.desktop_connection.as_deref() != Some(owner)
-        || app.navigator_value_search_session_generation != Some(generation)
-        || !app.native_kv.as_ref().is_some_and(|vm| {
+        || app.connection.connect_loading.is_some()
+        || !app.connection.matches_session(owner, generation)
+        || !app.connection.native_kv.as_ref().is_some_and(|vm| {
             vm.tab_owner() == (owner, generation)
                 && vm.overview_visible
                 && (!vm.cluster || db == 0)
@@ -110,7 +109,7 @@ fn open_view(
         return false;
     }
     app.kv_choose_db(db);
-    if !app.native_kv.as_ref().is_some_and(|vm| {
+    if !app.connection.native_kv.as_ref().is_some_and(|vm| {
         vm.tab_owner() == (owner, generation)
             && !vm.overview_visible
             && vm

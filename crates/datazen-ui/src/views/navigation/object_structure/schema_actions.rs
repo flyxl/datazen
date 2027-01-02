@@ -86,7 +86,7 @@ mod tests {
                 views: vec![],
             }],
         };
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![database.clone()],
         });
         assert_eq!(database_node(&state, "shop"), Some(&database));
@@ -95,7 +95,7 @@ mod tests {
         assert!(!has_one_schema(&database, "Sales"));
         database.schemas.push(database.schemas[0].clone());
         assert!(!has_one_schema(&database, "sales"));
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![database.clone(), database],
         });
         assert!(database_node(&state, "shop").is_none());

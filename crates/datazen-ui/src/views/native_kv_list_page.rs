@@ -70,10 +70,10 @@ impl AppState {
         expected: usize,
         next: bool,
     ) {
-        if self.connect_loading.is_some() {
+        if self.connection.connect_loading.is_some() {
             return;
         }
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return;
         };
         if vm.tab_owner() != *owner

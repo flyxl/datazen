@@ -32,13 +32,13 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         let mut body = body.child(rail_view(state, dark, &mut rail_hints));
         if matches!(state.active, Section::Connections | Section::Workspace) {
-            if state.navigator_hidden {
+            if state.connection.navigator_hidden {
                 body = body.child(crate::ui::nav::nav_toolbar_button(
                     "navigator-show-sidebar",
                     &crate::icons::ICON_PANEL_LEFT_OPEN,
                     crate::i18n::t("connWin.expandSidebar"),
                     theme,
-                    |state: &mut AppState| state.navigator_hidden = false,
+                    |state: &mut AppState| state.connection.navigator_hidden = false,
                 ));
             } else {
                 body = body.child(navigator_panel(state, theme, dark)).child(
@@ -122,9 +122,9 @@ pub(super) fn plain_connections_home(
     vm: &crate::views::content_view::ContentViewVm,
 ) -> bool {
     state.active == Section::Connections
-        && state.desktop_connections.is_some()
+        && state.connection.desktop_connections.is_some()
         && !state.visible_profiles().is_empty()
-        && (state.connect_loading.is_none()
+        && (state.connection.connect_loading.is_none()
             || super::connection_open_view::shows_connecting_open(state))
         && plain_content_view(vm)
 }
@@ -147,7 +147,7 @@ pub(super) fn plain_live_file_table(
 
 fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::ContentViewVm) -> bool {
     state.active == Section::Workspace
-        && state.native_kv.is_none()
+        && state.connection.native_kv.is_none()
         && !state.ai_chat_open
         && super::workspace::query_selected(state)
         && plain_content_view(vm)
@@ -218,7 +218,7 @@ fn connection_caption(state: &AppState) -> String {
         }
         Section::Connections | Section::Workspace => {
             let connection_id = if state.active == Section::Workspace && state.session_open() {
-                state.desktop_connection.as_deref().or_else(|| {
+                state.connection.desktop_connection.as_deref().or_else(|| {
                     state
                         .workspace
                         .session()
@@ -226,10 +226,10 @@ fn connection_caption(state: &AppState) -> String {
                 })
             } else if state.active == Section::Connections {
                 state
-                    .failed_connection_open
+                    .connection.failed_connection_open
                     .as_ref()
                     .map(|(id, _)| id.as_str())
-                    .or(state.connecting_connection_id.as_deref())
+                    .or(state.connection.connecting_connection_id.as_deref())
             } else {
                 None
             };

@@ -36,7 +36,7 @@ pub(super) struct Panel {
 
 fn collections(state: &AppState, database: &str) -> Vec<String> {
     state
-        .desktop_catalog
+        .connection.desktop_catalog
         .as_ref()
         .and_then(|catalog| catalog.databases.iter().find(|node| node.name == database))
         .into_iter()
@@ -48,7 +48,7 @@ fn collections(state: &AppState, database: &str) -> Vec<String> {
 
 pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bool {
     let Some(owner) = state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .filter(|owner| owner.document_reads)
         .cloned()
@@ -59,7 +59,7 @@ pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bo
     if !tables.iter().any(|name| name == collection) {
         return true;
     }
-    if let Some(panel) = state.navigator_objects.document.as_ref() {
+    if let Some(panel) = state.connection.navigator_objects.document.as_ref() {
         let id = panel.tab;
         if panel.owner == owner && state.select_tab(id) {
             choose(state, database, collection);
@@ -74,7 +74,7 @@ pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bo
         return true;
     };
     let databases = state
-        .desktop_catalog
+        .connection.desktop_catalog
         .as_ref()
         .map(|catalog| {
             catalog
@@ -88,9 +88,9 @@ pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bo
         .visible_profile(&owner.connection)
         .map(|profile| profile.name.clone())
         .unwrap_or_default();
-    state.navigator_objects.document_filter = TextEdit::new("{}");
-    state.navigator_objects.document_query = TextEdit::new("");
-    state.navigator_objects.document = Some(Panel {
+    state.connection.navigator_objects.document_filter = TextEdit::new("{}");
+    state.connection.navigator_objects.document_query = TextEdit::new("");
+    state.connection.navigator_objects.document = Some(Panel {
         tab,
         vm: DocumentViewVm {
             connection_name,
@@ -114,7 +114,7 @@ pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bo
 
 fn choose(state: &mut AppState, database: &str, collection: &str) {
     let tables = collections(state, database);
-    let Some(panel) = state.navigator_objects.document.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
         return;
     };
     if panel.vm.mutating || panel.confirm.is_open() {
@@ -134,7 +134,7 @@ fn choose(state: &mut AppState, database: &str, collection: &str) {
 }
 
 fn load(state: &mut AppState) {
-    let Some(panel) = state.navigator_objects.document.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
         return;
     };
     if panel.vm.mutating || panel.confirm.is_open() {
@@ -146,7 +146,7 @@ fn load(state: &mut AppState) {
     ) else {
         return;
     };
-    let filter = state.navigator_objects.document_filter.text.trim();
+    let filter = state.connection.navigator_objects.document_filter.text.trim();
     let parsed = if filter.is_empty() {
         Ok(Map::new())
     } else {
@@ -166,7 +166,7 @@ fn load(state: &mut AppState) {
             limit: 50,
         },
     );
-    if let Some(panel) = state.navigator_objects.document.as_mut() {
+    if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
         panel.vm.filter_error.clear();
         panel.vm.docs_error.clear();
         panel.vm.close_editor();
@@ -183,7 +183,7 @@ pub(super) fn pending(panel: &Panel) -> bool {
 }
 
 pub(super) fn poll(state: &mut AppState) -> bool {
-    let Some(panel) = state.navigator_objects.document.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
         return false;
     };
     let query_changed = poll_query(panel);
@@ -239,7 +239,7 @@ struct DocumentQuery {
 }
 
 fn execute_query(state: &mut AppState) {
-    let Some(panel) = state.navigator_objects.document.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
         return;
     };
     let (Some(database), Some(collection)) = (
@@ -252,7 +252,7 @@ fn execute_query(state: &mut AppState) {
         return;
     }
     panel.vm.query = Default::default();
-    let text = state.navigator_objects.document_query.text.trim();
+    let text = state.connection.navigator_objects.document_query.text.trim();
     let Some(query) = serde_json::from_str::<Value>(text)
         .ok()
         .filter(Value::is_object)
@@ -293,7 +293,7 @@ fn execute_query(state: &mut AppState) {
             limit,
         },
     );
-    if let Some(panel) = state.navigator_objects.document.as_mut() {
+    if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
         match request {
             Ok(request) => {
                 panel.query_request = Some((request, started));
@@ -341,7 +341,7 @@ fn selected_document_id(panel: &Panel) -> Option<Value> {
 }
 
 fn submit(state: &mut AppState, change: DocumentChange) {
-    let Some(panel) = state.navigator_objects.document.as_ref() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_ref() else {
         return;
     };
     if !panel.owner.document_writes || panel.request.is_some() {
@@ -361,7 +361,7 @@ fn submit(state: &mut AppState, change: DocumentChange) {
             change,
         },
     );
-    if let Some(panel) = state.navigator_objects.document.as_mut() {
+    if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
         panel.vm.edit_error = result.as_ref().err().cloned().unwrap_or_default();
         panel.vm.mutating = result.is_ok();
         panel.request = result.ok();
@@ -369,14 +369,14 @@ fn submit(state: &mut AppState, change: DocumentChange) {
 }
 
 fn submit_draft(state: &mut AppState, insert: bool) {
-    let Some(panel) = state.navigator_objects.document.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
         return;
     };
     if !panel.owner.document_writes || panel.vm.insert_mode != insert {
         return;
     }
     let Ok(fields) =
-        serde_json::from_str::<Map<String, Value>>(&state.navigator_objects.document_editor.text)
+        serde_json::from_str::<Map<String, Value>>(&state.connection.navigator_objects.document_editor.text)
     else {
         panel.vm.edit_error = "Document must be a JSON object.".into();
         return;
@@ -410,13 +410,13 @@ fn submit_draft(state: &mut AppState, insert: bool) {
 
 pub(crate) fn confirmation_active(state: &AppState) -> bool {
     state
-        .navigator_objects
+        .connection.navigator_objects
         .document
         .as_ref()
         .is_some_and(|panel| {
             panel.confirm.is_open()
                 && state.tabs.selected().map(|item| item.id) == Some(panel.tab)
-                && state.navigator_objects.current(state) == Some(&panel.owner)
+                && state.connection.navigator_objects.current(state) == Some(&panel.owner)
         })
 }
 
@@ -424,7 +424,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     if !confirmation_active(state) {
         return;
     }
-    let Some(panel) = state.navigator_objects.document.as_ref() else {
+    let Some(panel) = state.connection.navigator_objects.document.as_ref() else {
         return;
     };
     let tab = panel.tab;
@@ -434,7 +434,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             if !confirmation_active(state) {
                 return;
             }
-            let Some(panel) = state.navigator_objects.document.as_mut() else {
+            let Some(panel) = state.connection.navigator_objects.document.as_mut() else {
                 return;
             };
             if panel.tab != tab || panel.confirm.answer(request, accepted).is_none() {
@@ -448,40 +448,40 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 }
 
 pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
-    let panel = state.navigator_objects.document.as_ref()?;
+    let panel = state.connection.navigator_objects.document.as_ref()?;
     let tab = panel.tab;
     if state.tabs.selected()?.id != tab
-        || state.navigator_objects.current(state) != Some(&panel.owner)
+        || state.connection.navigator_objects.current(state) != Some(&panel.owner)
     {
         return None;
     }
-    let filter = TextField::standard("doc-view-filter", &state.navigator_objects.document_filter)
+    let filter = TextField::standard("doc-view-filter", &state.connection.navigator_objects.document_filter)
         .width(220.0)
         .shrink()
         .on_edit(rune::edit_access(|state: &mut AppState| {
-            &mut state.navigator_objects.document_filter
+            &mut state.connection.navigator_objects.document_filter
         }))
         .build(dark);
     let editor = panel.owner.document_writes.then(|| {
         TextField::standard(
             "doc-view-detail-edit",
-            &state.navigator_objects.document_editor,
+            &state.connection.navigator_objects.document_editor,
         )
         .height(200.0)
         .grow()
         .disabled(panel.vm.mutating)
         .on_edit(rune::edit_access(|state: &mut AppState| {
-            &mut state.navigator_objects.document_editor
+            &mut state.connection.navigator_objects.document_editor
         }))
         .build(dark)
     });
     let action = Rc::new(move |state: &mut AppState, action| {
-        let Some(panel) = state.navigator_objects.document.as_ref() else {
+        let Some(panel) = state.connection.navigator_objects.document.as_ref() else {
             return;
         };
         if state.tabs.selected().map(|item| item.id) != Some(tab)
             || panel.tab != tab
-            || state.navigator_objects.current(state) != Some(&panel.owner)
+            || state.connection.navigator_objects.current(state) != Some(&panel.owner)
         {
             return;
         }
@@ -490,7 +490,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
         }
         match action {
             DocAction::SelectTab(tab) => {
-                if let Some(panel) = state.navigator_objects.document.as_mut() {
+                if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
                     panel.vm.active_tab = tab;
                 }
             }
@@ -505,7 +505,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                 }
             }
             DocAction::SelectRow(index) => {
-                if let Some(panel) = state.navigator_objects.document.as_mut() {
+                if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
                     if let Some((row, result)) = panel.rows.get(index).zip(panel.vm.result.as_ref())
                     {
                         let document: Map<_, _> = result
@@ -516,15 +516,15 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                             .collect();
                         panel.vm.edit_text =
                             serde_json::to_string_pretty(&document).unwrap_or_default();
-                        state.navigator_objects.document_editor =
+                        state.connection.navigator_objects.document_editor =
                             TextEdit::new(panel.vm.edit_text.clone());
                         panel.vm.selected_row_idx = Some(index);
                     }
                 }
             }
             DocAction::InsertNew if panel.owner.document_writes => {
-                state.navigator_objects.document_editor = TextEdit::new("{}");
-                if let Some(panel) = state.navigator_objects.document.as_mut() {
+                state.connection.navigator_objects.document_editor = TextEdit::new("{}");
+                if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
                     panel.vm.open_insert();
                 }
             }
@@ -539,7 +539,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                     return;
                 };
                 let message = format!("{database}.{collection}\n_id {id}");
-                if let Some(panel) = state.navigator_objects.document.as_mut() {
+                if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
                     panel.confirm.open(ConfirmOptionsVm {
                         title: t("common.delete").to_owned(),
                         message,
@@ -550,7 +550,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                 }
             }
             DocAction::CloseEditor => {
-                if let Some(panel) = state.navigator_objects.document.as_mut() {
+                if let Some(panel) = state.connection.navigator_objects.document.as_mut() {
                     panel.vm.close_editor();
                 }
             }
@@ -575,7 +575,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
             crate::ui::layout::pane("doc-view-query-editor-frame")
                 .on_layout(move |state: &mut AppState, [_, _, _, height]| {
                     if let Some(panel) = state
-                        .navigator_objects
+                        .connection.navigator_objects
                         .document
                         .as_mut()
                         .filter(|panel| panel.tab == tab)
@@ -584,7 +584,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                     }
                 })
                 .child(
-                    TextArea::new(&state.navigator_objects.document_query)
+                    TextArea::new(&state.connection.navigator_objects.document_query)
                         .rows(3)
                         .max_height(panel.query_editor_height)
                         .scroll_bar(true)
@@ -592,7 +592,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                             r#"{"collection":"orders","filter":{"state":"paid"},"limit":20}"#,
                         )
                         .on_edit(rune::edit_access(|state: &mut AppState| {
-                            &mut state.navigator_objects.document_query
+                            &mut state.connection.navigator_objects.document_query
                         }))
                         .on_key(move |state: &mut AppState, event, _| {
                             if event.key != Key::Enter || !event.mods.cmd {
@@ -603,7 +603,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                         })
                         .plain()
                         .build(k)
-                        .field_frame(k, state.navigator_objects.document_query.focused)
+                        .field_frame(k, state.connection.navigator_objects.document_query.focused)
                         .key("doc-view-query-editor")
                         .fit_width()
                         .grow(1.0),

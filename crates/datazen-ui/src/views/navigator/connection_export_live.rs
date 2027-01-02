@@ -27,7 +27,7 @@ pub(crate) struct Slot {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    let host = &state.navigator_connection_export.host;
+    let host = &state.connection.navigator_connection_export.host;
     host.share.open || host.message.open
 }
 
@@ -49,14 +49,14 @@ fn open_share(state: &mut AppState, mode: ShareMode, source: ImportSource, opene
     if active(state) {
         return;
     }
-    state.navigator_connection_menu = None;
-    state.navigator_table_structure_menu = None;
-    let slot = &mut state.navigator_connection_export;
+    state.connection.navigator_connection_menu = None;
+    state.connection.navigator_table_structure_menu = None;
+    let slot = &mut state.connection.navigator_connection_export;
     let epoch = slot.host.share.epoch.wrapping_add(1);
     slot.host.open(mode, source);
     slot.host.share.epoch = epoch;
     slot.opener = Some(opener);
-    state.import_dialog_open = mode == ShareMode::Import;
+    state.connection.import_dialog_open = mode == ShareMode::Import;
     if let Some((path, found)) = source
         .app_label()
         .and_then(|client| state.desktop.detect_native_connection_import_path(client))
@@ -72,28 +72,28 @@ fn clear_passwords(slot: &mut Slot) {
 }
 
 pub(crate) fn close_import(state: &mut AppState) {
-    if state.import_dialog_open && !state.navigator_connection_export.writing {
+    if state.connection.import_dialog_open && !state.connection.navigator_connection_export.writing {
         close(state);
     }
 }
 
 fn close(state: &mut AppState) {
-    let slot = &mut state.navigator_connection_export;
+    let slot = &mut state.connection.navigator_connection_export;
     slot.host.close();
     slot.host.share.submitting = false;
     slot.host.share.import = Default::default();
     clear_passwords(slot);
-    state.import_dialog_open = false;
+    state.connection.import_dialog_open = false;
 }
 
 fn return_to_opener(state: &mut AppState, tx: &mut Tx) {
-    if let Some(opener) = state.navigator_connection_export.opener.take() {
+    if let Some(opener) = state.connection.navigator_connection_export.opener.take() {
         tx.return_focus(opener, tx.by_keys() || tx.focus_visible());
     }
 }
 
 fn action(state: &mut AppState, action: ShareAction, tx: &mut Tx) {
-    let slot = &mut state.navigator_connection_export;
+    let slot = &mut state.connection.navigator_connection_export;
     if !slot.host.share.open || slot.writing {
         return;
     }
@@ -194,7 +194,7 @@ fn pick_import_file(epoch: u64, opener: &'static str, tx: &mut Tx) {
         let result = picked_path(outcome);
         let picked = matches!(&result, Ok(Some(_)));
         apply(state, ShareEvent::FilePicked { epoch, result });
-        if !state.navigator_connection_export.host.share.open {
+        if !state.connection.navigator_connection_export.host.share.open {
             return;
         }
         let key = if picked { PRIMARY } else { opener };
@@ -218,7 +218,7 @@ fn browse_import_path(epoch: u64, kind: BrowseKind, tx: &mut Tx) {
         let result = match picked_path(outcome) {
             Ok(None) => {
                 state
-                    .navigator_connection_export
+                    .connection.navigator_connection_export
                     .host
                     .share
                     .import
@@ -228,7 +228,7 @@ fn browse_import_path(epoch: u64, kind: BrowseKind, tx: &mut Tx) {
             }
             Ok(Some(path)) => {
                 state
-                    .navigator_connection_export
+                    .connection.navigator_connection_export
                     .host
                     .share
                     .import
@@ -239,7 +239,7 @@ fn browse_import_path(epoch: u64, kind: BrowseKind, tx: &mut Tx) {
             Err(error) => Err(error),
         };
         apply(state, ShareEvent::PathPicked { epoch, result });
-        if state.navigator_connection_export.host.share.open {
+        if state.connection.navigator_connection_export.host.share.open {
             tx.return_focus(opener, tx.by_keys() || tx.focus_visible());
         }
     };
@@ -261,7 +261,7 @@ fn picked_path(outcome: FileDialogResult) -> Result<Option<String>, String> {
 }
 
 fn picker_current(state: &AppState, mode: ShareMode, epoch: u64) -> bool {
-    let share = &state.navigator_connection_export.host.share;
+    let share = &state.connection.navigator_connection_export.host.share;
     share.open && share.mode == mode && share.epoch == epoch
 }
 
@@ -272,7 +272,7 @@ fn start_import(
     password: String,
     tx: &mut Tx,
 ) {
-    clear_passwords(&mut state.navigator_connection_export);
+    clear_passwords(&mut state.connection.navigator_connection_export);
     match state
         .desktop
         .begin_native_connection_import(import::Request {
@@ -281,7 +281,7 @@ fn start_import(
             password,
         }) {
         Ok(()) => {
-            state.navigator_connection_export.writing = true;
+            state.connection.navigator_connection_export.writing = true;
             tx.wake_after(POLL_INTERVAL);
         }
         Err(failure) => deliver_import(
@@ -330,7 +330,7 @@ fn destination(
             password,
         }) {
         Ok(()) => {
-            state.navigator_connection_export.writing = true;
+            state.connection.navigator_connection_export.writing = true;
             tx.wake_after(POLL_INTERVAL);
         }
         Err(failure) => deliver_export(
@@ -350,11 +350,11 @@ impl ShareHostPort for AppState {
 }
 
 fn apply(state: &mut AppState, event: ShareEvent) {
-    let share = &state.navigator_connection_export.host.share;
+    let share = &state.connection.navigator_connection_export.host.share;
     if !share.open || share.epoch != event.epoch() {
         return;
     }
-    let mut host = std::mem::take(&mut state.navigator_connection_export.host);
+    let mut host = std::mem::take(&mut state.connection.navigator_connection_export.host);
     let fallback = if host.share.mode == ShareMode::Export {
         "common.exportFailed"
     } else {
@@ -363,10 +363,10 @@ fn apply(state: &mut AppState, event: ShareEvent) {
     with_language(state.builtin_language(), || {
         host.apply_event(event, t(fallback), state)
     });
-    state.navigator_connection_export.host = host;
-    if !state.navigator_connection_export.host.share.open {
+    state.connection.navigator_connection_export.host = host;
+    if !state.connection.navigator_connection_export.host.share.open {
         close(state);
-        state.navigator_connection_export.writing = false;
+        state.connection.navigator_connection_export.writing = false;
     }
 }
 
@@ -417,7 +417,7 @@ fn deliver_import(state: &mut AppState, delivery: import::Delivery) {
 }
 
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    let slot = &mut state.navigator_connection_export;
+    let slot = &mut state.connection.navigator_connection_export;
     let dirty = slot.copied_until.is_some_and(|until| until <= now);
     if dirty {
         slot.copied_until = None;
@@ -444,25 +444,25 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let slot = &state.navigator_connection_export;
+    let slot = &state.connection.navigator_connection_export;
     HostView::new(
         &slot.host,
-        |s: &mut AppState| &mut s.navigator_connection_export.host.share.password,
-        |s: &mut AppState| &mut s.navigator_connection_export.host.share.confirm_password,
-        |s: &mut AppState| &mut s.navigator_connection_export.host.share.import.password,
-        |s: &mut AppState| &mut s.navigator_connection_export.host.share.import.data_path,
+        |s: &mut AppState| &mut s.connection.navigator_connection_export.host.share.password,
+        |s: &mut AppState| &mut s.connection.navigator_connection_export.host.share.confirm_password,
+        |s: &mut AppState| &mut s.connection.navigator_connection_export.host.share.import.password,
+        |s: &mut AppState| &mut s.connection.navigator_connection_export.host.share.import.data_path,
     )
     .on_action_tx(|state, event, tx| {
         with_language(state.builtin_language(), || action(state, event, tx));
     })
     .copied(slot.copied_until.is_some())
     .on_message_close_tx(|s, tx| {
-        s.navigator_connection_export.host.close_message();
-        s.navigator_connection_export.copied_until = None;
+        s.connection.navigator_connection_export.host.close_message();
+        s.connection.navigator_connection_export.copied_until = None;
         return_to_opener(s, tx);
     })
     .on_copy(|s, tx| {
-        s.navigator_connection_export.copied_until = Some(tx.clock() + 1.5);
+        s.connection.navigator_connection_export.copied_until = Some(tx.clock() + 1.5);
     })
     .build(dark, layer);
 }
@@ -568,7 +568,7 @@ mod tests {
             if confirm {
                 tap(&mut rt, "navigator-export");
             }
-            let share = &mut rt.state.navigator_connection_export.host.share;
+            let share = &mut rt.state.connection.navigator_connection_export.host.share;
             share.password = TextEdit::new("test-share-password");
             share.confirm_password = TextEdit::new("test-share-password");
             rt.invalidate();
@@ -582,7 +582,7 @@ mod tests {
                 .is_some_and(|name| name.ends_with(".datazenconnection")));
             assert!(rt
                 .state
-                .navigator_connection_export
+                .connection.navigator_connection_export
                 .host
                 .share
                 .password

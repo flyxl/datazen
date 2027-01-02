@@ -66,7 +66,7 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
     let Target::Table(relation) = &request.target else {
         return Vec::new();
     };
-    let Some(owner) = state.navigator_objects.current(state) else {
+    let Some(owner) = state.connection.navigator_objects.current(state) else {
         return Vec::new();
     };
     if query_target(state, owner, &relation.database).is_none() {
@@ -92,7 +92,7 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
             .submenu(children, request.sql_open)
             .on_submenu_change(move |state: &mut AppState, open| {
                 if let Some(menu) = state
-                    .navigator_table_structure_menu
+                    .connection.navigator_table_structure_menu
                     .as_mut()
                     .filter(|menu| Rc::ptr_eq(&menu.lease, &submenu_lease))
                 {
@@ -138,7 +138,7 @@ pub(crate) fn live_relation_attachment(
     if current != *target {
         return None;
     }
-    let attachment = state.navigator_objects.current(state)?.clone();
+    let attachment = state.connection.navigator_objects.current(state)?.clone();
     (attachment.attachment_token == token
         && attachment.connection == target.connection
         && attachment.generation == target.session
@@ -174,7 +174,7 @@ pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item
             if request.owner != owner
                 || !matches!(request.target, Target::Table(t) if t == expected)
                 || !matches!(request.owner, Authority::Live(token) if token == attachment.attachment_token)
-                || state.navigator_objects.current(state) != Some(&attachment)
+                || state.connection.navigator_objects.current(state) != Some(&attachment)
             {
                 return;
             }
@@ -196,7 +196,7 @@ fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
         };
         match native_objects::begin(state, operation) {
             Ok(reply) => {
-                state.navigator_relation_action = Some(PendingAction {
+                state.connection.navigator_relation_action = Some(PendingAction {
                     target,
                     owner,
                     source_tab: state.tabs.selected().map(|tab| tab.id),
@@ -206,7 +206,7 @@ fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
                 });
                 tx.wake_after(std::time::Duration::from_millis(25));
             }
-            Err(error) => state.desktop_error = Some(error),
+            Err(error) => state.connection.desktop_error = Some(error),
         }
     })
 }
@@ -218,36 +218,36 @@ fn take_target(
     let (Target::Table(target), Authority::Live(token)) = (request.target, request.owner) else {
         return None;
     };
-    let owner = state.navigator_objects.current(state)?.clone();
+    let owner = state.connection.navigator_objects.current(state)?.clone();
     if owner.attachment_token != token
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(&owner)
     {
         return None;
     }
-    state.navigator_relation_action = None;
+    state.connection.navigator_relation_action = None;
     Some((owner, target))
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let Some(pending) = state.navigator_relation_action.as_ref() else {
+    let Some(pending) = state.connection.navigator_relation_action.as_ref() else {
         return false;
     };
     if state.active != Section::Workspace
-        || state.navigator_objects.current(state) != Some(&pending.owner)
+        || state.connection.navigator_objects.current(state) != Some(&pending.owner)
         || state.desktop.native_navigator_objects_attachment().as_ref() != Some(&pending.owner)
         || state.tabs.selected().map(|tab| tab.id) != pending.source_tab
         || state.grid.is_editing()
         || state.grid.dirty_cells() != 0
         || state.sql.composition().is_some()
     {
-        state.navigator_relation_action = None;
+        state.connection.navigator_relation_action = None;
         return false;
     }
     let Some(answer) = native_objects::receive(&pending.reply) else {
         tx.wake_after(std::time::Duration::from_millis(25));
         return false;
     };
-    let Some(pending) = state.navigator_relation_action.take() else {
+    let Some(pending) = state.connection.navigator_relation_action.take() else {
         return false;
     };
     let PendingAction {
@@ -282,9 +282,9 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             );
             open_query(state, &owner, &target, sql, by_keys, tx);
         }
-        (_, Err(error)) => state.desktop_error = Some(error),
+        (_, Err(error)) => state.connection.desktop_error = Some(error),
         _ => {
-            state.desktop_error =
+            state.connection.desktop_error =
                 Some("The selected relation's definition could not be read.".into())
         }
     }

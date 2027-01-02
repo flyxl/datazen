@@ -28,15 +28,15 @@ fn catalog(colliding: bool) -> Catalog {
 fn live_state() -> AppState {
     let mut state = AppState::default();
     state.active = Section::Workspace;
-    state.desktop_connection = Some("live".into());
-    state.desktop_catalog = Some(catalog(false));
-    state.navigator_value_search_session_generation = Some(7);
+    state.connection.desktop_connection = Some("live".into());
+    state.connection.desktop_catalog = Some(catalog(false));
+    state.connection.navigator_value_search_session_generation = Some(7);
     state
 }
 
 fn find<'a>(state: &'a AppState, name: &'a str) -> (usize, Relation<'a>) {
     state
-        .native_object_search
+        .connection.native_object_search
         .index
         .matches(name)
         .find_map(|(position, relation, _)| (relation.name == name).then_some((position, relation)))
@@ -53,12 +53,12 @@ fn native_scope_lists_real_tables_and_views_and_omits_ambiguous_names() {
     assert_eq!(result.database, "db");
     assert_eq!(result.schema, "a");
     assert!(state
-        .native_object_search
+        .connection.native_object_search
         .index
         .matches("")
         .all(|(_, relation, _)| relation.name != "dupe"));
     assert!(unique_open_target(
-        state.desktop_catalog.as_ref().unwrap(),
+        state.connection.desktop_catalog.as_ref().unwrap(),
         result
     ));
 }
@@ -67,11 +67,11 @@ fn native_scope_lists_real_tables_and_views_and_omits_ambiguous_names() {
 fn native_scope_rejects_queued_ambiguous_forged_and_stale_callbacks() {
     let mut state = live_state();
     state.open_native_object_search();
-    let epoch = state.native_object_search.epoch;
-    let owner = Rc::clone(state.native_object_search.scope.as_ref().unwrap());
+    let epoch = state.connection.native_object_search.epoch;
+    let owner = Rc::clone(state.connection.native_object_search.scope.as_ref().unwrap());
     let (position, result) = find(&state, "customers");
     assert!(!unique_open_target(
-        state.desktop_catalog.as_ref().unwrap(),
+        state.connection.desktop_catalog.as_ref().unwrap(),
         Relation {
             schema: "b",
             ..result
@@ -85,7 +85,7 @@ fn native_scope_rejects_queued_ambiguous_forged_and_stale_callbacks() {
     state.open_native_object_search_result(epoch, &owner, usize::MAX);
     assert!(state.tabs.selected().is_none());
 
-    state.desktop_catalog = Some(catalog(true));
+    state.connection.desktop_catalog = Some(catalog(true));
     state.open_native_object_search_result(epoch, &owner, position);
     assert!(state.tabs.selected().is_none());
 
@@ -96,12 +96,12 @@ fn native_scope_rejects_queued_ambiguous_forged_and_stale_callbacks() {
     moved.databases[0].schemas[1]
         .tables
         .push("customers".into());
-    state.desktop_catalog = Some(moved);
+    state.connection.desktop_catalog = Some(moved);
     state.open_native_object_search_result(epoch, &owner, position);
     assert!(state.tabs.selected().is_none());
 
-    state.desktop_catalog = Some(catalog(false));
-    state.navigator_value_search_session_generation = Some(8);
+    state.connection.desktop_catalog = Some(catalog(false));
+    state.connection.navigator_value_search_session_generation = Some(8);
     state.open_native_object_search_result(epoch, &owner, position);
     assert!(state.tabs.selected().is_none());
     assert!(!state.native_object_search_is_current());
@@ -207,7 +207,7 @@ fn get_text(rt: &rune::Runtime<AppState>, key: &str) -> String {
 #[test]
 fn mounted_actual_search_clear_empty_closed_and_no_fake_actions() {
     let mut state = live_state();
-    state.desktop_connections = Some(vec![fixture_profile()]);
+    state.connection.desktop_connections = Some(vec![fixture_profile()]);
     let mut rt = mounted_search(state, false, (1440.0, 900.0));
     assert!(rt.find("global-object-search").is_some());
     assert!(rt.find("global-object-search-clear").is_none());
@@ -223,7 +223,7 @@ fn mounted_actual_search_clear_empty_closed_and_no_fake_actions() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(0.0);
-    assert!(rt.state.native_object_search.query.text.is_empty());
+    assert!(rt.state.connection.native_object_search.query.text.is_empty());
     assert!(rt
         .find("native-object-search-open-637573746f6d657273")
         .is_some());
@@ -236,7 +236,7 @@ fn mounted_actual_search_clear_empty_closed_and_no_fake_actions() {
     assert!(rt.find("global-object-search").is_none());
 
     let mut state = live_state();
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_catalog = Some(Catalog {
         databases: Vec::new(),
     });
     let empty = mounted_search(state, false, (1440.0, 900.0));
@@ -252,7 +252,7 @@ fn mounted_actual_search_cap_and_geometry_are_preserved() {
     let mut state = live_state();
     let mut tables: Vec<_> = (0..150).rev().map(|i| format!("table_{i:03}")).collect();
     tables.push(long.clone());
-    state.desktop_catalog = Some(Catalog {
+    state.connection.desktop_catalog = Some(Catalog {
         databases: vec![DatabaseNode {
             name: "db".into(),
             schemas: vec![SchemaNode {
@@ -292,7 +292,7 @@ fn mounted_actual_search_cap_and_geometry_are_preserved() {
     for size in [(960.0, 640.0), (1440.0, 816.0)] {
         for dark in [false, true] {
             let mut state = live_state();
-            state.desktop_catalog = Some(Catalog {
+            state.connection.desktop_catalog = Some(Catalog {
                 databases: vec![DatabaseNode {
                     name: "db".into(),
                     schemas: vec![SchemaNode {
@@ -389,14 +389,14 @@ fn native_object_search_autofocus_accepts_text_then_escape_restores_opener() {
     );
     rt.paste("recent");
     rt.frame(0.0);
-    assert_eq!(rt.state.native_object_search.query.text, "recent");
+    assert_eq!(rt.state.connection.native_object_search.query.text, "recent");
     rt.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),
     });
     rt.frame(0.0);
     assert!(!rt.state.native_object_search_is_current());
-    assert!(rt.state.native_object_search.query.text.is_empty());
+    assert!(rt.state.connection.native_object_search.query.text.is_empty());
     assert!(focused(&rt, OPEN_KEY));
 }
 
@@ -429,7 +429,7 @@ fn mounted_object_search_retains_draft_against_titlebar_settings_shortcut() {
     assert!(rt.state.native_object_search_is_current());
     rt.paste("recent");
     settle(&mut rt);
-    assert_eq!(rt.state.native_object_search.query.text, "recent");
+    assert_eq!(rt.state.connection.native_object_search.query.text, "recent");
 
     let settings = || KeyEvent {
         key: Key::Command(','),
@@ -442,8 +442,8 @@ fn mounted_object_search_retains_draft_against_titlebar_settings_shortcut() {
     settle(&mut rt);
     assert_eq!(rt.state.active, Section::Workspace);
     assert!(rt.state.native_object_search_is_current());
-    assert_eq!(rt.state.native_object_search.query.text, "recent");
-    assert!(!rt.state.connection_dialog_open && !rt.state.import_dialog_open);
+    assert_eq!(rt.state.connection.native_object_search.query.text, "recent");
+    assert!(!rt.state.connection.connection_dialog_open && !rt.state.connection.import_dialog_open);
 
     rt.key(KeyEvent {
         key: Key::Escape,

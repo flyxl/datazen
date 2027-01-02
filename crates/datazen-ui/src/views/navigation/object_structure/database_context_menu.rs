@@ -33,7 +33,7 @@ impl BackupAction {
             {
                 return;
             }
-            let Some(connection) = state.desktop_connection.clone() else {
+            let Some(connection) = state.connection.desktop_connection.clone() else {
                 return;
             };
             #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]

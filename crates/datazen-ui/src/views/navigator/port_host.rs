@@ -105,7 +105,7 @@ fn grouped(state: &AppState, visible: &[ConnectionProfile]) -> Vec<GroupedSectio
     persisted_recent.sort();
     let mut seen = std::collections::HashSet::new();
     let recent: Vec<_> = state
-        .recent_connection_ids
+        .connection.recent_connection_ids
         .iter()
         .map(String::as_str)
         .chain(persisted_recent.into_iter().map(|(_, _, id)| id))
@@ -152,7 +152,7 @@ fn connection_branch<'a>(
 ) -> Option<&'a str> {
     let contains = |section: &&GroupedSection| section.connections.iter().any(|p| p.id == id);
     state
-        .navigator_connection_branch
+        .connection.navigator_connection_branch
         .as_ref()
         .filter(|(owner, _)| owner == id)
         .and_then(|(_, group)| {
@@ -179,25 +179,25 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
             .map(|s| s.group.clone())
             .collect(),
         grouped: sections,
-        query: state.navigator_filter.text.clone(),
+        query: state.connection.navigator_filter.text.clone(),
         ..BuildFlatRowsParams::default()
     };
     let memory_session = state.workspace.session();
     let selected = state
-        .desktop_connection
+        .connection.desktop_connection
         .as_deref()
         .or_else(|| memory_session.map(|session| session.connection_id.as_str()))
-        .or_else(|| state.connecting_connection_id.as_deref())
+        .or_else(|| state.connection.connecting_connection_id.as_deref())
         .or_else(|| {
             state
-                .failed_connection_open
+                .connection.failed_connection_open
                 .as_ref()
                 .map(|(id, _)| id.as_str())
         });
     params.active_connection_id = selected.map(str::to_owned);
 
-    if state.connect_loading.is_some() {
-        if let Some(id) = state.connecting_connection_id.as_ref() {
+    if state.connection.connect_loading.is_some() {
+        if let Some(id) = state.connection.connecting_connection_id.as_ref() {
             params.active_connections.insert(
                 id.clone(),
                 ActiveEntrySnapshot {
@@ -212,7 +212,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
             }
         }
     }
-    if let Some((id, _)) = state.failed_connection_open.as_ref() {
+    if let Some((id, _)) = state.connection.failed_connection_open.as_ref() {
         params.active_connections.insert(
             id.clone(),
             ActiveEntrySnapshot {
@@ -223,7 +223,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     }
 
     let Some(id) = selected.or_else(|| {
-        state.desktop_catalog.as_ref()?;
+        state.connection.desktop_catalog.as_ref()?;
         visible.first().map(|p| p.id.as_str())
     }) else {
         return params;
@@ -235,7 +235,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     let Some(profile) = visible.iter().find(|p| p.id == id) else {
         return params;
     };
-    let key = match state.navigator_value_search_session_generation {
+    let key = match state.connection.navigator_value_search_session_generation {
         Some(generation) => format!("{id}:{generation}"),
         None => id.to_owned(),
     };
@@ -257,7 +257,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
 
     let saved = saved_object_filter::projection(state);
     let catalog = state.catalog_view();
-    let kv = state.native_kv.as_ref();
+    let kv = state.connection.native_kv.as_ref();
     let mut schema = SchemaStateSnapshot {
         database_type: Some(profile.engine.clone()),
         ..SchemaStateSnapshot::default()
@@ -389,7 +389,7 @@ mod connection_branch_tests {
     #[test]
     fn explicit_recent_branch_overrides_durable_default() {
         let mut state = AppState::default();
-        state.navigator_connection_branch = Some(("tools".to_owned(), RECENT_GROUP_KEY.to_owned()));
+        state.connection.navigator_connection_branch = Some(("tools".to_owned(), RECENT_GROUP_KEY.to_owned()));
         let sections = vec![section(RECENT_GROUP_KEY, "tools"), section("", "tools")];
 
         assert_eq!(
@@ -402,18 +402,18 @@ mod connection_branch_tests {
 fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool) {
     let key = connection_expand_key(section, id);
     let expanded = state
-        .navigator_connection_branch
+        .connection.navigator_connection_branch
         .as_ref()
         .is_some_and(|(owner, group)| owner == id && group == section)
         && !state.collapsed.contains(&key);
-    state.navigator_connection_branch = Some((id.to_owned(), section.to_owned()));
+    state.connection.navigator_connection_branch = Some((id.to_owned(), section.to_owned()));
     if toggle && expanded {
         state.collapsed.insert(key);
     } else {
         state.collapsed.remove(&key);
     }
     let already_connecting =
-        state.connect_loading.is_some() && state.connecting_connection_id.as_deref() == Some(id);
+        state.connection.connect_loading.is_some() && state.connection.connecting_connection_id.as_deref() == Some(id);
     if !state.connection_is_open(id) && !already_connecting {
         state.open_connection(id);
     }
@@ -421,7 +421,7 @@ fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool
 
 fn toggle_database(state: &mut AppState, connection: &str, database: &str) {
     let key = format!("{connection}::{database}");
-    if state.desktop_connection.as_deref() == Some(connection) {
+    if state.connection.desktop_connection.as_deref() == Some(connection) {
         state.set_navigator_search_database(database);
         let request = match state.database_catalog_status(connection, database) {
             Some(DeferredDatabase::Unloaded) => true,
@@ -456,8 +456,8 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
     if native_objects::document::open(state, &database, &table) {
         return;
     }
-    let scoped = state.deferred_db_catalogs.is_some()
-        || state.desktop_catalog.as_ref().is_some_and(|catalog| {
+    let scoped = state.connection.deferred_db_catalogs.is_some()
+        || state.connection.desktop_catalog.as_ref().is_some_and(|catalog| {
             relation_paths(catalog, &table).nth(1).is_some()
                 || catalog
                     .databases
@@ -470,7 +470,7 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
     if state.tabs.selected().is_some_and(|tab| {
         tab.kind == datazen_ui_api::TabKind::Table
             && tab.title == table
-            && state.create_table.tab != Some(tab.id)
+            && state.connection.create_table.tab != Some(tab.id)
             && match state.bound_table_tabs.get(&tab.id) {
                 Some(target) => {
                     target.database == database
@@ -487,10 +487,10 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
         state.open_table_tab(&table);
         return;
     }
-    let Some(connection) = state.desktop_connection.clone() else {
+    let Some(connection) = state.connection.desktop_connection.clone() else {
         return;
     };
-    let Some(session) = state.navigator_value_search_session_generation else {
+    let Some(session) = state.connection.navigator_value_search_session_generation else {
         return;
     };
     state.open_bound_table_tab(datazen_ui_api::NativeStructureTarget {
@@ -632,14 +632,14 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         tree = tree.active_descendant(key.clone());
     }
 
-    if state.navigator_revealed_row != selected_key {
+    if state.connection.navigator_revealed_row != selected_key {
         tree = tree.child(
             rune::el()
                 .key("navigator-reveal-selection")
                 .absolute(0.0, 0.0)
                 .a11y_hidden()
                 .on_mount(move |state: &mut AppState, tx| {
-                    state.navigator_revealed_row.clone_from(&selected_key);
+                    state.connection.navigator_revealed_row.clone_from(&selected_key);
                     if let Some(key) = &selected_key {
                         tx.scroll_into_view_in("navigator-connections", key.clone());
                     }
@@ -652,7 +652,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         tree = tree.drawn_rect_into(&targets.viewport);
     }
     let mut emitted_keys = HashMap::new();
-    let generation = state.navigator_value_search_session_generation;
+    let generation = state.connection.navigator_value_search_session_generation;
     let scope = Rc::new((
         params.active_connection_id,
         saved_object_filter::rendered_owner(state),
@@ -681,10 +681,10 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         } = row
         {
             *is_selected = state
-                .native_kv
+                .connection.native_kv
                 .as_ref()
                 .is_some_and(|kv| kv.navigator_database_is_selected(db_name));
-            state.navigator_objects.count(state, db_name)
+            state.connection.navigator_objects.count(state, db_name)
         } else {
             None
         };
@@ -704,7 +704,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                     section_group,
                 } => {
                     if opened && state.connection_is_open(&connection_id) {
-                        state.navigator_connection_branch =
+                        state.connection.navigator_connection_branch =
                             Some((connection_id.clone(), section_group.clone()));
                     }
                     expand_connection(state, &connection_id, &section_group, opened);
@@ -737,8 +737,8 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                     if connection
                         .as_deref()
                         .is_some_and(|id| !state.connection_is_open(id))
-                        || state.navigator_value_search_session_generation != generation
-                        || state.connect_loading.is_some()
+                        || state.connection.navigator_value_search_session_generation != generation
+                        || state.connection.connect_loading.is_some()
                     {
                         return;
                     }
@@ -804,18 +804,18 @@ mod lazy_catalog_tests {
         };
         let mut state = AppState::default();
         state.active = crate::types::Section::Workspace;
-        state.desktop_connection = Some("conn".into());
-        state.navigator_value_search_session_generation = Some(8);
-        state.desktop_catalog = Some(Catalog {
+        state.connection.desktop_connection = Some("conn".into());
+        state.connection.navigator_value_search_session_generation = Some(8);
+        state.connection.desktop_catalog = Some(Catalog {
             databases: vec![db("a")],
         });
-        state.deferred_db_catalogs = Some(Default::default());
+        state.connection.deferred_db_catalogs = Some(Default::default());
         open_relation(&mut state, "a".into(), "s", "orders".into());
         let first = state.tabs.selected_table().unwrap().id;
         assert_eq!(state.bound_table_tabs.get(&first).unwrap().database, "a");
 
         state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_mut()
             .unwrap()
             .databases

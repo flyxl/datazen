@@ -24,7 +24,7 @@ fn current(state: &AppState, target: &NativeQueryToolTarget, database: &str) -> 
 }
 
 pub(crate) fn open(state: &mut AppState, target: NativeQueryToolTarget, database: String) {
-    if state.native_close_database.running.is_some() || !current(state, &target, &database) {
+    if state.connection.native_close_database.running.is_some() || !current(state, &target, &database) {
         return;
     }
     match state
@@ -32,7 +32,7 @@ pub(crate) fn open(state: &mut AppState, target: NativeQueryToolTarget, database
         .submit_native_close_database(target.clone(), database.clone())
     {
         Ok(receiver) => {
-            state.native_close_database.running = Some(Running {
+            state.connection.native_close_database.running = Some(Running {
                 target,
                 database,
                 receiver,
@@ -50,14 +50,14 @@ fn report_failure(state: &mut AppState) {
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let Some(running) = state.native_close_database.running.as_ref() else {
+    let Some(running) = state.connection.native_close_database.running.as_ref() else {
         return false;
     };
     match running.receiver.try_recv() {
         Ok(Ok(_released)) => {
             let target = running.target.clone();
             let database = running.database.clone();
-            state.native_close_database.running = None;
+            state.connection.native_close_database.running = None;
             let same_connection = state
                 .desktop
                 .native_query_tool_target()
@@ -76,7 +76,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             true
         }
         Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
-            state.native_close_database.running = None;
+            state.connection.native_close_database.running = None;
             report_failure(state);
             true
         }

@@ -151,7 +151,7 @@ pub(crate) fn supported_engine(state: &AppState, engine: &str) -> bool {
 
 fn apply(state: &mut AppState, action: SshAction) {
     state.invalidate_connection_probe();
-    let editor = &mut state.connection_ssh_preset;
+    let editor = &mut state.connection.connection_ssh_preset;
     match action {
         SshAction::SetEnabled(enabled) => editor.fields.enabled = enabled,
         SshAction::SetAuth(auth) => editor.fields.auth_method = auth,
@@ -162,16 +162,16 @@ fn apply(state: &mut AppState, action: SshAction) {
 }
 
 fn pick(state: &mut AppState, jump: bool, tx: &mut Tx) {
-    let epoch = state.connection_dialog_epoch;
+    let epoch = state.connection.connection_dialog_epoch;
     tx.open_file(
         FileDialogOptions {
             title: t("newConn.privateKey").into(),
             ..Default::default()
         },
         move |state: &mut AppState, selection, _| {
-            if !state.connection_dialog_open
-                || state.connection_dialog_epoch != epoch
-                || !state.connection_ssh_preset.needs_preset()
+            if !state.connection.connection_dialog_open
+                || state.connection.connection_dialog_epoch != epoch
+                || !state.connection.connection_ssh_preset.needs_preset()
             {
                 return;
             }
@@ -181,7 +181,7 @@ fn pick(state: &mut AppState, jump: bool, tx: &mut Tx) {
             let Some(path) = path.to_str() else {
                 return;
             };
-            let fields = &mut state.connection_ssh_preset.fields;
+            let fields = &mut state.connection.connection_ssh_preset.fields;
             if jump {
                 fields.jump_key_path.replace_text(path);
             } else {
@@ -192,10 +192,10 @@ fn pick(state: &mut AppState, jump: bool, tx: &mut Tx) {
 }
 
 fn act(state: &mut AppState, action: SaveTunnelAction, tx: &mut Tx) {
-    if !state.connection_dialog_open || !state.connection_ssh_preset.dialog.open {
+    if !state.connection.connection_dialog_open || !state.connection.connection_ssh_preset.dialog.open {
         return;
     }
-    let editor = &mut state.connection_ssh_preset;
+    let editor = &mut state.connection.connection_ssh_preset;
     match action {
         SaveTunnelAction::Close => {
             editor.dialog.close();
@@ -240,10 +240,10 @@ fn act(state: &mut AppState, action: SaveTunnelAction, tx: &mut Tx) {
 }
 
 pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Option<El> {
-    if !supported_engine(state, state.connection_engine.text.trim()) {
+    if !supported_engine(state, state.connection.connection_engine.text.trim()) {
         return None;
     }
-    let editor = &state.connection_ssh_preset;
+    let editor = &state.connection.connection_ssh_preset;
     let mut body = crate::ui::layout::stack("connection-section-ssh", 10.0);
     if let Some(summary) = &editor.selected {
         return Some(
@@ -255,7 +255,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
             .child(
                 crate::ui::button::regular(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
                     .on_press(|state: &mut AppState| {
-                        state.connection_ssh_preset.selected = None;
+                        state.connection.connection_ssh_preset.selected = None;
                         state.invalidate_connection_probe();
                     })
                     .build_keyed(kit(dark), UNBIND),
@@ -289,12 +289,12 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
                 .placeholder(t("newConn.savedTunnel"))
                 .open(editor.presets_open)
                 .on_toggle(|state: &mut AppState| {
-                    let editor = &mut state.connection_ssh_preset;
+                    let editor = &mut state.connection.connection_ssh_preset;
                     editor.presets_open = !editor.presets_open;
                 })
-                .on_close(|state: &mut AppState| state.connection_ssh_preset.presets_open = false)
+                .on_close(|state: &mut AppState| state.connection.connection_ssh_preset.presets_open = false)
                 .on_choose(|state: &mut AppState, id, _| {
-                    let editor = &mut state.connection_ssh_preset;
+                    let editor = &mut state.connection.connection_ssh_preset;
                     editor.selected = editor
                         .presets
                         .iter()
@@ -312,7 +312,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
             crate::ui::button::regular(t("newConn.tunnelSaveAs"), ButtonVariant::Neutral)
                 .disabled(editor.inline_draft(String::new()).is_none())
                 .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
-                    state.connection_ssh_preset.dialog.open();
+                    state.connection.connection_ssh_preset.dialog.open();
                     tx.focus("save-tunnel-name", tx.by_keys() || tx.focus_visible());
                 })
                 .build_keyed(kit(dark), SAVE_AS),
@@ -320,7 +320,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
     }
     if editor.dialog.open {
         SaveTunnelDialog::<AppState>::new(&editor.dialog)
-            .on_vm(|state| &mut state.connection_ssh_preset.dialog)
+            .on_vm(|state| &mut state.connection.connection_ssh_preset.dialog)
             .on_action(act)
             .build(dark, overlays);
     }
@@ -332,7 +332,7 @@ fn tunnel_field(
 ) -> impl for<'a> Fn(&'a mut AppState) -> &'a mut TextEdit + 'static {
     move |state| {
         state.invalidate_connection_probe();
-        access(&mut state.connection_ssh_preset)
+        access(&mut state.connection.connection_ssh_preset)
     }
 }
 
@@ -349,12 +349,12 @@ fn inline_fields(editor: &Editor, dark: bool, overlays: &mut Vec<El>) -> El {
         .label(t("newConn.tunnelKind"))
         .open(editor.kind_open)
         .on_toggle(|s: &mut AppState| {
-            s.connection_ssh_preset.kind_open = !s.connection_ssh_preset.kind_open
+            s.connection.connection_ssh_preset.kind_open = !s.connection.connection_ssh_preset.kind_open
         })
-        .on_close(|s: &mut AppState| s.connection_ssh_preset.kind_open = false)
+        .on_close(|s: &mut AppState| s.connection.connection_ssh_preset.kind_open = false)
         .on_choose(|s: &mut AppState, value, _| {
-            s.connection_ssh_preset.kind = InlineKind::from_value(value);
-            s.connection_ssh_preset.kind_open = false;
+            s.connection.connection_ssh_preset.kind = InlineKind::from_value(value);
+            s.connection.connection_ssh_preset.kind_open = false;
             s.invalidate_connection_probe();
         })
         .build(kit(dark), overlays);
@@ -365,7 +365,7 @@ fn inline_fields(editor: &Editor, dark: bool, overlays: &mut Vec<El>) -> El {
             SshTunnelFields::<AppState>::new(&editor.fields, true)
                 .on_vm(|s| {
                     s.invalidate_connection_probe();
-                    &mut s.connection_ssh_preset.fields
+                    &mut s.connection.connection_ssh_preset.fields
                 })
                 .on_action(apply)
                 .on_pick_path(pick)
@@ -380,9 +380,9 @@ fn inline_fields(editor: &Editor, dark: bool, overlays: &mut Vec<El>) -> El {
                 tunnel_field(|editor| &mut editor.proxy.password),
                 tunnel_field(|editor| &mut editor.proxy.timeout),
             )
-            .scheme_open(|s| &mut s.connection_ssh_preset.proxy.scheme_open)
+            .scheme_open(|s| &mut s.connection.connection_ssh_preset.proxy.scheme_open)
             .on_scheme(|s, scheme| {
-                s.connection_ssh_preset.proxy.scheme = scheme;
+                s.connection.connection_ssh_preset.proxy.scheme = scheme;
                 s.invalidate_connection_probe();
             })
             .build(dark, overlays),
@@ -394,9 +394,9 @@ fn inline_fields(editor: &Editor, dark: bool, overlays: &mut Vec<El>) -> El {
                 tunnel_field(|editor| &mut editor.relay.timeout),
                 tunnel_field(|editor| &mut editor.relay.auth_token),
             )
-            .mode_open(|s| &mut s.connection_ssh_preset.relay.mode_open)
+            .mode_open(|s| &mut s.connection.connection_ssh_preset.relay.mode_open)
             .on_mode(|s, mode| {
-                s.connection_ssh_preset.relay.mode = mode;
+                s.connection.connection_ssh_preset.relay.mode = mode;
                 s.invalidate_connection_probe();
             })
             .build(dark, overlays),

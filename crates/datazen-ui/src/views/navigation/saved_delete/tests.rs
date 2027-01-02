@@ -103,7 +103,7 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 fn mounted_saved_delete_requires_current_confirmation_and_actual_success_receipt() {
     for scenario in ["cancel", "owner-changed", "failed", "removed", "reloaded"] {
         let mut app = AppState::default();
-        app.desktop_connections = Some(
+        app.connection.desktop_connections = Some(
             ["decoy", "target"]
                 .map(|id| ConnectionProfile {
                     id: id.into(),
@@ -148,15 +148,15 @@ fn mounted_saved_delete_requires_current_confirmation_and_actual_success_receipt
             }
             _ => press(&mut rt, "navigator-delete-saved-confirm"),
         }
-        assert_eq!(rt.state.desktop_connections.as_ref().unwrap().len(), 2);
+        assert_eq!(rt.state.connection.desktop_connections.as_ref().unwrap().len(), 2);
         if scenario == "reloaded" {
-            let mut rows = rt.state.desktop_connections.clone().unwrap();
+            let mut rows = rt.state.connection.desktop_connections.clone().unwrap();
             rows[1].host = Some("synthetic-new-projection".into());
             probe.borrow_mut().next_inventory = Some(rows);
             rt.state.sync_desktop_connections();
         }
         tick(&mut rt.state);
-        let rows = rt.state.desktop_connections.as_ref().unwrap();
+        let rows = rt.state.connection.desktop_connections.as_ref().unwrap();
         assert!(rows.iter().any(|row| row.id == "decoy"));
         assert_eq!(
             rows.iter().any(|row| row.id == "target"),
@@ -181,7 +181,7 @@ fn mounted_saved_delete_requires_current_confirmation_and_actual_success_receipt
         }
         if scenario == "failed" {
             assert_eq!(
-                rt.state.desktop_error.as_deref(),
+                rt.state.connection.desktop_error.as_deref(),
                 Some("synthetic store failure")
             );
         }

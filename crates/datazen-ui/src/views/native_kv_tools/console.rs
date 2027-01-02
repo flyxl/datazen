@@ -32,7 +32,7 @@ pub(super) fn view(
             if event.mods.shift || event.mods.alt || event.mods.cmd || event.mods.ctrl {
                 return false;
             }
-            let Some(vm) = s.native_kv.as_mut() else {
+            let Some(vm) = s.connection.native_kv.as_mut() else {
                 return false;
             };
             match event.key {
@@ -60,7 +60,7 @@ pub(super) fn view(
     for candidate in console_completions::suggestions(state) {
         suggestions = suggestions.child(control(&candidate.id, &candidate.label, theme).on_press(
             move |s: &mut AppState| {
-                if let Some(vm) = s.native_kv.as_mut() {
+                if let Some(vm) = s.connection.native_kv.as_mut() {
                     vm.tools.command.replace_text(candidate.text.clone());
                 }
             },
@@ -91,7 +91,7 @@ pub(super) fn view(
             ("native-kv-console-newer", "Newer", false),
         ] {
             let recall = control(key, label, theme).on_press(move |s: &mut AppState| {
-                if let Some(vm) = s.native_kv.as_mut() {
+                if let Some(vm) = s.connection.native_kv.as_mut() {
                     vm.tools.recall(older);
                 }
             });
@@ -103,7 +103,7 @@ pub(super) fn view(
         }
     }
     let queue = control("native-kv-console-queue", "Queue", theme).on_press(|s: &mut AppState| {
-        if let Some(vm) = s.native_kv.as_mut() {
+        if let Some(vm) = s.connection.native_kv.as_mut() {
             let command = vm.tools.command.text.trim();
             if !command.is_empty() && command.len() <= 4096 && vm.tools.console_queue.len() < 8 {
                 vm.tools.console_queue.push(command.to_owned());
@@ -132,7 +132,7 @@ pub(super) fn view(
             .child(
                 control("native-kv-console-clear-queue", "Clear queue", theme).on_press(
                     |s: &mut AppState| {
-                        if let Some(vm) = s.native_kv.as_mut() {
+                        if let Some(vm) = s.connection.native_kv.as_mut() {
                             vm.tools.console_queue.clear();
                         }
                     },

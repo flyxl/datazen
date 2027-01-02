@@ -109,7 +109,7 @@ pub(crate) fn open(
     {
         return;
     }
-    if state.native_admin_create.dialog.is_open() {
+    if state.connection.native_admin_create.dialog.is_open() {
         return;
     }
     let mut dialog =
@@ -129,7 +129,7 @@ pub(crate) fn open(
         Ok(receiver) => flow.definition = Some(receiver),
         Err(message) => flow.dialog.set_error_message(message),
     }
-    state.native_admin_create = flow;
+    state.connection.native_admin_create = flow;
 }
 
 fn admin_fields(
@@ -150,7 +150,7 @@ fn admin_fields(
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let flow = &mut state.native_admin_create;
+    let flow = &mut state.connection.native_admin_create;
     if !flow.dialog.is_open() && flow.execution.is_none() {
         let mut dirty = flow.target.take().is_some();
         dirty |= flow.definition.take().is_some();
@@ -223,12 +223,12 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.native_admin_create.dialog.is_open()
+    state.connection.native_admin_create.dialog.is_open()
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    AdminCreateDialog::new(&state.native_admin_create.dialog)
-        .host_mut(|state: &mut AppState| &mut state.native_admin_create.dialog)
+    AdminCreateDialog::new(&state.connection.native_admin_create.dialog)
+        .host_mut(|state: &mut AppState| &mut state.connection.native_admin_create.dialog)
         .build(dark, layer);
 }
 
@@ -277,13 +277,13 @@ mod closed_dialog_tests {
     fn closing_admin_dialog_releases_the_definition_in_the_same_frame() {
         let mut state = AppState::default();
         let (send, pending) = mpsc::channel();
-        let flow = &mut state.native_admin_create;
+        let flow = &mut state.connection.native_admin_create;
         flow.target = Some(target());
         flow.dialog.open_dialog();
         flow.definition = Some(pending);
         flow.dialog.close();
         assert!(poll(&mut state, &mut Tx::default()));
-        assert!(state.native_admin_create.target.is_none());
+        assert!(state.connection.native_admin_create.target.is_none());
         assert!(send.send(Err("late definition".into())).is_err());
         assert!(!poll(&mut state, &mut Tx::default()));
     }

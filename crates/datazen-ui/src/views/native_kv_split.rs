@@ -61,10 +61,9 @@ impl Owner {
 
     fn still_mounted(&self, state: &AppState) -> bool {
         state.active == crate::types::Section::Workspace
-            && state.connect_loading.is_none()
-            && state.desktop_connection.as_deref() == Some(self.connection.as_str())
-            && state.navigator_value_search_session_generation == Some(self.generation)
-            && state.native_kv.as_ref().is_some_and(|vm| {
+            && state.connection.connect_loading.is_none()
+            && state.connection.matches_session(&self.connection, self.generation)
+            && state.connection.native_kv.as_ref().is_some_and(|vm| {
                 vm.tab_owner() == (self.connection.as_str(), self.generation)
                     && vm.tool_view_epoch == self.epoch
                     && vm

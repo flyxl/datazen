@@ -155,10 +155,10 @@ enum Action {
     Back,
 }
 fn act(s: &mut AppState, route: &Route, action: Action) {
-    if s.connect_loading.is_some() {
+    if s.connection.connect_loading.is_some() {
         return;
     }
-    let Some(vm) = s.native_kv.as_mut() else {
+    let Some(vm) = s.connection.native_kv.as_mut() else {
         return;
     };
     if !route.owns(vm) {
@@ -328,7 +328,7 @@ pub(super) fn view(
         })
         .on_edit(move |s: &mut AppState| {
             if let Some(vm) = s
-                .native_kv
+                .connection.native_kv
                 .as_mut()
                 .filter(|v| edit.owns(v) && v.pane.collection_scan.pending.is_none())
             {
@@ -341,7 +341,7 @@ pub(super) fn view(
             if ev.key != Key::Enter
                 || ev.mods != Mods::default()
                 || !s
-                    .native_kv
+                    .connection.native_kv
                     .as_ref()
                     .is_some_and(|v| enter.owns(v) && !v.pane.collection_scan.draft.is_composing())
             {

@@ -48,7 +48,7 @@ fn attached(state: &AppState, target: &NativeStructureTarget) -> Option<Attachme
     (owner.connection == target.connection
         && owner.generation == target.session
         && state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .is_some_and(|catalog| target.is_present_in(catalog))
         && crate::views::navigator_saved_object_filter::shows_relation(
@@ -65,7 +65,7 @@ pub(crate) fn available(state: &AppState, target: &NativeStructureTarget) -> boo
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
-    state.navigator_single_export.origin.is_some()
+    state.connection.navigator_single_export.origin.is_some()
 }
 
 pub(crate) fn open(
@@ -87,7 +87,7 @@ pub(crate) fn open(
         target: target.clone(),
     });
     let keyboard = tx.by_keys() || tx.focus_visible();
-    state.navigator_single_export = SingleExport {
+    state.connection.navigator_single_export = SingleExport {
         form: ExportVm {
             table_name,
             db_session_id: Some(owner.attachment_token.clone()),
@@ -125,7 +125,7 @@ pub(crate) fn receive_structure(
     result: &Result<TableStructure, String>,
 ) -> bool {
     let Some(origin) = state
-        .navigator_single_export
+        .connection.navigator_single_export
         .origin
         .as_ref()
         .filter(|origin| origin.generation == generation && &origin.target == target)
@@ -136,7 +136,7 @@ pub(crate) fn receive_structure(
         return true;
     }
     let error = label(state, "common.loadTableStructureFailed");
-    let form = &mut state.navigator_single_export.form;
+    let form = &mut state.connection.navigator_single_export.form;
     match result {
         Ok(structure) if !structure.columns.is_empty() && structure.column_error.is_none() => {
             form.columns = structure
@@ -156,7 +156,7 @@ pub(crate) fn receive_structure(
 }
 
 fn open_path(state: &mut AppState, tx: &mut Tx) {
-    let slot = &state.navigator_single_export;
+    let slot = &state.connection.navigator_single_export;
     let Some(origin) = &slot.origin else { return };
     if slot.form.export_disabled()
         || attached(state, &origin.target).as_ref() != Some(&origin.owner)
@@ -198,7 +198,7 @@ fn open_path(state: &mut AppState, tx: &mut Tx) {
         }
     };
     let generation = origin.generation;
-    state.navigator_single_export.form.begin_export();
+    state.connection.navigator_single_export.form.begin_export();
     tx.save_file(
         FileDialogOptions {
             title: label(state, "common.exportData"),
@@ -219,7 +219,7 @@ fn picked(
     tx: &mut Tx,
 ) {
     if !state
-        .navigator_single_export
+        .connection.navigator_single_export
         .origin
         .as_ref()
         .is_some_and(|origin| {
@@ -242,7 +242,7 @@ fn picked(
                 .begin_native_batch_export(Request { spec, path })
         } {
             Ok(job) => {
-                state.navigator_single_export.job = Some(job);
+                state.connection.navigator_single_export.job = Some(job);
                 tx.return_focus(CANCEL_EXPORT, true);
                 tx.wake_after(super::POLL_INTERVAL);
                 return;
@@ -254,12 +254,12 @@ fn picked(
 }
 
 fn finish(state: &mut AppState, result: ExportResult, tx: &mut Tx) {
-    state.navigator_single_export.form.apply_result(result);
+    state.connection.navigator_single_export.form.apply_result(result);
     tx.return_focus(CONFIRM, true);
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let slot = &state.navigator_single_export;
+    let slot = &state.connection.navigator_single_export;
     let Some(origin) = &slot.origin else {
         return false;
     };
@@ -267,7 +267,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         if let Some(job) = &slot.job {
             job.cancel.store(true, Ordering::SeqCst);
         }
-        state.navigator_single_export = SingleExport::default();
+        state.connection.navigator_single_export = SingleExport::default();
         return true;
     }
     let Some(job) = &slot.job else { return false };
@@ -286,13 +286,13 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             return false;
         }
     };
-    state.navigator_single_export.job = None;
+    state.connection.navigator_single_export.job = None;
     finish(state, result, tx);
     true
 }
 
 fn form_action(state: &mut AppState, action: ExportAction) {
-    let form = &mut state.navigator_single_export.form;
+    let form = &mut state.connection.navigator_single_export.form;
     if form.exporting {
         return;
     }
@@ -316,21 +316,21 @@ fn form_action(state: &mut AppState, action: ExportAction) {
 }
 
 fn select_all(state: &mut AppState) {
-    let form = &mut state.navigator_single_export.form;
+    let form = &mut state.connection.navigator_single_export.form;
     if !form.exporting {
         form.select_all();
     }
 }
 
 fn clear_all(state: &mut AppState) {
-    let form = &mut state.navigator_single_export.form;
+    let form = &mut state.connection.navigator_single_export.form;
     if !form.exporting {
         form.clear_all();
     }
 }
 
 fn toggle(state: &mut AppState, column: String) {
-    let form = &mut state.navigator_single_export.form;
+    let form = &mut state.connection.navigator_single_export.form;
     if !form.exporting
         && form
             .columns
@@ -342,7 +342,7 @@ fn toggle(state: &mut AppState, column: String) {
 }
 
 fn footer_action(state: &mut AppState, action: ExportAction, tx: &mut Tx) {
-    let slot = &mut state.navigator_single_export;
+    let slot = &mut state.connection.navigator_single_export;
     match action {
         ExportAction::Close if !slot.form.exporting => {
             if let Some(origin) = slot.origin.take() {
@@ -365,12 +365,12 @@ fn footer_action(state: &mut AppState, action: ExportAction, tx: &mut Tx) {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let form = &state.navigator_single_export.form;
+    let form = &state.connection.navigator_single_export.form;
     let picker = ExportColumnPicker::new(
         form.picker_columns(),
         |state: &AppState, name| {
             state
-                .navigator_single_export
+                .connection.navigator_single_export
                 .form
                 .selected_cols
                 .iter()

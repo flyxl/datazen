@@ -215,13 +215,12 @@ impl super::KvWorkbench {
 
 fn current_overview<'a>(app: &'a AppState, owner: (&str, u32)) -> Option<&'a super::KvWorkbench> {
     if app.active != crate::types::Section::Workspace
-        || app.connect_loading.is_some()
-        || app.desktop_connection.as_deref() != Some(owner.0)
-        || app.navigator_value_search_session_generation != Some(owner.1)
+        || app.connection.connect_loading.is_some()
+        || !app.connection.matches_session(owner.0, owner.1)
     {
         return None;
     }
-    app.native_kv
+    app.connection.native_kv
         .as_ref()
         .filter(|vm| vm.tab_owner() == owner && vm.overview_visible)
 }
@@ -243,7 +242,7 @@ impl AppState {
             return false;
         }
         self.kv_choose_db(db);
-        let activated = self.native_kv.as_ref().is_some_and(|vm| {
+        let activated = self.connection.native_kv.as_ref().is_some_and(|vm| {
             vm.tab_owner() == owner
                 && !vm.overview_visible
                 && vm
@@ -253,7 +252,7 @@ impl AppState {
         if !activated || !self.kv_show_tools(None) {
             return false;
         }
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return false;
         };
         let mut request = vm.select(key.clone());
@@ -289,7 +288,7 @@ pub(super) fn mounted_view(state: &super::KvWorkbench, theme: tok::Theme, dark: 
         move |s, tx| {
             let owner = (clear_owner.as_str(), generation);
             if current_overview(s, owner).is_some_and(|vm| vm.overview_epoch == epoch) {
-                let Some(vm) = s.native_kv.as_mut() else {
+                let Some(vm) = s.connection.native_kv.as_mut() else {
                     return;
                 };
                 if vm.overview_recent.waiting_control() {

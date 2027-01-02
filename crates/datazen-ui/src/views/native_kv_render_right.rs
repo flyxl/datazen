@@ -98,7 +98,7 @@ pub(super) fn tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         if state.db_picker_open { "▴" } else { "▾" }
     );
     let disclosure = database_action(DB_ACTIONS, &disclosure_label, theme, |s, tx| {
-        if let Some(vm) = s.native_kv.as_mut() {
+        if let Some(vm) = s.connection.native_kv.as_mut() {
             if vm.db_picker_open {
                 close_database_actions(s, tx);
             } else {
@@ -156,8 +156,8 @@ pub(super) fn detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
                 control("native-kv-detail-refresh", "Refresh value", theme).on_press(
                     move |s: &mut AppState| {
                         if s.active == crate::types::Section::Workspace
-                            && s.desktop_connection.as_deref() == Some(connection.as_str())
-                            && s.native_kv.as_ref().is_some_and(|vm| {
+                            && s.connection.desktop_connection.as_deref() == Some(connection.as_str())
+                            && s.connection.native_kv.as_ref().is_some_and(|vm| {
                                 vm.lease_confirmed
                                     && vm.tab_owner() == (connection.as_str(), generation)
                                     && vm.pane.db_index == db
@@ -388,12 +388,12 @@ mod tests {
             vm.edit_notice = Some("Unsaved changes".into());
             let mut state = AppState::default();
             state.system_dark.set(dark);
-            state.native_kv = Some(vm);
+            state.connection.native_kv = Some(vm);
             let mut rt = Runtime::new(
                 state,
                 |s, _| {
                     let dark = s.system_dark.get();
-                    detail(s.native_kv.as_ref().unwrap(), app_theme(dark), dark)
+                    detail(s.connection.native_kv.as_ref().unwrap(), app_theme(dark), dark)
                 },
                 (720.0, 560.0),
                 Env::new(dark, 1.0),
@@ -413,7 +413,7 @@ mod tests {
             rt.frame(0.0);
             check(&rt, "native-kv-edit-label");
             check(&rt, "native-kv-edit-notice");
-            rt.update(|s, _| s.native_kv.as_mut().unwrap().edit_request = Some(2));
+            rt.update(|s, _| s.connection.native_kv.as_mut().unwrap().edit_request = Some(2));
             rt.frame(0.1);
             check(&rt, "native-kv-edit-loading");
         }

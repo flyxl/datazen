@@ -123,7 +123,7 @@ pub(super) fn view(
         let activate = move |s: &mut AppState, _: &mut rune::Tx| {
             let req = route
                 .as_ref()
-                .and_then(|r| s.native_kv.as_mut().and_then(|vm| r.activate(vm, groups)));
+                .and_then(|r| s.connection.native_kv.as_mut().and_then(|vm| r.activate(vm, groups)));
             if let Some(req) = req {
                 s.dispatch_kv(req);
             }

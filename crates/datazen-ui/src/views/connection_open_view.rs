@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub(super) fn connecting(state: &AppState, dark: bool) -> Option<El> {
-    state.connect_loading?;
+    state.connection.connect_loading?;
     let kit = crate::ui::kit::kit(dark);
     let label = t("conn.connecting").to_owned();
     Some(
@@ -44,7 +44,7 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
         return body;
     }
 
-    if state.connect_loading.is_some() {
+    if state.connection.connect_loading.is_some() {
         return connecting(state, dark).unwrap_or(body);
     }
     let open_status = failed_panel(state, dark);
@@ -59,13 +59,13 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
 }
 
 pub(super) fn shows_connecting_open(state: &AppState) -> bool {
-    matches!(state.active, crate::types::Section::Connections) && state.connect_loading.is_some()
+    matches!(state.active, crate::types::Section::Connections) && state.connection.connect_loading.is_some()
 }
 
 pub(super) fn workspace_switch_connecting(state: &AppState) -> bool {
     matches!(state.active, crate::types::Section::Workspace)
-        && state.connect_loading.is_some()
-        && state.connecting_connection_id.as_deref() != state.desktop_connection.as_deref()
+        && state.connection.connect_loading.is_some()
+        && state.connection.connecting_connection_id.as_deref() != state.connection.desktop_connection.as_deref()
 }
 
 pub(super) fn workspace_connecting_pane(state: &AppState, dark: bool) -> Option<El> {
@@ -79,17 +79,17 @@ pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
         return None;
     }
     let sentence = state
-        .failed_connection_open
+        .connection.failed_connection_open
         .as_ref()
         .map(|(_, sentence)| sentence.clone())?;
     let retry = |state: &mut AppState, _: &mut Tx| {
-        if let Some((id, _)) = state.failed_connection_open.clone() {
+        if let Some((id, _)) = state.connection.failed_connection_open.clone() {
             state.open_connection(&id);
         }
     };
     let close = |state: &mut AppState, _: &mut Tx| {
-        state.failed_connection_open = None;
-        state.desktop_error = None;
+        state.connection.failed_connection_open = None;
+        state.connection.desktop_error = None;
     };
     let button_kit = crate::ui::kit::kit(dark);
     Some(
@@ -129,7 +129,7 @@ pub(super) fn failed_notice(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
-    let (_, sentence) = state.failed_connection_open.as_ref()?;
+    let (_, sentence) = state.connection.failed_connection_open.as_ref()?;
     let message = t("conn.failed");
     let detail = match sentence.as_str() {
         "The SSH tunnel could not be opened." => Some(t("conn.sshTunnelOpenFailed")),
@@ -144,13 +144,13 @@ fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
     button_kit.c.submit_highlight = rune::Color::TRANSPARENT;
     button_kit.elevation.button_contrast.clear();
     let retry = |state: &mut AppState, _: &mut Tx| {
-        if let Some((id, _)) = state.failed_connection_open.clone() {
+        if let Some((id, _)) = state.connection.failed_connection_open.clone() {
             state.open_connection(&id);
         }
     };
     let close = |state: &mut AppState, _: &mut Tx| {
-        state.failed_connection_open = None;
-        state.desktop_error = None;
+        state.connection.failed_connection_open = None;
+        state.connection.desktop_error = None;
     };
     let actions = layout::control_group("connection-open-error-actions", 8.0)
         .flex_wrap()

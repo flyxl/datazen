@@ -204,24 +204,21 @@ impl AppState {
         self.reload_table_page();
     }
 
-    const VALUE_SEARCH_MODES: [&'static str; 5] =
-        ["contains", "notContains", "exact", "prefix", "suffix"];
     pub fn value_search_mode(&self) -> &'static str {
-        Self::VALUE_SEARCH_MODES[(self.value_search_mode as usize) % Self::VALUE_SEARCH_MODES.len()]
+        self.connection.value_search_mode()
     }
     pub fn cycle_value_search_mode(&mut self) {
-        self.value_search_mode =
-            (self.value_search_mode + 1) % Self::VALUE_SEARCH_MODES.len() as u32;
+        self.connection.cycle_value_search_mode();
     }
 
     pub fn begin_value_search(&mut self) {
-        let value = self.value_search_value.text.trim().to_owned();
+        let value = self.connection.value_search_value.text.trim().to_owned();
         if value.is_empty() {
-            self.value_search_error = Some("a value is required".into());
+            self.connection.value_search_error = Some("a value is required".into());
             return;
         }
         if !self.session_open() {
-            self.value_search_error = Some("value search needs an open connection".into());
+            self.connection.value_search_error = Some("value search needs an open connection".into());
             return;
         }
         let generation = self.next_value_search_generation();
@@ -232,32 +229,24 @@ impl AppState {
             mode,
         });
         if started {
-            self.value_search_loading = Some(generation);
-            self.value_search_error = None;
-            self.value_search_hits.clear();
-            self.value_search_query = value;
+            self.connection.begin_value_search(generation, value);
         } else {
-            self.value_search_error = Some("value search needs the live host".into());
+            self.connection.value_search_error = Some("value search needs the live host".into());
         }
     }
 
     pub fn cancel_value_search(&mut self) {
-        if self.value_search_loading.is_some() {
-            let _ = self.next_value_search_generation();
-            self.value_search_loading = None;
-            self.value_search_error = Some("the search was cancelled".into());
-        }
+        self.connection.cancel_value_search();
     }
     pub fn next_value_search_generation(&mut self) -> u32 {
-        self.value_search_generation += 1;
-        self.value_search_generation
+        self.connection.next_value_search_generation()
     }
 
     pub fn locate_value_search_hit(&mut self, index: usize) {
-        let Some(hit) = self.value_search_hits.get(index).cloned() else {
+        let Some(hit) = self.connection.value_search_hits.get(index).cloned() else {
             return;
         };
-        let value = self.value_search_query.clone();
+        let value = self.connection.value_search_query.clone();
         self.open_table_with_filter(&hit.table, &hit.column, &value);
     }
 }

@@ -54,7 +54,7 @@ pub(super) fn view(root: El, state: &KvWorkbench, theme: Theme, dark: bool) -> E
         .flex_wrap()
         .child(
             control("native-kv-subscribe", "Subscribe", theme).on_press(|s: &mut AppState| {
-                let Some(vm) = &s.native_kv else {
+                let Some(vm) = &s.connection.native_kv else {
                     return;
                 };
                 let channels = vm.tools.channel.text.clone();
@@ -152,7 +152,7 @@ fn pubsub_layout(
         .height(28.0)
         .width(144.0)
         .on_edit(|s: &mut AppState| {
-            s.native_kv
+            s.connection.native_kv
                 .as_mut()
                 .map(|vm| &mut vm.pubsub.filter)
                 .unwrap_or(&mut s.detached_input)
@@ -162,7 +162,7 @@ fn pubsub_layout(
         .control_size(rune_kit::ControlSize::Small)
         .disabled(live.rows.is_empty())
         .on_press(|s: &mut AppState| {
-            if let Some(vm) = &mut s.native_kv {
+            if let Some(vm) = &mut s.connection.native_kv {
                 vm.pubsub.clear();
             }
         })

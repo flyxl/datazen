@@ -32,13 +32,13 @@ pub(super) struct Panel {
 }
 
 fn owner(state: &AppState) -> Option<&Attachment> {
-    let owner = state.navigator_objects.current(state)?;
+    let owner = state.connection.navigator_objects.current(state)?;
     if !owner.privileges {
         return None;
     }
     let database = owner.default_database.as_ref()?;
     let selected = state
-        .navigator_search_database
+        .connection.navigator_search_database
         .as_ref()
         .filter(|(generation, _)| *generation == owner.generation);
     selected
@@ -54,7 +54,7 @@ pub(crate) fn open(state: &mut AppState) {
     let Some(owner) = owner(state).cloned() else {
         return;
     };
-    if let Some(panel) = state.navigator_objects.privileges.as_ref() {
+    if let Some(panel) = state.connection.navigator_objects.privileges.as_ref() {
         let tab = panel.tab;
         if panel.owner == owner && state.select_tab(tab) {
             return;
@@ -64,8 +64,8 @@ pub(crate) fn open(state: &mut AppState) {
     let Some(tab) = state.tabs.open(TabKind::Object, t("privileges.title")) else {
         return;
     };
-    state.navigator_objects.grant = GrantDialogVm::default();
-    state.navigator_objects.privileges = Some(Panel {
+    state.connection.navigator_objects.grant = GrantDialogVm::default();
+    state.connection.navigator_objects.privileges = Some(Panel {
         tab,
         vm: PrivilegeVm {
             database: owner.default_database.clone(),
@@ -84,7 +84,7 @@ pub(crate) fn open(state: &mut AppState) {
 }
 
 fn load(state: &mut AppState) {
-    let Some(panel) = state.navigator_objects.privileges.as_ref() else {
+    let Some(panel) = state.connection.navigator_objects.privileges.as_ref() else {
         return;
     };
     if panel.request.is_some() {
@@ -94,7 +94,7 @@ fn load(state: &mut AppState) {
         return;
     };
     let request = begin(state, Operation::Privileges { database });
-    if let Some(panel) = state.navigator_objects.privileges.as_mut() {
+    if let Some(panel) = state.connection.navigator_objects.privileges.as_mut() {
         panel.vm.loading = request.is_ok();
         panel.vm.error = request.as_ref().err().cloned();
         panel.request = request.ok();
@@ -106,7 +106,7 @@ pub(super) fn pending(panel: &Panel) -> bool {
 }
 
 pub(super) fn poll(state: &mut AppState) -> bool {
-    let Some(panel) = state.navigator_objects.privileges.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.privileges.as_mut() else {
         return false;
     };
     let Some(reply) = panel.request.as_ref().and_then(receive) else {
@@ -114,9 +114,9 @@ pub(super) fn poll(state: &mut AppState) -> bool {
     };
     panel.request = None;
     panel.vm.loading = false;
-    let granting = state.navigator_objects.grant.submitting;
+    let granting = state.connection.navigator_objects.grant.submitting;
     let mutating = std::mem::take(&mut panel.vm.running);
-    state.navigator_objects.grant.submitting = false;
+    state.connection.navigator_objects.grant.submitting = false;
     match reply {
         Ok(Reply::Privileges(grants)) => {
             panel.vm.grants = grants;
@@ -129,7 +129,7 @@ pub(super) fn poll(state: &mut AppState) -> bool {
         }
         Ok(Reply::PrivilegeRevoked | Reply::PrivilegeRoleDropped) if mutating => load(state),
         Err(error) if mutating => panel.vm.action_error = Some(error),
-        Err(error) if granting => state.navigator_objects.grant.error = Some(error),
+        Err(error) if granting => state.connection.navigator_objects.grant.error = Some(error),
         Err(error) => panel.vm.error = Some(error),
         _ => panel.vm.error = Some(WORKER_STOPPED.into()),
     }
@@ -137,9 +137,9 @@ pub(super) fn poll(state: &mut AppState) -> bool {
 }
 
 fn active_panel(state: &AppState) -> Option<&Panel> {
-    let panel = state.navigator_objects.privileges.as_ref()?;
+    let panel = state.connection.navigator_objects.privileges.as_ref()?;
     (state.tabs.selected()?.id == panel.tab
-        && state.navigator_objects.current(state) == Some(&panel.owner))
+        && state.connection.navigator_objects.current(state) == Some(&panel.owner))
     .then_some(panel)
 }
 
@@ -151,10 +151,10 @@ fn action(state: &mut AppState, tab: u32, action: PrivilegeAction) {
         load(state);
         return;
     }
-    let Some(panel) = state.navigator_objects.privileges.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.privileges.as_mut() else {
         return;
     };
-    let grant = &mut state.navigator_objects.grant;
+    let grant = &mut state.connection.navigator_objects.grant;
     match action {
         PrivilegeAction::SetViewMode(mode) if mode != panel.vm.view_mode => {
             panel.vm.view_mode = mode;
@@ -316,7 +316,7 @@ pub(crate) fn grant_form_active(state: &AppState) -> bool {
 }
 
 pub(crate) fn restore_focus(state: &mut AppState, tx: &mut Tx) {
-    let Some(panel) = state.navigator_objects.privileges.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.privileges.as_mut() else {
         return;
     };
     if std::mem::take(&mut panel.grant_refocus)
@@ -373,13 +373,13 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .build(dark, layer);
     } else if panel.vm.show_grant {
         let form = grant_dialog(
-            &state.navigator_objects.grant,
+            &state.connection.navigator_objects.grant,
             &panel.owner.grant_options,
             &panel.vm.unique_grantees(),
             dark,
             &host(tab),
-            Some(Rc::new(|state| &mut state.navigator_objects.grant.username)),
-            Some(Rc::new(|state| &mut state.navigator_objects.grant.database)),
+            Some(Rc::new(|state| &mut state.connection.navigator_objects.grant.username)),
+            Some(Rc::new(|state| &mut state.connection.navigator_objects.grant.database)),
         );
         Dialog::new("priv-grant-dialog", t("common.grantPrivileges"))
             .open(true)
@@ -403,7 +403,7 @@ fn resolve(state: &mut AppState, tab: u32, id: u64, accepted: bool) {
     if !active_panel(state).is_some_and(|panel| panel.tab == tab) {
         return;
     }
-    let Some(panel) = state.navigator_objects.privileges.as_mut() else {
+    let Some(panel) = state.connection.navigator_objects.privileges.as_mut() else {
         return;
     };
     if panel.confirm.answer(id, accepted).is_none() {
@@ -420,13 +420,13 @@ fn resolve(state: &mut AppState, tab: u32, id: u64, accepted: bool) {
         Operation::RevokeTablePrivilege { .. } | Operation::DropPrivilegeRole { .. }
     );
     let reply = begin(state, operation);
-    if let Some(panel) = state.navigator_objects.privileges.as_mut() {
+    if let Some(panel) = state.connection.navigator_objects.privileges.as_mut() {
         if catalog_change {
             panel.vm.running = reply.is_ok();
             panel.vm.action_error = reply.as_ref().err().cloned();
         } else {
-            state.navigator_objects.grant.submitting = reply.is_ok();
-            state.navigator_objects.grant.error = reply.as_ref().err().cloned();
+            state.connection.navigator_objects.grant.submitting = reply.is_ok();
+            state.connection.navigator_objects.grant.error = reply.as_ref().err().cloned();
         }
         panel.request = reply.ok();
     }

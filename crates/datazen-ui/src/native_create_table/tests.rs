@@ -52,12 +52,12 @@ fn named_extra_renamed_and_indexed_drafts_all_count() {
 fn cancel_with_content_asks_before_discarding() {
     let mut state = crate::state_def::AppState::default();
     let tab = state.tabs.open(TabKind::Object, "New Table").expect("tab opens");
-    state.create_table.tab = Some(tab);
-    state.create_table.draft = draft_with("customer_notes");
+    state.connection.create_table.tab = Some(tab);
+    state.connection.create_table.draft = draft_with("customer_notes");
 
     action(&mut state, StructureEditorAction::Cancel);
     assert!(
-        state.create_table.confirm.is_open(),
+        state.connection.create_table.confirm.is_open(),
         "a dirty draft asks before closing"
     );
     assert!(
@@ -65,7 +65,7 @@ fn cancel_with_content_asks_before_discarding() {
         "cancel alone no longer closes the tab"
     );
 
-    let keep = state.create_table.confirm.pending_id;
+    let keep = state.connection.create_table.confirm.pending_id;
     resolve_table_draft_confirmation(&mut state, keep, false, &mut Tx::default());
     assert!(state.tabs.get(tab).is_some());
 
@@ -73,24 +73,24 @@ fn cancel_with_content_asks_before_discarding() {
     assert!(state.tabs.get(tab).is_some());
 
     action(&mut state, StructureEditorAction::Cancel);
-    let discard = state.create_table.confirm.pending_id;
+    let discard = state.connection.create_table.confirm.pending_id;
     resolve_table_draft_confirmation(&mut state, discard, true, &mut Tx::default());
     assert!(
         state.tabs.get(tab).is_none(),
         "discard closes the tab"
     );
-    assert!(state.create_table.confirm.pending.is_none());
+    assert!(state.connection.create_table.confirm.pending.is_none());
 }
 
 #[test]
 fn a_fresh_editor_tab_closes_without_asking() {
     let mut state = crate::state_def::AppState::default();
     let tab = state.tabs.open(TabKind::Object, "New Table").expect("tab opens");
-    state.create_table.tab = Some(tab);
-    state.create_table.draft = StructureEditorVm::default();
+    state.connection.create_table.tab = Some(tab);
+    state.connection.create_table.draft = StructureEditorVm::default();
 
     action(&mut state, StructureEditorAction::Cancel);
-    assert!(!state.create_table.confirm.is_open());
+    assert!(!state.connection.create_table.confirm.is_open());
     assert!(
         state.tabs.get(tab).is_none(),
         "a pristine draft closes outright"
@@ -101,20 +101,20 @@ fn a_fresh_editor_tab_closes_without_asking() {
 fn the_tab_strip_close_guards_the_same_draft() {
     let mut state = crate::state_def::AppState::default();
     let tab = state.tabs.open(TabKind::Object, "New Table").expect("tab opens");
-    state.create_table.tab = Some(tab);
-    state.create_table.draft = draft_with("customer_notes");
+    state.connection.create_table.tab = Some(tab);
+    state.connection.create_table.draft = draft_with("customer_notes");
 
     assert!(
         state.maybe_confirm_tab_close(tab, None),
         "the strip's close defers to the confirmation"
     );
-    assert!(state.create_table.confirm.is_open());
+    assert!(state.connection.create_table.confirm.is_open());
     assert!(state.tabs.get(tab).is_some());
 
     assert!(state.maybe_confirm_tab_close(tab, None));
 
-    let id = state.create_table.confirm.pending_id;
-    state.create_table.confirm.answer(id, false);
+    let id = state.connection.create_table.confirm.pending_id;
+    state.connection.create_table.confirm.answer(id, false);
     assert!(state.tabs.get(tab).is_some());
     assert!(state.maybe_confirm_tab_close(tab, None));
 }

@@ -195,25 +195,25 @@ fn failed_open_detaches_only_the_retired_current_redis_generation() {
     ] {
         let mut state = AppState::default();
         state.desktop = Box::new(Lease(foreground));
-        state.desktop_connection = Some("redis-profile".into());
-        state.navigator_value_search_session_generation = Some(3);
-        state.native_kv = Some(workbench(3));
-        state.native_kv.as_mut().unwrap().lease_confirmed = true;
+        state.connection.desktop_connection = Some("redis-profile".into());
+        state.connection.navigator_value_search_session_generation = Some(3);
+        state.connection.native_kv = Some(workbench(3));
+        state.connection.native_kv.as_mut().unwrap().lease_confirmed = true;
         state.read_generation = 8;
-        state.connect_loading = Some(8);
+        state.connection.connect_loading = Some(8);
         state.deliver_host_job(AdapterDelivery::ConnectionOpened {
             generation: delivered,
             id: id.into(),
             catalog: Err("failed open".into()),
         });
-        assert_eq!(state.native_kv.is_none(), detached);
-        assert_eq!(state.desktop_connection.is_none(), detached);
+        assert_eq!(state.connection.native_kv.is_none(), detached);
+        assert_eq!(state.connection.desktop_connection.is_none(), detached);
         assert_eq!(
-            state.navigator_value_search_session_generation.is_none(),
+            state.connection.navigator_value_search_session_generation.is_none(),
             detached
         );
         if delivered == 8 {
-            assert_eq!(state.desktop_error.as_deref(), Some("failed open"));
+            assert_eq!(state.connection.desktop_error.as_deref(), Some("failed open"));
         }
     }
 }

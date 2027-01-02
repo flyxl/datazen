@@ -16,9 +16,9 @@ pub fn react_key(key: &str) -> El {
 }
 
 pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
-    if state.home_copied_until.is_some_and(|until| now >= until) {
-        state.home_copied_until = None;
-        state.home_copied_id = None;
+    if state.connection.home_copied_until.is_some_and(|until| now >= until) {
+        state.connection.home_copied_until = None;
+        state.connection.home_copied_id = None;
         true
     } else {
         false
@@ -26,21 +26,21 @@ pub fn home_copy_tick(state: &mut AppState, now: f64) -> bool {
 }
 
 pub fn home_row_copied(state: &AppState, row_id: &str) -> bool {
-    state.home_copied_until.is_some() && state.home_copied_id.as_deref() == Some(row_id)
+    state.connection.home_copied_until.is_some() && state.connection.home_copied_id.as_deref() == Some(row_id)
 }
 
 pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, text: &str) {
     tx.copy(text.to_owned());
     tx.wake_after(Duration::from_millis(HOME_COPY_FEEDBACK_MS));
-    state.home_copied_until = Some(tx.clock() + HOME_COPY_FEEDBACK_MS as f64 / 1000.0);
-    state.home_copied_id = Some(row_id.to_owned());
+    state.connection.home_copied_until = Some(tx.clock() + HOME_COPY_FEEDBACK_MS as f64 / 1000.0);
+    state.connection.home_copied_id = Some(row_id.to_owned());
 }
 
 pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
     state.has_query_shortcut_context()
-        && state.connect_loading.is_none()
+        && state.connection.connect_loading.is_none()
         && !state.ai_chat_open
-        && state.desktop_catalog.is_some()
+        && state.connection.desktop_catalog.is_some()
         && state.current_desktop_profile().is_some()
 }
 
@@ -83,12 +83,11 @@ pub(crate) fn connected_home_recent_owner(
 
 fn connected_sql_home_current(state: &AppState, connection: &str, generation: u32) -> bool {
     connected_sql_home_active(state)
-        && state.desktop_connection.as_deref() == Some(connection)
-        && state.navigator_value_search_session_generation == Some(generation)
+        && state.connection.matches_session(connection, generation)
 }
 
 fn connected_sql_home_er_available(state: &AppState) -> bool {
-    state.desktop_catalog.as_ref().is_some_and(|catalog| {
+    state.connection.desktop_catalog.as_ref().is_some_and(|catalog| {
         catalog
             .databases
             .first()
@@ -108,7 +107,7 @@ pub(super) fn connected_sql_home(
     if !connected_sql_home_active(state) {
         return None;
     }
-    let id = state.desktop_connection.as_ref()?;
+    let id = state.connection.desktop_connection.as_ref()?;
     let profile = state.desktop_profile(id)?;
     let width = rune::memo::layout_size("connected-home-recent").map_or(0.0, |[width, _]| width);
     let (inset, columns) = if width >= 540.0 {
@@ -186,7 +185,7 @@ pub(super) fn connected_sql_home(
         .gap(24.0)
         .child(banner);
 
-    if let Some(generation) = state.navigator_value_search_session_generation {
+    if let Some(generation) = state.connection.navigator_value_search_session_generation {
         let query_id = id.clone();
         let new_query = connected_quick_action(
             "home-quick-new-query",
@@ -299,8 +298,7 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
     use datazen_ui_api::TabKind;
     use rune::TextStyle;
 
-    let connection = state.desktop_connection.as_deref()?;
-    let generation = state.navigator_value_search_session_generation?;
+    let (connection, generation) = state.connection.session_scope()?;
     let tabs = state
         .visited_tabs()
         .into_iter()
@@ -413,7 +411,7 @@ fn connected_recent_panel_owner<'a>(
             .get(&id)
             .map(|target| target.connection.as_str())
             .or_else(|| {
-                let catalog = state.desktop_catalog.as_ref()?;
+                let catalog = state.connection.desktop_catalog.as_ref()?;
                 let mut matches = catalog
                     .databases
                     .iter()
@@ -424,7 +422,7 @@ fn connected_recent_panel_owner<'a>(
                 matches
                     .next()
                     .is_none()
-                    .then_some(state.desktop_connection.as_deref()?)
+                    .then_some(state.connection.desktop_connection.as_deref()?)
             }),
         TabKind::Object => state
             .database_er_tab_connection(id)

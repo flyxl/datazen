@@ -67,13 +67,12 @@ fn scope(vm: &KvWorkbench) -> Option<Scope> {
 
 fn current<'a>(s: &'a mut AppState, expected: &Scope) -> Option<&'a mut KvWorkbench> {
     if s.active != crate::types::Section::Workspace
-        || s.connect_loading.is_some()
-        || s.desktop_connection.as_deref() != Some(expected.owner.connection.as_str())
-        || s.navigator_value_search_session_generation != Some(expected.owner.generation)
+        || s.connection.connect_loading.is_some()
+        || !s.connection.matches_session(&expected.owner.connection, expected.owner.generation)
     {
         return None;
     }
-    let vm = s.native_kv.as_mut()?;
+    let vm = s.connection.native_kv.as_mut()?;
     (scope(vm).as_ref() == Some(expected)).then_some(vm)
 }
 

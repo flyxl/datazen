@@ -11,9 +11,8 @@ pub(super) enum DatabasePickerKind {
 
 fn active(s: &AppState, connection: &str, generation: u32) -> bool {
     s.active == crate::types::Section::Workspace
-        && s.connect_loading.is_none()
-        && s.desktop_connection.as_deref() == Some(connection)
-        && s.navigator_value_search_session_generation == Some(generation)
+        && s.connection.connect_loading.is_none()
+        && s.connection.matches_session(connection, generation)
 }
 
 impl DatabasePickerKind {
@@ -23,14 +22,14 @@ impl DatabasePickerKind {
         tx: &mut Tx,
         selected: impl FnOnce(&mut AppState, PathBuf) + 'static,
     ) {
-        let Some((owner, generation)) = s.native_kv.as_ref().map(|vm| vm.tab_owner()) else {
+        let Some((owner, generation)) = s.connection.native_kv.as_ref().map(|vm| vm.tab_owner()) else {
             return;
         };
         if !active(s, owner, generation) {
             return;
         }
         let Some(ticket) = s
-            .native_kv
+            .connection.native_kv
             .as_mut()
             .and_then(|vm| vm.open_database_picker(self))
         else {
@@ -52,7 +51,7 @@ impl DatabasePickerKind {
         .filter("Redis ZIP", &["zip"]);
         let answer = move |s: &mut AppState, picked: FileDialogResult, _: &mut Tx| {
             if !s
-                .native_kv
+                .connection.native_kv
                 .as_mut()
                 .is_some_and(|vm| vm.take_database_picker(&ticket, self))
                 || !active(s, &ticket.route.connection, ticket.route.generation)

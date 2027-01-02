@@ -10,7 +10,7 @@ fn mounted_home(state: &AppState, _: &mut Cx<AppState>) -> El {
 fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() {
     let profiles = [("one", "Alpha"), ("two", "Beta"), ("three", "Gamma")];
     let mut state = AppState::default();
-    state.desktop_connections = Some(
+    state.connection.desktop_connections = Some(
         profiles
             .into_iter()
             .map(|(id, name)| ConnectionProfile {
@@ -21,7 +21,7 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
             })
             .collect(),
     );
-    state.native_folders.view = Some(NativeFolderView {
+    state.connection.native_folders.view = Some(NativeFolderView {
         deletable_names: Vec::new(),
         navigator: None,
         names: ["old", "Old", "empty-folder"]
@@ -105,7 +105,7 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
     rt.frame(0.0);
     rt.paste("Alpha");
     rt.frame(0.0);
-    assert_eq!(rt.state.connection_search.text, "Alpha");
+    assert_eq!(rt.state.connection.connection_search.text, "Alpha");
     let cards = rt.elements();
     assert!(cards
         .iter()
@@ -115,14 +115,14 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
         .any(|el| el.key.as_deref() == Some("home-conn-card-two") && !el.exiting));
     assert_groups(&rt, 2);
 
-    rt.state.native_folders.view.as_mut().unwrap().memberships[2]
+    rt.state.connection.native_folders.view.as_mut().unwrap().memberships[2]
         .1
         .clear();
     rt.invalidate();
     rt.frame(0.0);
     assert_groups(&rt, 1);
 
-    rt.state.native_folders.view = None;
+    rt.state.connection.native_folders.view = None;
     rt.invalidate();
     rt.frame(0.0);
     assert_groups(&rt, 0);
@@ -136,18 +136,18 @@ fn desktop_lookups_keep_live_ownership_distinct_from_demo_and_duplicate_names() 
         .first()
         .expect("demo inventory")
         .clone();
-    state.desktop_connection = Some(demo.id.clone());
+    state.connection.desktop_connection = Some(demo.id.clone());
     assert!(state.visible_profile(&demo.id).is_some());
     assert!(state.current_desktop_profile().is_none());
-    state.desktop_connections = Some(Vec::new());
+    state.connection.desktop_connections = Some(Vec::new());
     assert!(state.visible_profiles().is_empty());
     assert!(state.unique_desktop_profile(&demo.id).is_none());
 
     let mut other = demo.clone();
     other.name.push_str(" duplicate");
-    state.desktop_connections = Some(vec![demo.clone(), other]);
+    state.connection.desktop_connections = Some(vec![demo.clone(), other]);
     assert_eq!(state.current_desktop_profile(), Some(&demo));
     assert!(state.unique_desktop_profile(&demo.id).is_none());
-    state.desktop_connections = Some(vec![demo.clone()]);
+    state.connection.desktop_connections = Some(vec![demo.clone()]);
     assert_eq!(state.unique_desktop_profile(&demo.id), Some(&demo));
 }

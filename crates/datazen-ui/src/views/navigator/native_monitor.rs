@@ -90,7 +90,7 @@ impl PanelView {
 
 pub(crate) fn scope(state: &AppState, connection: &str) -> Option<Attachment> {
     state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .filter(|owner| {
             owner.connection == connection && (owner.server_status || owner.process_list)
@@ -102,7 +102,7 @@ pub(crate) fn open(state: &mut AppState, owner: &Attachment, name: &str, kind: M
     if scope(state, &owner.connection).as_ref() != Some(owner) || !kind.supported(owner) {
         return;
     }
-    let existing = state.native_monitor.tabs.iter().find_map(|(id, panel)| {
+    let existing = state.connection.native_monitor.tabs.iter().find_map(|(id, panel)| {
         (&panel.owner == owner && panel.view.kind() == kind).then_some(*id)
     });
     if let Some(id) = existing {
@@ -129,7 +129,7 @@ pub(crate) fn open(state: &mut AppState, owner: &Attachment, name: &str, kind: M
             ..Default::default()
         }),
     };
-    state.native_monitor.tabs.insert(
+    state.connection.native_monitor.tabs.insert(
         id,
         Panel {
             owner: owner.clone(),
@@ -142,30 +142,30 @@ pub(crate) fn open(state: &mut AppState, owner: &Attachment, name: &str, kind: M
 }
 
 pub(crate) fn clear(state: &mut AppState) {
-    let panels = std::mem::take(&mut state.native_monitor.tabs);
+    let panels = std::mem::take(&mut state.connection.native_monitor.tabs);
     for id in panels.keys() {
         state.tabs.close(*id);
     }
-    state.native_monitor.confirm.pending = None;
-    state.native_monitor.termination = None;
+    state.connection.native_monitor.confirm.pending = None;
+    state.connection.native_monitor.termination = None;
 }
 
 pub(crate) fn close_tab(state: &mut AppState, id: u32) {
-    state.native_monitor.tabs.remove(&id);
+    state.connection.native_monitor.tabs.remove(&id);
     if state
-        .native_monitor
+        .connection.native_monitor
         .termination
         .as_ref()
         .is_some_and(|target| target.tab == id)
     {
-        state.native_monitor.confirm.pending = None;
-        state.native_monitor.termination = None;
+        state.connection.native_monitor.confirm.pending = None;
+        state.connection.native_monitor.termination = None;
     }
 }
 
 pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
     state
-        .native_monitor
+        .connection.native_monitor
         .tabs
         .get(&id)
         .map(|panel| panel.owner.connection.as_str())
@@ -173,10 +173,10 @@ pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
 
 fn owned(state: &AppState, id: u32) -> bool {
     state
-        .native_monitor
+        .connection.native_monitor
         .tabs
         .get(&id)
-        .is_some_and(|panel| state.navigator_objects.current(state) == Some(&panel.owner))
+        .is_some_and(|panel| state.connection.navigator_objects.current(state) == Some(&panel.owner))
 }
 
 fn selected(state: &AppState, id: u32) -> bool {
@@ -189,7 +189,7 @@ fn load(state: &mut AppState, id: u32, manual: bool) {
     if !owned(state, id) {
         return;
     }
-    let Some(panel) = state.native_monitor.tabs.get(&id) else {
+    let Some(panel) = state.connection.native_monitor.tabs.get(&id) else {
         return;
     };
     if panel.pending.is_some() {
@@ -200,7 +200,7 @@ fn load(state: &mut AppState, id: u32, manual: bool) {
         PanelView::Status(_) => Operation::ServerStatus,
     };
     let answer = begin(state, operation);
-    let Some(panel) = state.native_monitor.tabs.get_mut(&id) else {
+    let Some(panel) = state.connection.native_monitor.tabs.get_mut(&id) else {
         return;
     };
     match &mut panel.view {
@@ -345,13 +345,13 @@ fn apply_status(panel: &mut StatusPanel, data: Value) -> Result<(), String> {
 }
 
 pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
-    if state.native_monitor.tabs.is_empty() {
+    if state.connection.native_monitor.tabs.is_empty() {
         return false;
     }
-    if state.connect_loading.is_some() {
+    if state.connection.connect_loading.is_some() {
         return false;
     }
-    let current = state.navigator_objects.current(state).cloned();
+    let current = state.connection.navigator_objects.current(state).cloned();
     if current.is_none() || state.desktop.native_navigator_objects_attachment() != current {
         clear(state);
         return true;
@@ -364,7 +364,7 @@ pub(crate) fn poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         .selected()
         .filter(|_| state.active == Section::Workspace)
         .map(|tab| tab.id);
-    for (id, panel) in &mut state.native_monitor.tabs {
+    for (id, panel) in &mut state.connection.native_monitor.tabs {
         if let Some(pending) = &panel.pending {
             if let Some(result) = receive(pending) {
                 panel.pending = None;
@@ -430,7 +430,7 @@ fn status_action(state: &mut AppState, id: u32, action: ServerStatusAction) {
     let Some(Panel {
         view: PanelView::Status(status),
         ..
-    }) = state.native_monitor.tabs.get_mut(&id)
+    }) = state.connection.native_monitor.tabs.get_mut(&id)
     else {
         return;
     };
@@ -459,7 +459,7 @@ fn process_action(state: &mut AppState, id: u32, action: ProcessListAction) {
         view: PanelView::Processes(process),
         owner,
         pending,
-    }) = state.native_monitor.tabs.get_mut(&id)
+    }) = state.connection.native_monitor.tabs.get_mut(&id)
     else {
         return;
     };
@@ -489,14 +489,14 @@ fn process_action(state: &mut AppState, id: u32, action: ProcessListAction) {
             && process.highlighted_pid() == Some(pid) =>
         {
             let owner = owner.clone();
-            state.native_monitor.confirm.open(ConfirmOptionsVm {
+            state.connection.native_monitor.confirm.open(ConfirmOptionsVm {
                 title,
                 message,
                 confirm_label: Some(confirm_label),
                 kind: ConfirmKind::Warning,
                 ..Default::default()
             });
-            state.native_monitor.termination = Some(Termination {
+            state.connection.native_monitor.termination = Some(Termination {
                 tab: id,
                 pid,
                 owner,
@@ -508,18 +508,18 @@ fn process_action(state: &mut AppState, id: u32, action: ProcessListAction) {
 
 fn answer_termination(state: &mut AppState, request_id: u64, accepted: bool) {
     if state
-        .native_monitor
+        .connection.native_monitor
         .confirm
         .answer(request_id, accepted)
         .is_none()
     {
         return;
     }
-    let Some(target) = state.native_monitor.termination.take() else {
+    let Some(target) = state.connection.native_monitor.termination.take() else {
         return;
     };
     if !accepted || !selected(state, target.tab)
-        || !state.native_monitor.tabs.get(&target.tab).is_some_and(|panel| {
+        || !state.connection.native_monitor.tabs.get(&target.tab).is_some_and(|panel| {
             panel.owner == target.owner && panel.pending.is_none()
                 && matches!(&panel.view, PanelView::Processes(vm) if vm.highlighted_pid() == Some(target.pid))
         })
@@ -527,7 +527,7 @@ fn answer_termination(state: &mut AppState, request_id: u64, accepted: bool) {
         return;
     }
     let result = begin(state, Operation::TerminateProcess { pid: target.pid });
-    let Some(panel) = state.native_monitor.tabs.get_mut(&target.tab) else {
+    let Some(panel) = state.connection.native_monitor.tabs.get_mut(&target.tab) else {
         return;
     };
     match result {
@@ -542,12 +542,12 @@ fn answer_termination(state: &mut AppState, request_id: u64, accepted: bool) {
 }
 
 pub(crate) fn confirmation_active(state: &AppState) -> bool {
-    state.native_monitor.confirm.is_open()
+    state.connection.native_monitor.confirm.is_open()
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let id = state.native_monitor.confirm.pending_id;
-    ConfirmDialogHost::new(&state.native_monitor.confirm)
+    let id = state.connection.native_monitor.confirm.pending_id;
+    ConfirmDialogHost::new(&state.connection.native_monitor.confirm)
         .settings_warning_style()
         .on_resolved_tx(move |state, result, tx| {
             answer_termination(state, id, result);
@@ -566,7 +566,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     if !selected(state, id) {
         return None;
     }
-    let panel = state.native_monitor.tabs.get(&id)?;
+    let panel = state.connection.native_monitor.tabs.get(&id)?;
     Some(match &panel.view {
         PanelView::Processes(process) => process_list_view::build_live(
             process,
@@ -588,7 +588,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(crate) fn tab_icon(state: &AppState, id: u32) -> Option<El> {
-    let (glyph, color) = match state.native_monitor.tabs.get(&id)?.view.kind() {
+    let (glyph, color) = match state.connection.native_monitor.tabs.get(&id)?.view.kind() {
         MonitorKind::Processes => (&crate::icons::ICON_CONNECTIONS, "#fb7185"),
         MonitorKind::Status => (&crate::icons::ICON_ACTIVITY, "#34d399"),
     };

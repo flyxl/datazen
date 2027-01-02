@@ -136,7 +136,7 @@ fn state() -> (AppState, PendingPort) {
     let mut state = AppState::without_demo_data();
     let port = PendingPort::default();
     state.desktop = Box::new(port.clone());
-    state.desktop_connections = Some(vec![ConnectionProfile {
+    state.connection.desktop_connections = Some(vec![ConnectionProfile {
         id: "profile".into(),
         name: "Before".into(),
         engine: "postgresql".into(),
@@ -148,10 +148,10 @@ fn state() -> (AppState, PendingPort) {
 fn fill_form(state: &mut AppState, name: &str) {
     state.open_connection_dialog();
     state.select_connection_form_engine("postgresql");
-    state.connection_name = TextEdit::new(name);
-    state.connection_address = TextEdit::new("fixture");
-    state.connection_port = TextEdit::new("5432");
-    state.connection_password = TextEdit::new("synthetic-secret");
+    state.connection.connection_name = TextEdit::new(name);
+    state.connection.connection_address = TextEdit::new("fixture");
+    state.connection.connection_port = TextEdit::new("5432");
+    state.connection.connection_password = TextEdit::new("synthetic-secret");
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
         "Updated",
     )])));
     assert_eq!(
-        state.desktop_connections.as_ref().unwrap()[0].name,
+        state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Updated"
     );
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
@@ -195,7 +195,7 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
         Err("Unavailable".into()),
     ));
     assert_eq!(
-        state.desktop_connections.as_ref().unwrap()[0].name,
+        state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Updated"
     );
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
@@ -204,14 +204,14 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile(
         "Later",
     )])));
-    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Later");
+    assert_eq!(state.connection.desktop_connections.as_ref().unwrap()[0].name, "Later");
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
     state.select(Section::Workflows);
     assert_eq!(port.0.borrow().refresh, 2);
     assert_eq!(state.workflow_form_connections[0].name, "Later");
 
     state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(Vec::new())));
-    assert!(state.desktop_connections.as_ref().unwrap().is_empty());
+    assert!(state.connection.desktop_connections.as_ref().unwrap().is_empty());
     assert!(state.workflow_form_connections.is_empty());
     assert!(state.workspace.connections().is_empty());
 }
@@ -266,15 +266,15 @@ fn async_create_finishes_only_on_matching_real_receipt_and_blocks_duplicate_save
     let request_id = port.0.borrow().save[0];
     state.save_connection_form();
     assert_eq!(&port.0.borrow().save[..], &[request_id]);
-    assert!(state.connection_dialog_open);
+    assert!(state.connection.connection_dialog_open);
     assert!(state.workspace.connections().is_empty());
     state.deliver_host_job(AdapterDelivery::ConnectionSaved {
         request_id,
         result: Err("Denied".into()),
     });
-    assert_eq!(state.connection_error.as_deref(), Some("Denied"));
-    assert_eq!(state.connection_password.text, "synthetic-secret");
-    assert!(state.connection_dialog_open);
+    assert_eq!(state.connection.connection_error.as_deref(), Some("Denied"));
+    assert_eq!(state.connection.connection_password.text, "synthetic-secret");
+    assert!(state.connection.connection_dialog_open);
     state.save_connection_form();
     let retry = port.0.borrow().save[1];
     assert_ne!(request_id, retry);
@@ -282,14 +282,14 @@ fn async_create_finishes_only_on_matching_real_receipt_and_blocks_duplicate_save
         request_id,
         result: Err("Delayed".into()),
     });
-    assert_eq!(state.connection_save, ConnectionSaveState::Pending(retry));
+    assert_eq!(state.connection.connection_save, ConnectionSaveState::Pending(retry));
     state.deliver_host_job(AdapterDelivery::ConnectionSaved {
         request_id: retry,
         result: Ok(()),
     });
-    assert!(!state.connection_dialog_open);
-    assert!(state.connection_password.text.is_empty());
-    assert!(state.connection_port.text.is_empty());
+    assert!(!state.connection.connection_dialog_open);
+    assert!(state.connection.connection_password.text.is_empty());
+    assert!(state.connection.connection_port.text.is_empty());
     assert!(state.workspace.connections().is_empty());
     assert_eq!(port.0.borrow().refresh, 1);
 }
@@ -308,9 +308,9 @@ fn late_create_does_not_clear_reopened_draft_or_create_demo_profile() {
         request_id: old,
         result: Ok(()),
     });
-    assert!(state.connection_dialog_open);
-    assert_eq!(state.connection_name.text, "Current");
-    assert_eq!(state.connection_save, ConnectionSaveState::Pending(current));
+    assert!(state.connection.connection_dialog_open);
+    assert_eq!(state.connection.connection_name.text, "Current");
+    assert_eq!(state.connection.connection_save, ConnectionSaveState::Pending(current));
     assert_eq!(port.0.borrow().refresh, 1);
     assert!(state.workspace.connections().is_empty());
 }
@@ -329,9 +329,9 @@ fn async_rename_load_and_save_are_bound_to_the_original_modal() {
         result: Ok((name.into(), "7".into())),
     };
     state.deliver_host_job(load(old, "Old"));
-    assert!(!state.connection_rename.as_ref().unwrap().can_save());
+    assert!(!state.connection.connection_rename.as_ref().unwrap().can_save());
     state.deliver_host_job(load(current, "Before"));
-    let draft = state.connection_rename.as_mut().unwrap();
+    let draft = state.connection.connection_rename.as_mut().unwrap();
     assert!(draft.can_save());
     draft.name = TextEdit::new("After");
     state.save_connection_rename();
@@ -348,9 +348,9 @@ fn async_rename_load_and_save_are_bound_to_the_original_modal() {
         name: "After".into(),
         result: Ok(()),
     });
-    assert_eq!(state.connection_rename.as_ref().unwrap().request_id, latest);
+    assert_eq!(state.connection.connection_rename.as_ref().unwrap().request_id, latest);
     assert_eq!(
-        state.desktop_connections.as_ref().unwrap()[0].name,
+        state.connection.desktop_connections.as_ref().unwrap()[0].name,
         "Before"
     );
     assert_eq!(port.0.borrow().refresh, 1);
@@ -363,29 +363,29 @@ fn async_rename_load_and_save_are_bound_to_the_original_modal() {
         name: "After".into(),
         result: Ok(()),
     });
-    assert!(state.connection_rename.is_none());
-    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "After");
+    assert!(state.connection.connection_rename.is_none());
+    assert_eq!(state.connection.desktop_connections.as_ref().unwrap()[0].name, "After");
 }
 
 #[test]
 fn late_driver_catalog_respects_a_user_entered_port_and_uses_separate_default_fields() {
     let (mut state, _) = state();
     state.open_connection_dialog();
-    state.connection_engine = TextEdit::new("");
-    state.connection_address = TextEdit::new("");
-    state.connection_port = TextEdit::new("6543");
+    state.connection.connection_engine = TextEdit::new("");
+    state.connection.connection_address = TextEdit::new("");
+    state.connection.connection_port = TextEdit::new("6543");
     state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated {
-        epoch: state.connection_dialog_epoch,
+        epoch: state.connection.connection_dialog_epoch,
     });
-    assert_eq!(state.connection_port.text, "6543");
-    assert!(state.connection_engine.text.is_empty());
-    state.connection_port = TextEdit::new("");
+    assert_eq!(state.connection.connection_port.text, "6543");
+    assert!(state.connection.connection_engine.text.is_empty());
+    state.connection.connection_port = TextEdit::new("");
     state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated {
-        epoch: state.connection_dialog_epoch,
+        epoch: state.connection.connection_dialog_epoch,
     });
-    assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
-    assert_eq!(state.connection_address.text, LOOPBACK);
-    assert_eq!(state.connection_port.text, "5432");
+    assert_eq!(state.connection.connection_engine.text, DEFAULT_ENGINE);
+    assert_eq!(state.connection.connection_address.text, LOOPBACK);
+    assert_eq!(state.connection.connection_port.text, "5432");
 }
 
 #[test]
@@ -396,21 +396,21 @@ fn modal_capability_scope_does_not_follow_inventory_and_late_epochs_do_not_apply
     assert!(calls.borrow().catalog_scopes.is_empty());
 
     state.open_connection_dialog();
-    let old = state.connection_dialog_epoch;
+    let old = state.connection.connection_dialog_epoch;
     state.close_connection_dialog();
     state.open_connection_dialog();
-    let current = state.connection_dialog_epoch;
+    let current = state.connection.connection_dialog_epoch;
     assert_eq!(
         calls.borrow().catalog_scopes,
         [Some(old), None, Some(current)]
     );
-    state.connection_engine = TextEdit::new("");
-    state.connection_address = TextEdit::new("");
-    state.connection_port = TextEdit::new("");
+    state.connection.connection_engine = TextEdit::new("");
+    state.connection.connection_address = TextEdit::new("");
+    state.connection.connection_port = TextEdit::new("");
     state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated { epoch: old });
-    assert!(state.connection_engine.text.is_empty());
+    assert!(state.connection.connection_engine.text.is_empty());
     state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated { epoch: current });
-    assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
+    assert_eq!(state.connection.connection_engine.text, DEFAULT_ENGINE);
 }
 
 #[test]
@@ -418,14 +418,14 @@ fn unavailable_catalog_blocks_save_and_probe_and_only_explicit_retry_requests_sc
     let (mut state, port) = state();
     let calls = &port.0;
     fill_form(&mut state, "Pending");
-    let epoch = state.connection_dialog_epoch;
+    let epoch = state.connection.connection_dialog_epoch;
     calls.borrow_mut().catalog_status = Some(ConnectionDriverCatalogStatus::Loading);
     assert!(!state.connection_form_can_submit());
     state.save_connection_form();
     state.test_connection_form();
     state.retry_connection_driver_catalog();
     assert!(calls.borrow().save.is_empty());
-    assert_eq!(state.connection_probe, ProbeState::Idle);
+    assert_eq!(state.connection.connection_probe, ProbeState::Idle);
     assert_eq!(calls.borrow().catalog_scopes, [Some(epoch)]);
 
     calls.borrow_mut().catalog_status = Some(ConnectionDriverCatalogStatus::Failed);
@@ -442,10 +442,10 @@ fn unknown_create_response_refreshes_but_never_submits_again_from_that_dialog() 
     state.save_connection_form();
     let request_id = port.0.borrow().save[0];
     state.deliver_host_job(AdapterDelivery::ConnectionSaveUnconfirmed { request_id });
-    assert_eq!(state.connection_save, ConnectionSaveState::Unconfirmed);
-    assert!(state.connection_error.is_some());
-    assert!(state.connection_password.text.is_empty());
-    assert!(state.connection_dialog_open);
+    assert_eq!(state.connection.connection_save, ConnectionSaveState::Unconfirmed);
+    assert!(state.connection.connection_error.is_some());
+    assert!(state.connection.connection_password.text.is_empty());
+    assert!(state.connection.connection_dialog_open);
     assert_eq!(port.0.borrow().refresh, 1);
     state.save_connection_form();
     state.save_connection_form();
@@ -457,8 +457,8 @@ fn unknown_create_response_refreshes_but_never_submits_again_from_that_dialog() 
     state.save_connection_form();
     let next = port.0.borrow().save[1];
     state.deliver_host_job(AdapterDelivery::ConnectionSaveUnconfirmed { request_id });
-    assert_eq!(state.connection_save, ConnectionSaveState::Pending(next));
-    assert_eq!(state.connection_name.text, "Different draft");
+    assert_eq!(state.connection.connection_save, ConnectionSaveState::Pending(next));
+    assert_eq!(state.connection.connection_name.text, "Different draft");
     assert_eq!(port.0.borrow().refresh, 2);
 }
 
@@ -469,7 +469,7 @@ fn shared_unsaved_probe_ignores_old_draft_and_closed_dialog_deliveries() {
     fill_form(&mut state, "");
     state.test_connection_form();
     let old = port.0.borrow().probe[0];
-    assert_eq!(state.connection_probe, ProbeState::Pending);
+    assert_eq!(state.connection.connection_probe, ProbeState::Pending);
     state.test_connection_form();
     assert_eq!(port.0.borrow().probe.len(), 1);
 
@@ -481,13 +481,13 @@ fn shared_unsaved_probe_ignores_old_draft_and_closed_dialog_deliveries() {
         request_id: old,
         result: Ok(()),
     });
-    assert_eq!(state.connection_probe, ProbeState::Pending);
+    assert_eq!(state.connection.connection_probe, ProbeState::Pending);
     state.deliver_host_job(AdapterDelivery::ConnectionProbed {
         request_id: current,
         result: Err(ConnectionProbeError::AuthenticationFailed),
     });
     assert_eq!(
-        state.connection_probe,
+        state.connection.connection_probe,
         ProbeState::Finished(Err(ConnectionProbeError::AuthenticationFailed))
     );
 
@@ -499,7 +499,7 @@ fn shared_unsaved_probe_ignores_old_draft_and_closed_dialog_deliveries() {
         request_id: closing,
         result: Ok(()),
     });
-    assert_eq!(state.connection_probe, ProbeState::Idle);
+    assert_eq!(state.connection.connection_probe, ProbeState::Idle);
     assert!(port.0.borrow().save.is_empty());
     assert!(state.workspace.connections().is_empty());
 }

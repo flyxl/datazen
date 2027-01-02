@@ -97,7 +97,7 @@ pub(super) fn set_review(state: &KvWorkbench, theme: Theme) -> El {
         .child(
             control("native-kv-console-confirm-set", "Create new String", theme).on_press(
                 |s: &mut AppState| {
-                    let Some(vm) = s.native_kv.as_mut() else {
+                    let Some(vm) = s.connection.native_kv.as_mut() else {
                         return;
                     };
                     if let Some((key, value)) = vm.tools.console_set_review.take() {

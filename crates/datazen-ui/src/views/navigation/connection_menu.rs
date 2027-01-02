@@ -44,7 +44,7 @@ struct DisconnectTarget {
 }
 
 fn disconnect_target(state: &AppState, id: &str) -> Option<DisconnectTarget> {
-    if !state.connection_is_open(id) || !state.session_open() || state.connect_loading.is_some() {
+    if !state.connection_is_open(id) || !state.session_open() || state.connection.connect_loading.is_some() {
         return None;
     }
     let native_close = state.navigator_uses_native_sql_disconnect();
@@ -52,7 +52,7 @@ fn disconnect_target(state: &AppState, id: &str) -> Option<DisconnectTarget> {
         .then(|| state.desktop.native_sql_close_owner())
         .flatten();
     Some(DisconnectTarget {
-        generation: state.navigator_value_search_session_generation,
+        generation: state.connection.navigator_value_search_session_generation,
         native_owner,
         native_close,
     })
@@ -68,17 +68,17 @@ fn name_for_id<'a>(profiles: &'a [ConnectionProfile], id: &str) -> Option<&'a st
 }
 
 pub(super) fn mounted_name<'a>(state: &'a AppState, id: &str) -> Option<&'a str> {
-    name_for_id(state.desktop_connections.as_deref()?, id)
+    name_for_id(state.connection.desktop_connections.as_deref()?, id)
 }
 
 fn query_session(state: &AppState, id: &str) -> Option<u32> {
     if !state.has_query_shortcut_context()
-        || state.desktop_catalog.is_none()
-        || state.desktop_connection.as_deref() != Some(id)
-        || state.connect_loading.is_some()
+        || state.connection.desktop_catalog.is_none()
+        || state.connection.desktop_connection.as_deref() != Some(id)
+        || state.connection.connect_loading.is_some()
         || state.running_close_request.is_some()
-        || state.connection_dialog_open
-        || state.import_dialog_open
+        || state.connection.connection_dialog_open
+        || state.connection.import_dialog_open
         || state.query_database_picker_tab.is_some()
         || state.native_object_search_is_current()
         || state.navigator_value_search_is_current()
@@ -89,7 +89,7 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
     }
     let profile = state.desktop_profile(id)?;
     state.desktop.native_editor_profile(&profile.engine)?;
-    state.navigator_value_search_session_generation
+    state.connection.navigator_value_search_session_generation
 }
 
 pub(crate) fn bind(
@@ -102,7 +102,7 @@ pub(crate) fn bind(
         return row;
     }
     let rendered_section = state.active;
-    let rendered_connection = state.desktop_connection.clone();
+    let rendered_connection = state.connection.desktop_connection.clone();
     let id = rendered.id.clone();
     let shown_name = rendered.name.clone();
     let rendered_query_session = query_session(state, &id);
@@ -110,7 +110,7 @@ pub(crate) fn bind(
     let rendered_disconnect = disconnect_target(state, &id);
     let rendered_server_scope = native_monitor::scope(state, &id);
     let rendered_filter_target = super::saved_object_filter::scope(state, &id, &shown_name);
-    let pinned = state.native_folders.view.as_ref().and_then(|view| {
+    let pinned = state.connection.native_folders.view.as_ref().and_then(|view| {
         let pinned = view
             .navigator
             .as_ref()?
@@ -119,19 +119,19 @@ pub(crate) fn bind(
             .pinned;
         Some((view.clone(), pinned))
     });
-    let shown_inventory = state.navigator_saved_delete.inventory_revision();
+    let shown_inventory = state.connection.navigator_saved_delete.inventory_revision();
     row.on_secondary_press(move |state: &mut AppState, point, _| {
         if state.active != rendered_section
-            || state.desktop_connection != rendered_connection
+            || state.connection.desktop_connection != rendered_connection
             || mounted_name(state, &id) != Some(shown_name.as_str())
             || super::saved_object_filter::blocks_keys(state)
         {
             return;
         }
-        state.navigator_saved_delete.retire_focus_origin();
+        state.connection.navigator_saved_delete.retire_focus_origin();
         let mut request = Request {
             section: state.active,
-            connection: state.desktop_connection.clone(),
+            connection: state.connection.desktop_connection.clone(),
             id: id.clone(),
             shown_name: shown_name.clone(),
             point,
@@ -166,15 +166,15 @@ pub(crate) fn bind(
             shown_inventory: Rc::clone(&shown_inventory),
         };
         request.shown_prefix_items = legacy_items(state, &request);
-        state.navigator_table_structure_menu = None;
-        state.navigator_connection_menu = Some(request);
+        state.connection.navigator_table_structure_menu = None;
+        state.connection.navigator_connection_menu = Some(request);
     })
 }
 
 fn current(state: &AppState, request: &Request) -> bool {
     matches!(state.active, Section::Connections | Section::Workspace)
         && state.active == request.section
-        && state.desktop_connection == request.connection
+        && state.connection.desktop_connection == request.connection
         && mounted_name(state, &request.id) == Some(request.shown_name.as_str())
         && request.create_database_target
             == crate::native_admin_create::target(state, &request.id)
@@ -219,11 +219,11 @@ fn legacy_items(state: &AppState, request: &Request) -> (bool, bool, bool) {
 
 pub(super) fn retire_changed_filter_prefix(state: &mut AppState) -> bool {
     if state
-        .navigator_connection_menu
+        .connection.navigator_connection_menu
         .as_ref()
         .is_some_and(|request| request.shown_prefix_items != legacy_items(state, request))
     {
-        state.navigator_connection_menu = None;
+        state.connection.navigator_connection_menu = None;
         return true;
     }
     false
@@ -231,11 +231,11 @@ pub(super) fn retire_changed_filter_prefix(state: &mut AppState) -> bool {
 
 fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
     if state
-        .navigator_connection_menu
+        .connection.navigator_connection_menu
         .as_ref()
         .is_some_and(|menu| Rc::ptr_eq(&menu.lease, lease))
     {
-        state.navigator_connection_menu.take()
+        state.connection.navigator_connection_menu.take()
     } else {
         None
     }
@@ -265,7 +265,7 @@ impl Request {
     fn same_inventory(&self, state: &AppState) -> bool {
         Rc::ptr_eq(
             &self.shown_inventory,
-            &state.navigator_saved_delete.inventory_revision(),
+            &state.connection.navigator_saved_delete.inventory_revision(),
         )
     }
 
@@ -282,7 +282,7 @@ impl Request {
             .submenu(entries, self.submenu == Some(kind))
             .on_submenu_change(move |state: &mut AppState, open| {
                 if let Some(request) = state
-                    .navigator_connection_menu
+                    .connection.navigator_connection_menu
                     .as_mut()
                     .filter(|r| Rc::ptr_eq(&r.lease, &lease))
                 {
@@ -309,7 +309,7 @@ fn glyph(icon: &'static rune::Icon, key: &str) -> El {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(request) = state.navigator_connection_menu.as_ref() else {
+    let Some(request) = state.connection.navigator_connection_menu.as_ref() else {
         return;
     };
     if !current(state, request) {
@@ -646,10 +646,10 @@ mod tests {
         assert!(old.submenu == Some(Submenu::Connection));
         old.set_submenu(Submenu::Connection, false);
         assert!(old.submenu.is_none());
-        state.navigator_connection_menu = Some(request());
+        state.connection.navigator_connection_menu = Some(request());
         assert!(consume(&mut state, &old.lease).is_none());
-        assert!(state.navigator_connection_menu.is_some());
+        assert!(state.connection.navigator_connection_menu.is_some());
         state.select(Section::Workflows);
-        assert!(state.navigator_connection_menu.is_none());
+        assert!(state.connection.navigator_connection_menu.is_none());
     }
 }

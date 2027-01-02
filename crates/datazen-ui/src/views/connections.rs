@@ -34,7 +34,7 @@ fn connection_text_field<'a>(
 }
 
 fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
-    let edit = state.connection_edit.as_ref()?;
+    let edit = state.connection.connection_edit.as_ref()?;
     Some(
         crate::ui::toggle::Checkbox::new(
             "connection-clear-stored-credentials",
@@ -43,7 +43,7 @@ fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
         .label(t("newConn.nativeClearSavedPassword"))
         .description(t("newConn.nativeClearSavedPasswordHint"))
         .on_toggle(|state: &mut AppState| {
-            if let Some(edit) = state.connection_edit.as_mut() {
+            if let Some(edit) = state.connection.connection_edit.as_mut() {
                 edit.options.clear_saved_password = !edit.options.clear_saved_password;
             }
         })
@@ -52,7 +52,7 @@ fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(super) fn compact_file_form(state: &AppState) -> bool {
-    let engine = state.connection_engine.text.trim();
+    let engine = state.connection.connection_engine.text.trim();
     state.desktop.connection_uses_file_path(engine) && state.file_catalog(engine).is_some()
 }
 
@@ -136,14 +136,14 @@ pub fn connection_form_fields(
         .gap(16.0)
         .child(name);
     let mut basic = layout::stack("connection-section-basic", 12.0);
-    if state.connection_edit.is_some() {
+    if state.connection.connection_edit.is_some() {
         basic = basic.child(field_label(t("newConn.connectionConfig"), theme));
     }
     let basic = basic.child(basic_fields);
 
     if state
         .desktop
-        .connection_uses_file_path(state.connection_engine.text.trim())
+        .connection_uses_file_path(state.connection.connection_engine.text.trim())
     {
         let path = field(
             layout::full_column("connection-section-file"),
@@ -213,9 +213,9 @@ pub fn connection_form_fields(
 }
 
 fn connection_form_body(state: &AppState, fields: impl IntoIterator<Item = El>) -> El {
-    let error_text = state.connection_error.clone().unwrap_or_default();
+    let error_text = state.connection.connection_error.clone().unwrap_or_default();
     let error_row = layout::full_row("connection-form-error")
-        .min_h(if state.connection_error.is_some() {
+        .min_h(if state.connection.connection_error.is_some() {
             20.0
         } else {
             0.0
@@ -229,22 +229,22 @@ fn connection_form_body(state: &AppState, fields: impl IntoIterator<Item = El>) 
     let mut form = layout::stack("connection-form", 16.0)
         .child(fields)
         .child(error_row);
-    if state.connection_edit.is_some() {
+    if state.connection.connection_edit.is_some() {
         form = form.on_drawn_layout_tx(|state: &mut AppState, _, tx| {
-            let Some(edit) = state.connection_edit.as_mut() else {
+            let Some(edit) = state.connection.connection_edit.as_mut() else {
                 return;
             };
-            if edit.revealed_error != state.connection_error {
-                edit.revealed_error.clone_from(&state.connection_error);
+            if edit.revealed_error != state.connection.connection_error {
+                edit.revealed_error.clone_from(&state.connection.connection_error);
                 if edit.revealed_error.is_some() {
                     tx.scroll_into_view_in("connection-dialog-body", "connection-form-error");
                     return;
                 }
             }
-            if matches!(state.connection_probe, ProbeState::Finished(_))
-                && edit.revealed_probe != Some(state.connection_probe_id)
+            if matches!(state.connection.connection_probe, ProbeState::Finished(_))
+                && edit.revealed_probe != Some(state.connection.connection_probe_id)
             {
-                edit.revealed_probe = Some(state.connection_probe_id);
+                edit.revealed_probe = Some(state.connection.connection_probe_id);
                 tx.scroll_into_view_in("connection-dialog-body", "connection-probe-status");
                 return;
             }
@@ -267,7 +267,7 @@ fn connection_form_body(state: &AppState, fields: impl IntoIterator<Item = El>) 
 fn connection_probe_status(state: &AppState) -> Option<&'static str> {
     use datazen_ui_api::ConnectionProbeError as Error;
 
-    let result = match state.connection_probe {
+    let result = match state.connection.connection_probe {
         ProbeState::Idle => return None,
         ProbeState::Pending => return Some(t("newConn.testing")),
         ProbeState::Finished(result) => result,

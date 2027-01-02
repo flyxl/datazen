@@ -59,7 +59,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return;
         }
-        if let Some(vm) = self.native_kv.as_mut() {
+        if let Some(vm) = self.connection.native_kv.as_mut() {
             vm.tools.retire_delete_review();
             if vm.server_folders.take().is_none() {
                 vm.server_folders = Some(State::default());
@@ -73,7 +73,7 @@ impl AppState {
             return;
         }
         if let Some(folder) = self
-            .native_kv
+            .connection.native_kv
             .as_mut()
             .and_then(|vm| vm.server_folders.as_mut())
         {
@@ -90,7 +90,7 @@ impl AppState {
     }
 
     fn kv_next_folder_page(&mut self) {
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return;
         };
         let Some(folder) = vm.server_folders.as_ref() else {

@@ -36,7 +36,7 @@ struct Gesture {
 
 pub(super) fn entries(state: &AppState) -> &[NativeNavigatorEntry] {
     state
-        .native_folders
+        .connection.native_folders
         .view
         .as_ref()
         .and_then(|view| view.navigator.as_deref())
@@ -49,7 +49,7 @@ pub(crate) fn apply(state: &mut AppState, expected: &NativeFolderView, edit: &Na
     };
     let result = port.edit_navigator(expected, edit);
     if result.is_err() {
-        state.desktop_error = Some(crate::i18n::t("common.operationFailed").into());
+        state.connection.desktop_error = Some(crate::i18n::t("common.operationFailed").into());
     }
     super::folder_live::refresh(state);
     if matches!(result, Ok(NativeFolderOutcome::Applied)) {
@@ -58,19 +58,19 @@ pub(crate) fn apply(state: &mut AppState, expected: &NativeFolderView, edit: &Na
             .enumerate()
             .map(|(i, entry)| (entry.id.clone(), i))
             .collect();
-        if let Some(profiles) = state.desktop_connections.as_mut() {
+        if let Some(profiles) = state.connection.desktop_connections.as_mut() {
             profiles.sort_by_key(|p| positions.get(&p.id).copied().unwrap_or(usize::MAX));
         }
-        state.navigator_saved_delete.inventory_reloaded();
+        state.connection.navigator_saved_delete.inventory_reloaded();
     }
 }
 
 fn can_drag(state: &AppState) -> bool {
     matches!(state.active, Section::Connections | Section::Workspace)
-        && !state.navigator_hidden
-        && !state.connection_dialog_open
-        && !state.import_dialog_open
-        && state.connect_loading.is_none()
+        && !state.connection.navigator_hidden
+        && !state.connection.connection_dialog_open
+        && !state.connection.import_dialog_open
+        && state.connection.connect_loading.is_none()
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -114,7 +114,7 @@ impl Targets {
         if !can_drag(state) || entries(state).is_empty() {
             return None;
         }
-        if let Some(gesture) = &state.navigator_order_drag.gesture {
+        if let Some(gesture) = &state.connection.navigator_order_drag.gesture {
             let targets = &gesture.targets;
             if targets.rows.len() == rows.len()
                 && targets.rows.iter().zip(rows).all(|(old, row)| {
@@ -162,32 +162,32 @@ impl Targets {
 
     fn update(self: &Rc<Self>, state: &mut AppState, index: usize, source: &str, drag: &Drag) {
         if !can_drag(state) || drag.cancelled() {
-            state.navigator_order_drag = DragState::default();
+            state.connection.navigator_order_drag = DragState::default();
             return;
         }
         let point = drag.window_point();
         if drag.phase == Phase::Down {
-            state.navigator_order_drag = DragState {
+            state.connection.navigator_order_drag = DragState {
                 gesture: gesture(state, source, self.clone()),
                 ..DragState::default()
             };
             return;
         }
 
-        let state_drag = &mut state.navigator_order_drag;
+        let state_drag = &mut state.connection.navigator_order_drag;
         let Some(gesture) = state_drag.gesture.as_ref() else {
             return;
         };
         if gesture.source != source
             || gesture.section != state.active
-            || gesture.query != state.navigator_filter.text
+            || gesture.query != state.connection.navigator_filter.text
         {
-            state.navigator_order_drag = DragState::default();
+            state.connection.navigator_order_drag = DragState::default();
             return;
         }
         if state_drag.machine.drag_conn_id().is_none() {
             if drag.phase == Phase::Up {
-                state.navigator_order_drag = DragState::default();
+                state.connection.navigator_order_drag = DragState::default();
                 return;
             }
             if drag.dx.hypot(drag.dy) < 4.0 {
@@ -255,7 +255,7 @@ impl Targets {
             .as_ref()
             .filter(|(_, handle)| contains(handle.get(), point))
             .map(|_| source.to_owned());
-        state.navigator_order_drag = DragState {
+        state.connection.navigator_order_drag = DragState {
             suppress_press,
             ..Default::default()
         };
@@ -270,7 +270,7 @@ fn contains([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
 }
 
 fn gesture(state: &AppState, id: &str, targets: Rc<Targets>) -> Option<Gesture> {
-    let inventory = state.native_folders.view.clone()?;
+    let inventory = state.connection.native_folders.view.clone()?;
     let profiles = state.visible_profiles();
     let by_id: std::collections::HashMap<_, _> =
         profiles.iter().map(|p| (p.id.as_str(), p)).collect();
@@ -295,7 +295,7 @@ fn gesture(state: &AppState, id: &str, targets: Rc<Targets>) -> Option<Gesture> 
         connections,
         source: id.into(),
         section: state.active,
-        query: state.navigator_filter.text.clone(),
+        query: state.connection.navigator_filter.text.clone(),
     })
 }
 
@@ -326,11 +326,11 @@ fn move_edit(gesture: &Gesture, effects: Vec<DragEffect>) -> Option<NativeNaviga
 }
 
 pub(super) fn suppresses_press(state: &mut AppState, id: &str) -> bool {
-    state.navigator_order_drag.suppress_press.take().as_deref() == Some(id)
+    state.connection.navigator_order_drag.suppress_press.take().as_deref() == Some(id)
 }
 
 pub(super) fn drop_marker(state: &AppState, row: &NavigatorRow) -> DropMarker {
-    let machine = &state.navigator_order_drag.machine;
+    let machine = &state.connection.navigator_order_drag.machine;
     match row {
         NavigatorRow::Connection {
             id, section_group, ..
@@ -341,7 +341,7 @@ pub(super) fn drop_marker(state: &AppState, row: &NavigatorRow) -> DropMarker {
             }
             if let Some(target) = machine.drop_target().filter(|target| {
                 target.id == *id
-                    && (!state.navigator_filter.text.trim().is_empty()
+                    && (!state.connection.navigator_filter.text.trim().is_empty()
                         || target.target_group.as_deref().unwrap_or_default() == section)
             }) {
                 return if target.before {
@@ -369,7 +369,7 @@ pub(crate) fn ghost(state: &AppState, dark: bool) -> Option<El> {
         spec: ghost,
         position: [x, y],
         ..
-    } = state.navigator_order_drag.ghost.as_ref()?;
+    } = state.connection.navigator_order_drag.ghost.as_ref()?;
     if !can_drag(state) {
         return None;
     }

@@ -67,7 +67,7 @@ pub(super) fn query_target(
     state: &AppState,
     database: &str,
 ) -> Option<Option<NativeQueryDatabase>> {
-    let connection_id = state.desktop_connection.as_deref()?;
+    let connection_id = state.connection.desktop_connection.as_deref()?;
     if let Some(mut context) = state.desktop.native_query_database_context() {
         if context.current.connection_id != connection_id
             || !context.choices.iter().any(|choice| choice == database)
@@ -121,7 +121,7 @@ pub(super) fn actions(
         _ => None,
     };
     let file_target = file_database.and_then(|database| {
-        let id = state.desktop_connection.as_deref()?;
+        let id = state.connection.desktop_connection.as_deref()?;
         crate::app::native_workspace_sql_file::target(state, id, database)
     });
     let file_name = file_target.as_ref().and_then(|target| {
@@ -196,7 +196,7 @@ pub(super) fn actions(
         let request = consume_current(state, &migration_lease)?;
         let (database, schema) = target_parts(request.target)?;
         Some(crate::native_transfer_state::MigrationSource {
-            connection: state.desktop_connection.clone()?,
+            connection: state.connection.desktop_connection.clone()?,
             database,
             schema,
         })

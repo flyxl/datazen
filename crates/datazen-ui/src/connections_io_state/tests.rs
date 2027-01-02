@@ -75,20 +75,20 @@ fn form_state() -> AppState {
 #[test]
 fn a_new_form_seeds_host_and_port_separately() {
     let state = form_state();
-    assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
-    assert_eq!(state.connection_address.text, LOOPBACK);
-    assert_eq!(state.connection_port.text, "5432");
+    assert_eq!(state.connection.connection_engine.text, DEFAULT_ENGINE);
+    assert_eq!(state.connection.connection_address.text, LOOPBACK);
+    assert_eq!(state.connection.connection_port.text, "5432");
 }
 
 #[test]
 fn the_unsaved_draft_joins_its_port_into_the_address() {
     let mut state = form_state();
-    state.connection_address = TextEdit::new(String::from("db.example.com"));
-    state.connection_port = TextEdit::new(String::from(" 6543 "));
+    state.connection.connection_address = TextEdit::new(String::from("db.example.com"));
+    state.connection.connection_port = TextEdit::new(String::from(" 6543 "));
     let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
     assert_eq!(draft.address, "db.example.com:6543");
 
-    state.connection_port = TextEdit::new(String::new());
+    state.connection.connection_port = TextEdit::new(String::new());
     assert_eq!(
         state.connection_form_draft(DEFAULT_ENGINE.into()).address,
         "db.example.com"
@@ -98,14 +98,14 @@ fn the_unsaved_draft_joins_its_port_into_the_address() {
 #[test]
 fn engine_switches_snapshot_the_separate_port_draft() {
     let mut state = form_state();
-    state.connection_port = TextEdit::new(String::from("6543"));
+    state.connection.connection_port = TextEdit::new(String::from("6543"));
     state.select_connection_form_engine("sqlite");
-    assert_eq!(state.connection_address.text, "");
-    assert_eq!(state.connection_port.text, "");
+    assert_eq!(state.connection.connection_address.text, "");
+    assert_eq!(state.connection.connection_port.text, "");
     state.select_connection_form_engine(DEFAULT_ENGINE);
-    assert_eq!(state.connection_address.text, LOOPBACK);
+    assert_eq!(state.connection.connection_address.text, LOOPBACK);
     assert_eq!(
-        state.connection_port.text, "6543",
+        state.connection.connection_port.text, "6543",
         "returning to an engine restores its own port draft"
     );
 }
@@ -113,14 +113,14 @@ fn engine_switches_snapshot_the_separate_port_draft() {
 #[test]
 fn cleared_host_with_default_port_is_still_missing_and_ipv6_joins_once() {
     let mut state = form_state();
-    assert_eq!(state.connection_port.text, "5432");
-    state.connection_address = TextEdit::new("  ");
+    assert_eq!(state.connection.connection_port.text, "5432");
+    state.connection.connection_address = TextEdit::new("  ");
     let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
     assert!(draft.address.is_empty());
     assert_eq!(draft.network_endpoint(), Err("address is required"));
 
     for host in ["::1", "[::1]"] {
-        state.connection_address = TextEdit::new(host);
+        state.connection.connection_address = TextEdit::new(host);
         let draft = state.connection_form_draft(DEFAULT_ENGINE.into());
         assert_eq!(draft.address, format!("{host}:5432"));
         assert_eq!(draft.network_endpoint(), Ok((host, Some(5432))));

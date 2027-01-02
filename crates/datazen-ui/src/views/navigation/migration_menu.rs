@@ -20,7 +20,7 @@ const TOOLS: [(&str, NativeTool, &str); 3] = [
 
 fn supported(state: &AppState) -> bool {
     state
-        .desktop_connection
+        .connection.desktop_connection
         .as_deref()
         .is_some_and(|id| state.supports_migration_source(id))
 }

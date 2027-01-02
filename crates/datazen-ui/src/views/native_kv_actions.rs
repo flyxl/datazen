@@ -2,7 +2,7 @@ use super::*;
 
 impl AppState {
     pub(crate) fn kv_can_handoff(&mut self) -> bool {
-        self.native_kv.as_mut().is_none_or(|vm| {
+        self.connection.native_kv.as_mut().is_none_or(|vm| {
             if vm.tools.request.is_some() {
                 vm.edit_notice = Some(
                     "Wait for the pending Redis operation before switching connections.".into(),
@@ -14,13 +14,13 @@ impl AppState {
     }
 
     pub(crate) fn kv_saved_delete_idle(&self) -> bool {
-        self.native_kv
+        self.connection.native_kv
             .as_ref()
             .is_some_and(|vm| vm.lease_confirmed && vm.edit_request.is_none() && vm.draft.is_none())
     }
 
     pub(crate) fn kv_can_leave(&mut self) -> bool {
-        self.native_kv.as_mut().is_none_or(KvWorkbench::can_leave)
+        self.connection.native_kv.as_mut().is_none_or(KvWorkbench::can_leave)
     }
 
     pub(crate) fn bind_kv_workspace(
@@ -35,14 +35,14 @@ impl AppState {
             None
         };
         string_search::retire(self);
-        if let Some(mut previous) = self.native_kv.take() {
+        if let Some(mut previous) = self.connection.native_kv.take() {
             if previous.lease_confirmed {
                 previous.suspend_connection();
-                self.parked_redis
+                self.connection.parked_redis
                     .insert(previous.connection_id.clone(), previous);
             }
         }
-        let previous = self.parked_redis.remove(id);
+        let previous = self.connection.parked_redis.remove(id);
         if !is_kv {
             return None;
         }
@@ -52,16 +52,15 @@ impl AppState {
         vm.commands = self.desktop.native_kv_console_commands();
         vm.lease_confirmed = lease.is_some();
         let request = vm.resume_connection();
-        self.native_kv = Some(vm);
+        self.connection.native_kv = Some(vm);
         request
     }
 
     pub(crate) fn reconcile_failed_kv_open(&mut self, id: &str) {
-        if self.native_kv.as_ref().is_some_and(|vm| {
+        if self.connection.native_kv.as_ref().is_some_and(|vm| {
             vm.lease_confirmed
                 && vm.connection_id == id
-                && self.desktop_connection.as_deref() == Some(id)
-                && self.navigator_value_search_session_generation == Some(vm.session_generation)
+                && self.connection.matches_session(id, vm.session_generation)
                 && self.desktop.native_kv_foreground_generation(id) != Some(vm.session_generation)
         }) {
             self.clear_disconnected_workspace();
@@ -69,11 +68,11 @@ impl AppState {
     }
 
     pub(crate) fn forget_parked_redis(&mut self, id: &str) {
-        if let Some(active) = self.native_kv.as_mut().filter(|vm| vm.connection_id == id) {
+        if let Some(active) = self.connection.native_kv.as_mut().filter(|vm| vm.connection_id == id) {
             active.overview_recent.suspend();
             active.overview_recent.clear();
         }
-        if let Some(vm) = self.parked_redis.remove(id) {
+        if let Some(vm) = self.connection.parked_redis.remove(id) {
             self.desktop.begin_job(AdapterJob::CloseKv {
                 connection_id: vm.connection_id,
                 session_generation: vm.session_generation,
@@ -82,12 +81,12 @@ impl AppState {
     }
 
     pub(crate) fn kv_lease_generation(&self) -> Option<u32> {
-        self.native_kv.as_ref().map(|vm| vm.session_generation)
+        self.connection.native_kv.as_ref().map(|vm| vm.session_generation)
     }
 
     pub(crate) fn close_kv_workbench(&mut self) {
         string_search::retire(self);
-        if let Some(workbench) = self.native_kv.take() {
+        if let Some(workbench) = self.connection.native_kv.take() {
             self.desktop.begin_job(AdapterJob::CloseKv {
                 connection_id: workbench.connection_id,
                 session_generation: workbench.session_generation,
@@ -96,13 +95,13 @@ impl AppState {
     }
 
     fn kv_request(&mut self, start: impl FnOnce(&mut KvWorkbench) -> Option<KvRead>) {
-        if let Some(request) = self.native_kv.as_mut().and_then(start) {
+        if let Some(request) = self.connection.native_kv.as_mut().and_then(start) {
             self.dispatch_kv(request);
         }
     }
 
     fn kv_ready_request(&mut self, start: impl FnOnce(&mut KvWorkbench) -> Option<KvRead>) {
-        if self.connect_loading.is_none() {
+        if self.connection.connect_loading.is_none() {
             self.kv_request(start);
         }
     }
@@ -112,7 +111,7 @@ impl AppState {
     }
 
     pub(super) fn kv_switch_db(&mut self, offset: isize) {
-        let Some(vm) = self.native_kv.as_ref() else {
+        let Some(vm) = self.connection.native_kv.as_ref() else {
             return;
         };
         let Some(index) = vm.databases.iter().position(|n| Some(*n) == vm.db_index) else {
@@ -137,7 +136,7 @@ impl AppState {
     }
 
     pub(crate) fn retire_kv_database_picker(&mut self) {
-        if let Some(vm) = self.native_kv.as_mut() {
+        if let Some(vm) = self.connection.native_kv.as_mut() {
             vm.retire_view();
         }
     }
@@ -148,14 +147,13 @@ impl AppState {
         action: crate::views::panel_tab_bar::PanelTabAction,
     ) {
         use crate::views::panel_tab_bar::PanelTabAction;
-        if self.connect_loading.is_some()
+        if self.connection.connect_loading.is_some()
             || self.active != crate::types::Section::Workspace
-            || self.desktop_connection.as_deref() != Some(owner.0)
-            || self.navigator_value_search_session_generation != Some(owner.1)
+            || !self.connection.matches_session(owner.0, owner.1)
         {
             return;
         }
-        let Some(vm) = self.native_kv.as_mut().filter(|vm| vm.tab_owner() == owner) else {
+        let Some(vm) = self.connection.native_kv.as_mut().filter(|vm| vm.tab_owner() == owner) else {
             return;
         };
         match action {
@@ -238,10 +236,10 @@ impl AppState {
     }
 
     pub(super) fn kv_open_overview(&mut self) -> bool {
-        if self.connect_loading.is_some() {
+        if self.connection.connect_loading.is_some() {
             return false;
         }
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return false;
         };
         if vm.tools.request.is_some() || !vm.can_change_view() {
@@ -298,15 +296,15 @@ impl AppState {
     }
 
     pub(super) fn kv_toggle_tools(&mut self) {
-        let already_open = self.native_kv.as_ref().is_some_and(|vm| vm.tools.open);
+        let already_open = self.connection.native_kv.as_ref().is_some_and(|vm| vm.tools.open);
         self.kv_show_tools((!already_open).then_some(tools::Section::All));
     }
 
     pub(super) fn kv_show_slowlog(&mut self) {
-        if self.connect_loading.is_some() || !self.kv_can_leave() {
+        if self.connection.connect_loading.is_some() || !self.kv_can_leave() {
             return;
         }
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return;
         };
         if vm.overview_visible
@@ -332,7 +330,7 @@ impl AppState {
         if !self.kv_can_leave() {
             return false;
         }
-        let Some(vm) = self.native_kv.as_mut() else {
+        let Some(vm) = self.connection.native_kv.as_mut() else {
             return false;
         };
         if vm.tools.request.is_some() {
@@ -378,7 +376,7 @@ impl AppState {
             Ok(KvReply::CreatedTypedKey(
                 datazen_ui_api::native_kv::KvCreateKeyOutcome::Created
             ))
-        ) && self.native_kv.as_ref().is_some_and(|vm| {
+        ) && self.connection.native_kv.as_ref().is_some_and(|vm| {
             vm.tab_owner() == (request.connection_id.as_str(), request.session_generation)
                 && vm.pane.db_index == request.db_index
                 && vm.tools.request == Some(request.request_id)
@@ -386,8 +384,7 @@ impl AppState {
             &request.kind,
             KvReadKind::Tool(KvTool::CreateTypedKey { .. })
         );
-        let current_owner = self.desktop_connection.as_ref() == Some(&request.connection_id)
-            && self.navigator_value_search_session_generation == Some(request.session_generation);
+        let current_owner = self.connection.matches_session(&request.connection_id, request.session_generation);
         let affects_counts = (typed_create_succeeded
             || result.is_ok()
                 && matches!(
@@ -407,9 +404,9 @@ impl AppState {
             crate::views::navigator::native_objects::refresh_counts(self);
         }
         let routes_current = self.active == crate::types::Section::Workspace
-            && self.connect_loading.is_none()
+            && self.connection.connect_loading.is_none()
             && current_owner;
-        if let Some(workbench) = &mut self.native_kv {
+        if let Some(workbench) = &mut self.connection.native_kv {
             if !routes_current
                 && matches!(request.kind, KvReadKind::OverviewDetail { .. })
                 && workbench.tab_owner()
@@ -428,8 +425,8 @@ impl AppState {
     }
 
     pub(super) fn kv_begin_edit(&mut self, mode: EditMode, original: String) {
-        if let Some(vm) = &mut self.native_kv {
-            if self.connect_loading.is_some() {
+        if let Some(vm) = &mut self.connection.native_kv {
+            if self.connection.connect_loading.is_some() {
                 vm.edit_notice = Some("Wait for the pending connection to open.".into());
                 return;
             }
@@ -440,7 +437,7 @@ impl AppState {
     }
 
     pub(super) fn native_kv_edit_input(&mut self) -> &mut TextEdit {
-        self.native_kv
+        self.connection.native_kv
             .as_mut()
             .and_then(|vm| vm.draft.as_mut())
             .map(|draft| &mut draft.value)
@@ -452,7 +449,7 @@ impl AppState {
     }
 
     pub(super) fn kv_discard(&mut self) {
-        if let Some(vm) = &mut self.native_kv {
+        if let Some(vm) = &mut self.connection.native_kv {
             if vm.edit_request.is_some() {
                 return;
             }

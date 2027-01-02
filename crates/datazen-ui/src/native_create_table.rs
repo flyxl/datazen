@@ -50,7 +50,7 @@ pub(crate) fn draft_has_content(draft: &StructureEditorVm) -> bool {
 }
 
 pub(crate) fn tab_draft_has_content(state: &AppState, tab: u32) -> bool {
-    state.create_table.tab == Some(tab) && draft_has_content(&state.create_table.draft)
+    state.connection.create_table.tab == Some(tab) && draft_has_content(&state.connection.create_table.draft)
 }
 
 pub(crate) fn open_discard_confirmation(
@@ -71,11 +71,11 @@ pub(crate) fn resolve_table_draft_confirmation(
     result: bool,
     tx: &mut Tx,
 ) {
-    if state.create_table.confirm.answer(id, result) != Some(true) {
+    if state.connection.create_table.confirm.answer(id, result) != Some(true) {
         return;
     }
     if result {
-        if let Some(tab) = state.create_table.tab {
+        if let Some(tab) = state.connection.create_table.tab {
             close(state, tab);
         }
     } else {
@@ -85,7 +85,7 @@ pub(crate) fn resolve_table_draft_confirmation(
 
 pub(crate) fn mount_table_draft_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     use crate::hooks::confirm_dialog::ConfirmDialogHost;
-    let flow = &state.create_table;
+    let flow = &state.connection.create_table;
     if flow.tab.is_none() || !flow.confirm.is_open() {
         return;
     }
@@ -98,7 +98,7 @@ pub(crate) fn mount_table_draft_confirmation(state: &AppState, dark: bool, layer
 }
 
 pub(crate) fn available(state: &AppState) -> bool {
-    state.connect_loading.is_none()
+    state.connection.connect_loading.is_none()
         && state
             .desktop
             .native_query_tool_target()
@@ -106,11 +106,11 @@ pub(crate) fn available(state: &AppState) -> bool {
 }
 
 pub(crate) fn tab_connection(state: &AppState, id: u32) -> Option<&str> {
-    if state.create_table.tab != Some(id) {
+    if state.connection.create_table.tab != Some(id) {
         return None;
     }
     state
-        .create_table
+        .connection.create_table
         .target
         .as_ref()
         .map(|target| target.current.connection_id.as_str())
@@ -123,9 +123,9 @@ pub(crate) fn navigator_available(state: &AppState, database: &str, schema: Opti
             .native_query_tool_target()
             .is_some_and(|target| {
                 target.current.database == database
-                    && state.desktop_connection.as_deref() == Some(&target.current.connection_id)
+                    && state.connection.desktop_connection.as_deref() == Some(&target.current.connection_id)
             })
-        && state.desktop_catalog.as_ref().is_some_and(|catalog| {
+        && state.connection.desktop_catalog.as_ref().is_some_and(|catalog| {
             catalog.databases.iter().any(|entry| {
                 entry.name == database
                     && schema.is_none_or(|name| entry.schemas.iter().any(|item| item.name == name))
@@ -152,22 +152,22 @@ pub(crate) fn open(state: &mut AppState) {
 }
 
 fn open_editor(state: &mut AppState, requested_schema: Option<String>) {
-    if !available(state) || state.create_table.draft.executing {
+    if !available(state) || state.connection.create_table.draft.executing {
         return;
     }
     let Some(target) = state.desktop.native_query_tool_target() else {
         return;
     };
-    if state.create_table.target.as_ref() == Some(&target)
-        && state.create_table.requested_schema == requested_schema
+    if state.connection.create_table.target.as_ref() == Some(&target)
+        && state.connection.create_table.requested_schema == requested_schema
     {
-        if let Some(tab) = state.create_table.tab {
+        if let Some(tab) = state.connection.create_table.tab {
             if state.select_tab(tab) {
                 return;
             }
         }
     }
-    if let Some(tab) = state.create_table.tab {
+    if let Some(tab) = state.connection.create_table.tab {
         state.close_tab_now(tab);
     }
     let Ok(setup) = state.desktop.begin_native_create_table(target.clone()) else {
@@ -180,7 +180,7 @@ fn open_editor(state: &mut AppState, requested_schema: Option<String>) {
     else {
         return;
     };
-    state.create_table = CreateTable {
+    state.connection.create_table = CreateTable {
         tab: Some(tab),
         origin,
         draft: StructureEditorVm {
@@ -202,7 +202,7 @@ fn open_editor(state: &mut AppState, requested_schema: Option<String>) {
 }
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
-    let flow = &mut state.create_table;
+    let flow = &mut state.connection.create_table;
     let Some(tab) = flow.tab else {
         return false;
     };
@@ -268,7 +268,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn close(state: &mut AppState, tab: u32) {
-    let origin = state.create_table.origin;
+    let origin = state.connection.create_table.origin;
     if state.close_tab_now(tab) {
         if let Some(origin) = origin {
             state.select_tab(origin);
@@ -277,7 +277,7 @@ fn close(state: &mut AppState, tab: u32) {
 }
 
 fn action(state: &mut AppState, action: StructureEditorAction) {
-    let flow = &mut state.create_table;
+    let flow = &mut state.connection.create_table;
     match action {
         StructureEditorAction::Cancel | StructureEditorAction::Back if !flow.draft.executing => {
             if draft_has_content(&flow.draft) {
@@ -371,7 +371,7 @@ fn action(state: &mut AppState, action: StructureEditorAction) {
 }
 
 pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
-    let flow = &state.create_table;
+    let flow = &state.connection.create_table;
     let tab = flow.tab?;
     if state.tabs.selected().map(|tab| tab.id) != Some(tab) {
         return None;
@@ -393,10 +393,10 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
             )
             .disabled(flow.draft.previewing || flow.draft.executing)
             .on_press(move |state: &mut AppState| {
-                if state.create_table.tab == Some(tab) && !state.create_table.draft.previewing {
-                    state.create_table.schema = Some(id.clone());
-                    state.create_table.draft.preview_plan = None;
-                    state.create_table.draft.error.clear();
+                if state.connection.create_table.tab == Some(tab) && !state.connection.create_table.draft.previewing {
+                    state.connection.create_table.schema = Some(id.clone());
+                    state.connection.create_table.draft.preview_plan = None;
+                    state.connection.create_table.draft.error.clear();
                 }
             })
             .build_keyed(k, format!("create-table-schema-{schema}")),
@@ -404,7 +404,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     }
     let on_action: Option<StructureEditorActionFn<AppState>> =
         Some(Rc::new(move |state, event| {
-            if state.create_table.tab == Some(tab) {
+            if state.connection.create_table.tab == Some(tab) {
                 action(state, event);
             }
         }));
@@ -413,7 +413,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
         &flow.draft,
         &on_action,
         Some(Rc::new(|state: &mut AppState| {
-            &mut state.create_table.draft
+            &mut state.connection.create_table.draft
         })),
         dark,
         &mut views,

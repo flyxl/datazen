@@ -42,8 +42,8 @@ pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 
 pub(super) fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
     let mut found = Vec::new();
-    if state.failed_connection_open.is_none() {
-        if let Some(message) = &state.desktop_error {
+    if state.connection.failed_connection_open.is_none() {
+        if let Some(message) = &state.connection.desktop_error {
             found.push(
                 layout::full_row("desktop-adapter-banner")
                     .min_h(30.0)
@@ -61,7 +61,7 @@ pub(super) fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
             );
         }
     }
-    if state.connect_loading.is_some() && !super::connection_open_view::shows_connecting_open(state)
+    if state.connection.connect_loading.is_some() && !super::connection_open_view::shows_connecting_open(state)
     {
         found.push(
             layout::full_row("connect-loading-row")
@@ -187,10 +187,10 @@ pub(super) fn home_hero(
         .filter(|engine| seen.insert(engine.clone()))
         .collect();
     let group_count = state
-        .native_folders
+        .connection.native_folders
         .view
         .as_ref()
-        .filter(|_| state.desktop_connections.is_some())
+        .filter(|_| state.connection.desktop_connections.is_some())
         .map_or(0, |view| {
             use std::collections::HashSet;
             let saved_ids: HashSet<_> = connections

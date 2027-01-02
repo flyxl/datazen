@@ -68,10 +68,10 @@ impl ConnectionRename {
 impl AppState {
     pub(crate) fn can_start_connection_rename(&self, id: &str) -> bool {
         self.active == crate::Section::Connections
-            && !self.connection_dialog_open
-            && !self.import_dialog_open
-            && self.connection_rename.is_none()
-            && self.connect_loading.is_none()
+            && !self.connection.connection_dialog_open
+            && !self.connection.import_dialog_open
+            && self.connection.connection_rename.is_none()
+            && self.connection.connect_loading.is_none()
             && !self.connection_is_open(id)
             && !crate::views::navigator_saved_delete::in_flight(self)
             && self.desktop.supports_connection_rename()
@@ -83,7 +83,7 @@ impl AppState {
             return;
         }
         let request_id = self.next_connection_mutation_id();
-        self.connection_rename = Some(ConnectionRename {
+        self.connection.connection_rename = Some(ConnectionRename {
             id: id.to_owned(),
             request_id,
             pending: true,
@@ -104,7 +104,7 @@ impl AppState {
         id: &str,
         result: Result<(String, String), String>,
     ) {
-        let Some(draft) = self.connection_rename.as_mut().filter(|draft| {
+        let Some(draft) = self.connection.connection_rename.as_mut().filter(|draft| {
             draft.request_id == request_id
                 && draft.id == id
                 && draft.pending
@@ -126,7 +126,7 @@ impl AppState {
     }
 
     pub(crate) fn cancel_connection_rename(&mut self) {
-        if let Some(draft) = self.connection_rename.take() {
+        if let Some(draft) = self.connection.connection_rename.take() {
             if let Some(token) = draft.token.as_deref() {
                 self.desktop
                     .cancel_saved_connection_rename(&draft.id, token);
@@ -135,7 +135,7 @@ impl AppState {
     }
 
     pub(crate) fn save_connection_rename(&mut self) {
-        let Some(draft) = self.connection_rename.as_ref() else {
+        let Some(draft) = self.connection.connection_rename.as_ref() else {
             return;
         };
         if !draft.can_save() {
@@ -148,7 +148,7 @@ impl AppState {
         let token = token.to_owned();
         let name = draft.name.text.trim().to_owned();
         if self.active != crate::Section::Connections
-            || self.connect_loading.is_some()
+            || self.connection.connect_loading.is_some()
             || self.connection_is_open(&id)
             || self.unique_desktop_profile(&id).is_none()
         {
@@ -163,7 +163,7 @@ impl AppState {
             Ok(())
         };
         let request_id = self.next_connection_mutation_id();
-        if let Some(draft) = self.connection_rename.as_mut() {
+        if let Some(draft) = self.connection.connection_rename.as_mut() {
             draft.request_id = request_id;
             draft.pending = true;
             draft.error = None;
@@ -187,7 +187,7 @@ impl AppState {
         name: String,
         result: Result<(), String>,
     ) {
-        let Some(draft) = self.connection_rename.as_mut().filter(|draft| {
+        let Some(draft) = self.connection.connection_rename.as_mut().filter(|draft| {
             draft.request_id == request_id
                 && draft.id == id
                 && draft.pending
@@ -201,7 +201,7 @@ impl AppState {
         draft.pending = false;
         match result {
             Ok(()) => {
-                if let Some(rows) = self.desktop_connections.as_mut() {
+                if let Some(rows) = self.connection.desktop_connections.as_mut() {
                     for row in rows.iter_mut().filter(|row| row.id == id) {
                         row.name.clone_from(&name);
                     }
@@ -213,8 +213,7 @@ impl AppState {
     }
 
     fn next_connection_mutation_id(&mut self) -> u64 {
-        self.connection_mutation_id = self.connection_mutation_id.wrapping_add(1);
-        self.connection_mutation_id
+        self.connection.next_connection_mutation_id()
     }
 
     fn refresh_connections_after_mutation(&mut self) {
@@ -227,10 +226,10 @@ impl AppState {
     pub const EXPORT_FORMATS: [&'static str; 3] = ["csv", "json", "sql"];
 
     pub(crate) fn can_edit_saved_connection(&self, id: &str) -> bool {
-        !self.connection_dialog_open
-            && !self.import_dialog_open
-            && self.connection_rename.is_none()
-            && self.connect_loading.is_none()
+        !self.connection.connection_dialog_open
+            && !self.connection.import_dialog_open
+            && self.connection.connection_rename.is_none()
+            && self.connection.connect_loading.is_none()
             && !crate::views::navigator_saved_delete::in_flight(self)
             && self.desktop.supports_connection_edit()
             && self.unique_desktop_profile(id).is_some()
@@ -244,13 +243,13 @@ impl AppState {
         self.open_connection_dialog();
         match loaded {
             Ok((draft, options, token)) => {
-                self.connection_name = TextEdit::new(draft.name);
-                self.connection_engine = TextEdit::new(draft.engine);
-                self.connection_address = TextEdit::new(draft.address);
-                self.connection_port = TextEdit::new(options.port.clone());
-                self.connection_username = TextEdit::new(draft.username);
-                self.connection_database = TextEdit::new(draft.database);
-                self.connection_edit = Some(ConnectionEdit {
+                self.connection.connection_name = TextEdit::new(draft.name);
+                self.connection.connection_engine = TextEdit::new(draft.engine);
+                self.connection.connection_address = TextEdit::new(draft.address);
+                self.connection.connection_port = TextEdit::new(options.port.clone());
+                self.connection.connection_username = TextEdit::new(draft.username);
+                self.connection.connection_database = TextEdit::new(draft.database);
+                self.connection.connection_edit = Some(ConnectionEdit {
                     id,
                     token,
                     options,
@@ -276,17 +275,17 @@ impl AppState {
 
     pub(crate) fn save_connection_form_tx(&mut self, tx: &mut Tx) {
         let origin = self
-            .connection_edit
+            .connection.connection_edit
             .as_ref()
             .map(|edit| (edit.origin.clone(), edit.ring));
         self.save_connection_form();
-        if let Some((origin, ring)) = origin.filter(|_| !self.connection_dialog_open) {
+        if let Some((origin, ring)) = origin.filter(|_| !self.connection.connection_dialog_open) {
             tx.focus(origin, ring || tx.by_keys() || tx.focus_visible());
         }
     }
 
     fn restore_connection_editor_focus(&self, tx: &mut Tx) {
-        if let Some(edit) = &self.connection_edit {
+        if let Some(edit) = &self.connection.connection_edit {
             tx.focus(
                 edit.origin.clone(),
                 edit.ring || tx.by_keys() || tx.focus_visible(),
@@ -295,81 +294,75 @@ impl AppState {
     }
 
     pub fn open_connection_dialog(&mut self) {
-        if self.connection_edit.is_some() {
+        if self.connection.connection_edit.is_some() {
             return;
         }
-        self.connection_dialog_open = true;
-        self.connection_save = ConnectionSaveState::Idle;
+        self.connection.connection_dialog_open = true;
+        self.connection.connection_save = ConnectionSaveState::Idle;
         if self.desktop.supports_native_saved_ssh() {
             if let Ok(rows) = self.desktop.native_saved_tunnel_summaries() {
-                self.connection_ssh_preset.load_presets(rows);
+                self.connection.connection_ssh_preset.load_presets(rows);
             }
         }
-        self.connection_driver_query = TextEdit::new("");
+        self.connection.connection_driver_query = TextEdit::new("");
         self.invalidate_connection_probe();
-        self.kv_draft = KvDraft::default();
-        self.connection_dialog_epoch = self.connection_dialog_epoch.wrapping_add(1);
-        self.connection_error = None;
-        self.connection_name = TextEdit::new(String::new());
-        self.connection_engine = TextEdit::new(String::new());
-        self.connection_address = TextEdit::new(String::new());
-        self.connection_port = TextEdit::new(String::new());
-        self.connection_username = TextEdit::new(String::new());
-        self.connection_password = TextEdit::new(String::new());
-        self.connection_database = TextEdit::new(String::new());
-        self.connection_form_snapshots.clear();
+        self.connection.kv_draft = KvDraft::default();
+        self.connection.connection_dialog_epoch = self.connection.connection_dialog_epoch.wrapping_add(1);
+        self.connection.connection_error = None;
+        self.connection.clear_connection_form_inputs();
+        self.connection.connection_form_snapshots.clear();
         self.desktop
-            .set_connection_driver_catalog_scope(Some(self.connection_dialog_epoch));
+            .set_connection_driver_catalog_scope(Some(self.connection.connection_dialog_epoch));
         if let Some(port) = self.desktop.default_connection_port(DEFAULT_ENGINE) {
-            self.connection_engine = TextEdit::new(DEFAULT_ENGINE);
-            self.connection_address = TextEdit::new(LOOPBACK.to_owned());
-            self.connection_port = TextEdit::new(port.to_string());
+            self.connection.connection_engine = TextEdit::new(DEFAULT_ENGINE);
+            self.connection.connection_address = TextEdit::new(LOOPBACK.to_owned());
+            self.connection.connection_port = TextEdit::new(port.to_string());
         }
     }
 
     pub fn close_connection_dialog(&mut self) {
-        self.connection_dialog_open = false;
+        self.connection.connection_dialog_open = false;
         self.desktop.set_connection_driver_catalog_scope(None);
-        self.connection_save = ConnectionSaveState::Idle;
-        self.kv_draft = KvDraft::default();
-        self.connection_ssh_preset = Default::default();
-        if let Some(edit) = self.connection_edit.take() {
+        self.connection.connection_save = ConnectionSaveState::Idle;
+        self.connection.kv_draft = KvDraft::default();
+        self.connection.connection_ssh_preset = Default::default();
+        if let Some(edit) = self.connection.connection_edit.take() {
             self.desktop
                 .cancel_saved_connection_edit(&edit.id, &edit.token);
         }
         self.invalidate_connection_probe();
-        self.connection_error = None;
-        self.connection_form_snapshots.clear();
-        self.connection_password = TextEdit::new("");
+        self.connection.connection_error = None;
+        self.connection.connection_form_snapshots.clear();
+        self.connection.connection_password = TextEdit::new("");
     }
 
     pub(crate) fn connection_form_can_submit(&self) -> bool {
-        self.connection_save.can_submit()
+        self.connection.connection_save.can_submit()
             && self.desktop.connection_driver_catalog_status()
                 == ConnectionDriverCatalogStatus::Ready
     }
 
     pub(crate) fn retry_connection_driver_catalog(&mut self) {
-        if self.connection_dialog_open
-            && self.connection_edit.is_none()
+        if self.connection.connection_dialog_open
+            && self.connection.connection_edit.is_none()
             && self.desktop.connection_driver_catalog_status()
                 == ConnectionDriverCatalogStatus::Failed
         {
             self.desktop
-                .set_connection_driver_catalog_scope(Some(self.connection_dialog_epoch));
+                .set_connection_driver_catalog_scope(Some(self.connection.connection_dialog_epoch));
         }
     }
 
     pub(crate) fn connection_driver_catalog_updated(&mut self, epoch: u64) {
-        if self.connection_dialog_open
-            && self.connection_dialog_epoch == epoch
-            && self.connection_edit.is_none()
-            && self.connection_engine.text.is_empty()
-            && self.connection_address.text.is_empty()
-            && self.connection_port.text.is_empty()
-            && self.connection_username.text.is_empty()
-            && self.connection_password.text.is_empty()
-            && self.connection_database.text.is_empty()
+        if self.connection.connection_dialog_open
+            && self.connection.connection_dialog_epoch == epoch
+            && self.connection.connection_edit.is_none()
+            && self.connection.connection_engine.text.is_empty()
+            && self.connection.connection_address.text.is_empty()
+            && self.connection.connection_port.text.is_empty()
+            && self.connection.connection_username.text.is_empty()
+            && self.connection.connection_password.text.is_empty()
+            && self.connection.connection_database.text.is_empty()
             && self
                 .desktop
                 .default_connection_port(DEFAULT_ENGINE)
@@ -380,35 +373,35 @@ impl AppState {
     }
 
     pub(crate) fn select_connection_form_engine(&mut self, engine: &str) {
-        if !self.connection_save.can_submit() || self.connection_engine.text == engine {
+        if !self.connection.connection_save.can_submit() || self.connection.connection_engine.text == engine {
             return;
         }
         self.invalidate_connection_probe();
         if !crate::views::connection_ssh_preset::supported_engine(self, engine) {
-            self.connection_ssh_preset.reset_draft();
+            self.connection.connection_ssh_preset.reset_draft();
         }
-        if self.connection_edit.is_some() {
+        if self.connection.connection_edit.is_some() {
             self.switch_saved_connection_engine(engine);
             return;
         }
         let engines = self.desktop.available_engines();
         if !engines.iter().any(|available| available == engine) {
             if engines.is_empty() && self.demo_fallback_allowed() {
-                self.connection_engine = TextEdit::new(engine);
+                self.connection.connection_engine = TextEdit::new(engine);
             }
             return;
         }
-        let previous = self.connection_engine.text.clone();
-        let carried_name = self.connection_name.text.clone();
+        let previous = self.connection.connection_engine.text.clone();
+        let carried_name = self.connection.connection_name.text.clone();
         if !previous.is_empty() {
-            self.connection_form_snapshots.insert(
+            self.connection.connection_form_snapshots.insert(
                 previous,
                 ConnectionFormSnapshot {
                     name: carried_name.clone(),
-                    address: self.connection_address.text.clone(),
-                    port: self.connection_port.text.clone(),
-                    database: self.connection_database.text.clone(),
-                    username: self.connection_username.text.clone(),
+                    address: self.connection.connection_address.text.clone(),
+                    port: self.connection.connection_port.text.clone(),
+                    database: self.connection.connection_database.text.clone(),
+                    username: self.connection.connection_username.text.clone(),
                 },
             );
         }
@@ -417,7 +410,7 @@ impl AppState {
             None => (String::new(), String::new()),
         };
         let draft = self
-            .connection_form_snapshots
+            .connection.connection_form_snapshots
             .remove(engine)
             .unwrap_or_else(|| ConnectionFormSnapshot {
                 name: carried_name,
@@ -426,20 +419,20 @@ impl AppState {
                 database: String::new(),
                 username: String::new(),
             });
-        self.connection_engine = TextEdit::new(engine);
-        self.connection_name = TextEdit::new(draft.name);
-        self.connection_address = TextEdit::new(draft.address);
-        self.connection_port = TextEdit::new(draft.port);
-        self.connection_database = TextEdit::new(draft.database);
-        self.connection_username = TextEdit::new(draft.username);
-        self.connection_password = TextEdit::new("");
-        self.connection_error = None;
+        self.connection.connection_engine = TextEdit::new(engine);
+        self.connection.connection_name = TextEdit::new(draft.name);
+        self.connection.connection_address = TextEdit::new(draft.address);
+        self.connection.connection_port = TextEdit::new(draft.port);
+        self.connection.connection_database = TextEdit::new(draft.database);
+        self.connection.connection_username = TextEdit::new(draft.username);
+        self.connection.connection_password = TextEdit::new("");
+        self.connection.connection_error = None;
     }
 
     fn switch_saved_connection_engine(&mut self, engine: &str) {
         use datazen_ui_api::SslMode;
 
-        let Some(edit) = self.connection_edit.as_mut() else {
+        let Some(edit) = self.connection.connection_edit.as_mut() else {
             return;
         };
         let meta = db_meta(engine);
@@ -454,13 +447,13 @@ impl AppState {
             .default_connection_port(engine)
             .map(|port| port.to_string())
             .unwrap_or_default();
-        self.connection_engine = TextEdit::new(engine);
-        self.connection_address = TextEdit::new(host);
-        self.connection_port = TextEdit::new(port);
-        self.connection_username = TextEdit::new(meta.map_or("", |meta| meta.default_user));
-        self.connection_database = TextEdit::new(meta.map_or("", |meta| meta.default_database));
-        self.connection_password = TextEdit::new("");
-        self.connection_error = None;
+        self.connection.connection_engine = TextEdit::new(engine);
+        self.connection.connection_address = TextEdit::new(host);
+        self.connection.connection_port = TextEdit::new(port);
+        self.connection.connection_username = TextEdit::new(meta.map_or("", |meta| meta.default_user));
+        self.connection.connection_database = TextEdit::new(meta.map_or("", |meta| meta.default_database));
+        self.connection.connection_password = TextEdit::new("");
+        self.connection.connection_error = None;
         edit.open_select = None;
         edit.options.ssl_mode = match meta.map(|meta| meta.default_ssl_mode) {
             Some("disable") => SslMode::Disable,
@@ -468,108 +461,107 @@ impl AppState {
             _ => SslMode::Prefer,
         };
         edit.options.read_only |= meta.is_some_and(|meta| meta.read_only);
-        self.kv_draft = KvDraft::default();
+        self.connection.kv_draft = KvDraft::default();
     }
 
     fn connection_form_draft(&self, engine: String) -> datazen_ui_api::ConnectionDraft {
-        let mut address = self.connection_address.text.trim().to_owned();
-        if self.connection_edit.is_none()
+        let mut address = self.connection.connection_address.text.trim().to_owned();
+        if self.connection.connection_edit.is_none()
             && !address.is_empty()
-            && !self.connection_port.text.trim().is_empty()
+            && !self.connection.connection_port.text.trim().is_empty()
         {
             address.push(':');
-            address.push_str(self.connection_port.text.trim());
+            address.push_str(self.connection.connection_port.text.trim());
         }
         datazen_ui_api::ConnectionDraft {
-            name: self.connection_name.text.clone(),
+            name: self.connection.connection_name.text.clone(),
             engine,
             address,
-            username: self.connection_username.text.trim().to_owned(),
-            password: self.connection_password.text.clone(),
-            database: self.connection_database.text.trim().to_owned(),
+            username: self.connection.connection_username.text.trim().to_owned(),
+            password: self.connection.connection_password.text.clone(),
+            database: self.connection.connection_database.text.trim().to_owned(),
         }
     }
 
     pub(crate) fn test_connection_form(&mut self) {
-        if !self.connection_dialog_open || !self.connection_form_can_submit() {
+        if !self.connection.connection_dialog_open || !self.connection_form_can_submit() {
             return;
         }
-        let engine = self.connection_engine.text.trim().to_owned();
+        let engine = self.connection.connection_engine.text.trim().to_owned();
         if engine == WORKBENCH_ENGINE {
             self.test_redis_connection_form();
             return;
         }
-        if self.connection_probe == ProbeState::Pending {
+        if self.connection.connection_probe == ProbeState::Pending {
             return;
         }
         self.invalidate_connection_probe();
         let draft = self.connection_form_draft(engine);
-        let result = if self.connection_ssh_preset.needs_preset() {
-            let Some(tunnel) = self.connection_ssh_preset.inline_draft(String::new()) else {
-                self.connection_probe = ProbeState::Finished(Err(
+        let result = if self.connection.connection_ssh_preset.needs_preset() {
+            let Some(tunnel) = self.connection.connection_ssh_preset.inline_draft(String::new()) else {
+                self.connection.connection_probe = ProbeState::Finished(Err(
                     datazen_ui_api::ConnectionProbeError::TunnelUnavailable,
                 ));
                 return;
             };
-            let edited = self.connection_edit.as_ref().map(|edit| {
+            let edited = self.connection.connection_edit.as_ref().map(|edit| {
                 let mut options = edit.options.clone();
-                options.port.clone_from(&self.connection_port.text);
+                options.port.clone_from(&self.connection.connection_port.text);
                 options.tunnel_preset = None;
                 (edit.id.as_str(), edit.token.as_str(), options)
             });
             self.desktop.begin_inline_connection_probe(
-                self.connection_probe_id,
+                self.connection.connection_probe_id,
                 &draft,
                 edited
                     .as_ref()
                     .map(|(id, token, options)| (*id, *token, options)),
                 tunnel,
             )
-        } else if let Some(edit) = &self.connection_edit {
+        } else if let Some(edit) = &self.connection.connection_edit {
             let mut options = edit.options.clone();
-            options.port.clone_from(&self.connection_port.text);
-            options.tunnel_preset = self.connection_ssh_preset.selected_id().map(str::to_owned);
+            options.port.clone_from(&self.connection.connection_port.text);
+            options.tunnel_preset = self.connection.connection_ssh_preset.selected_id().map(str::to_owned);
             self.desktop.begin_saved_connection_probe(
-                self.connection_probe_id,
+                self.connection.connection_probe_id,
                 &edit.id,
                 &edit.token,
                 &draft,
                 &options,
             )
-        } else if let Some(preset) = self.connection_ssh_preset.selected_id() {
+        } else if let Some(preset) = self.connection.connection_ssh_preset.selected_id() {
             self.desktop
-                .begin_tunneled_connection_probe(self.connection_probe_id, &draft, preset)
+                .begin_tunneled_connection_probe(self.connection.connection_probe_id, &draft, preset)
         } else {
             self.desktop
-                .begin_connection_probe(self.connection_probe_id, &draft)
+                .begin_connection_probe(self.connection.connection_probe_id, &draft)
         };
-        self.connection_probe = ProbeState::submitted(result);
+        self.connection.connection_probe = ProbeState::submitted(result);
     }
 
     pub(crate) fn invalidate_connection_probe(&mut self) {
-        self.connection_probe_id = self.connection_probe_id.wrapping_add(1);
-        self.connection_probe = ProbeState::Idle;
+        self.connection.invalidate_connection_probe();
     }
 
     fn test_redis_connection_form(&mut self) {
-        if !self.connection_dialog_open
-            || self.kv_draft.probe == ProbeState::Pending
-            || self.connection_engine.text.trim() != WORKBENCH_ENGINE
+        if !self.connection.connection_dialog_open
+            || self.connection.kv_draft.probe == ProbeState::Pending
+            || self.connection.connection_engine.text.trim() != WORKBENCH_ENGINE
         {
             return;
         }
         let mut draft = self.connection_form_draft(WORKBENCH_ENGINE.into());
-        let port = self.connection_port.text.trim();
-        if self.connection_edit.is_some() && !port.is_empty() {
+        let port = self.connection.connection_port.text.trim();
+        if self.connection.connection_edit.is_some() && !port.is_empty() {
             draft.address.push(':');
             draft.address.push_str(port);
         }
-        let options = self.kv_draft.options();
+        let options = self.connection.kv_draft.options();
         let result = self
             .desktop
-            .begin_kv_probe(self.connection_dialog_epoch, &draft, &options)
+            .begin_kv_probe(self.connection.connection_dialog_epoch, &draft, &options)
             .map_err(|_| datazen_ui_api::native_kv::KvProbeError::DraftRejected);
-        self.kv_draft.probe = ProbeState::submitted(result);
+        self.connection.kv_draft.probe = ProbeState::submitted(result);
     }
 
     pub fn save_connection_form(&mut self) {
@@ -578,11 +570,11 @@ impl AppState {
         }
         let engines = self.desktop.available_engines();
         let demo_fallback = self.demo_fallback_allowed();
-        let engine = self.connection_engine.text.trim();
+        let engine = self.connection.connection_engine.text.trim();
         let engine = match engine {
             "" if demo_fallback && engines.is_empty() => "postgres",
             "" => {
-                self.connection_error = Some(if engines.is_empty() {
+                self.connection.connection_error = Some(if engines.is_empty() {
                     "an engine is required".into()
                 } else {
                     format!(
@@ -596,35 +588,35 @@ impl AppState {
         }
         .to_owned();
         if !engines.is_empty() && !engines.contains(&engine) {
-            self.connection_error = Some(format!(
+            self.connection.connection_error = Some(format!(
                 "the host links {} — '{engine}' is not among them",
                 engines.join(", ")
             ));
             return;
         }
-        let edited_id = self.connection_edit.as_ref().map(|edit| edit.id.clone());
+        let edited_id = self.connection.connection_edit.as_ref().map(|edit| edit.id.clone());
         let retire_active = edited_id
             .as_deref()
             .is_some_and(|id| self.connection_is_open(id));
         if retire_active && (!self.sql_disconnect_idle() || !self.kv_can_leave()) {
-            self.connection_error =
+            self.connection.connection_error =
                 Some(crate::i18n::with_language(self.builtin_language(), || {
                     crate::i18n::t("newConn.nativeFinishWorkBeforeSaving").to_owned()
                 }));
             return;
         }
         let draft = self.connection_form_draft(engine);
-        let result = if self.connection_ssh_preset.needs_preset() {
-            let Some(tunnel) = self.connection_ssh_preset.inline_draft(String::new()) else {
-                self.connection_error =
+        let result = if self.connection.connection_ssh_preset.needs_preset() {
+            let Some(tunnel) = self.connection.connection_ssh_preset.inline_draft(String::new()) else {
+                self.connection.connection_error =
                     Some(crate::i18n::with_language(self.builtin_language(), || {
                         crate::i18n::t("newConn.nativeInlineTunnelInvalid").to_owned()
                     }));
                 return;
             };
-            let edited = self.connection_edit.as_ref().map(|edit| {
+            let edited = self.connection.connection_edit.as_ref().map(|edit| {
                 let mut options = edit.options.clone();
-                options.port.clone_from(&self.connection_port.text);
+                options.port.clone_from(&self.connection.connection_port.text);
                 options.tunnel_preset = None;
                 (edit.id.as_str(), edit.token.as_str(), options)
             });
@@ -635,24 +627,24 @@ impl AppState {
                     .map(|(id, token, options)| (*id, *token, options)),
                 tunnel,
             )
-        } else if let Some(edit) = self.connection_edit.as_ref() {
+        } else if let Some(edit) = self.connection.connection_edit.as_ref() {
             let mut options = edit.options.clone();
-            options.port.clone_from(&self.connection_port.text);
-            options.tunnel_preset = self.connection_ssh_preset.selected_id().map(str::to_owned);
+            options.port.clone_from(&self.connection.connection_port.text);
+            options.tunnel_preset = self.connection.connection_ssh_preset.selected_id().map(str::to_owned);
             self.desktop
                 .save_saved_connection_edit(&edit.id, &edit.token, &draft, &options)
-        } else if let Some(preset) = self.connection_ssh_preset.selected_id() {
+        } else if let Some(preset) = self.connection.connection_ssh_preset.selected_id() {
             self.desktop
                 .save_connection_with_tunnel_preset(&draft, preset)
         } else if draft.engine == WORKBENCH_ENGINE && engines.iter().any(|e| e == &draft.engine) {
-            let options = self.kv_draft.options();
+            let options = self.connection.kv_draft.options();
             self.desktop.save_kv_connection(&draft, &options)
         } else {
             let request_id = self.next_connection_mutation_id();
             match self.desktop.start_connection_save(request_id, &draft) {
                 ConnectionMutationStart::Complete(result) => result,
                 ConnectionMutationStart::Pending => {
-                    self.connection_save = ConnectionSaveState::Pending(request_id);
+                    self.connection.connection_save = ConnectionSaveState::Pending(request_id);
                     return;
                 }
             }
@@ -662,7 +654,7 @@ impl AppState {
             Err(error)
                 if demo_fallback
                     && error == DESKTOP_NOT_IMPLEMENTED
-                    && self.connection_edit.is_none() =>
+                    && self.connection.connection_edit.is_none() =>
             {
                 self.workspace.save_connection(&draft).map(|()| false)
             }
@@ -672,33 +664,33 @@ impl AppState {
             Ok(saved_on_desktop) => {
                 self.finish_connection_save(saved_on_desktop, edited_id.as_deref(), retire_active);
             }
-            Err(error) => self.connection_error = Some(error),
+            Err(error) => self.connection.connection_error = Some(error),
         }
     }
 
     pub(crate) fn complete_connection_save(&mut self, request_id: u64, result: Result<(), String>) {
-        if !self.connection_dialog_open
-            || self.connection_save != ConnectionSaveState::Pending(request_id)
+        if !self.connection.connection_dialog_open
+            || self.connection.connection_save != ConnectionSaveState::Pending(request_id)
         {
             if result.is_ok() {
                 self.refresh_connections_after_mutation();
             }
             return;
         }
-        self.connection_save = ConnectionSaveState::Idle;
+        self.connection.connection_save = ConnectionSaveState::Idle;
         match result {
             Ok(()) => self.finish_connection_save(true, None, false),
-            Err(error) => self.connection_error = Some(error),
+            Err(error) => self.connection.connection_error = Some(error),
         }
     }
 
     pub(crate) fn complete_connection_save_unconfirmed(&mut self, request_id: u64) {
-        if self.connection_dialog_open
-            && self.connection_save == ConnectionSaveState::Pending(request_id)
+        if self.connection.connection_dialog_open
+            && self.connection.connection_save == ConnectionSaveState::Pending(request_id)
         {
-            self.connection_save = ConnectionSaveState::Unconfirmed;
-            self.connection_password = TextEdit::new("");
-            self.connection_error = Some(crate::i18n::with_language(
+            self.connection.connection_save = ConnectionSaveState::Unconfirmed;
+            self.connection.connection_password = TextEdit::new("");
+            self.connection.connection_error = Some(crate::i18n::with_language(
                 self.builtin_language(),
                 || crate::i18n::t("newConn.saveUnconfirmed").to_owned(),
             ));
@@ -713,13 +705,7 @@ impl AppState {
         retire_active: bool,
     ) {
         self.close_connection_dialog();
-        self.connection_name = TextEdit::new(String::new());
-        self.connection_engine = TextEdit::new(String::new());
-        self.connection_address = TextEdit::new(String::new());
-        self.connection_port = TextEdit::new(String::new());
-        self.connection_username = TextEdit::new(String::new());
-        self.connection_password = TextEdit::new(String::new());
-        self.connection_database = TextEdit::new(String::new());
+        self.connection.clear_connection_form_inputs();
         if let Some(id) = edited_id {
             self.forget_parked_redis(id);
         }

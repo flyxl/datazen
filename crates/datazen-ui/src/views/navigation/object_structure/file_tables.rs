@@ -34,12 +34,12 @@ pub(crate) fn file_table_target(
 ) -> Option<NativeStructureTarget> {
     let file = state.active_file_catalog()?;
     let (database, schema) = namespace.unwrap_or((file.name, file.name));
-    if database != schema || !matches_table(state.desktop_catalog.as_ref()?, database, table) {
+    if database != schema || !matches_table(state.connection.desktop_catalog.as_ref()?, database, table) {
         return None;
     }
     Some(NativeStructureTarget {
-        connection: state.desktop_connection.clone()?,
-        session: state.navigator_value_search_session_generation?,
+        connection: state.connection.desktop_connection.clone()?,
+        session: state.connection.navigator_value_search_session_generation?,
         database: database.into(),
         schema: schema.into(),
         table: table.into(),

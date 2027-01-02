@@ -71,7 +71,7 @@ fn relation_category(
     table: &str,
 ) -> Option<&'static str> {
     let mut namespaces = state
-        .desktop_catalog
+        .connection.desktop_catalog
         .as_ref()?
         .databases
         .iter()
@@ -96,11 +96,11 @@ fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str
     let Some(category) = relation_category(state, database, schema, table) else {
         return false;
     };
-    let filter = state.navigator_filter.text.trim().to_lowercase();
+    let filter = state.connection.navigator_filter.text.trim().to_lowercase();
     let ancestor_matches = filter.is_empty()
         || database.to_lowercase().contains(&filter)
         || schema.to_lowercase().contains(&filter);
-    let Some(connection) = &state.desktop_connection else {
+    let Some(connection) = &state.connection.desktop_connection else {
         return false;
     };
     let database_key = format!("{connection}::{database}");
@@ -113,8 +113,8 @@ fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str
 
 fn navigator_busy(state: &AppState) -> bool {
     state.active != Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
+        || state.connection.native_kv.is_some()
+        || state.connection.connect_loading.is_some()
         || state.sql_close_request.is_some()
         || state.running_close_request.is_some()
         || state.sql.composition().is_some()
@@ -144,7 +144,7 @@ fn target(
         return None;
     }
     if let Some(attachment) = state
-        .navigator_objects
+        .connection.navigator_objects
         .current(state)
         .filter(|owner| owner.relation_reads)
     {
@@ -156,7 +156,7 @@ fn target(
             table: table.to_owned(),
         };
         return target
-            .is_present_in(state.desktop_catalog.as_ref()?)
+            .is_present_in(state.connection.desktop_catalog.as_ref()?)
             .then(|| (target, Authority::Live(attachment.attachment_token.clone())));
     }
     let target = file_table_target(state, table, Some((database, schema)))?;
@@ -192,10 +192,10 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     if database != state.active_file_catalog()?.name || !state.has_query_shortcut_context()
         || super::saved_object_filter::projection(state)
             .is_some_and(|prefs| !datazen_ui_api::should_show_database(database, prefs))
-        || !state.navigator_filter.text.trim().is_empty()
-        || state.native_kv.is_some() || state.connect_loading.is_some()
+        || !state.connection.navigator_filter.text.trim().is_empty()
+        || state.connection.native_kv.is_some() || state.connection.connect_loading.is_some()
         || state.sql_close_request.is_some() || super::saved_delete::in_flight(state)
-        || state.connection_dialog_open || state.import_dialog_open
+        || state.connection.connection_dialog_open || state.connection.import_dialog_open
         || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
         || state.native_object_search_is_current() || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some() || state.sql.composition().is_some()
@@ -203,9 +203,9 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     {
         return None;
     }
-    let connection = state.desktop_connection.as_ref()?;
-    let session = state.navigator_value_search_session_generation?;
-    let [only] = state.desktop_catalog.as_ref()?.databases.as_slice() else {
+    let connection = state.connection.desktop_connection.as_ref()?;
+    let session = state.connection.navigator_value_search_session_generation?;
+    let [only] = state.connection.desktop_catalog.as_ref()?.databases.as_slice() else {
         return None;
     };
     if only.name != database {
@@ -217,7 +217,7 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
 
 fn database_node<'a>(state: &'a AppState, database: &str) -> Option<&'a DatabaseNode> {
     let mut entries = state
-        .desktop_catalog
+        .connection.desktop_catalog
         .as_ref()?
         .databases
         .iter()
@@ -230,7 +230,7 @@ fn live_catalog<'a>(
     state: &'a AppState,
     database: &str,
 ) -> Option<(&'a Attachment, NativeQueryToolTarget, &'a DatabaseNode)> {
-    let attachment = state.navigator_objects.current(state)?;
+    let attachment = state.connection.navigator_objects.current(state)?;
     let target = state.desktop.native_query_tool_target()?;
     let node = database_node(state, database)?;
     (target.live_generation == attachment.generation
@@ -305,8 +305,8 @@ impl Target {
             if !self.is_current(state, &owner) {
                 return;
             }
-            state.navigator_connection_menu = None;
-            state.navigator_table_structure_menu = Some(Request {
+            state.connection.navigator_connection_menu = None;
+            state.connection.navigator_table_structure_menu = Some(Request {
                 target: self.clone(),
                 owner: owner.clone(),
                 point,
@@ -338,14 +338,14 @@ fn current(state: &AppState, request: &Request) -> bool {
 
 pub(crate) fn active(state: &AppState) -> bool {
     state
-        .navigator_table_structure_menu
+        .connection.navigator_table_structure_menu
         .as_ref()
         .is_some_and(|request| current(state, request))
 }
 
 pub(crate) fn retire_stale(state: &mut AppState) -> bool {
-    if state.navigator_table_structure_menu.is_some() && !active(state) {
-        state.navigator_table_structure_menu = None;
+    if state.connection.navigator_table_structure_menu.is_some() && !active(state) {
+        state.connection.navigator_table_structure_menu = None;
         return true;
     }
     false
@@ -353,7 +353,7 @@ pub(crate) fn retire_stale(state: &mut AppState) -> bool {
 
 fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
     state
-        .navigator_table_structure_menu
+        .connection.navigator_table_structure_menu
         .take_if(|request| Rc::ptr_eq(&request.lease, lease))
 }
 
@@ -404,7 +404,7 @@ impl Request {
             let name = match request.target {
                 Target::Database(name) | Target::Schema { schema: name, .. } => name,
                 Target::Table(target) => {
-                    state.navigator_relation_action = None;
+                    state.connection.navigator_relation_action = None;
                     target.table
                 }
             };
@@ -414,7 +414,7 @@ impl Request {
 }
 
 fn open(state: &mut AppState, target: NativeStructureTarget, view: TableView) {
-    state.navigator_relation_action = None;
+    state.connection.navigator_relation_action = None;
     let database = target.database.clone();
     if state.open_bound_table_tab(target).is_some() {
         state.set_navigator_search_database(&database);
@@ -565,7 +565,7 @@ fn has_exact_database_er_schema(state: &AppState, database: &str) -> bool {
         .active_file_catalog()
         .is_some_and(|file| file.name == database)
         && state
-            .desktop_catalog
+            .connection.desktop_catalog
             .as_ref()
             .and_then(|catalog| catalog.databases.iter().find(|db| db.name == database))
             .is_some_and(|db| {
@@ -578,7 +578,7 @@ fn has_exact_database_er_schema(state: &AppState, database: &str) -> bool {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(request) = state.navigator_table_structure_menu.as_ref() else {
+    let Some(request) = state.connection.navigator_table_structure_menu.as_ref() else {
         return;
     };
     if !current(state, request) {

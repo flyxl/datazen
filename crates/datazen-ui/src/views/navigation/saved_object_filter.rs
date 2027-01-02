@@ -52,14 +52,14 @@ pub(crate) struct Slot {
 
 fn session(state: &AppState) -> Option<Session> {
     Some(Session {
-        connection_id: state.desktop_connection.clone()?,
-        generation: state.navigator_value_search_session_generation?,
+        connection_id: state.connection.desktop_connection.clone()?,
+        generation: state.connection.navigator_value_search_session_generation?,
     })
 }
 
 fn target_current(state: &AppState, section: Section, target: &Target) -> bool {
     state.active == section
-        && state.connect_loading.is_none()
+        && state.connection.connect_loading.is_none()
         && session(state) == target.session
         && super::connection_menu::mounted_name(state, &target.id) == Some(target.name.as_str())
 }
@@ -70,9 +70,9 @@ pub(super) fn scope(state: &AppState, id: &str, name: &str) -> Option<Target> {
         || !state.sql_disconnect_idle()
         || state.sql_close_request.is_some()
         || state.running_close_request.is_some()
-        || state.connection_dialog_open
-        || state.connection_rename.is_some()
-        || state.import_dialog_open
+        || state.connection.connection_dialog_open
+        || state.connection.connection_rename.is_some()
+        || state.connection.import_dialog_open
         || state.install_wapp_open
         || state.workflow_confirm_request.is_some()
         || state.wapp_remove_request.is_some()
@@ -96,9 +96,9 @@ pub(super) fn scope(state: &AppState, id: &str, name: &str) -> Option<Target> {
 
 fn pending_is_current(state: &AppState, pending: &Pending) -> bool {
     target_current(state, pending.section, &pending.target)
-        && !state.connection_dialog_open
-        && state.connection_rename.is_none()
-        && !state.import_dialog_open
+        && !state.connection.connection_dialog_open
+        && state.connection.connection_rename.is_none()
+        && !state.connection.import_dialog_open
         && !state.install_wapp_open
         && state.workflow_confirm_request.is_none()
         && state.wapp_remove_request.is_none()
@@ -110,17 +110,17 @@ fn pending_is_current(state: &AppState, pending: &Pending) -> bool {
         && !super::saved_delete::in_flight(state)
         && Rc::ptr_eq(
             &pending.inventory,
-            &state.navigator_saved_delete.inventory_revision(),
+            &state.connection.navigator_saved_delete.inventory_revision(),
         )
 }
 
 pub(super) fn available(state: &AppState) -> bool {
-    state.navigator_saved_object_filter.pending.is_none()
+    state.connection.navigator_saved_object_filter.pending.is_none()
 }
 
 pub(crate) fn blocks_keys(state: &AppState) -> bool {
     state
-        .navigator_saved_object_filter
+        .connection.navigator_saved_object_filter
         .pending
         .as_ref()
         .is_some_and(|pending| {
@@ -133,7 +133,7 @@ pub(super) fn start(state: &mut AppState, shown: Target, inventory: Rc<()>, focu
         || scope(state, &shown.id, &shown.name).as_ref() != Some(&shown)
         || !Rc::ptr_eq(
             &inventory,
-            &state.navigator_saved_delete.inventory_revision(),
+            &state.connection.navigator_saved_delete.inventory_revision(),
         )
     {
         return;
@@ -142,7 +142,7 @@ pub(super) fn start(state: &mut AppState, shown: Target, inventory: Rc<()>, focu
         return;
     };
     let section = state.active;
-    let slot = &mut state.navigator_saved_object_filter;
+    let slot = &mut state.connection.navigator_saved_object_filter;
     slot.notice = None;
     slot.form_error = None;
     match state
@@ -161,14 +161,14 @@ pub(super) fn start(state: &mut AppState, shown: Target, inventory: Rc<()>, focu
                 phase: Phase::Loading,
                 retired: false,
             });
-            state.navigator_table_structure_menu = None;
+            state.connection.navigator_table_structure_menu = None;
         }
         Err(outcome) => slot.notice = Some((section, shown, message(&outcome))),
     }
 }
 
 pub(crate) fn retire(state: &mut AppState) {
-    let slot = &mut state.navigator_saved_object_filter;
+    let slot = &mut state.connection.navigator_saved_object_filter;
     if let Some(pending) = slot.pending.as_mut() {
         pending.retired = true;
     }
@@ -179,7 +179,7 @@ pub(crate) fn retire(state: &mut AppState) {
 
 fn editable(state: &AppState, owner: Owner) -> bool {
     state
-        .navigator_saved_object_filter
+        .connection.navigator_saved_object_filter
         .pending
         .as_ref()
         .is_some_and(|pending| {
@@ -194,15 +194,15 @@ fn dismiss(state: &mut AppState, owner: Owner, tx: &mut Tx) {
     if !editable(state, owner) {
         return;
     }
-    if let Some(pending) = &state.navigator_saved_object_filter.pending {
+    if let Some(pending) = &state.connection.navigator_saved_object_filter.pending {
         restore_focus(state, &pending.focus, tx);
     }
     retire(state);
 }
 
 fn restore_focus(state: &AppState, origin: &FocusOrigin, tx: &mut Tx) {
-    if state.navigator_connection_menu.is_none()
-        && state.navigator_table_structure_menu.is_none()
+    if state.connection.navigator_connection_menu.is_none()
+        && state.connection.navigator_table_structure_menu.is_none()
         && tx
             .focused()
             .is_none_or(|key| key == "input" || key.starts_with("object-filter-"))
@@ -223,7 +223,7 @@ fn action(state: &mut AppState, owner: Owner, action: ObjectFilterAction) {
         return;
     }
     let Some(target) = state
-        .navigator_saved_object_filter
+        .connection.navigator_saved_object_filter
         .pending
         .as_ref()
         .map(|p| p.target.clone())
@@ -232,14 +232,14 @@ fn action(state: &mut AppState, owner: Owner, action: ObjectFilterAction) {
     };
     match action {
         ObjectFilterAction::ToggleHide(value) => {
-            state.navigator_saved_object_filter.vm.hide_system_schemas = value
+            state.connection.navigator_saved_object_filter.vm.hide_system_schemas = value
         }
         ObjectFilterAction::Save(_) => {
             if !state.sql_disconnect_idle() || state.sql.composition().is_some() {
-                state.navigator_saved_object_filter.form_error = Some(message(&Outcome::Busy));
+                state.connection.navigator_saved_object_filter.form_error = Some(message(&Outcome::Busy));
                 return;
             }
-            let slot = &mut state.navigator_saved_object_filter;
+            let slot = &mut state.connection.navigator_saved_object_filter;
             let Some(prefs) = BoundedPrefs::new(ObjectFilterPrefs {
                 hide_system_schemas: Some(slot.vm.hide_system_schemas),
                 table_name_include: Some(slot.vm.table_name_include.text.clone()),
@@ -281,7 +281,7 @@ fn message(outcome: &Outcome) -> &'static str {
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let mut changed = false;
     let invalid = state
-        .navigator_saved_object_filter
+        .connection.navigator_saved_object_filter
         .pending
         .as_ref()
         .is_some_and(|pending| !pending.retired && !pending_is_current(state, pending));
@@ -293,7 +293,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     if let Some(delivery) = state.desktop.poll_native_saved_object_filter() {
         changed = true;
         if let Some(matching) = state
-            .navigator_saved_object_filter
+            .connection.navigator_saved_object_filter
             .pending
             .as_ref()
             .filter(|pending| pending.owner == delivery.owner && pending.target == delivery.target)
@@ -312,7 +312,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                     _ => {}
                 }
             }
-            let slot = &mut state.navigator_saved_object_filter;
+            let slot = &mut state.connection.navigator_saved_object_filter;
             let pending = slot.pending.take().expect("matched scoped delivery");
             match (pending.phase, delivery.outcome) {
                 (Phase::Loading, Outcome::Loaded(prefs)) => {
@@ -356,14 +356,14 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     }
 
     let cancel = state
-        .navigator_saved_object_filter
+        .connection.navigator_saved_object_filter
         .pending
         .as_ref()
         .filter(|pending| pending.retired && pending.phase == Phase::Editing)
         .map(|pending| (pending.owner, pending.target.clone()));
     if let Some((owner, target)) = cancel {
         changed = true;
-        let slot = &mut state.navigator_saved_object_filter;
+        let slot = &mut state.connection.navigator_saved_object_filter;
         match state
             .desktop
             .begin_native_saved_object_filter(Request::Cancel { owner, target })
@@ -373,7 +373,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
 
-    let slot = &state.navigator_saved_object_filter;
+    let slot = &state.connection.navigator_saved_object_filter;
     let current = session(state);
     let next = state
         .desktop
@@ -385,7 +385,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         (None, None) => false,
     };
     if replace {
-        state.navigator_saved_object_filter.projection = next;
+        state.connection.navigator_saved_object_filter.projection = next;
         super::object_structure::retire_stale(state);
         changed = true;
     }
@@ -393,9 +393,8 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
 }
 
 fn attachment(state: &AppState) -> Option<&Attachment> {
-    let projected = state.navigator_saved_object_filter.projection.as_ref()?;
-    (state.desktop_connection.as_deref() == Some(projected.session.connection_id.as_str())
-        && state.navigator_value_search_session_generation == Some(projected.session.generation))
+    let projected = state.connection.navigator_saved_object_filter.projection.as_ref()?;
+    (state.connection.matches_session(&projected.session.connection_id, projected.session.generation))
     .then_some(projected)
 }
 
@@ -425,7 +424,7 @@ pub(crate) fn owns_rendered_leaf(state: &AppState, rendered: Option<&Session>) -
 }
 
 pub(crate) fn status(state: &AppState, theme: rune::tok::Theme) -> Option<El> {
-    let slot = &state.navigator_saved_object_filter;
+    let slot = &state.connection.navigator_saved_object_filter;
     let message = if slot.pending.as_ref().is_some_and(|pending| {
         !pending.retired && pending.phase == Phase::Loading && pending_is_current(state, pending)
     }) {
@@ -448,7 +447,7 @@ pub(crate) fn status(state: &AppState, theme: rune::tok::Theme) -> Option<El> {
 }
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let slot = &state.navigator_saved_object_filter;
+    let slot = &state.connection.navigator_saved_object_filter;
     let Some(pending) = slot.pending.as_ref().filter(|pending| {
         !pending.retired
             && matches!(pending.phase, Phase::Editing | Phase::Saving)
@@ -461,7 +460,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .error(slot.form_error)
         .on_vm(move |state| {
             let current = editable(state, owner);
-            let slot = &mut state.navigator_saved_object_filter;
+            let slot = &mut state.connection.navigator_saved_object_filter;
             if current {
                 &mut slot.vm
             } else {

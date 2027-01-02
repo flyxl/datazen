@@ -144,7 +144,7 @@ fn real_new_group_toolbar_pointer_enter_space_and_dismiss_restore_focus() {
         rt.paste("uncommitted");
         settle(&mut rt);
         assert_eq!(
-            rt.state.native_folders.vm.new_group_name.text,
+            rt.state.connection.native_folders.vm.new_group_name.text,
             "uncommitted"
         );
         if attempt == 1 {
@@ -207,7 +207,7 @@ fn actual_owned_delete_review_mounts_and_cancels_without_confirming() {
     assert_eq!(calls.submits.get(), 0);
     assert!(rt
         .state
-        .native_folders
+        .connection.native_folders
         .view
         .as_ref()
         .unwrap()

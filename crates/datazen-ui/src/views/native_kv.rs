@@ -510,7 +510,7 @@ impl KvWorkbench {
 pub(super) fn workbench_tab_strip(state: &AppState, dark: bool) -> Option<El> {
     use super::panel_tab_bar::{self, PanelTabAction, PanelTabVm, PanelType};
     use std::rc::Rc;
-    let kv = state.native_kv.as_ref()?;
+    let kv = state.connection.native_kv.as_ref()?;
     let (connection, generation) = kv.tab_owner();
     let connection_name = state.visible_profile(connection)?.name.as_str();
     let active = kv
@@ -705,12 +705,11 @@ impl KvDatabaseStatus<'_> {
 }
 
 pub(super) fn workbench_status(state: &AppState) -> Option<KvDatabaseStatus<'_>> {
-    let kv = state.native_kv.as_ref()?;
+    let kv = state.connection.native_kv.as_ref()?;
     let (owner, generation) = kv.tab_owner();
     if state.active != crate::types::Section::Workspace
-        || state.connect_loading.is_some()
-        || state.desktop_connection.as_deref() != Some(owner)
-        || state.navigator_value_search_session_generation != Some(generation)
+        || state.connection.connect_loading.is_some()
+        || !state.connection.matches_session(owner, generation)
     {
         return None;
     }

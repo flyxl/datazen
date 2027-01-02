@@ -117,8 +117,8 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
     }));
     let mut state = AppState::default();
     state.desktop = Box::new(Adapter(worker.clone()));
-    state.desktop_connection = Some("local".into());
-    state.navigator_value_search_session_generation = Some(7);
+    state.connection.desktop_connection = Some("local".into());
+    state.connection.navigator_value_search_session_generation = Some(7);
     state.active = Section::Workspace;
     let catalog = Catalog {
         databases: vec![DatabaseNode {
@@ -130,7 +130,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
             }],
         }],
     };
-    state.desktop_catalog = Some(catalog.clone());
+    state.connection.desktop_catalog = Some(catalog.clone());
     attach(&mut state);
     let trigger = SchemaObject {
         kind: SchemaKind::Trigger,
@@ -157,7 +157,7 @@ fn trigger_snapshot_keeps_the_branch_closed_and_definition_targets_the_catalog()
 
     let key = "local::main::main::trigger";
     let mut params = BuildFlatRowsParams::default();
-    let catalog = state.desktop_catalog.clone().unwrap();
+    let catalog = state.connection.desktop_catalog.clone().unwrap();
     assert_eq!(
         populate(&state, "local", &catalog, &mut params),
         ["trigger"]
@@ -185,7 +185,7 @@ fn trigger_snapshot_keeps_the_branch_closed_and_definition_targets_the_catalog()
         .unwrap();
     assert!(poll(&mut state));
     assert_eq!(
-        state.navigator_objects.tabs[&id].definition.ddl.as_str(),
+        state.connection.navigator_objects.tabs[&id].definition.ddl.as_str(),
         "CREATE TRIGGER customers_audit"
     );
     open(&mut state, &attachment, target);
@@ -217,7 +217,7 @@ fn the_actual_object_tab_mounts_the_owned_definition_and_refreshes_its_target() 
     assert!(sender.send(Ok(Reply::Definition(sql))).is_ok());
     assert!(poll(&mut state));
     assert_eq!(
-        state.navigator_objects.tabs[&id].definition.ddl.as_ptr(),
+        state.connection.navigator_objects.tabs[&id].definition.ddl.as_ptr(),
         ptr
     );
     let mut rt = Runtime::new(state, crate::view, (1280.0, 800.0), Env::new(false, 1.0));
@@ -259,7 +259,7 @@ fn completed_work_and_rendered_rows_cannot_cross_attachment_boundaries() {
         .unwrap();
     worker.borrow_mut().attachment.attachment_token = "replacement-pool".into();
     assert!(poll(&mut state));
-    assert!(state.navigator_objects.objects.is_empty());
+    assert!(state.connection.navigator_objects.objects.is_empty());
     open(
         &mut state,
         &attachment,
@@ -305,7 +305,7 @@ fn drop_dialog_rechecks_the_session_and_waits_for_its_own_reply() {
     open(&mut rt);
     let first = confirmation::active(&rt.state).unwrap().id;
     press(&mut rt, "confirm-dialog-cancel");
-    assert!(rt.state.navigator_commands.pending.is_empty());
+    assert!(rt.state.connection.navigator_commands.pending.is_empty());
     assert!(worker.borrow().drops.is_empty());
 
     open(&mut rt);
@@ -328,9 +328,9 @@ fn drop_dialog_rechecks_the_session_and_waits_for_its_own_reply() {
     rt.update(|s, tx| assert!(!confirmation::poll(s, tx)));
     worker.borrow_mut().drops.clear();
     rt.update(|s, tx| assert!(confirmation::poll(s, tx)));
-    assert!(rt.state.navigator_commands.pending.is_empty());
+    assert!(rt.state.connection.navigator_commands.pending.is_empty());
     assert_eq!(
-        rt.state.desktop_catalog.as_ref().unwrap().databases.len(),
+        rt.state.connection.desktop_catalog.as_ref().unwrap().databases.len(),
         1
     );
 }
