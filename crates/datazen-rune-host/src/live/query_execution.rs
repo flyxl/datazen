@@ -187,3 +187,37 @@ pub(super) async fn run_query_observed(
     }
     Ok((pages, artifact))
 }
+
+impl LiveAdapter {
+    pub(super) fn enqueue_query(
+        &mut self,
+        generation: u32,
+        sql: String,
+        history_sql: Option<String>,
+        script: bool,
+        scope: Option<ScopedQuery>,
+        session: QueuedSqlAdmission,
+    ) -> bool {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let configured_limit = self
+            .settings_document
+            .lock()
+            .ok()
+            .and_then(|settings| effective_native_select_limit(&settings).effective_rows);
+        let job = HostJob::RunQuery {
+            generation,
+            session,
+            sql,
+            history_sql,
+            stop: Arc::clone(&stop),
+            script,
+            scope,
+            configured_limit,
+        };
+        let sent = self.send_job(job);
+        if sent {
+            self.query_stops.insert(generation, stop);
+        }
+        sent
+    }
+}
