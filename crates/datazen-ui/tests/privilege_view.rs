@@ -7,8 +7,8 @@ use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::privilege_view::{
-    build_object_tree, build_user_tree, privilege_view, GrantDialogVm, PrivilegeAction,
-    PrivilegeGrantVm, PrivilegeHostPort, PrivilegeVm, ViewMode,
+    build_object_tree, build_user_tree, grant_dialog, privilege_view, GrantDialogVm,
+    PrivilegeAction, PrivilegeGrantVm, PrivilegeHostPort, PrivilegeVm, ViewMode,
 };
 
 #[derive(Clone)]
@@ -32,7 +32,6 @@ fn grantee(user: &str, schema: Option<&str>, object: &str, privilege: &str) -> P
 fn probe() -> Probe {
     let mut probe = Probe {
         vm: PrivilegeVm {
-            db_session_id: "s1".to_owned(),
             database: Some("app".to_owned()),
             grants: vec![
                 grantee("alice", Some("public"), "users", "SELECT"),
@@ -40,6 +39,7 @@ fn probe() -> Probe {
                 grantee("bob", None, "", "SELECT"),
             ],
             supports_drop_user: true,
+            revoke_table_privilege: true,
             ..PrivilegeVm::default()
         },
         grant: None,
@@ -52,32 +52,38 @@ fn probe() -> Probe {
 }
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
-    let vm = s.vm.clone();
-    let grant = s.grant.clone();
-    let options = s.options.clone();
-    let dark = s.dark;
-    let host = PrivilegeHostPort {
-        on_action: Some(Rc::new(move |st: &mut Probe, action| {
-            st.events.push(action)
-        })),
+    let groups = [datazen_ui_api::native_navigator_objects::PrivilegeGroup {
+        label: String::new(),
+        privileges: s.options.clone(),
+    }];
+    let options = if s.options.is_empty() {
+        &groups[..0]
+    } else {
+        &groups[..]
     };
-    privilege_view(
-        &vm,
-        grant.as_ref(),
-        &[datazen_ui_api::native_navigator_objects::PrivilegeGroup {
-            label: String::new(),
-            privileges: options,
-        }],
-        dark,
-        &host,
-        Some(Rc::new(|st: &mut Probe| &mut st.vm.sql)),
-        Some(Rc::new(|st: &mut Probe| {
-            &mut st.grant.get_or_insert_with(GrantDialogVm::default).username
-        })),
-        Some(Rc::new(|st: &mut Probe| {
-            &mut st.grant.get_or_insert_with(GrantDialogVm::default).database
-        })),
-    )
+    let host = PrivilegeHostPort {
+        on_action: Some(Rc::new(|st: &mut Probe, action| st.events.push(action))),
+    };
+    // The actual Native host mounts this same real form in the modal layer.
+    // Its overlay/confirmation lifecycle is separately exercised in real PG
+    // E2E. Here mount the genuine shared component, not the removed inline
+    // panel surrogate.
+    if let Some(grant) = s.grant.as_ref().filter(|_| s.vm.show_grant) {
+        return col().w_full().h_full().child(grant_dialog(
+            grant,
+            options,
+            &s.vm.unique_grantees(),
+            s.dark,
+            &host,
+            Some(Rc::new(|st: &mut Probe| {
+                &mut st.grant.as_mut().unwrap().username
+            })),
+            Some(Rc::new(|st: &mut Probe| {
+                &mut st.grant.as_mut().unwrap().database
+            })),
+        ));
+    }
+    privilege_view(&s.vm, options, s.dark, &host)
 }
 
 fn runtime(p: Probe, size: (f32, f32)) -> Runtime<Probe> {
@@ -165,9 +171,6 @@ fn header_and_tree_keys_are_pinned() {
         "priv-tree-node-db-current",
         "priv-tree-node-schema-public",
         "priv-leaf-SELECT",
-        "priv-sql-box",
-        "priv-sql-input",
-        "priv-sql-execute",
     ] {
         assert!(has(&rt, key), "{key} is mounted");
     }
@@ -180,8 +183,6 @@ fn header_and_tree_keys_are_pinned() {
         "privileges.title",
         "privileges.byUser",
         "privileges.byObject",
-        "privileges.sqlHint",
-        "query.execute",
     ] {
         assert!(
             rendered.iter().any(|text| text == t(key)),
@@ -221,16 +222,30 @@ fn view_mode_refresh_and_toggle_dispatch() {
 }
 
 #[test]
-fn sql_execute_uses_the_panel_database_and_reports_result() {
-    let mut rt = runtime(probe(), (1440.0, 816.0));
-    click(&mut rt, "priv-sql-execute");
-    assert!(
-        rt.state.events.iter().any(|a| matches!(a,
-            PrivilegeAction::ExecuteSql { sql, database }
-                if sql.contains("GRANT SELECT") && database.as_deref() == Some("app")
-        )),
-        "the SQL is pinned to the panel database"
-    );
+fn the_real_privilege_panel_never_executes_unreviewed_sql_or_invents_write_capabilities() {
+    let mut p = probe();
+    p.options.clear();
+    p.vm.revoke_table_privilege = false;
+    p.vm.supports_drop_user = false;
+    let rt = runtime(p, (1440.0, 816.0));
+    for key in [
+        "priv-sql-box",
+        "priv-sql-input",
+        "priv-sql-execute",
+        "priv-grant-open",
+        "priv-drop-user-alice",
+    ] {
+        assert!(
+            !has(&rt, key),
+            "unavailable capability {key} must not mount"
+        );
+    }
+    assert!(!rt.elements().iter().any(|e| !e.exiting
+        && e.key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("priv-revoke-"))));
+    assert!(rt.state.events.is_empty());
+    assert_eq!(rt.state.vm.database.as_deref(), Some("app"));
 }
 
 #[test]
@@ -267,16 +282,17 @@ fn grant_dialog_actions_are_host_owned() {
     let mut dialog = GrantDialogVm::default();
     dialog.selected.insert("SELECT".to_owned());
     dialog.username = TextEdit::new("carol".to_owned());
+    dialog.database = TextEdit::new("app".to_owned());
     p.grant = Some(dialog);
     let mut rt = runtime(p, (1440.0, 816.0));
-    assert!(has(&rt, "priv-grant-dialog"));
+    assert!(has(&rt, "priv-grant-form"));
     assert!(has(&rt, "priv-grant-user"));
     assert!(has(&rt, "priv-grant-option-SELECT"));
     click(&mut rt, "priv-grant-submit");
     assert!(
         rt.state.events.iter().any(
-            |a| matches!(a, PrivilegeAction::Grant { username, privileges, .. }
-                if username == "carol" && privileges.as_slice() == ["SELECT"]
+            |a| matches!(a, PrivilegeAction::Grant { username, database, privileges }
+                if username == "carol" && database == "app" && privileges.as_slice() == ["SELECT"]
             )
         ),
         "the host receives the grant request"
@@ -321,14 +337,14 @@ fn audit_by_object_view_offers_revoke() {
     p.vm.reset_expansion();
     let mut rt = runtime(p, (1440.0, 816.0));
     assert!(
-        has(&rt, "priv-revoke-SELECT"),
+        has(&rt, "priv-revoke-alice-public-users-SELECT"),
         "by-object leaves must offer a revoke button"
     );
-    click(&mut rt, "priv-revoke-SELECT");
+    click(&mut rt, "priv-revoke-alice-public-users-SELECT");
     assert!(
         rt.state.events.iter().any(|a| matches!(a,
-            PrivilegeAction::Revoke { username, object_name, privileges }
-                if username == "alice" && object_name == "users" && privileges.as_slice() == ["SELECT"]
+            PrivilegeAction::RevokeTable(grant)
+                if grant == &grantee("alice",Some("public"),"users","SELECT")
         )),
         "by-object revoke must pin the table as its object; events {:?}",
         rt.state.events
@@ -344,11 +360,11 @@ fn audit_by_user_table_revoke_pins_the_table_name() {
     p.vm.grants = vec![grantee("alice", Some("public"), "users", "SELECT")];
     p.vm.reset_expansion();
     let mut rt = runtime(p, (1440.0, 816.0));
-    assert!(has(&rt, "priv-revoke-SELECT"));
-    click(&mut rt, "priv-revoke-SELECT");
+    assert!(has(&rt, "priv-revoke-alice-public-users-SELECT"));
+    click(&mut rt, "priv-revoke-alice-public-users-SELECT");
     assert!(
         rt.state.events.iter().any(|a| matches!(a,
-            PrivilegeAction::Revoke { object_name, .. } if object_name == "users"
+            PrivilegeAction::RevokeTable(grant) if grant == &grantee("alice",Some("public"),"users","SELECT")
         )),
         "a table leaf's revoke must name the table; events {:?}",
         rt.state.events
@@ -365,7 +381,10 @@ fn audit_role_level_leaf_has_no_revoke() {
     p.vm.reset_expansion();
     let rt = runtime(p, (1440.0, 816.0));
     assert!(
-        !has(&rt, "priv-revoke-USAGE"),
+        !rt.elements().iter().any(|e| !e.exiting
+            && e.key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("priv-revoke-"))),
         "role-level grants must not offer revoke (React passes no onRevoke)"
     );
 }

@@ -70,7 +70,6 @@ pub(crate) fn open(state: &mut AppState) {
         tab,
         vm: PrivilegeVm {
             database: owner.default_database.clone(),
-            read_only: true,
             supports_drop_user: owner.drop_privilege_role,
             revoke_table_privilege: owner.revoke_table_privilege,
             ..Default::default()
@@ -440,12 +439,8 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
     let host = host(tab);
     Some(privilege_view(
         &panel.vm,
-        None,
         &panel.owner.grant_options,
         dark,
         &host,
-        None,
-        None,
-        None,
     ))
 }

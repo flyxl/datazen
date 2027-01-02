@@ -3,8 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rune::TextEdit;
-
 pub use datazen_ui_api::PrivilegeGrant as PrivilegeGrantVm;
 
 /// React `ViewMode`.
@@ -279,18 +277,9 @@ pub enum PrivilegeAction {
     Load,
     SetViewMode(ViewMode),
     ToggleNode(Vec<String>),
-    ExecuteSql {
-        sql: String,
-        database: Option<String>,
-    },
     Grant {
         username: String,
         database: String,
-        privileges: Vec<String>,
-    },
-    Revoke {
-        username: String,
-        object_name: String,
         privileges: Vec<String>,
     },
     RevokeTable(PrivilegeGrantVm),
@@ -321,22 +310,16 @@ crate::state_macros::state_with_defaults! {
     /// The view's state slice (React's `useState` values).
     #[derive(Clone, Debug)]
     pub struct PrivilegeVm {
-        pub db_session_id: String,
         pub database: Option<String>,
         pub grants: Vec<PrivilegeGrantVm>,
         pub loading: bool,
         pub error: Option<String>,
         pub view_mode: ViewMode = ViewMode::ByUser,
-        pub sql: TextEdit =
-            TextEdit::new("GRANT SELECT ON TABLE schema.table TO role;".to_owned()),
         pub running: bool,
-        pub run_message: Option<String>,
         pub action_error: Option<String>,
         pub show_grant: bool,
-        pub grant_user: Option<String>,
         /// Whether the connection declares the `drop_user` command.
         pub supports_drop_user: bool,
-        pub read_only: bool,
         pub revoke_table_privilege: bool,
         pub expanded: BTreeSet<Vec<String>> = BTreeSet::new(),
     }

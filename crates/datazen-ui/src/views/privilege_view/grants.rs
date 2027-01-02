@@ -22,7 +22,7 @@ fn label(l: &str) -> String {
 
 fn pill<S: 'static>(
     privilege: &str,
-    revoke: Option<PrivilegeAction>,
+    revoke: Option<PrivilegeGrantVm>,
     host: &PrivilegeHostPort<S>,
     dark: bool,
 ) -> El {
@@ -34,18 +34,15 @@ fn pill<S: 'static>(
         .radius(4.0)
         .fill(k.c.surface_raised)
         .child(typography::compact(k, privilege));
-    if let (Some(action), Some(on_action)) = (revoke, host.on_action.clone()) {
-        let key = match &action {
-            PrivilegeAction::RevokeTable(grant) => format!(
-                "priv-revoke-{}-{}-{}-{privilege}",
-                grant.grantee,
-                grant.object_schema.as_deref().unwrap_or_default(),
-                grant.object_name
-            ),
-            _ => format!("priv-revoke-{privilege}"),
-        };
+    if let (Some(grant), Some(on_action)) = (revoke, host.on_action.clone()) {
+        let key = format!(
+            "priv-revoke-{}-{}-{}-{privilege}",
+            grant.grantee,
+            grant.object_schema.as_deref().unwrap_or_default(),
+            grant.object_name
+        );
         let activate = move |s: &mut S, tx: &mut rune::Tx| {
-            on_action(s, action.clone());
+            on_action(s, PrivilegeAction::RevokeTable(grant.clone()));
             tx.focus("confirm-dialog-close", tx.by_keys());
         };
         let button = icon(&ICON_X, 10.0)
@@ -153,28 +150,18 @@ fn tree_node<S: 'static>(
     let mut root = layout::stack(format!("priv-tree-{}", node.key), 2.0).child(header);
     for (privilege, object) in &node.leaves {
         let revoke = effective_user.and_then(|username| {
-            if vm.revoke_table_privilege {
-                let schema = schema?;
-                let object = object.as_deref().filter(|value| *value != "*")?;
-                if !by_object && !node.key.starts_with("table-") {
-                    return None;
-                }
-                let grant = PrivilegeGrantVm {
-                    grantee: username.to_owned(),
-                    object_schema: Some(schema.to_owned()),
-                    object_name: object.to_owned(),
-                    privilege: privilege.clone(),
-                };
-                vm.grants
-                    .contains(&grant)
-                    .then_some(PrivilegeAction::RevokeTable(grant))
-            } else {
-                (!vm.read_only).then(|| PrivilegeAction::Revoke {
-                    username: username.to_owned(),
-                    privileges: vec![privilege.clone()],
-                    object_name: object.clone().unwrap_or_default(),
-                })
+            if !vm.revoke_table_privilege || (!by_object && !node.key.starts_with("table-")) {
+                return None;
             }
+            let schema = schema?;
+            let object = object.as_deref().filter(|value| *value != "*")?;
+            let grant = PrivilegeGrantVm {
+                grantee: username.to_owned(),
+                object_schema: Some(schema.to_owned()),
+                object_name: object.to_owned(),
+                privilege: privilege.clone(),
+            };
+            vm.grants.contains(&grant).then_some(grant)
         });
         root = root.child(
             layout::full_row(format!("priv-leaf-{}", privilege))

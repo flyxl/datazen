@@ -1,51 +1,28 @@
-//! Port of `packages/frontend/src/windows/connection/PrivilegeView.tsx`.
-//!
-//! React's privilege cockpit: two tree views (by user / by object), a grant
-//! dialog and a GRANT/REVOKE SQL box. All heavy work (load, revoke, drop user,
-//! grant, SQL execution) is requested through [`PrivilegeHostPort`] — no fake
-//! IPC, promise or thread. Tree building and rendering live in submodules.
-//!
-//! ## Keys
-//!
-//! React's only test id is `privilege-view`; the rest are Rune-side handles
-//! (`priv-mode-*`, `priv-sql-*`, `priv-grant-*`) named after the controls so
-//! tests can observe them without viewport coordinates.
-//!
-//! The Native Navigator host mounts the grant form and mutation confirmations
-//! in the shared modal layer so the privilege tree stays in the background.
-
-use crate::ui::prelude::*;
-use std::rc::Rc;
-
-use rune::TextEdit;
+//! The actual Native privilege tree, with driver-declared typed mutation
+//! capabilities. Its grant form and review confirmations mount separately
+//! through the selected Navigator owner; no arbitrary inline SQL surrogate.
 
 use crate::icons::{ICON_PLUS, ICON_REFRESH};
+use crate::ui::prelude::*;
 
 mod grant_dialog;
 mod grants;
 mod model;
 
-pub use grant_dialog::GrantDialogVm;
+pub use grant_dialog::{grant_dialog, GrantDialogVm};
 pub use model::{
     build_object_tree, build_user_tree, PrivilegeAction, PrivilegeGrantVm, PrivilegeHostPort,
     PrivilegeNode, PrivilegeVm, ViewMode,
 };
 
-pub(crate) use grant_dialog::grant_dialog;
 use grants::privilege_tree;
-
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// Build the whole privilege panel.
 pub fn privilege_view<S: 'static>(
     vm: &PrivilegeVm,
-    grant: Option<&GrantDialogVm>,
     privilege_options: &[datazen_ui_api::native_navigator_objects::PrivilegeGroup],
     dark: bool,
     host: &PrivilegeHostPort<S>,
-    sql_edit: Option<EditFn<S>>,
-    grant_user_edit: Option<EditFn<S>>,
-    grant_db_edit: Option<EditFn<S>>,
 ) -> El {
     let k = kit(dark);
     let mut root = layout::full_column("privilege-view-root").h_full().gap(0.0);
@@ -138,7 +115,7 @@ pub fn privilege_view<S: 'static>(
                     .child(by_user)
                     .child(by_object),
             )
-            .children((!vm.read_only || !privilege_options.is_empty()).then_some(grant_button))
+            .children((!privilege_options.is_empty()).then_some(grant_button))
             .child(refresh_button),
     );
 
@@ -154,61 +131,6 @@ pub fn privilege_view<S: 'static>(
     if !vm.loading && vm.error.is_none() {
         root = root.child(privilege_tree(vm, dark, host, vm.tree()));
     }
-
-    if vm.show_grant {
-        if let Some(dialog) = grant {
-            root = root.child(col().key("priv-grant-dialog").child(grant_dialog(
-                dialog,
-                privilege_options,
-                &vm.unique_grantees(),
-                dark,
-                host,
-                grant_user_edit,
-                grant_db_edit,
-            )));
-        }
-    }
-    if vm.read_only {
-        return root;
-    }
-
-    // SQL box: the executed statement and the panel database pin are separate
-    // host inputs, matching React's queryCommands.executeQuery call shape.
-    let mut sql_field = TextField::standard("priv-sql-input", &vm.sql)
-        .height(56.0)
-        .pad_x(10.0);
-    if let Some(accessor) = sql_edit.clone() {
-        sql_field = sql_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
-    }
-    let mut execute = button::small(t("query.execute"), ButtonVariant::Contrast)
-        .disabled(vm.running || vm.sql.text.trim().is_empty());
-    if let Some(on_action) = host.on_action.clone() {
-        let (sql, database) = (vm.sql.text.clone(), vm.database.clone());
-        execute = execute.on_press(move |s: &mut S| {
-            on_action(
-                s,
-                PrivilegeAction::ExecuteSql {
-                    sql: sql.clone(),
-                    database: database.clone(),
-                },
-            )
-        });
-    }
-    root = root.child(
-        layout::stack("priv-sql-box", 6.0)
-            .child(typography::caption(k, t("privileges.sqlHint")))
-            .child(sql_field.build(dark))
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .child(execute.build_keyed(k, "priv-sql-execute"))
-                    .child(
-                        typography::caption(k, vm.run_message.clone().unwrap_or_default())
-                            .key("priv-run-message"),
-                    ),
-            ),
-    );
 
     root
 }
