@@ -148,11 +148,22 @@ pub fn build_column_presentation_plan(
     registry: &ValuePresentationRegistry,
     presenter: Option<&TimestampPresenter>,
 ) -> ColumnPresentationPlan {
+    build_plan(column, source, snapshot, registry, presenter, true)
+}
+
+pub(super) fn build_plan(
+    column: &PresentationPlanColumn,
+    source: Option<&ColumnSource>,
+    snapshot: &ValuePresentationSnapshot,
+    registry: &ValuePresentationRegistry,
+    presenter: Option<&TimestampPresenter>,
+    use_stored_override: bool,
+) -> ColumnPresentationPlan {
     use runtime::PlanConfig;
     use ColumnPresentationStatus as Status;
     let source = source.map(|s| s.with_column(&column.name));
     let context = runtime::build_presentation_column_context(&column.borrowed(), source);
-    let explicit = source.and_then(|s| snapshot.overrides.get(&runtime::column_override_key(&s)));
+    let explicit = runtime::explicit_override_for_plan(snapshot, source, use_stored_override);
     runtime::resolve_plan(
         context,
         explicit,
@@ -212,9 +223,7 @@ pub fn compute_column_presentation_preview(
 ) -> ColumnPresentationPreview {
     match candidate {
         ColumnPresentationOverride::Inherit => {
-            let stripped = snapshot_without_column_override(snapshot, source, &column.name);
-            let plan =
-                build_column_presentation_plan(column, source, &stripped, registry, presenter);
+            let plan = build_plan(column, source, snapshot, registry, presenter, false);
             map_presentation_result(plan.present(&sample), sample)
         }
         ColumnPresentationOverride::Raw => ColumnPresentationPreview::Unchanged {

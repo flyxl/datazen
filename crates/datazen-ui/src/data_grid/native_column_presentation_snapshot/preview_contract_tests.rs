@@ -312,3 +312,187 @@ fn actual_bundled_invalid_global_config_preserves_reason_but_plan_status_differs
         &registry,
     );
 }
+
+fn inherited_fixture(
+    other_overrides: usize,
+) -> (
+    dialog_plan::ColumnSource,
+    ValuePresentationSnapshot,
+    crate::components::data_table::column_presentation_dialog_state::ColumnPresentationDialogState,
+    Value,
+) {
+    use crate::components::data_table::column_presentation_dialog::PresentationMode;
+    use crate::components::data_table::column_presentation_dialog_state::{
+        ColumnPresentationDialogConfig, ColumnPresentationDialogState, ColumnPresentationDraftPatch,
+    };
+    let source = source();
+    let mut snapshot = snapshot(native());
+    for i in 0..other_overrides {
+        let name = format!("independent-{i}");
+        snapshot.overrides.insert(
+            dialog_plan::column_override_key(&source, &name),
+            custom(native()),
+        );
+    }
+    snapshot.overrides.insert(
+        dialog_plan::column_override_key(&source, "epoch"),
+        ColumnPresentationOverride::Raw,
+    );
+    let ValuePresentationRuleValidation::Ok(rule) = validate_value_presentation_rule(&json!({
+        "name":"epoch-rule", "enabled":true, "match":{"column":{"kind":"exact","value":"epoch"}},
+        "options":milliseconds(),
+    })) else {
+        panic!("valid stored timestamp rule fixture")
+    };
+    snapshot.rules.push(*rule);
+    let sample = json!(1705316400000i64);
+    let mut config = ColumnPresentationDialogConfig::new("epoch");
+    config.column_type = Some("BIGINT".into());
+    config.source = Some(source.clone());
+    config.sample_value = Some(sample.clone());
+    let mut state = ColumnPresentationDialogState::new(config);
+    state.open_dialog(&snapshot);
+    state.update_draft(ColumnPresentationDraftPatch {
+        mode: Some(PresentationMode::Inherit),
+        ..ColumnPresentationDraftPatch::default()
+    });
+    (source, snapshot, state, sample)
+}
+
+#[test]
+fn borrowed_inherited_plan_matches_exact_prior_cloned_snapshot() {
+    let registry = registry();
+    let presenter = timestamp_presenter();
+    for count in [25, 500, 5000] {
+        let (source, snapshot, state, sample) = inherited_fixture(count);
+        let untouched = snapshot.clone();
+        let column = state.plan_column();
+        // Exact prior dialog path: clone snapshot, remove only its key,
+        // create the current plan and render through the real Native callback.
+        let old_snapshot =
+            shared::snapshot_without_column_override(&snapshot, Some(source.base()), "epoch");
+        let old = dialog_plan::build_column_presentation_plan(
+            &column,
+            Some(&source),
+            &old_snapshot,
+            &registry,
+            Some(&presenter),
+        );
+        let borrowed = state.current_plan(&snapshot, &registry, Some(&presenter));
+        assert_eq!(borrowed.status(), old.status());
+        assert_eq!(borrowed.renderer_id(), old.renderer_id());
+        assert_eq!(borrowed.matched_rule_name(), old.matched_rule_name());
+        assert_eq!(borrowed.reason(), old.reason());
+        assert_eq!(borrowed.present(&sample), old.present(&sample));
+        assert_eq!(borrowed.status(), ColumnPresentationStatus::Ready);
+        assert_eq!(borrowed.matched_rule_name(), Some("epoch-rule"));
+        assert_eq!(
+            state.preview(&snapshot, &registry, Some(&presenter)),
+            shared::map_presentation_result(old.present(&sample), sample.clone())
+        );
+        assert_eq!(
+            state.effective_source_label(&borrowed),
+            state.effective_source_label(&old)
+        );
+
+        // Canonical old clone + one-element plan list against its current
+        // direct borrowed single-plan preview, with the unchanged contribution.
+        let column = runtime::PresentationPlanColumn {
+            name: "epoch",
+            data_type: Some("BIGINT"),
+            hints: None,
+            cell_type: None,
+        };
+        let canonical_old = runtime::build_column_presentation_plans(
+            &BuildColumnPresentationPlansInput {
+                columns: vec![column],
+                source: Some(source.with_column("epoch")),
+                snapshot: &old_snapshot,
+            },
+            &registry,
+        );
+        let candidate = ColumnPresentationOverride::Inherit;
+        let canonical_now =
+            shared::compute_column_presentation_preview(&ComputeColumnPresentationPreviewInput {
+                candidate: &candidate,
+                column,
+                source: Some(source.base()),
+                snapshot: &snapshot,
+                environment: snapshot.environment.borrowed(),
+                sample_value: sample.clone(),
+                registry: &registry,
+            });
+        assert_eq!(
+            canonical_now,
+            shared::map_presentation_result(canonical_old[0].present(&sample), sample.clone())
+        );
+        assert_eq!(
+            snapshot, untouched,
+            "other overrides and original settings unchanged"
+        );
+        assert_eq!(old_snapshot.overrides.len(), count);
+    }
+}
+
+#[test]
+#[ignore = "explicit same-build clone-versus-borrowed plan microbenchmark; not a UI frame gate"]
+fn measure_inherited_plan_without_snapshot_clone() {
+    use std::{
+        hint::black_box,
+        time::{Duration, Instant},
+    };
+    fn median(mut run: impl FnMut()) -> Duration {
+        let mut samples = [Duration::ZERO; 7];
+        for sample in &mut samples {
+            let start = Instant::now();
+            run();
+            *sample = start.elapsed();
+        }
+        samples.sort_unstable();
+        samples[3]
+    }
+    let registry = registry();
+    let presenter = timestamp_presenter();
+    for count in [25, 500, 5000] {
+        let (source, snapshot, state, sample) = inherited_fixture(count);
+        let old_snapshot =
+            shared::snapshot_without_column_override(&snapshot, Some(source.base()), "epoch");
+        let old = dialog_plan::build_column_presentation_plan(
+            &state.plan_column(),
+            Some(&source),
+            &old_snapshot,
+            &registry,
+            Some(&presenter),
+        );
+        assert_eq!(
+            state
+                .current_plan(&snapshot, &registry, Some(&presenter))
+                .present(&sample),
+            old.present(&sample)
+        );
+        let before = median(|| {
+            let stripped = shared::snapshot_without_column_override(
+                black_box(&snapshot),
+                Some(source.base()),
+                "epoch",
+            );
+            let plan = dialog_plan::build_column_presentation_plan(
+                &state.plan_column(),
+                Some(&source),
+                &stripped,
+                &registry,
+                Some(&presenter),
+            );
+            black_box(plan.present(black_box(&sample)));
+        });
+        let after = median(|| {
+            let plan = state.current_plan(black_box(&snapshot), &registry, Some(&presenter));
+            black_box(plan.present(black_box(&sample)));
+        });
+        println!(
+            "other_overrides={count} before_median_us={:.3} after_median_us={:.3}",
+            before.as_secs_f64() * 1e6,
+            after.as_secs_f64() * 1e6
+        );
+    }
+}

@@ -45,9 +45,8 @@ use crate::support::value_presentation::contracts::{
     PresentationResult, SemanticKind, VersionedPresentationConfig,
 };
 use crate::support::value_presentation::presentation_plan::{
-    build_column_presentation_plans, build_presentation_column_context, column_override_key,
-    resolve_presentation_semantic_kind, BuildColumnPresentationPlansInput, PresentationPlanColumn,
-    ValuePresentationSnapshot,
+    build_one_column_plan, build_presentation_column_context, column_override_key,
+    resolve_presentation_semantic_kind, PresentationPlanColumn, ValuePresentationSnapshot,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 
@@ -265,24 +264,13 @@ pub fn compute_column_presentation_preview(
     let sample = input.sample_value.clone();
     match input.candidate {
         ColumnPresentationOverride::Inherit => {
-            let stripped =
-                snapshot_without_column_override(input.snapshot, input.source, input.column.name);
-            let plans = build_column_presentation_plans(
-                &BuildColumnPresentationPlansInput {
-                    columns: vec![input.column],
-                    source: input
-                        .source
-                        .map(|source| source.with_column(input.column.name)),
-                    snapshot: &stripped,
-                },
+            let plan = build_one_column_plan(
+                &input.column,
+                input.source.map(|source| source.with_column(input.column.name)),
+                input.snapshot,
                 input.registry,
+                false,
             );
-            let Some(plan) = plans.into_iter().next() else {
-                return ColumnPresentationPreview::Unchanged {
-                    reason: Some("no-plan".to_string()),
-                    sample,
-                };
-            };
             map_presentation_result(plan.present(&sample), sample)
         }
         ColumnPresentationOverride::Raw => ColumnPresentationPreview::Unchanged {

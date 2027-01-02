@@ -70,10 +70,10 @@ use super::column_presentation_dialog::{
     ValuePresentationSnapshot, DEFAULT_DISPLAY_IANA_NAME, TIMESTAMP_CONTRIBUTION_ID,
 };
 use super::column_presentation_plan::{
-    build_column_presentation_plan, column_override_from_snapshot,
+    build_plan, column_override_from_snapshot,
     compute_column_presentation_preview, fallback_sample_for_column,
     format_column_presentation_sample_value, resolve_presentation_semantic_kind,
-    snapshot_without_column_override, ColumnPresentationPlan, ColumnPresentationPreview,
+    ColumnPresentationPlan, ColumnPresentationPreview,
     ColumnSource, PresentationPlanColumn, PresentationValue, TimestampPresenter,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
@@ -458,6 +458,16 @@ impl ColumnPresentationDialogState {
         presenter: Option<&TimestampPresenter>,
     ) -> ColumnPresentationPreview {
         let (sample, _) = self.sample();
+        self.preview_sample(snapshot, registry, presenter, sample)
+    }
+
+    pub(super) fn preview_sample(
+        &self,
+        snapshot: &ValuePresentationSnapshot,
+        registry: &ValuePresentationRegistry,
+        presenter: Option<&TimestampPresenter>,
+        sample: PresentationValue,
+    ) -> ColumnPresentationPreview {
         compute_column_presentation_preview(
             &self.candidate(),
             &self.plan_column(),
@@ -478,21 +488,13 @@ impl ColumnPresentationDialogState {
         registry: &ValuePresentationRegistry,
         presenter: Option<&TimestampPresenter>,
     ) -> ColumnPresentationPlan {
-        let snapshot_for_plan = if self.draft().mode == PresentationMode::Inherit {
-            snapshot_without_column_override(
-                snapshot,
-                self.config.source.as_ref(),
-                &self.config.column_name,
-            )
-        } else {
-            snapshot.clone()
-        };
-        build_column_presentation_plan(
+        build_plan(
             &self.plan_column(),
             self.config.source.as_ref(),
-            &snapshot_for_plan,
+            snapshot,
             registry,
             presenter,
+            self.draft().mode != PresentationMode::Inherit,
         )
     }
 
@@ -500,11 +502,15 @@ impl ColumnPresentationDialogState {
     /// inherit 保存后清除覆盖，来源为剥离后的计划所命中的规则或全
     /// 局默认——不看保存前的 `effectiveCurrentOverride`。
     pub fn effective_source_label(&self, plan: &ColumnPresentationPlan) -> String {
+        self.source_label(Some(plan))
+    }
+
+    pub(super) fn source_label(&self, inherited_plan: Option<&ColumnPresentationPlan>) -> String {
         match self.draft().mode {
             PresentationMode::Custom | PresentationMode::Raw => {
                 t("columnPresentation.source.override").to_owned()
             }
-            PresentationMode::Inherit => match plan.matched_rule_name() {
+            PresentationMode::Inherit => match inherited_plan.and_then(|plan| plan.matched_rule_name()) {
                 Some(name) => t("columnPresentation.source.rule").replace("{name}", name),
                 None => t("columnPresentation.source.global").to_owned(),
             },

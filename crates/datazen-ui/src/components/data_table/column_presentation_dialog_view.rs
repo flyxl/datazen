@@ -68,7 +68,10 @@ use super::column_presentation_dialog_state::{
     ColumnPresentationDialogState, ColumnPresentationDraftPatch, ColumnPresentationSelect,
     DISPLAY_IANA_PLACEHOLDER,
 };
-use super::column_presentation_plan::{ColumnPresentationPreview, TimestampPresenter};
+use super::column_presentation_plan::{
+    format_column_presentation_sample_value, ColumnPresentationPreview, TimestampPresenter,
+};
+use crate::support::value_presentation::column_presentation::map_presentation_result;
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
@@ -151,11 +154,15 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         };
         let k = kit(dark);
         let draft = state.draft();
-        let plan = state.current_plan(snapshot, registry, self.presenter.as_ref());
-        let preview = state.preview(snapshot, registry, self.presenter.as_ref());
-        // The preview already carries its sample; only `has_sample`
-        // decides the `noSample` line.
-        let (_, has_sample) = state.sample();
+        let inherited = (draft.mode == PresentationMode::Inherit)
+            .then(|| state.current_plan(snapshot, registry, self.presenter.as_ref()));
+        let source_label = state.source_label(inherited.as_ref());
+        let (sample, has_sample) = state.sample();
+        let original = format_column_presentation_sample_value(&sample);
+        let preview = match inherited {
+            Some(plan) => map_presentation_result(plan.present(&sample), sample),
+            None => state.preview_sample(snapshot, registry, self.presenter.as_ref(), sample),
+        };
 
         // Select listboxes go here first, then above the modal (see the
         // module docs).
@@ -181,7 +188,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                 format!(
                     "{}: {}",
                     t("columnPresentation.effectiveSource"),
-                    state.effective_source_label(&plan)
+                    source_label
                 ),
             )
             .key("column-presentation-effective-source"),
@@ -190,7 +197,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         if draft.mode == PresentationMode::Custom {
             body = body.child(self.custom_form(dark, host, &draft, &mut select_layer));
         }
-        body = body.child(self.preview_block(k, &draft, &preview, has_sample));
+        body = body.child(self.preview_block(k, &draft, &preview, original, has_sample));
         body.push_if(state.save_disabled(), || {
             self.status_box(
                 k,
@@ -430,9 +437,9 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         k: &Kit,
         draft: &ColumnPresentationDraft,
         preview: &ColumnPresentationPreview,
+        original: String,
         has_sample: bool,
     ) -> El {
-        let state = self.state;
         let mut head = row()
             .w_full()
             .gap(8.0)
@@ -441,7 +448,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                 k,
                 t("columnPresentation.original").to_string(),
             ))
-            .child(typography::code(k, state.sample_text()).key("column-presentation-original"));
+            .child(typography::code(k, original).key("column-presentation-original"));
         if draft.mode == PresentationMode::Custom {
             let badge = match draft.interpretation {
                 InterpretationChoice::UnixSeconds => {

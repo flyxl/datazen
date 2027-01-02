@@ -153,6 +153,17 @@ pub fn column_override_key(source: &ColumnSource<'_>) -> String {
     .to_string()
 }
 
+pub(crate) fn explicit_override_for_plan<'a>(
+    snapshot: &'a ValuePresentationSnapshot,
+    source: Option<ColumnSource<'_>>,
+    use_stored_override: bool,
+) -> Option<&'a ColumnPresentationOverride> {
+    if !use_stored_override {
+        return None;
+    }
+    source.and_then(|source| snapshot.overrides.get(&column_override_key(&source)))
+}
+
 // ---------------------------------------------------------------------------
 // Environment + snapshot
 // ---------------------------------------------------------------------------
@@ -408,11 +419,12 @@ pub struct BuildColumnPresentationPlansInput<'a> {
     pub snapshot: &'a ValuePresentationSnapshot,
 }
 
-fn build_one_column_plan(
+pub(crate) fn build_one_column_plan(
     column: &PresentationPlanColumn<'_>,
     source: Option<ColumnSource<'_>>,
     snapshot: &ValuePresentationSnapshot,
     registry: &ValuePresentationRegistry,
+    use_stored_override: bool,
 ) -> ColumnPresentationPlan {
     use super::contracts::ConfigValidationResult;
     use std::borrow::Cow;
@@ -423,7 +435,7 @@ fn build_one_column_plan(
         ..base
     });
     let context = build_presentation_column_context(column, source);
-    let explicit = source.and_then(|s| snapshot.overrides.get(&column_override_key(&s)));
+    let explicit = explicit_override_for_plan(snapshot, source, use_stored_override);
     resolve_plan(
         context,
         explicit,
@@ -477,7 +489,7 @@ pub fn build_column_presentation_plans(
     input
         .columns
         .iter()
-        .map(|column| build_one_column_plan(column, input.source, input.snapshot, registry))
+        .map(|column| build_one_column_plan(column, input.source, input.snapshot, registry, true))
         .collect()
 }
 
