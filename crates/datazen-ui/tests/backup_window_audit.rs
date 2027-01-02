@@ -5,7 +5,7 @@ use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::{
     append_progress_log, apply_restore_progress, begin_backup, finish_backup,
-    format_restore_progress, restore_progress_line, BackupConnection, BackupLogPump,
+    format_restore_progress, restore_progress_line, BackupConnection,
     BackupProgress, BackupProgressPhase, BackupWindow, BackupWindowEdits, BackupWindowVm,
     RestoreConfirm,
 };
@@ -79,12 +79,11 @@ fn audit_format_custom_still_maps_to_the_dump_extension() {
 #[test]
 fn audit_apply_restore_progress_without_payload_keeps_progress() {
     let mut vm = BackupWindowVm::default();
-    let mut pump = BackupLogPump::new();
     let payload = progress(1, 2, "orders", BackupProgressPhase::Object);
     let line = restore_progress_line(&payload);
-    apply_restore_progress(&mut vm, &mut pump, Some(&payload), &line);
+    apply_restore_progress(&mut vm, Some(&payload), &line);
     assert_eq!(vm.progress, Some(payload));
-    apply_restore_progress(&mut vm, &mut pump, None, "still working");
+    apply_restore_progress(&mut vm, None, "still working");
     assert_eq!(
         vm.progress,
         Some(progress(1, 2, "orders", BackupProgressPhase::Object)),
@@ -111,14 +110,13 @@ fn audit_begin_backup_rearms_cleanly_after_a_finished_run() {
     let mut vm = BackupWindowVm::default();
     vm.db_session_id = Some("sess-1".to_owned());
     vm.selected_db = Some("app".to_owned());
-    let mut pump = BackupLogPump::new();
-    begin_backup(&mut vm, &mut pump);
-    finish_backup(&mut vm, &mut pump, true);
+    begin_backup(&mut vm);
+    finish_backup(&mut vm, true);
     assert_eq!(
         vm.progress_log.last().map(String::as_str),
         Some(t("backup.success"))
     );
-    begin_backup(&mut vm, &mut pump);
+    begin_backup(&mut vm);
     assert!(vm.backing);
     assert_eq!(vm.progress, None);
     assert_eq!(vm.status_message, t("backup.progressPreparing"));

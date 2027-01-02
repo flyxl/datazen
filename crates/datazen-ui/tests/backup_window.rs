@@ -5,10 +5,10 @@ use datazen_ui::i18n::{has, t};
 use datazen_ui::ui::badge::BadgeTone;
 use datazen_ui::ui::kit::kit;
 use datazen_ui::views::{
-    abort_restore_before_execute, append_progress_log, apply_backup_progress,
+    abort_restore_before_execute, append_progress_log, append_progress_log_in_place, apply_backup_progress,
     apply_restore_progress, backup_progress_ratio, begin_backup, begin_restore, db_badge_meta,
     fail_run, finish_backup, finish_restore, format_backup_progress, format_restore_progress,
-    restore_progress_line, BackupConnection, BackupLogPump, BackupProgress, BackupProgressPhase,
+    restore_progress_line, BackupConnection, BackupProgress, BackupProgressPhase,
     BackupWindow, BackupWindowEdits, BackupWindowVm, RestoreConfirm, SelectConnectionOutcome,
     SessionConnected, MAX_PROGRESS_LOG_CHARS, MAX_PROGRESS_LOG_LINES,
 };
@@ -79,7 +79,6 @@ struct RestoreCall {
 struct Probe {
     vm: BackupWindowVm,
     edits: BackupWindowEdits,
-    pump: BackupLogPump,
     dark: bool,
     backup_calls: Vec<BackupCall>,
     restore_calls: Vec<RestoreCall>,
@@ -107,7 +106,6 @@ impl Probe {
         Probe {
             vm,
             edits,
-            pump: BackupLogPump::new(),
             dark: true,
             backup_calls: Vec::new(),
             restore_calls: Vec::new(),
@@ -172,20 +170,20 @@ fn start_backup(st: &mut Probe, _tx: &mut Tx) {
         options: st.vm.enabled_options.iter().cloned().collect(),
         compress: st.vm.compress_gzip,
     });
-    begin_backup(&mut st.vm, &mut st.pump);
+    begin_backup(&mut st.vm);
     let plan = std::mem::take(&mut st.backup_plan);
     for payload in &plan {
-        apply_backup_progress(&mut st.vm, &mut st.pump, payload);
+        apply_backup_progress(&mut st.vm, payload);
     }
     if let Some(message) = st.backup_error.take() {
-        fail_run(&mut st.vm, &mut st.pump, &message);
+        fail_run(&mut st.vm, &message);
         return;
     }
-    finish_backup(&mut st.vm, &mut st.pump, st.backup_saved);
+    finish_backup(&mut st.vm, st.backup_saved);
 }
 
 fn start_restore(st: &mut Probe) {
-    begin_restore(&mut st.vm, &mut st.pump);
+    begin_restore(&mut st.vm);
     if st.restore_tables > 0 {
         let database = st.vm.selected_db.clone().unwrap_or_default();
         st.confirm_epoch += 1;
@@ -223,7 +221,7 @@ fn finish_restore_flow(st: &mut Probe, options: Vec<String>) {
     let plan = std::mem::take(&mut st.restore_plan);
     for payload in &plan {
         let line = restore_progress_line(payload);
-        apply_restore_progress(&mut st.vm, &mut st.pump, Some(payload), &line);
+        apply_restore_progress(&mut st.vm, Some(payload), &line);
     }
     st.restore_calls.push(RestoreCall {
         db_session_id: st.vm.db_session_id.clone().unwrap_or_default(),
@@ -231,13 +229,12 @@ fn finish_restore_flow(st: &mut Probe, options: Vec<String>) {
         options,
     });
     if let Some(message) = st.restore_error.take() {
-        st.pump.push(&message);
-        st.vm.progress_log = st.pump.lines().to_vec();
-        fail_run(&mut st.vm, &mut st.pump, &message);
+        append_progress_log_in_place(&mut st.vm.progress_log, &message);
+        fail_run(&mut st.vm, &message);
         return;
     }
     let executed = st.restore_executed;
-    finish_restore(&mut st.vm, &mut st.pump, executed);
+    finish_restore(&mut st.vm, executed);
     if executed {
         if let Some(session) = st.vm.db_session_id.clone() {
             st.emitted_refresh.push(session);
@@ -614,33 +611,37 @@ fn append_progress_log_carries_an_earlier_marker_count_forward() {
 
 #[test]
 fn log_pump_reset_push_flush_mirror_react() {
-    let mut pump = BackupLogPump::new();
-    pump.reset(vec!["a".to_owned()]);
-    assert_eq!(pump.lines(), ["a"]);
-    pump.push("b");
-    assert_eq!(pump.lines(), ["a", "b"]);
-    pump.push("b");
-    assert_eq!(pump.lines(), ["a", "b"], "consecutive dup dropped");
-    pump.push("   ");
-    assert_eq!(pump.lines(), ["a", "b"], "blank dropped");
-    pump.flush();
-    assert_eq!(pump.lines(), ["a", "b"], "flush keeps the lines");
-    pump.reset(Vec::new());
-    assert!(pump.lines().is_empty());
+    let mut vm = run_vm();
+    begin_restore(&mut vm);
+    let start = t("backup.restoring");
+    let done = t("backup.restoreSuccess");
+    assert_eq!(vm.progress_log, [start]);
+    apply_restore_progress(&mut vm, None, "b");
+    assert_eq!(vm.progress_log, [start, "b"]);
+    apply_restore_progress(&mut vm, None, "b");
+    assert_eq!(vm.progress_log, [start, "b"], "consecutive dup dropped");
+    apply_restore_progress(&mut vm, None, "   ");
+    assert_eq!(vm.progress_log, [start, "b"], "blank dropped");
+    finish_restore(&mut vm, true);
+    assert_eq!(vm.progress_log, [start, "b", done], "finish keeps the lines");
+    begin_restore(&mut vm);
+    assert_eq!(vm.progress_log, [start], "new run resets previous lines");
+    finish_restore(&mut vm, false);
+    assert!(vm.progress_log.is_empty());
 }
 
 
-fn run_vm() -> (BackupWindowVm, BackupLogPump) {
+fn run_vm() -> BackupWindowVm {
     let mut vm = BackupWindowVm::default();
     vm.db_session_id = Some("sess-1".to_owned());
     vm.selected_db = Some("app".to_owned());
-    (vm, BackupLogPump::new())
+    vm
 }
 
 #[test]
 fn backup_run_begin_apply_finish_success() {
-    let (mut vm, mut pump) = run_vm();
-    begin_backup(&mut vm, &mut pump);
+    let mut vm = run_vm();
+    begin_backup(&mut vm);
     assert!(vm.backing);
     assert_eq!(vm.progress, None);
     assert_eq!(vm.status_message, t("backup.progressPreparing"));
@@ -648,7 +649,6 @@ fn backup_run_begin_apply_finish_success() {
 
     apply_backup_progress(
         &mut vm,
-        &mut pump,
         &progress(1, 2, "orders", BackupProgressPhase::Object),
     );
     assert_eq!(vm.status_message, "正在导出 orders（1/2）");
@@ -661,7 +661,7 @@ fn backup_run_begin_apply_finish_success() {
         [t("backup.progressPreparing"), "正在导出 orders（1/2）"]
     );
 
-    finish_backup(&mut vm, &mut pump, true);
+    finish_backup(&mut vm, true);
     assert!(!vm.backing);
     assert_eq!(vm.status_message, t("backup.success"));
     assert_eq!(
@@ -676,14 +676,13 @@ fn backup_run_begin_apply_finish_success() {
 
 #[test]
 fn backup_run_cancel_clears_status_progress_and_log() {
-    let (mut vm, mut pump) = run_vm();
-    begin_backup(&mut vm, &mut pump);
+    let mut vm = run_vm();
+    begin_backup(&mut vm);
     apply_backup_progress(
         &mut vm,
-        &mut pump,
         &progress(1, 2, "orders", BackupProgressPhase::Object),
     );
-    finish_backup(&mut vm, &mut pump, false);
+    finish_backup(&mut vm, false);
     assert!(!vm.backing);
     assert_eq!(vm.status_message, "");
     assert_eq!(vm.progress, None);
@@ -692,9 +691,9 @@ fn backup_run_cancel_clears_status_progress_and_log() {
 
 #[test]
 fn backup_run_failure_reports_the_error() {
-    let (mut vm, mut pump) = run_vm();
-    begin_backup(&mut vm, &mut pump);
-    fail_run(&mut vm, &mut pump, "disk full");
+    let mut vm = run_vm();
+    begin_backup(&mut vm);
+    fail_run(&mut vm, "disk full");
     assert!(!vm.backing);
     assert_eq!(vm.status_message, "disk full");
     assert_eq!(vm.progress, None);
@@ -706,19 +705,19 @@ fn backup_run_failure_reports_the_error() {
 
 #[test]
 fn restore_run_begin_apply_finish_success() {
-    let (mut vm, mut pump) = run_vm();
-    begin_restore(&mut vm, &mut pump);
+    let mut vm = run_vm();
+    begin_restore(&mut vm);
     assert!(vm.backing);
     assert_eq!(vm.status_message, t("backup.restoring"));
     assert_eq!(vm.progress_log, [t("backup.restoring")]);
 
     let payload = progress(1, 2, "orders", BackupProgressPhase::Object);
     let line = restore_progress_line(&payload);
-    apply_restore_progress(&mut vm, &mut pump, Some(&payload), &line);
+    apply_restore_progress(&mut vm, Some(&payload), &line);
     assert_eq!(vm.status_message, "正在恢复 orders（1/2）");
     assert_eq!(vm.progress, Some(payload));
 
-    finish_restore(&mut vm, &mut pump, true);
+    finish_restore(&mut vm, true);
     assert!(!vm.backing);
     assert_eq!(vm.status_message, t("backup.restoreSuccess"));
     assert_eq!(
@@ -733,9 +732,9 @@ fn restore_run_begin_apply_finish_success() {
 
 #[test]
 fn restore_run_cancelled_file_dialog_clears() {
-    let (mut vm, mut pump) = run_vm();
-    begin_restore(&mut vm, &mut pump);
-    finish_restore(&mut vm, &mut pump, false);
+    let mut vm = run_vm();
+    begin_restore(&mut vm);
+    finish_restore(&mut vm, false);
     assert!(!vm.backing);
     assert_eq!(vm.status_message, "");
     assert_eq!(vm.progress, None);
@@ -744,8 +743,8 @@ fn restore_run_cancelled_file_dialog_clears() {
 
 #[test]
 fn restore_run_declined_confirm_only_clears_backing() {
-    let (mut vm, mut pump) = run_vm();
-    begin_restore(&mut vm, &mut pump);
+    let mut vm = run_vm();
+    begin_restore(&mut vm);
     abort_restore_before_execute(&mut vm);
     assert!(!vm.backing);
     assert_eq!(vm.status_message, t("backup.restoring"));
@@ -755,11 +754,10 @@ fn restore_run_declined_confirm_only_clears_backing() {
 
 #[test]
 fn restore_run_failure_pushes_the_message_once() {
-    let (mut vm, mut pump) = run_vm();
-    begin_restore(&mut vm, &mut pump);
-    pump.push("boom");
-    vm.progress_log = pump.lines().to_vec();
-    fail_run(&mut vm, &mut pump, "boom");
+    let mut vm = run_vm();
+    begin_restore(&mut vm);
+    append_progress_log_in_place(&mut vm.progress_log, "boom");
+    fail_run(&mut vm, "boom");
     assert_eq!(vm.status_message, "boom");
     assert_eq!(vm.progress, None);
     assert_eq!(

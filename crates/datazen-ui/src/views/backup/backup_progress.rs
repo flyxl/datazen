@@ -29,27 +29,6 @@ pub fn append_progress_log(lines: &[String], next: &str) -> Vec<String> {
     api::append_progress_log(lines, next, Some(&translate))
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct BackupLogPump {
-    lines: Vec<String>,
-}
-
-impl BackupLogPump {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn lines(&self) -> &[String] {
-        &self.lines
-    }
-
-    pub fn reset(&mut self, initial: Vec<String>) {
-        self.lines = initial;
-    }
-
-    pub fn push(&mut self, line: &str) {
-        self.lines = append_progress_log(&self.lines, line);
-    }
-
-    pub fn flush(&mut self) {}
+pub fn append_progress_log_in_place(lines: &mut Vec<String>, next: &str) {
+    api::append_progress_log_in_place(lines, next, Some(&translate));
 }

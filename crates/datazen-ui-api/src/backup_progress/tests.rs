@@ -355,3 +355,29 @@ fn pump_reset_push_and_flush() {
         "flush is a no-op in immediate mode"
     );
 }
+
+#[test]
+fn in_place_log_preserves_retained_buffers_and_does_not_rebuild_for_noop() {
+    let mut lines: Vec<String> = (0..MAX_PROGRESS_LOG_LINES)
+        .map(|index| format!("line-{index:04}"))
+        .collect();
+    let first = lines[0].as_ptr();
+    let last = lines.last().unwrap().as_ptr();
+    append_progress_log_in_place(&mut lines, "next", None);
+
+    assert_eq!(lines.len(), MAX_PROGRESS_LOG_LINES);
+    assert_eq!(lines[0], "line-0000");
+    assert_eq!(lines[0].as_ptr(), first);
+    assert_eq!(lines[LOG_HEAD_KEEP], "… 2 lines omitted …");
+    assert_eq!(lines[lines.len() - 2], "line-1499");
+    assert_eq!(lines[lines.len() - 2].as_ptr(), last);
+    assert_eq!(lines.last().unwrap(), "next");
+
+    let storage = lines.as_ptr();
+    let last = lines.last().unwrap().as_ptr();
+    append_progress_log_in_place(&mut lines, " next ", None);
+    append_progress_log_in_place(&mut lines, "   ", None);
+    assert_eq!(lines.len(), MAX_PROGRESS_LOG_LINES);
+    assert_eq!(lines.as_ptr(), storage);
+    assert_eq!(lines.last().unwrap().as_ptr(), last);
+}

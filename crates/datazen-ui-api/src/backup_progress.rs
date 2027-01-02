@@ -159,9 +159,9 @@ fn trim_line(line: &str) -> String {
     format!("{}… (truncated)", &line[..end])
 }
 
-fn trim_progress_log(lines: Vec<String>, t: Option<&dyn Translate>) -> Vec<String> {
+fn trim_progress_log(lines: &mut Vec<String>, t: Option<&dyn Translate>) {
     if lines.len() <= MAX_PROGRESS_LOG_LINES && total_chars(&lines) <= MAX_PROGRESS_LOG_CHARS {
-        return lines;
+        return;
     }
     let head_count = LOG_HEAD_KEEP.min(lines.len());
     let mut tail_start = lines.len().saturating_sub(LOG_TAIL_KEEP).max(head_count);
@@ -176,9 +176,6 @@ fn trim_progress_log(lines: Vec<String>, t: Option<&dyn Translate>) -> Vec<Strin
         head_end -= 1;
         total -= lines[head_end].len();
     }
-    let kept_head = &lines[..head_end];
-    let kept_tail = &lines[tail_start..];
-
     let mut omitted = tail_start - head_end;
     if omitted > 0 {
         for line in &lines[head_end..tail_start] {
@@ -187,25 +184,27 @@ fn trim_progress_log(lines: Vec<String>, t: Option<&dyn Translate>) -> Vec<Strin
             }
         }
     }
-    let mut out = kept_head.to_vec();
     if omitted > 0 {
-        out.push(omitted_label(omitted, t));
+        drop(lines.splice(
+            head_end..tail_start,
+            std::iter::once(omitted_label(omitted, t)),
+        ));
     }
-    out.extend_from_slice(kept_tail);
-    out
 }
 
 pub fn append_progress_log(lines: &[String], next: &str, t: Option<&dyn Translate>) -> Vec<String> {
-    let trimmed = next.trim();
-    if trimmed.is_empty() {
-        return lines.to_vec();
-    }
-    if lines.last().is_some_and(|last| last == trimmed) {
-        return lines.to_vec();
-    }
     let mut out = lines.to_vec();
-    out.push(trim_line(trimmed));
-    trim_progress_log(out, t)
+    append_progress_log_in_place(&mut out, next, t);
+    out
+}
+
+pub fn append_progress_log_in_place(lines: &mut Vec<String>, next: &str, t: Option<&dyn Translate>) {
+    let trimmed = next.trim();
+    if trimmed.is_empty() || lines.last().is_some_and(|last| last == trimmed) {
+        return;
+    }
+    lines.push(trim_line(trimmed));
+    trim_progress_log(lines, t);
 }
 
 #[derive(Clone, Debug, Default)]
@@ -227,7 +226,7 @@ impl ProgressLogPump {
     }
 
     pub fn push(&mut self, line: &str, t: Option<&dyn Translate>) {
-        self.lines = append_progress_log(&self.lines, line, t);
+        append_progress_log_in_place(&mut self.lines, line, t);
     }
 
     pub fn flush(&mut self) {}

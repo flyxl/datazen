@@ -235,7 +235,8 @@ pub use ai_types::{
     DEFAULT_AI_SKILLS_SETTINGS,
 };
 pub use backup_progress::{
-    append_progress_log, backup_progress_ratio, format_backup_progress, format_restore_progress,
+    append_progress_log, append_progress_log_in_place, backup_progress_ratio, format_backup_progress,
+    format_restore_progress,
     BackupDumpPhase, BackupProgress, BackupProgressPayload, BackupProgressPhase, ProgressLogPump,
     Translate, KEY_LOG_OMITTED, KEY_PROGRESS_OBJECT, KEY_PROGRESS_PREPARING, KEY_PROGRESS_WRITING,
     KEY_RESTORE_PREPARING, KEY_RESTORE_PROGRESS, KEY_RESTORE_SUCCESS, KEY_RESTORING, KEY_SUCCESS,

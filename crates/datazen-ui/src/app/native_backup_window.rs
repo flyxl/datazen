@@ -9,7 +9,7 @@ use crate::{
     ui::theme::ThemeMode,
     views::backup_run,
     views::{
-        backup_window::RestoreConfirm, BackupConnection, BackupLogPump, BackupWindow,
+        backup_window::RestoreConfirm, BackupConnection, BackupWindow,
         BackupWindowEdits, BackupWindowVm, ProgressLogState, SelectConnectionOutcome,
         SessionConnected,
     },
@@ -39,7 +39,6 @@ struct ChildState {
     desktop: Box<dyn DesktopAdapter>,
     vm: BackupWindowVm,
     edits: BackupWindowEdits,
-    pump: BackupLogPump,
     log: ProgressLogState,
     session: Option<BackupWindowSession>,
     job: Option<u64>,
@@ -63,7 +62,6 @@ impl ChildState {
             desktop,
             edits: BackupWindowEdits::new(&vm),
             vm,
-            pump: BackupLogPump::default(),
             log: ProgressLogState::default(),
             session: None,
             job: None,
@@ -157,7 +155,7 @@ fn start_backup(state: &mut ChildState, tx: &mut Tx) {
     let compress = state.vm.compress_gzip;
     let backup_options: Vec<_> = state.vm.enabled_options.iter().cloned().collect();
     let title = with_language(state.language, || {
-        backup_run::begin_backup(&mut state.vm, &mut state.pump);
+        backup_run::begin_backup(&mut state.vm);
         t(TITLE_KEY).to_owned()
     });
     state.picker_open = true;
@@ -176,13 +174,12 @@ fn start_backup(state: &mut ChildState, tx: &mut Tx) {
             let path = match result {
                 Ok(Some(path)) => path,
                 Ok(None) => {
-                    backup_run::finish_backup(&mut state.vm, &mut state.pump, false);
+                    backup_run::finish_backup(&mut state.vm, false);
                     return;
                 }
                 Err(_) => {
                     backup_run::fail_run(
                         &mut state.vm,
-                        &mut state.pump,
                         "The save dialog is unavailable; nothing was written.",
                     );
                     return;
@@ -198,7 +195,7 @@ fn start_backup(state: &mut ChildState, tx: &mut Tx) {
                     state.job = Some(job);
                 }
                 Err(message) => {
-                    backup_run::fail_run(&mut state.vm, &mut state.pump, &message);
+                    backup_run::fail_run(&mut state.vm, &message);
                 }
             }
         },
@@ -223,7 +220,7 @@ fn poll_backup_job(state: &mut ChildState, tx: &mut Tx) -> bool {
     };
     match snapshot.status.as_str() {
         "completed" => {
-            backup_run::finish_backup(&mut state.vm, &mut state.pump, true);
+            backup_run::finish_backup(&mut state.vm, true);
             state.job = None;
         }
         "failed" | "stopped" => {
@@ -232,18 +229,17 @@ fn poll_backup_job(state: &mut ChildState, tx: &mut Tx) -> bool {
                 .last()
                 .cloned()
                 .unwrap_or_else(|| snapshot.status.clone());
-            backup_run::fail_run(&mut state.vm, &mut state.pump, &message);
+            backup_run::fail_run(&mut state.vm, &message);
             state.job = None;
         }
         _ => {
             match snapshot.backup_progress {
                 Some(progress) if state.vm.progress.as_ref() != Some(&progress) => {
-                    backup_run::apply_backup_progress(&mut state.vm, &mut state.pump, &progress);
+                    backup_run::apply_backup_progress(&mut state.vm, &progress);
                 }
                 Some(_) => {}
                 None => backup_run::apply_host_backup_progress(
                     &mut state.vm,
-                    &mut state.pump,
                     snapshot.percent,
                 ),
             }

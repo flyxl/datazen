@@ -10,8 +10,8 @@ pub mod progress_log_state;
 
 #[allow(unused_imports)]
 pub use backup_progress::{
-    append_progress_log, backup_progress_ratio, format_backup_progress, format_restore_progress,
-    BackupLogPump, MAX_PROGRESS_LOG_CHARS, MAX_PROGRESS_LOG_LINES,
+    append_progress_log, append_progress_log_in_place, backup_progress_ratio, format_backup_progress,
+    format_restore_progress, MAX_PROGRESS_LOG_CHARS, MAX_PROGRESS_LOG_LINES,
 };
 #[allow(unused_imports)]
 pub use backup_run::{

@@ -21,7 +21,7 @@ pub(super) fn choose_restore_file(state: &mut ChildState, tx: &mut Tx) {
         return;
     }
     let title = crate::i18n::with_language(state.language, || {
-        backup_run::begin_restore(&mut state.vm, &mut state.pump);
+        backup_run::begin_restore(&mut state.vm);
         t("common.restoreDatabase").to_owned()
     });
     state.picker_open = true;
@@ -72,7 +72,7 @@ pub(super) fn choose_restore_file(state: &mut ChildState, tx: &mut Tx) {
 }
 
 fn finish_cancelled(state: &mut ChildState, tx: &mut Tx) {
-    backup_run::finish_restore(&mut state.vm, &mut state.pump, false);
+    backup_run::finish_restore(&mut state.vm, false);
     tx.focus("backup-start-restore", true);
 }
 
@@ -131,7 +131,7 @@ pub(super) fn poll_restore(state: &mut ChildState, tx: &mut Tx) -> bool {
     match result {
         Err(message) => fail(state, tx, &message),
         Ok(()) => {
-            backup_run::finish_restore(&mut state.vm, &mut state.pump, true);
+            backup_run::finish_restore(&mut state.vm, true);
             tx.focus("backup-start-restore", true);
         }
     }
@@ -139,6 +139,6 @@ pub(super) fn poll_restore(state: &mut ChildState, tx: &mut Tx) -> bool {
 }
 
 fn fail(state: &mut ChildState, tx: &mut Tx, message: &str) {
-    backup_run::fail_run(&mut state.vm, &mut state.pump, message);
+    backup_run::fail_run(&mut state.vm, message);
     tx.focus("backup-start-restore", true);
 }

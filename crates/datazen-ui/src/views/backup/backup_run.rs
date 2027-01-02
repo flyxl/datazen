@@ -4,7 +4,9 @@
 use crate::i18n::t;
 use crate::views::{BackupProgress, BackupProgressPhase, BackupWindowVm};
 
-use super::backup_progress::{format_backup_progress, format_restore_progress, BackupLogPump};
+use super::backup_progress::{
+    append_progress_log_in_place, format_backup_progress, format_restore_progress,
+};
 
 fn done_progress() -> BackupProgress {
     BackupProgress {
@@ -15,21 +17,15 @@ fn done_progress() -> BackupProgress {
     }
 }
 
-fn apply_pump(vm: &mut BackupWindowVm, pump: &BackupLogPump) {
-    vm.progress_log = pump.lines().to_vec();
-}
-
-pub fn begin_backup(vm: &mut BackupWindowVm, pump: &mut BackupLogPump) {
+pub fn begin_backup(vm: &mut BackupWindowVm) {
     vm.backing = true;
     vm.progress = None;
-    pump.reset(vec![t("backup.progressPreparing").to_owned()]);
-    apply_pump(vm, pump);
+    vm.progress_log = vec![t("backup.progressPreparing").to_owned()];
     vm.status_message = t("backup.progressPreparing").to_owned();
 }
 
 pub(crate) fn apply_host_backup_progress(
     vm: &mut BackupWindowVm,
-    pump: &mut BackupLogPump,
     percent: u32,
 ) {
     let current = u64::from(percent);
@@ -49,49 +45,41 @@ pub(crate) fn apply_host_backup_progress(
         phase: BackupProgressPhase::Object,
     });
     vm.status_message = line.to_owned();
-    pump.push(line);
-    apply_pump(vm, pump);
+    append_progress_log_in_place(&mut vm.progress_log, line);
 }
 
 pub fn apply_backup_progress(
     vm: &mut BackupWindowVm,
-    pump: &mut BackupLogPump,
     payload: &BackupProgress,
 ) {
     let line = format_backup_progress(payload);
     vm.progress = Some(payload.clone());
     vm.status_message = line.clone();
-    pump.push(&line);
-    apply_pump(vm, pump);
+    append_progress_log_in_place(&mut vm.progress_log, &line);
 }
 
-pub fn finish_backup(vm: &mut BackupWindowVm, pump: &mut BackupLogPump, saved: bool) {
+pub fn finish_backup(vm: &mut BackupWindowVm, saved: bool) {
     if !saved {
         vm.status_message.clear();
         vm.progress = None;
-        pump.reset(Vec::new());
-        apply_pump(vm, pump);
+        vm.progress_log = Vec::new();
     } else {
         vm.status_message = t("backup.success").to_owned();
         vm.progress = Some(done_progress());
-        pump.push(&t("backup.success").to_owned());
-        pump.flush();
-        apply_pump(vm, pump);
+        append_progress_log_in_place(&mut vm.progress_log, t("backup.success"));
     }
     vm.backing = false;
 }
 
-pub fn begin_restore(vm: &mut BackupWindowVm, pump: &mut BackupLogPump) {
+pub fn begin_restore(vm: &mut BackupWindowVm) {
     vm.backing = true;
     vm.progress = None;
-    pump.reset(vec![t("backup.restoring").to_owned()]);
-    apply_pump(vm, pump);
+    vm.progress_log = vec![t("backup.restoring").to_owned()];
     vm.status_message = t("backup.restoring").to_owned();
 }
 
 pub fn apply_restore_progress(
     vm: &mut BackupWindowVm,
-    pump: &mut BackupLogPump,
     payload: Option<&BackupProgress>,
     line: &str,
 ) {
@@ -99,21 +87,17 @@ pub fn apply_restore_progress(
         vm.progress = Some(payload.clone());
     }
     vm.status_message = line.to_owned();
-    pump.push(line);
-    apply_pump(vm, pump);
+    append_progress_log_in_place(&mut vm.progress_log, line);
 }
 
-pub fn finish_restore(vm: &mut BackupWindowVm, pump: &mut BackupLogPump, executed: bool) {
+pub fn finish_restore(vm: &mut BackupWindowVm, executed: bool) {
     if !executed {
-        pump.reset(Vec::new());
-        apply_pump(vm, pump);
+        vm.progress_log = Vec::new();
         vm.status_message.clear();
         vm.progress = None;
     } else {
         let done = t("backup.restoreSuccess").to_owned();
-        pump.push(&done);
-        pump.flush();
-        apply_pump(vm, pump);
+        append_progress_log_in_place(&mut vm.progress_log, &done);
         vm.progress = Some(done_progress());
         vm.status_message = done;
     }
@@ -124,12 +108,10 @@ pub fn abort_restore_before_execute(vm: &mut BackupWindowVm) {
     vm.backing = false;
 }
 
-pub fn fail_run(vm: &mut BackupWindowVm, pump: &mut BackupLogPump, message: &str) {
+pub fn fail_run(vm: &mut BackupWindowVm, message: &str) {
     vm.status_message = message.to_owned();
     vm.progress = None;
-    pump.push(message);
-    pump.flush();
-    apply_pump(vm, pump);
+    append_progress_log_in_place(&mut vm.progress_log, message);
     vm.backing = false;
 }
 
@@ -145,20 +127,19 @@ mod tests {
     #[test]
     fn host_backup_progress_stays_indeterminate_until_reported() {
         let mut vm = BackupWindowVm::new(false);
-        let mut pump = BackupLogPump::new();
-        begin_backup(&mut vm, &mut pump);
+        begin_backup(&mut vm);
 
-        apply_host_backup_progress(&mut vm, &mut pump, 0);
+        apply_host_backup_progress(&mut vm, 0);
         assert!(vm.progress.is_none());
         assert_eq!(vm.status_message, t("backup.progressPreparing"));
 
-        apply_host_backup_progress(&mut vm, &mut pump, 30);
+        apply_host_backup_progress(&mut vm, 30);
         assert_eq!(vm.progress.as_ref().map(backup_progress_ratio), Some(0.30));
         assert_eq!(vm.status_message, t("backup.inProgress"));
 
-        apply_host_backup_progress(&mut vm, &mut pump, 30);
+        apply_host_backup_progress(&mut vm, 30);
         assert_eq!(vm.progress_log.len(), 2);
-        finish_backup(&mut vm, &mut pump, true);
+        finish_backup(&mut vm, true);
         assert_eq!(vm.progress.as_ref().map(backup_progress_ratio), Some(1.0));
     }
 }
