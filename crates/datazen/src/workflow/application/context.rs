@@ -168,135 +168,89 @@ impl WorkflowContext {
     }
 
     fn resolve_json_path(&self, value: &serde_json::Value, path: &str) -> String {
-        json_value_to_string(&self.resolve_json_path_value(value, path))
+        if path.contains(".*") {
+            self.resolve_wildcard_path(value, path)
+        } else {
+            json_value_to_string(borrowed_path(value, path))
+        }
     }
 
     fn resolve_json_path_value(&self, value: &serde_json::Value, path: &str) -> serde_json::Value {
         if path.contains(".*") {
-            return serde_json::Value::String(self.resolve_wildcard_path(value, path));
+            serde_json::Value::String(self.resolve_wildcard_path(value, path))
+        } else {
+            borrowed_path(value, path).clone()
         }
-
-        let mut current = value.clone();
-        for raw_part in path.split('.') {
-            let part = raw_part.trim();
-            if part.is_empty() {
-                continue;
-            }
-            if let Some(bracket_pos) = part.find('[') {
-                let field = &part[..bracket_pos];
-                if !field.is_empty() {
-                    let next = current
-                        .get(field)
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null);
-                    current = if next.is_null() && (field == "data" || field == "result") {
-                        current
-                            .get("rows")
-                            .cloned()
-                            .unwrap_or(serde_json::Value::Null)
-                    } else {
-                        next
-                    };
-                }
-                let idx_str = part[bracket_pos + 1..].trim_end_matches(']');
-                if let Ok(idx) = idx_str.parse::<usize>() {
-                    current = current.get(idx).cloned().unwrap_or(serde_json::Value::Null);
-                }
-            } else if let Ok(idx) = part.parse::<usize>() {
-                current = current.get(idx).cloned().unwrap_or(serde_json::Value::Null);
-            } else {
-                let next = current
-                    .get(part)
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null);
-                current = if next.is_null() && (part == "data" || part == "result") {
-                    current
-                        .get("rows")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null)
-                } else {
-                    next
-                };
-            }
-        }
-
-        current
     }
 
     fn resolve_wildcard_path(&self, value: &serde_json::Value, path: &str) -> String {
         let parts: Vec<&str> = path.split('.').collect();
         let wildcard_pos = parts.iter().position(|p| *p == "*").unwrap_or(0);
-
-        let mut current = value.clone();
-        for part in &parts[..wildcard_pos] {
-            if let Ok(idx) = part.parse::<usize>() {
-                current = current.get(idx).cloned().unwrap_or(serde_json::Value::Null);
-            } else {
-                let next = current
-                    .get(*part)
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null);
-                current = if next.is_null() && (*part == "data" || *part == "result") {
-                    current
-                        .get("rows")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null)
-                } else {
-                    next
-                };
-            }
-        }
-
+        let current = parts[..wildcard_pos]
+            .iter()
+            .fold(value, |current, part| path_segment(current, part));
         let arr = match current.as_array() {
             Some(a) => a,
             None => return String::new(),
         };
-        let remaining_path: Vec<&str> = parts[wildcard_pos + 1..].to_vec();
+        let remaining_path = &parts[wildcard_pos + 1..];
         let values: Vec<String> = arr
             .iter()
             .map(|item| {
-                let mut val = item.clone();
-                for part in &remaining_path {
-                    val = val.get(*part).cloned().unwrap_or(serde_json::Value::Null);
-                }
-                format!("'{}'", json_value_to_string(&val))
+                let val = remaining_path
+                    .iter()
+                    .fold(item, |val, part| val.get(*part).unwrap_or(&NULL));
+                format!("'{}'", json_value_to_string(val))
             })
             .collect();
         values.join(",")
     }
 
     pub fn resolve_deep_path(&self, expr: &str) -> Option<serde_json::Value> {
-        if let Some(rest) = expr.strip_prefix("steps.") {
-            if let Some(dot_pos) = rest.find('.') {
-                let step_id = &rest[..dot_pos];
-                let path = &rest[dot_pos + 1..];
-                if let Some(step_val) = self.step_results.get(step_id) {
-                    let parts: Vec<&str> = path.split('.').collect();
-                    let mut current = step_val.clone();
-                    for part in &parts {
-                        if let Ok(idx) = part.parse::<usize>() {
-                            current = current.get(idx).cloned().unwrap_or(serde_json::Value::Null);
-                        } else {
-                            let next = current
-                                .get(*part)
-                                .cloned()
-                                .unwrap_or(serde_json::Value::Null);
-                            current = if next.is_null() && (*part == "data" || *part == "result") {
-                                current
-                                    .get("rows")
-                                    .cloned()
-                                    .unwrap_or(serde_json::Value::Null)
-                            } else {
-                                next
-                            };
-                        }
-                    }
-                    return Some(current);
-                }
-            }
-        }
-        None
+        let (step_id, path) = expr.strip_prefix("steps.")?.split_once('.')?;
+        let value = self.step_results.get(step_id)?;
+        Some(path.split('.').fold(value, path_segment).clone())
     }
+}
+
+static NULL: serde_json::Value = serde_json::Value::Null;
+
+fn named_child<'a>(value: &'a serde_json::Value, field: &str) -> &'a serde_json::Value {
+    let next = value.get(field).unwrap_or(&NULL);
+    if next.is_null() && matches!(field, "data" | "result") {
+        value.get("rows").unwrap_or(&NULL)
+    } else {
+        next
+    }
+}
+
+fn path_segment<'a>(value: &'a serde_json::Value, part: &str) -> &'a serde_json::Value {
+    match part.parse::<usize>() {
+        Ok(idx) => value.get(idx).unwrap_or(&NULL),
+        Err(_) => named_child(value, part),
+    }
+}
+
+fn borrowed_path<'a>(mut current: &'a serde_json::Value, path: &str) -> &'a serde_json::Value {
+    for part in path
+        .split('.')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        if let Some(bracket_pos) = part.find('[') {
+            let field = &part[..bracket_pos];
+            if !field.is_empty() {
+                current = named_child(current, field);
+            }
+            let idx_str = part[bracket_pos + 1..].trim_end_matches(']');
+            if let Ok(idx) = idx_str.parse::<usize>() {
+                current = current.get(idx).unwrap_or(&NULL);
+            }
+        } else {
+            current = path_segment(current, part);
+        }
+    }
+    current
 }
 
 pub fn json_value_to_string(val: &serde_json::Value) -> String {
@@ -406,3 +360,6 @@ mod tests {
         assert!(!resolved.contains("{{"));
     }
 }
+
+#[cfg(test)]
+mod path_tests;
