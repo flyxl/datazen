@@ -3,7 +3,7 @@ use datazen_driver_api::{
     verified_table_read::{CommittedExportIdentity, VerifiedSqlUpdateSource, VerifiedTableRead},
     ConnectionHandle, DriverError, QueryStreamCallback, QueryStreamEvent, SqlTarget, Value,
 };
-use sqlx::{Connection, Row, ValueRef};
+use sqlx::{Connection, Executor, Row, ValueRef};
 use std::time::Instant;
 
 fn unavailable() -> DriverError {
@@ -188,7 +188,7 @@ impl MysqlDriver {
             .await
             .map_err(|_| unavailable())?;
         let result = async {
-            if !sqlx::query("SHOW WARNINGS").fetch_all(&mut *transaction).await.map_err(|_| unavailable())?.is_empty() {
+            if !(&mut *transaction).fetch_all("SHOW WARNINGS").await.map_err(|_| unavailable())?.is_empty() {
                 return Err(unavailable());
             }
             sqlx::query(&format!("{canonical} LIMIT 0")).fetch_all(&mut *transaction).await.map_err(|_| unavailable())?;

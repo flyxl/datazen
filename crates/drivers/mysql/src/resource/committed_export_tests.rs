@@ -4,6 +4,7 @@ use crate::resource_capabilities::mysql_capability_set;
 use datazen_driver_api::{
     resource::IdentityScope, verified_table_read::VerifiedTableRead, QueryStreamEvent,
 };
+use sqlx::{Executor, Row};
 use std::sync::atomic::AtomicBool;
 
 #[tokio::test]
@@ -388,9 +389,15 @@ async fn committed_export_job_proves_select_only_and_preserves_live_temp_and_tra
                 )
                 .await
                 .unwrap();
-            let warnings = driver.query(&live, "SHOW WARNINGS").await.unwrap().rows;
-            assert!(warnings.iter().any(|row| matches!(row.get(1), Some(Some(Value::Integer(138))))),
-                "pending live READ COMMITTED must survive; the server still warns that consistent snapshot was ignored");
+            {
+                let mut connection = crate::session_connection::for_session(driver.as_ref(), &live)
+                    .await
+                    .unwrap();
+                assert!(connection.is_pinned());
+                let warnings = (&mut *connection).fetch_all("SHOW WARNINGS").await.unwrap();
+                assert!(warnings.iter().any(|row| row.try_get::<u64, _>(1).ok() == Some(138)),
+                    "pending live READ COMMITTED must survive; the server still warns that consistent snapshot was ignored");
+            }
             driver.execute(&live, "ROLLBACK").await.unwrap();
         }
         driver.disconnect(live).await.unwrap();
