@@ -132,3 +132,7 @@ pub(super) async fn read(
     }
     result
 }
+
+#[cfg(test)]
+#[path = "live_query_tool_metadata/tests.rs"]
+mod tests;
