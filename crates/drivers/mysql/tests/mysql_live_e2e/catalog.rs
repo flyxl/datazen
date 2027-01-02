@@ -48,6 +48,31 @@ async fn mysql_object_browser_reads_and_replays_server_ddl() {
             )
             .await
             .expect("native object browser list");
+        let object_kind = datazen_driver_api::ObjectKind::parse(kind).expect("catalog kind");
+        let wire_objects: Vec<datazen_driver_api::DatabaseObject> =
+            serde_json::from_value(list.data["objects"].clone()).expect("legacy wire catalog");
+        let typed_objects = datazen_driver_api::schema_object_commands::list_schema_objects(
+            &driver,
+            &driver.driver_type(),
+            &handle,
+            object_kind,
+            Some(&f.database),
+            None,
+        )
+        .await
+        .expect("typed catalog in exact database");
+        assert_eq!(
+            typed_objects, wire_objects,
+            "typed catalog retains {kind} identity and order"
+        );
+        let core_objects = datazen::migration::schema_diff::api::list_schema_objects(
+            &driver,
+            &handle,
+            object_kind,
+        )
+        .await
+        .expect("Core typed catalog in the connected fixture database");
+        assert_eq!(core_objects, wire_objects, "Core list retains each {kind}");
         assert!(
             list.data.to_string().contains(name),
             "{kind} is present in actual catalog"

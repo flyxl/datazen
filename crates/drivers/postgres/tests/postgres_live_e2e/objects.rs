@@ -182,6 +182,35 @@ async fn catalog_dialect_discovers_and_migrates_real_postgres_objects() {
         )
         .await;
         let objects = catalog["objects"].as_array().expect("catalog object list");
+        let object_kind = ObjectKind::parse(kind).expect("catalog kind");
+        let wire_objects: Vec<datazen_driver_api::DatabaseObject> =
+            serde_json::from_value(catalog["objects"].clone()).expect("legacy wire catalog");
+        let typed_objects = datazen_driver_api::schema_object_commands::list_schema_objects(
+            &driver,
+            &driver.driver_type(),
+            &handle,
+            object_kind,
+            fixture.config.database.as_deref(),
+            Some(&schema),
+        )
+        .await
+        .expect("typed catalog in exact database and schema");
+        assert_eq!(
+            typed_objects, wire_objects,
+            "typed catalog retains {kind} identity and order"
+        );
+        let core_objects = datazen::migration::schema_diff::api::list_schema_objects(
+            &driver,
+            &handle,
+            object_kind,
+        )
+        .await
+        .expect("Core typed catalog");
+        let scoped_core = core_objects
+            .into_iter()
+            .filter(|object| object.schema.as_deref() == Some(schema.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(scoped_core, wire_objects, "Core list retains each selected {kind}");
         assert!(objects
             .iter()
             .any(|object| object["name"] == name && object["schema"] == schema));
