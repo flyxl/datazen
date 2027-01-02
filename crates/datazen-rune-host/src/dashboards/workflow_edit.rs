@@ -4,7 +4,7 @@
 use super::{FileWorkflowStore, WorkflowDefinitionRecord, WorkflowVisibility};
 use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Error, Input};
 #[cfg(test)]
-use datazen_ui_api::native_workflow_edit::{Draft, Step, StepKind};
+use datazen_ui_api::native_workflow_edit::{Draft, Step, StepKind, Variable};
 mod create_document;
 mod document_schema;
 mod draft_document;
@@ -12,6 +12,8 @@ mod draft_document;
 mod step_edit;
 use create_document::{create_document, serialize_create_draft};
 use document_schema::{has_opaque_reference, optional, require_fields, set, string};
+#[cfg(test)]
+use document_schema::CREATE_FIELDS;
 use draft_document::{
     can_append_variable, can_edit_variable_metadata, projection, removable_variable_rows,
     replacement, unused_rename_slots, validate,
