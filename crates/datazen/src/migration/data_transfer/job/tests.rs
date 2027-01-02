@@ -524,3 +524,5 @@ mod snapshot_paging;
 mod stage_shape;
 
 mod resumed_cursor_prerequisites;
+
+mod real_resume_snapshot_cursor;
