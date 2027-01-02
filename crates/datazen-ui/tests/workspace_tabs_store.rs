@@ -138,3 +138,35 @@ fn close_by_wapp_emptying_the_store_leaves_no_active_tab() {
     assert!(store.tabs.is_empty());
     assert_eq!(store.active_key, None);
 }
+
+#[test]
+fn open_moves_the_actual_tab_and_replacement_fields() {
+    let mut store = WorkspaceTabsStore::default();
+    for version in ["1.0.0", "2.0.0"] {
+        let tab = WorkspaceTab::with_key("w1", "p1", "Renderer", Some("logo.svg".into()), version);
+        let pointers = [
+            tab.key.as_ptr(),
+            tab.wapp_id.as_ptr(),
+            tab.page_id.as_ptr(),
+            tab.title.as_ptr(),
+            tab.icon.as_ref().unwrap().as_ptr(),
+            tab.version.as_ptr(),
+        ];
+        store.open(tab);
+        let installed = &store.tabs[0];
+        assert_eq!(
+            pointers,
+            [
+                installed.key.as_ptr(),
+                installed.wapp_id.as_ptr(),
+                installed.page_id.as_ptr(),
+                installed.title.as_ptr(),
+                installed.icon.as_ref().unwrap().as_ptr(),
+                installed.version.as_ptr(),
+            ]
+        );
+        assert_eq!(installed.version, version);
+        assert_eq!(store.active_key.as_deref(), Some("w1:p1"));
+        assert_eq!(store.tabs.len(), 1);
+    }
+}

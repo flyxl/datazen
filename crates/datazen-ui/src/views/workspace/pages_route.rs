@@ -15,14 +15,14 @@ use crate::{
 };
 
 use super::{
-    wapp_page_shell::{WappPageShellState, WorkspaceTabVm},
+    wapp_page_shell::WappPageShellState,
     workspace_pages::derive_workspace_pages,
     workspace_view::WorkspaceView,
 };
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
     let pages = derive_workspace_pages(&state.wapps);
-    let tabs = workspace_tab_vms(state);
+    let tabs = &state.workspace_tabs.tabs;
     let active_key = state.workspace_tabs.active_key.as_deref();
     let width = splitter_size(
         state,
@@ -39,7 +39,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     );
     let native_surface_suppressed = state.wapp_session_approval.is_some();
     let mut workspace =
-        WorkspaceView::<AppState>::new(&pages, &tabs, &state.workspace_shell_states, active_key)
+        WorkspaceView::<AppState>::new(&pages, tabs, &state.workspace_shell_states, active_key)
             .sidebar_width(width as f32)
             .resize_handle(resize)
             .on_open_extensions(Rc::new(|state| state.select(Section::Wapps)))
@@ -96,10 +96,12 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     };
 
     let mut dirty = false;
-    let tabs = workspace_tab_vms(state);
-    let mut keys = BTreeSet::new();
-    for tab in &tabs {
-        keys.insert(tab.key.clone());
+    let tabs = &state.workspace_tabs.tabs;
+    let keys = tabs
+        .iter()
+        .map(|tab| tab.key.as_str())
+        .collect::<BTreeSet<_>>();
+    for tab in tabs {
         let active = state.workspace_tabs.active_key.as_deref() == Some(tab.key.as_str());
         let mut shell = state
             .workspace_shell_states
@@ -130,12 +132,16 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let previous = state.workspace_shell_states.len();
     state
         .workspace_shell_states
-        .retain(|key, _| keys.contains(key));
+        .retain(|key, _| keys.contains(key.as_str()));
     dirty |= state.workspace_shell_states.len() != previous;
 
     if state.wapps_loaded {
         let tab_count = state.workspace_tabs.tabs.len();
-        for wapp_id in WorkspaceView::<AppState>::gone_wapp_ids(&state.wapps, true, &tabs) {
+        let gone = WorkspaceView::<AppState>::gone_wapp_ids(&state.wapps, true, tabs)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        for wapp_id in gone {
             let keys = state
                 .workspace_tabs
                 .tabs
@@ -143,7 +149,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 .filter(|tab| tab.wapp_id == wapp_id)
                 .map(|tab| tab.key.clone())
                 .collect::<Vec<_>>();
-            state.workspace_tabs.close_by_wapp(wapp_id);
+            state.workspace_tabs.close_by_wapp(&wapp_id);
             for key in keys {
                 state.workspace_shell_states.remove(&key);
             }
@@ -175,12 +181,11 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         dirty = true;
     }
 
-    let current_tabs = workspace_tab_vms(state);
     let active_key = (state.active == Section::WorkspacePages
         && state.wapp_session_approval.is_none())
     .then_some(state.workspace_tabs.active_key.as_deref())
     .flatten();
-    host.reconcile(&current_tabs, active_key);
+    host.reconcile(&state.workspace_tabs.tabs, active_key);
     if host.restore_pending_page_focus() {
         tx.wake_after(std::time::Duration::from_millis(120));
     }
@@ -283,29 +288,16 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     dirty
 }
 
-fn workspace_tab_vms(state: &AppState) -> Vec<WorkspaceTabVm> {
-    state
-        .workspace_tabs
-        .tabs
-        .iter()
-        .map(|tab| WorkspaceTabVm {
-            key: tab.key.clone(),
-            wapp_id: tab.wapp_id.clone(),
-            page_id: tab.page_id.clone(),
-            title: tab.title.clone(),
-            icon: tab.icon.clone(),
-            version: tab.version.clone(),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     use crate::{
-        views::WappPageSummaryVm,
+        views::{wapp_page_shell::WorkspaceTabVm, WappPageSummaryVm},
         workspace_tabs_store::WorkspaceTab,
     };
     use datazen_ui_api::types::wapp::WappSummary;
@@ -324,6 +316,8 @@ mod tests {
     struct HostProbe {
         surfaces: RefCell<Vec<SurfaceCall>>,
         reconciles: RefCell<Vec<(Vec<String>, Option<String>)>>,
+        reconciled_tabs_ptr: Cell<usize>,
+        surfaced_tab_ptr: Cell<usize>,
         events: RefCell<Vec<super::super::wapp_page_host::WappPageSurfaceEvent>>,
         session_responses: RefCell<Vec<(String, String, String, u32, bool)>>,
         modal_parent_focus: RefCell<Vec<(String, u32)>>,
@@ -336,6 +330,7 @@ mod tests {
         }
 
         fn reconcile(&self, tabs: &[WorkspaceTabVm], active_key: Option<&str>) {
+            self.reconciled_tabs_ptr.set(tabs.as_ptr() as usize);
             self.reconciles.borrow_mut().push((
                 tabs.iter().map(|tab| tab.key.clone()).collect(),
                 active_key.map(str::to_owned),
@@ -349,6 +344,8 @@ mod tests {
             active: bool,
             reload_nonce: u32,
         ) -> Option<El> {
+            self.surfaced_tab_ptr
+                .set(tab as *const WorkspaceTabVm as usize);
             self.surfaces.borrow_mut().push(SurfaceCall {
                 key: tab.key.clone(),
                 src: src.to_owned(),
@@ -498,7 +495,15 @@ mod tests {
             ))
         );
 
+        assert_eq!(
+            host.reconciled_tabs_ptr.get(),
+            state.workspace_tabs.tabs.as_ptr() as usize
+        );
         let _workspace = view(&state, false);
+        assert_eq!(
+            host.surfaced_tab_ptr.get(),
+            &state.workspace_tabs.tabs[0] as *const WorkspaceTab as usize
+        );
         assert_eq!(
             host.surfaces.borrow().as_slice(),
             &[SurfaceCall {

@@ -14,9 +14,7 @@ pub struct OpenPageEventPayload {
     pub page_id: Option<String>,
 }
 
-pub fn workspace_tab_key(wapp_id: &str, page_id: &str) -> String {
-    format!("{wapp_id}:{page_id}")
-}
+pub use crate::workspace_tabs_store::workspace_tab_key;
 
 fn to_entry(wapp: &WappSummary, page: &WappPageSummaryVm) -> WorkspacePageEntry {
     let tab = build_workspace_tab(wapp, page);
@@ -41,18 +39,17 @@ pub fn derive_workspace_pages(wapps: &[WappSummary]) -> Vec<WorkspacePageEntry> 
 }
 
 pub fn build_workspace_tab(wapp: &WappSummary, page: &WappPageSummaryVm) -> WorkspaceTabVm {
-    WorkspaceTabVm {
-        key: workspace_tab_key(&wapp.id, &page.id),
-        wapp_id: wapp.id.clone(),
-        page_id: page.id.clone(),
-        title: if page.title.is_empty() {
-            wapp.name.clone()
+    WorkspaceTabVm::with_key(
+        wapp.id.as_str(),
+        page.id.as_str(),
+        if page.title.is_empty() {
+            wapp.name.as_str()
         } else {
-            page.title.clone()
+            page.title.as_str()
         },
-        icon: page.icon.clone(),
-        version: wapp.version.clone(),
-    }
+        page.icon.clone(),
+        wapp.version.as_str(),
+    )
 }
 
 pub type OpenWorkspaceTabSlot<S> = Rc<dyn Fn(&mut S, WorkspaceTabVm)>;

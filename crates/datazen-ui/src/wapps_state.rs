@@ -330,15 +330,7 @@ impl AppState {
         else {
             return false;
         };
-        self.workspace_tabs
-            .open(crate::workspace_tabs_store::WorkspaceTab {
-                key: tab.key,
-                wapp_id: tab.wapp_id,
-                page_id: tab.page_id,
-                title: tab.title,
-                icon: tab.icon,
-                version: tab.version,
-            });
+        self.workspace_tabs.open(tab);
         self.select(Section::WorkspacePages);
         true
     }

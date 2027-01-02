@@ -42,19 +42,14 @@ pub struct WorkspaceTabsStore {
 
 impl WorkspaceTabsStore {
     pub fn open(&mut self, tab: WorkspaceTab) {
+        self.active_key = Some(tab.key.clone());
         match self
             .tabs
             .iter()
             .position(|existing| existing.key == tab.key)
         {
-            Some(index) => {
-                self.tabs[index] = tab.clone();
-                self.active_key = Some(tab.key);
-            }
-            None => {
-                self.tabs.push(tab.clone());
-                self.active_key = Some(tab.key);
-            }
+            Some(index) => self.tabs[index] = tab,
+            None => self.tabs.push(tab),
         }
     }
 

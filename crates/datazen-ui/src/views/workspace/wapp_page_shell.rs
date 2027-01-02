@@ -14,15 +14,7 @@ use crate::views::wapp_icon::{strip_leading_dot_slash, WappIcon, WappIconImages,
 
 pub const LOAD_TIMEOUT_S: f64 = 10.0;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkspaceTabVm {
-    pub key: String,
-    pub wapp_id: String,
-    pub page_id: String,
-    pub title: String,
-    pub icon: Option<String>,
-    pub version: String,
-}
+pub use crate::workspace_tabs_store::WorkspaceTab as WorkspaceTabVm;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WappEntryCacheHit {
