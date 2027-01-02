@@ -177,6 +177,15 @@ pub trait PreferencesPort {
 
     desktop_fallback! {
         Err(DESKTOP_NOT_IMPLEMENTED.into());
+        fn read_native_editor_feature(
+            &self,
+            _feature: NativeEditorFeature,
+        ) -> Result<NativeEditorFeaturePreference, String>;
+        fn write_native_editor_feature(
+            &mut self,
+            _feature: NativeEditorFeature,
+            _enabled: bool,
+        ) -> Result<(), String>;
         fn read_native_driver_setting(
             &self,
             _driver_id: &str,

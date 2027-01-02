@@ -226,6 +226,7 @@ use connection_draft::{
 };
 mod inline_tunnel;
 mod kv_recent;
+mod editor_feature_settings;
 mod native_driver_settings;
 mod retained_kv;
 mod saved_delete;

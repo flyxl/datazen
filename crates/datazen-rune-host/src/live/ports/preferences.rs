@@ -126,6 +126,21 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         self.drivers.settings.clone()
     }
 
+    fn read_native_editor_feature(
+        &self,
+        feature: datazen_ui_api::NativeEditorFeature,
+    ) -> Result<datazen_ui_api::NativeEditorFeaturePreference, String> {
+        editor_feature_settings::read(&self.data_dir, feature)
+    }
+
+    fn write_native_editor_feature(
+        &mut self,
+        feature: datazen_ui_api::NativeEditorFeature,
+        enabled: bool,
+    ) -> Result<(), String> {
+        editor_feature_settings::write(&self.data_dir, &self.settings_document, feature, enabled)
+    }
+
     fn read_native_driver_setting(
         &self,
         driver_id: &str,

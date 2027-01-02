@@ -174,6 +174,28 @@ pub struct NativeColumnPresentationOverrideUpdate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeEditorFeature {
+    PasteAsIn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeEditorFeaturePreference {
+    Missing,
+    Value(bool),
+    Conflict,
+}
+
+impl NativeEditorFeaturePreference {
+    pub fn enabled(self) -> Option<bool> {
+        match self {
+            Self::Missing => Some(true),
+            Self::Value(enabled) => Some(enabled),
+            Self::Conflict => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeDriverSettingsOption {
     pub value: &'static str,
     pub label_key: &'static str,

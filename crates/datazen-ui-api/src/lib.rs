@@ -415,7 +415,8 @@ pub use server_status_trends::{
 pub use settings_api::{
     BuiltinLanguage, EditorFontFamily, NativeColumnPresentationOverrideUpdate,
     NativeDriverSettingsCapability, NativeDriverSettingsChoice, NativeDriverSettingsContribution,
-    NativeDriverSettingsOption, NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate,
+    NativeDriverSettingsOption, NativeEditorCompletionQuotePolicy, NativeEditorFeature,
+    NativeEditorFeaturePreference, NativeTimestampRendererUpdate,
     NativeValuePresentationUpdate,
     Setting, SettingsApi, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_QUERY_RESULT_LIMIT,
     MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE,

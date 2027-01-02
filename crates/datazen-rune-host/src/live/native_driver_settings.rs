@@ -1,4 +1,3 @@
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -140,30 +139,50 @@ pub(crate) fn write(
             return Err("This driver setting is not available in the current build.".into());
         }
     };
+    save_nested_settings(
+        data_dir,
+        document,
+        |object| put_nested_setting(object, driver_id, setting_key, value.clone()),
+        || datazen_driver_bundle::settings::committed(driver_id, setting_key, &value),
+    )
+}
+
+pub(super) fn put_nested_setting(
+    object: &mut serde_json::Map<String, Value>,
+    namespace: &str,
+    key: &str,
+    value: Value,
+) -> Result<(), &'static str> {
+    let all = object
+        .entry("driverSettings")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or("Driver settings are invalid.")?;
+    let bag = all
+        .entry(namespace.to_owned())
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or("Driver settings are invalid.")?;
+    bag.insert(key.to_owned(), value);
+    Ok(())
+}
+
+pub(super) fn save_nested_settings(
+    data_dir: &Path,
+    document: &Arc<Mutex<Value>>,
+    edit: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<(), &'static str>,
+    after_commit: impl FnOnce(),
+) -> Result<(), String> {
     let mut cache = document
         .lock()
         .map_err(|_| "Driver settings are temporarily unavailable.")?;
     let repository =
         crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(data_dir));
     let stored = repository
-        .update_strict(|object| {
-            let all = object
-                .entry("driverSettings")
-                .or_insert_with(|| serde_json::json!({}))
-                .as_object_mut()
-                .ok_or("Driver settings are invalid.")?;
-            let driver = all
-                .entry(driver_id.to_owned())
-                .or_insert_with(|| serde_json::json!({}))
-                .as_object_mut()
-                .ok_or("Driver settings are invalid.")?;
-            driver.insert(setting_key.to_owned(), value.clone());
-            Ok(())
-        })
+        .update_strict(edit)
         .map_err(|_| "The driver setting could not be saved; the previous value was kept.")?;
     *cache = stored;
-
-    datazen_driver_bundle::settings::committed(driver_id, setting_key, &value);
+    after_commit();
     Ok(())
 }
 
