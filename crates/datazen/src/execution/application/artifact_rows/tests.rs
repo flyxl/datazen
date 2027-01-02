@@ -101,3 +101,64 @@ fn owned_result_chunk_keeps_original_malformed_and_legacy_acceptance() {
         equal_to_serde(input);
     }
 }
+
+#[test]
+fn encode_owned_result_rows_preserves_exact_serde_bytes_for_every_variant() {
+    let all = vec![
+        vec![
+            None,
+            Some(Value::Null),
+            Some(Value::Bool(false)),
+            Some(Value::Bool(true)),
+            Some(Value::Integer(i64::MIN)),
+            Some(Value::Integer(i64::MAX)),
+            Some(Value::Float(-0.0)),
+            Some(Value::Float(1.25)),
+            Some(Value::Float(f64::MAX)),
+            Some(Value::Float(f64::NAN)),
+            Some(Value::Float(f64::INFINITY)),
+            Some(Value::Float(f64::NEG_INFINITY)),
+            Some(Value::String("中文\n\"quoted\"".into())),
+            Some(Value::String(String::new())),
+            Some(Value::Timestamp("2027-01-01T00:00:00Z".into())),
+            Some(Value::Bytes(vec![0, 128, 255])),
+            Some(Value::Bytes(Vec::new())),
+            Some(Value::Json(json!({
+                "u64": u64::MAX, "i64": i64::MIN,
+                "nested": [null, -0.0, {"opaque": "Ω"}],
+            }))),
+            Some(Value::Json(Json::Null)),
+        ],
+        Vec::new(),
+        vec![Some(Value::Integer(2))],
+    ];
+    let expected = serde_json::to_value(&all).unwrap();
+    let actual = encode_owned_result_rows(all).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&actual).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    assert_eq!(encode_owned_result_rows(vec![]).unwrap(), json!([]));
+}
+
+#[test]
+fn encode_owned_result_rows_moves_text_timestamp_and_nested_json_storage() {
+    let text = "owned text".repeat(128);
+    let timestamp = "2027-01-01T00:00:00Z".to_owned();
+    let nested = json!({"outer": [{"inner": "Ω".repeat(128)}]});
+    let text_ptr = text.as_ptr();
+    let timestamp_ptr = timestamp.as_ptr();
+    let nested_ptr = nested["outer"][0]["inner"].as_str().unwrap().as_ptr();
+    let actual = encode_owned_result_rows(vec![vec![
+        Some(Value::String(text)),
+        Some(Value::Timestamp(timestamp)),
+        Some(Value::Json(nested)),
+    ]])
+    .unwrap();
+    assert_eq!(actual[0][0].as_str().unwrap().as_ptr(), text_ptr);
+    assert_eq!(actual[0][1].as_str().unwrap().as_ptr(), timestamp_ptr);
+    assert_eq!(
+        actual[0][2]["outer"][0]["inner"].as_str().unwrap().as_ptr(),
+        nested_ptr
+    );
+}

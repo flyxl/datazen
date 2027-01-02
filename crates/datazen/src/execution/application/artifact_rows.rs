@@ -40,6 +40,22 @@ pub(crate) fn decode_rows(rows: Json) -> Result<Vec<Vec<Option<Value>>>, ()> {
         .collect()
 }
 
+pub fn encode_owned_result_rows(rows: Vec<Vec<Option<Value>>>) -> Result<Json, serde_json::Error> {
+    rows.into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|cell| match cell {
+                    Some(Value::String(text) | Value::Timestamp(text)) => Ok(Json::String(text)),
+                    Some(Value::Json(value)) => Ok(value),
+                    other => serde_json::to_value(other),
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Json::Array)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json::Array)
+}
+
 /// Tagged and untagged runtime row chunks, or a command result in batch order.
 pub fn decode_result_chunk(mut output: Json) -> Option<ResultChunk> {
     let Some(rows) = output.get_mut("rows") else {

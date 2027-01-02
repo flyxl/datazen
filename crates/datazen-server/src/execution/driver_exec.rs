@@ -456,10 +456,15 @@ impl dr::ResultSink for Sink {
                 reason: "driver result block row limit".into(),
             });
         }
-        self.write_output(
-            serde_json::json!({"kind":"rows","statementIndex":chunk.statement_index,"sql":chunk.sql,"rows":chunk.rows,"rowsAffected":chunk.rows_affected}),
+        let rows = datazen::execution::application::artifact_rows::encode_owned_result_rows(
+            chunk.rows,
         )
-        .await
+        .map_err(|_| dr::ResourceError::SinkRejected {
+            reason: "result chunk encoding failed".into(),
+        })?;
+        let mut output = serde_json::json!({"kind":"rows","statementIndex":chunk.statement_index,"sql":chunk.sql,"rows":[],"rowsAffected":chunk.rows_affected});
+        output["rows"] = rows;
+        self.write_output(output).await
     }
     async fn write_output(&self, output: serde_json::Value) -> Result<(), dr::ResourceError> {
         (self.publisher)(self.id.clone(), output)
@@ -806,3 +811,6 @@ impl SessionBackend for ServerDriverExecBackend {
         self.reclaim_resources_due(Instant::now()).await;
     }
 }
+
+#[cfg(test)]
+mod sink_tests;

@@ -178,6 +178,17 @@ fn the_runtime_opens_executes_reads_and_closes_over_a_real_session() {
         );
         assert!(rendered.contains("user-2"), "all three rows: {rendered}");
 
+        let rows = outputs
+            .iter()
+            .filter_map(|output| output.get("rows")?.as_array())
+            .flatten()
+            .collect::<Vec<_>>();
+        let expected = serde_json::json!([[0, "user-0"], [1, "user-1"], [2, "user-2"]]);
+        assert_eq!(
+            rows,
+            expected.as_array().unwrap().iter().collect::<Vec<_>>()
+        );
+
         runtime
             .close_session(
                 &ctx,

@@ -603,10 +603,16 @@ struct SinkAdapter {
 
 #[async_trait]
 impl dr::ResultSink for SinkAdapter {
-    async fn write(&self, chunk: dr::ResultChunk) -> Result<(), dr::ResourceError> {
-        let output = serde_json::to_value(&chunk).map_err(|_| dr::ResourceError::SinkRejected {
+    async fn write(&self, mut chunk: dr::ResultChunk) -> Result<(), dr::ResourceError> {
+        let encoding_error = |_| dr::ResourceError::SinkRejected {
             reason: "result chunk encoding failed".into(),
-        })?;
+        };
+        let rows = datazen::execution::application::artifact_rows::encode_owned_result_rows(
+            std::mem::take(&mut chunk.rows),
+        )
+        .map_err(encoding_error)?;
+        let mut output = serde_json::to_value(&chunk).map_err(encoding_error)?;
+        output["rows"] = rows;
         self.write_output(output).await
     }
 
