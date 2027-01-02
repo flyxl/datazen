@@ -62,6 +62,136 @@ async fn table_schema_on(
     .await
 }
 
+async fn verify_key_comparators(
+    driver: &SqliteDriver,
+    connection: &mut SqliteConnection,
+    database: &str,
+    table: &TableSchema,
+) -> Result<(), DriverError> {
+    let catalog = SqliteDriver::quote_schema(database);
+    let indexes = sqlx::query(&format!(
+        "PRAGMA {catalog}.index_list({})",
+        driver.quote_ident(&table.table_name)
+    ))
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|_| unavailable())?;
+    let mut primary_indexes = Vec::new();
+    for index in &indexes {
+        if index
+            .try_get::<String, _>("origin")
+            .map_err(|_| unavailable())?
+            == "pk"
+        {
+            if index
+                .try_get::<i64, _>("unique")
+                .map_err(|_| unavailable())?
+                != 1
+                || index
+                    .try_get::<i64, _>("partial")
+                    .map_err(|_| unavailable())?
+                    != 0
+            {
+                return Err(unavailable());
+            }
+            primary_indexes.push(
+                index
+                    .try_get::<String, _>("name")
+                    .map_err(|_| unavailable())?,
+            );
+        }
+    }
+    let ordered_collations = match primary_indexes.as_slice() {
+        [] => {
+            let [key] = table.primary_keys.as_slice() else {
+                return Err(unavailable());
+            };
+            if !table.columns.iter().any(|column| {
+                column.name == *key && column.data_type.eq_ignore_ascii_case("INTEGER")
+            }) {
+                return Err(unavailable());
+            }
+            None
+        }
+        [name] => {
+            let rows = sqlx::query(&format!(
+                "PRAGMA {catalog}.index_xinfo({})",
+                driver.quote_ident(name)
+            ))
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(|_| unavailable())?;
+            let mut keys = Vec::new();
+            for row in rows {
+                if row.try_get::<i64, _>("key").map_err(|_| unavailable())? == 1 {
+                    keys.push((
+                        row.try_get::<i64, _>("seqno").map_err(|_| unavailable())?,
+                        row.try_get::<String, _>("name")
+                            .map_err(|_| unavailable())?,
+                        row.try_get::<String, _>("coll")
+                            .map_err(|_| unavailable())?,
+                    ));
+                }
+            }
+            keys.sort_by_key(|key| key.0);
+            if keys.len() != table.primary_keys.len()
+                || !keys.iter().zip(&table.primary_keys).enumerate().all(
+                    |(index, ((ordinal, name, _), expected))| {
+                        *ordinal == index as i64 && name == expected
+                    },
+                )
+            {
+                return Err(unavailable());
+            }
+            Some(keys)
+        }
+        _ => return Err(unavailable()),
+    };
+    let db = std::ffi::CString::new(database).map_err(|_| unavailable())?;
+    let table_name =
+        std::ffi::CString::new(table.table_name.as_str()).map_err(|_| unavailable())?;
+    let mut locked = connection.lock_handle().await.map_err(|_| unavailable())?;
+    let raw = locked.as_raw_handle();
+    for (index, key) in table.primary_keys.iter().enumerate() {
+        let column = std::ffi::CString::new(key.as_str()).map_err(|_| unavailable())?;
+        let mut collation = std::ptr::null();
+        let mut primary = 0;
+        // SAFETY: SQLx exclusively holds the live SQLite handle; inputs are NUL-terminated, and the SQLite-owned collation pointer is read before another API call.
+        let status = unsafe {
+            libsqlite3_sys::sqlite3_table_column_metadata(
+                raw.as_ptr(),
+                db.as_ptr(),
+                table_name.as_ptr(),
+                column.as_ptr(),
+                std::ptr::null_mut(),
+                &mut collation,
+                std::ptr::null_mut(),
+                &mut primary,
+                std::ptr::null_mut(),
+            )
+        };
+        if status != libsqlite3_sys::SQLITE_OK || primary != 1 || collation.is_null() {
+            return Err(unavailable());
+        }
+        // SAFETY: successful metadata call returns a NUL-terminated collation name valid until the next SQLite API call.
+        let declared = unsafe { std::ffi::CStr::from_ptr(collation) }
+            .to_str()
+            .map_err(|_| unavailable())?;
+        if !["BINARY", "NOCASE", "RTRIM"]
+            .iter()
+            .any(|known| declared.eq_ignore_ascii_case(known))
+            || ordered_collations
+                .as_ref()
+                .is_some_and(|keys| !declared.eq_ignore_ascii_case(&keys[index].2))
+        {
+            return Err(DriverError::InvalidConfig(
+                "SQL UPDATE primary-key comparison collation cannot be verified.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn stream(
     driver: &SqliteDriver,
     handle: &ConnectionHandle,
@@ -89,6 +219,7 @@ pub(super) async fn stream(
     let result = async {
         let before = table_schema_on(driver, &mut transaction, database, table).await?;
         read.require_schema(&before)?;
+        verify_key_comparators(driver, &mut transaction, database, &before).await?;
         SqliteDriver::stream_statement_on(
             &mut transaction,
             read.sql,

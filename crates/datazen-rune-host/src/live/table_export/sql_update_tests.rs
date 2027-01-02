@@ -46,6 +46,11 @@ async fn sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_nul
         "CREATE TABLE main.boolean_keys(payload TEXT, k BOOLEAN PRIMARY KEY)",
         "INSERT INTO main.boolean_keys VALUES ('one',1),('two',2),('large',9007199254740993)",
         "CREATE TABLE main.storage_keys(payload TEXT, k BLOB PRIMARY KEY)",
+        "CREATE TABLE main.collation_mismatch(payload TEXT, k TEXT COLLATE NOCASE NOT NULL, PRIMARY KEY(k COLLATE BINARY))",
+        "INSERT INTO main.collation_mismatch VALUES ('lower','a'),('upper','A')",
+        "CREATE TABLE main.collation_match(payload BLOB, k TEXT COLLATE NOCASE PRIMARY KEY)",
+        "INSERT INTO main.collation_match VALUES (1.0,'a'),(2.0,'b')",
+
         "INSERT INTO main.storage_keys VALUES ('int',1),('text','1'),('blob',X'31')",
 
         "CREATE TEMP TABLE export_rows(payload TEXT, tenant TEXT NOT NULL, item INTEGER NOT NULL, PRIMARY KEY(tenant,item))",
@@ -154,6 +159,35 @@ async fn sqlite_generated_update_reads_main_not_same_header_temp_and_refuses_nul
                 1,
                 "distinct actual key"
             );
+        }
+        assert!(!path.exists());
+    }
+    for name in ["collation_mismatch", "collation_match"] {
+        let mut input = item(name);
+        input.columns = vec!["payload".into(), "k".into()];
+        let path = root.path().join(format!("{name}.sql"));
+        let result = source
+            .stage_table(
+                target.clone(),
+                input,
+                DataFormat::SqlUpdate,
+                &path,
+                None,
+                false,
+            )
+            .await;
+        if name == "collation_mismatch" {
+            assert!(
+                result.is_err(),
+                "column equality could match both distinct PKs"
+            );
+        } else {
+            let staged = result.expect("matching built-in key collation");
+            let text = std::fs::read_to_string(staged.file.path()).unwrap();
+            assert!(
+                text.contains("SET \"payload\" = 1.0") && text.contains("SET \"payload\" = 2.0")
+            );
+            assert_eq!(staged.rows, 2);
         }
         assert!(!path.exists());
     }

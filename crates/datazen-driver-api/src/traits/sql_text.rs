@@ -133,7 +133,13 @@ pub(crate) fn format_sql_literal_for_dialect(
         }
         .to_string()),
         Some(Value::Integer(i)) => Ok(i.to_string()),
-        Some(Value::Float(f)) if f.is_finite() => Ok(f.to_string()),
+        Some(Value::Float(f)) if f.is_finite() => {
+            let mut literal = f.to_string();
+            if dialect == SqlLiteralDialect::Sqlite && !literal.contains(['.', 'e', 'E']) {
+                literal.push_str(".0");
+            }
+            Ok(literal)
+        }
         Some(Value::Float(_)) => Err(DriverError::Unsupported(
             "non-finite floating-point values cannot be rendered as SQL literals".into(),
         )),
@@ -319,6 +325,25 @@ mod tests {
     use crate::mock_driver::{MockDriver, MockDriverOptions};
 
     #[test]
+    fn sqlite_integral_real_literal_preserves_storage_class() {
+        assert_eq!(
+            format_sql_literal_for_dialect(&Some(Value::Float(1.0)), SqlLiteralDialect::Sqlite)
+                .unwrap(),
+            "1.0"
+        );
+        assert_eq!(
+            format_sql_literal_for_dialect(&Some(Value::Float(-0.0)), SqlLiteralDialect::Sqlite)
+                .unwrap(),
+            "-0.0"
+        );
+        assert_eq!(
+            format_sql_literal_for_dialect(&Some(Value::Integer(1)), SqlLiteralDialect::Sqlite)
+                .unwrap(),
+            "1"
+        );
+    }
+
+    #[test]
     fn truncate_qualifies_and_quotes_each_identifier() {
         let driver = MockDriver::new("example", MockDriverOptions::default());
         assert_eq!(
@@ -369,7 +394,10 @@ mod tests {
         assert!(bytes_to_hex(&[]).is_empty());
         assert_eq!(
             bytes_to_hex(&bytes),
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         );
         assert_eq!(
             format_sql_literal_for_dialect(
