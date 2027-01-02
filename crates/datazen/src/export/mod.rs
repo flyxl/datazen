@@ -38,6 +38,9 @@ use datazen_driver_api::verified_table_read::{same_verified_key_schema, Verified
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+mod loaded_update;
+pub use loaded_update::{format_verified_loaded_update, VerifiedLoadedUpdate};
+
 use error::ExportError as CommandError;
 
 /// Proven catalog and exact SELECT relation from an authorized export source.
@@ -903,6 +906,7 @@ pub async fn write_data_file(
                     projected_columns: projection.columns(),
                     expected_schema: &proven.schema,
                     cancelled: &cancellation,
+                    require_complete_key_domain: false,
                 },
                 &callback,
             )

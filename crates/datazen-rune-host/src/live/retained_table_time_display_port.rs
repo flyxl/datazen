@@ -528,6 +528,7 @@ impl Worker {
             declarations: schema.columns.iter().map(|column| column.data_type.clone()).collect(),
             primary_keys: schema.primary_keys.clone(),
             schema_matches_page: false,
+            loaded_export_order: None,
             page: stage.result.page.page,
             page_size: stage.result.page.page_size,
             provenance: datazen::table_browsing::api::NativeRowProvenance::Unconfirmed,

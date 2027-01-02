@@ -9,6 +9,7 @@ pub struct VerifiedTableRead<'a> {
     pub projected_columns: &'a [String],
     pub expected_schema: &'a TableSchema,
     pub cancelled: &'a AtomicBool,
+    pub require_complete_key_domain: bool,
 }
 
 impl VerifiedTableRead<'_> {

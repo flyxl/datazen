@@ -199,7 +199,7 @@ pub(super) async fn stream(
     callback: QueryStreamCallback,
 ) -> Result<(), DriverError> {
     read.check_cancel()?;
-    read.exact_relation(driver)?;
+    let exact = read.exact_relation(driver)?;
     let database = read.target.database().ok_or_else(unavailable)?;
     let table = read.expected_schema.table_name.as_str();
     let pools = driver.pools.read().await;
@@ -220,6 +220,26 @@ pub(super) async fn stream(
         let before = table_schema_on(driver, &mut transaction, database, table).await?;
         read.require_schema(&before)?;
         verify_key_comparators(driver, &mut transaction, database, &before).await?;
+        if read.require_complete_key_domain {
+            if before.primary_keys.is_empty() {
+                return Err(unavailable());
+            }
+            let predicates = before
+                .primary_keys
+                .iter()
+                .map(|key| format!("{} IS NULL", driver.quote_ident(key)))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            let has_null: i64 = sqlx::query_scalar(&format!(
+                "SELECT EXISTS(SELECT 1 FROM {exact} WHERE {predicates})"
+            ))
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|_| unavailable())?;
+            if has_null != 0 {
+                return Err(unavailable());
+            }
+        }
         SqliteDriver::stream_statement_on(
             &mut transaction,
             read.sql,

@@ -187,11 +187,28 @@ pub(in crate::table_browsing) fn paged_select_sql(
     filter_logic: Option<&str>,
     raw_where: Option<&str>,
 ) -> Result<PagedSelectSql, FilterRejection> {
+    paged_select_sql_for_relation(&dialect.quote_ident(table_name), columns, filters, order, mode, predicate_sql, dialect, limit, offset, filter_logic, raw_where)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::table_browsing) fn paged_select_sql_for_relation(
+    relation_sql: &str,
+    columns: &[ColumnSchema],
+    filters: Option<&[super::FilterCondition]>,
+    order: &OrderSpec,
+    mode: PagingMode,
+    predicate_sql: Option<&str>,
+    dialect: &dyn SqlDialect,
+    limit: u64,
+    offset: u64,
+    filter_logic: Option<&str>,
+    raw_where: Option<&str>,
+) -> Result<PagedSelectSql, FilterRejection> {
     let by_seek = mode == PagingMode::Keyset;
     // A seek reads the rows after the boundary: there is nothing to skip.
     let pagination = dialect.pagination_syntax(limit, if by_seek { 0 } else { offset });
     let (mut sql, has_order_by) = select_body(
-        &dialect.quote_ident(table_name),
+        relation_sql,
         columns,
         filters,
         Some(order),

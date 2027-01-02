@@ -24,7 +24,7 @@
 //! （[`preview_table_read`]）。写链路（commit/preview changes）在
 //! `table_editing`；查询历史在 `history`；均不在本模块。
 
-use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason, PagePagingInfo};
+use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason, PagePagingInfo, PagingMode};
 use datazen_driver_api::sql_target::SqlTarget;
 use datazen_driver_api::{
     ColumnSchema, ConnectionHandle, CountStrategy, DatabaseDriver, DriverError, LegacySqlDialect,
@@ -59,6 +59,9 @@ pub use sqlite_retained_main::{
     RetainedTableReader, RetainedTableRows,
 };
 
+mod loaded_export;
+pub use loaded_export::verified_loaded_page_sql;
+
 /// Optional default order for the native host's interactive table reads.
 /// A caller's explicit sort always wins. This is not part of the IPC DTO.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,6 +95,7 @@ pub struct NativeTableRead {
     /// The typed page ran on the very same path and observed the planned
     /// relation's column names and order. This isn't a DDL lock or a grant.
     pub schema_matches_page: bool,
+    pub loaded_export_order: Option<super::paging::OrderSpec>,
 }
 
 impl NativeTableRead {
@@ -1026,6 +1030,13 @@ pub async fn read_native_table_page_with_plan(
         request.page_size,
         total_rows,
     );
+    let loaded_export_order = (schema_matches_page
+        && provenance == NativeRowProvenance::DriverTyped
+        && request.manual_handle.is_none()
+        && request.raw_where.is_none()
+        && assembled.plan.mode == PagingMode::Offset
+        && loaded_export::complete_key_order(&schema, &assembled.plan.order))
+        .then_some(assembled.plan.order);
     Ok(NativeTableRead {
         schema_matches_page: schema_matches_page && schema.table_name == request.context.table,
         schema,
@@ -1037,6 +1048,7 @@ pub async fn read_native_table_page_with_plan(
         page_size: request.page_size,
         applied_plan,
         provenance,
+        loaded_export_order,
     })
 }
 
