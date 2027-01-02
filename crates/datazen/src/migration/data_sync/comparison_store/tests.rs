@@ -124,6 +124,90 @@ fn row_bearing_table() -> TableResult {
     table
 }
 
+#[test]
+fn metadata_projection_preserves_exact_previous_mixed_row_summary_without_changing_rows() {
+    let options = SyncOptions::default();
+    let mut table = row_bearing_table();
+    table.rows = (0..10_000_i64)
+        .map(|index| {
+            let id = 9_007_199_254_740_993_i64 + index;
+            let key = vec![Value::Integer(id)];
+            let value = match index % 9 {
+                0 => None,
+                1 => Some(Value::Null),
+                2 => Some(Value::Bool(index % 2 == 0)),
+                3 => Some(Value::Integer(id)),
+                4 => Some(Value::Float(-0.25 * index as f64)),
+                5 => Some(Value::String(format!("Unicode 学 {index} {}", "x".repeat(96)))),
+                6 => Some(Value::Bytes(vec![0, 255, index as u8, 17])),
+                7 => Some(Value::Timestamp("2026-12-01T01:02:03Z".into())),
+                _ => Some(Value::Json(serde_json::json!({"nested": [null, id, "原值"]}))),
+            };
+            let row = vec![Some(Value::Integer(id)), value];
+            match index % 4 {
+                0 => {
+                    let mut change = RowChange::insert(key, row, &options);
+                    change.selected = false;
+                    change
+                }
+                1 => RowChange::update(
+                    key,
+                    row,
+                    vec![Some(Value::Integer(id)), Some(Value::String("old".into()))],
+                    vec!["name".into()],
+                    &options,
+                ),
+                2 => RowChange::delete(key, row, &options),
+                _ => RowChange::unchanged(key, row.clone(), row),
+            }
+        })
+        .collect();
+    table.column_types[1] = "typed fixture".into();
+
+    // Exact old projection and independent old count accessors remain
+    // confined to this test as the before-side oracle.
+    let previous = TableResult {
+        rows: Vec::new(),
+        ..table.clone()
+    };
+    let expected = serde_json::to_vec(&previous).unwrap();
+    let original = serde_json::to_vec(&table).unwrap();
+    let summary = metadata_from_table(&table);
+    assert_eq!(serde_json::to_vec(&summary.table).unwrap(), expected);
+    assert_eq!(summary.row_count, table.rows.len());
+    assert_eq!(summary.insert_count, table.insert_count());
+    assert_eq!(summary.update_count, table.update_count());
+    assert_eq!(summary.delete_count, table.delete_count());
+    assert_eq!(summary.unchanged_count, table.unchanged_row_count());
+    assert_eq!(summary.row_count, 10_000);
+    assert_eq!(
+        (summary.insert_count, summary.update_count, summary.delete_count),
+        (2_500, 2_500, 2_500)
+    );
+    assert_eq!(summary.unchanged_count, 2_502);
+    assert_eq!(summary.table.unchanged_count, 2);
+    assert!(summary.table.rows.is_empty());
+    assert_eq!(serde_json::to_vec(&table).unwrap(), original);
+
+    for empty in [
+        TableResult::incompatible("a", "b", "reviewed incompatible reason"),
+        TableResult::disabled("a", "b"),
+        TableResult::unmapped_source("a"),
+        TableResult::unmapped_target("b"),
+    ] {
+        let summary = metadata_from_table(&empty);
+        assert_eq!(
+            serde_json::to_vec(&summary.table).unwrap(),
+            serde_json::to_vec(&empty).unwrap()
+        );
+        assert_eq!(
+            (summary.row_count, summary.unchanged_count, summary.insert_count,
+             summary.update_count, summary.delete_count),
+            (0, 0, 0, 0, 0)
+        );
+    }
+}
+
 /// CM-05：越组织访问按「不存在」处理——存储根解析不出来即**失败关闭**。
 ///
 /// 这条断言锁的是「根解析」这一层：端口实现（`LocalComparisonStorageRoot::root_for`）

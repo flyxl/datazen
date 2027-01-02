@@ -9,16 +9,36 @@ use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
 
 pub(super) fn metadata_from_table(table: &TableResult) -> ComparisonTableMetadata {
+    use crate::migration::data_sync::ChangeOperation;
+
+    let (mut insert_count, mut update_count, mut delete_count, mut unchanged_rows) = (0, 0, 0, 0);
+    for row in &table.rows {
+        match row.operation {
+            ChangeOperation::Insert => insert_count += 1,
+            ChangeOperation::Update => update_count += 1,
+            ChangeOperation::Delete => delete_count += 1,
+            ChangeOperation::Unchanged => unchanged_rows += 1,
+        }
+    }
     ComparisonTableMetadata {
         table: TableResult {
+            source_table: table.source_table.clone(),
+            target_table: table.target_table.clone(),
+            status: table.status,
+            incompatible_reason: table.incompatible_reason.clone(),
+            columns: table.columns.clone(),
+            column_types: table.column_types.clone(),
+            primary_keys: table.primary_keys.clone(),
+            unchanged_count: table.unchanged_count,
             rows: Vec::new(),
-            ..table.clone()
+            warnings: table.warnings.clone(),
+            source_filter: table.source_filter.clone(),
         },
         row_count: table.rows.len(),
-        unchanged_count: table.unchanged_row_count(),
-        insert_count: table.insert_count(),
-        update_count: table.update_count(),
-        delete_count: table.delete_count(),
+        unchanged_count: table.unchanged_count + unchanged_rows,
+        insert_count,
+        update_count,
+        delete_count,
     }
 }
 
