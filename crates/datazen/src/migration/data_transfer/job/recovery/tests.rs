@@ -21,15 +21,13 @@ fn derive_evidence_refuses_resume_when_the_freeze_forbids_it() {
 }
 
 #[test]
-fn derive_evidence_marks_unknown_commit_only_with_target_proof() {
-    let with_proof =
-        derive_evidence("resumeAfterVerify", true, 1, &[boundary(&["source-row-1"])]);
-    assert!(with_proof.iter().any(|m| m == EVIDENCE_UNKNOWN_COMMIT));
-    assert!(with_proof.iter().any(|m| m == EVIDENCE_TARGET_VERIFIED));
-
-    let without_proof = derive_evidence("resumeAfterVerify", true, 1, &[boundary(&[])]);
-    assert!(without_proof.iter().any(|m| m == EVIDENCE_UNKNOWN_COMMIT));
-    assert!(!without_proof.iter().any(|m| m == EVIDENCE_TARGET_VERIFIED));
+fn derive_evidence_never_promotes_prior_ack_to_current_target_proof() {
+    for known in [boundary(&["source-row-1"]), boundary(&[])] {
+        let markers = derive_evidence("resumeAfterVerify", true, 1, &[known]);
+        assert!(markers.iter().any(|m| m == EVIDENCE_UNKNOWN_COMMIT));
+        assert!(!markers.iter().any(|m| m == EVIDENCE_TARGET_VERIFIED));
+        assert!(!markers.iter().any(|m| m == EVIDENCE_SNAPSHOT_PROVEN));
+    }
 }
 
 #[test]
@@ -41,4 +39,24 @@ fn derive_evidence_requires_evidence_on_every_boundary() {
         &[boundary(&["source-row-1"]), boundary(&[])],
     );
     assert!(!markers.iter().any(|m| m == EVIDENCE_SNAPSHOT_PROVEN));
+}
+
+#[test]
+fn prior_ack_and_frozen_snapshot_capability_are_not_current_verification() {
+    let markers = derive_evidence("resumeAfterVerify", true, 0, &[boundary(&["confirmed=target-commit-ack"])]);
+    assert!(!markers.iter().any(|m| m == EVIDENCE_TARGET_VERIFIED));
+    assert!(!markers.iter().any(|m| m == EVIDENCE_SNAPSHOT_PROVEN));
+}
+
+#[test]
+fn only_exact_data_stage_receipt_is_a_transfer_recovery_fence() {
+    let actual = recovery_fence_result(&StageId::new("data"));
+    assert!(is_transfer_recovery_fenced(&actual));
+    for wrong in [
+        JobDomainResult { stage_id: StageId::new("structure"), ..actual.clone() },
+        JobDomainResult { result_code: "not-transferRecoveryFenced".into(), ..actual.clone() },
+        JobDomainResult { outcome_code: "not-requireManualReview".into(), ..actual.clone() },
+    ] {
+        assert!(!is_transfer_recovery_fenced(&wrong));
+    }
 }

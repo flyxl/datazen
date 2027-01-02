@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::execution::EffectOutcome;
-use crate::jobs::job::{Checkpoint, JobProgress};
+use crate::jobs::job::{Checkpoint, JobDomainResult, JobProgress};
 use crate::shared::clock::{Clock, SystemClock};
 use crate::shared::id::{ArtifactId, StageId};
 use datazen_driver_api::{
@@ -330,7 +330,10 @@ impl JobHandler for DataTransferHandler {
         match (self.kind, spec.kind.as_str()) {
             ("dataTransferPrepare", "prepare") => self.run_prepare(cancel).await,
             ("dataTransferApply", "structure") => self.run_structure(spec, cancel).await,
-            ("dataTransferApply", "data") => self.run_data(spec, cancel).await,
+            ("dataTransferApply", "data") => {
+                let mut report = None;
+                self.run_data(spec, cancel, &mut report).await
+            }
             ("dataTransferApply", "foreignKeys") => self.run_foreign_keys(spec, cancel).await,
             ("dataTransferApply", "apply") => self.run_sql_file(spec, cancel).await,
             _ => Err(JobError::PlanProjectionInvalid(format!(
@@ -340,11 +343,39 @@ impl JobHandler for DataTransferHandler {
         }
     }
 
+    async fn run_stage_authorized_report(
+        &self,
+        spec: &StageSpec,
+        cancel: &CancelToken,
+        owner: crate::jobs::StageOwnerPermit,
+    ) -> Result<(StageOutcome, Option<JobDomainResult>), JobError> {
+        if self.is_apply() && spec.kind == "data" {
+            if owner.stage_id() != &spec.stage_id {
+                return Err(JobError::PlanProjectionInvalid(
+                    "transfer stage owner mismatch".into(),
+                ));
+            }
+            let mut report = None;
+            let outcome = self.run_data(spec, cancel, &mut report).await?;
+            return Ok((outcome, report));
+        }
+        self.run_stage_authorized(spec, cancel, owner)
+            .await
+            .map(|outcome| (outcome, None))
+    }
+
     fn verify_recovery(&self, checkpoint: &Checkpoint) -> RecoveryVerdict {
-        // 冻结体的政策优先：runtime 落 checkpoint 时把 `recovery_policy` 写死成
-        // `resumeAfterVerify`，若照抄它就能绕过准备期「不许自动续写」的裁决。
+        // Neither the frozen policy nor an already restrictive persisted
+        // checkpoint can grant permission that the other forbids.
+        let frozen = self.freeze.recovery_policy.as_str();
+        if frozen == checkpoint.recovery_policy.as_str()
+            || frozen == "resumeAfterVerify"
+            || (checkpoint.recovery_policy != "resumeAfterVerify" && frozen != "forbidAutoResume")
+        {
+            return verify_checkpoint(checkpoint);
+        }
         let mut aligned = checkpoint.clone();
-        aligned.recovery_policy = self.freeze.recovery_policy.clone();
+        aligned.recovery_policy = frozen.to_owned();
         verify_checkpoint(&aligned)
     }
 }
@@ -436,6 +467,7 @@ impl DataTransferHandler {
         &self,
         spec: &StageSpec,
         cancel: &CancelToken,
+        report: &mut Option<JobDomainResult>,
     ) -> Result<StageOutcome, JobError> {
         match &self.endpoints {
             TransferEndpoints::Database {
@@ -501,6 +533,7 @@ impl DataTransferHandler {
                 let mut any_failed = false;
                 let mut any_unknown = false;
                 let mut any_cancelled = false;
+                let mut recovery_fenced = false;
                 let mut checkpoint = InMemoryTransferCheckpoint::new();
                 let target_endpoint = match self.freeze.job.database_target() {
                     Ok(target) => target,
@@ -748,6 +781,7 @@ impl DataTransferHandler {
                                     "bounded transfer stopped later tables"
                                 );
                                 any_failed = true;
+                                recovery_fenced = true;
                                 break;
                             }
                         }
@@ -765,6 +799,9 @@ impl DataTransferHandler {
                             return Ok(failed_stage(spec, error.to_string()));
                         }
                     }
+                }
+                if any_unknown || recovery_fenced {
+                    *report = Some(super::recovery::recovery_fence_result(&spec.stage_id));
                 }
                 // `commit_boundaries` 会把 `all_boundaries` 移走，空判定必须先取。
                 let boundaries_empty = all_boundaries.is_empty();

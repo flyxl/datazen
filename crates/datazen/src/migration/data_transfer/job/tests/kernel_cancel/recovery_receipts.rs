@@ -6,6 +6,8 @@ use crate::migration::data_transfer::job::derive_evidence;
 #[derive(Clone, Copy)]
 enum Fault {
     TargetSecondCommitUnknown,
+    TargetSecondCommitUnknownUnchanged,
+    SourceCloseBeforeWrite,
     SourceCloseUnknown,
     EmptyTruncateUnknown,
     ConfirmedTargetRollback,
@@ -25,14 +27,14 @@ async fn run_case(fault: Fault) -> Receipt {
     let source_schema = schema_with_snapshot(&["id", "name"]);
     let mut target_schema = source_schema.clone();
     let source = Arc::new(FakeDb {
-        rows: if matches!(fault, Fault::EmptyTruncateUnknown) {
+        rows: if matches!(fault, Fault::EmptyTruncateUnknown | Fault::SourceCloseBeforeWrite) {
             vec![]
         } else {
             six_rows()
         },
         schema: source_schema.clone(),
         state: Mutex::new(State {
-            commit_error_on_call: matches!(fault, Fault::SourceCloseUnknown).then_some(1),
+            commit_error_on_call: matches!(fault, Fault::SourceCloseUnknown | Fault::SourceCloseBeforeWrite).then_some(1),
             ..Default::default()
         }),
         commit_error_after_effect: false,
@@ -46,10 +48,11 @@ async fn run_case(fault: Fault) -> Receipt {
         schema: target_schema.clone(),
         state: Mutex::new(State {
             commit_error_on_call: match fault {
-                Fault::TargetSecondCommitUnknown => Some(2),
+                Fault::TargetSecondCommitUnknown | Fault::TargetSecondCommitUnknownUnchanged => Some(2),
                 Fault::EmptyTruncateUnknown => Some(1),
                 _ => None,
             },
+            commit_error_without_effect: matches!(fault, Fault::TargetSecondCommitUnknownUnchanged),
             identity_error: matches!(fault, Fault::ConfirmedTargetRollback),
             ..Default::default()
         }),
@@ -64,7 +67,7 @@ async fn run_case(fault: Fault) -> Receipt {
     }
     let names = if matches!(
         fault,
-        Fault::TargetSecondCommitUnknown | Fault::SourceCloseUnknown
+        Fault::TargetSecondCommitUnknown | Fault::TargetSecondCommitUnknownUnchanged | Fault::SourceCloseUnknown
     ) {
         vec!["a_first", "z_later"]
     } else {
@@ -316,4 +319,54 @@ async fn ordinary_confirmed_success_and_rollback_do_not_create_recovery_fences()
     let target = rolled_back.target.state.lock().unwrap();
     assert!(target.pending.is_empty() && target.committed.is_empty());
     assert_eq!((target.commit_calls, target.rollback_calls), (0, 1));
+}
+
+#[tokio::test]
+async fn same_ack_loss_without_target_effect_preserves_only_the_prior_confirmed_batch() {
+    let actual = run_case(Fault::TargetSecondCommitUnknownUnchanged).await;
+    assert_eq!(actual.result.state, JobState::Failed);
+    assert_eq!(actual.result.effect_outcome, EffectOutcome::Unknown);
+    assert_eq!(actual.result.progress.attempted.get(), 4);
+    assert_eq!(actual.result.progress.committed.get(), 2);
+    assert_eq!(actual.result.progress.unknown.get(), 2);
+    assert_eq!(actual.details.commit_boundaries.len(), 1);
+    assert_eq!(actual.checkpoint.as_ref().unwrap().committed.len(), 1);
+    assert!(actual.details.domain_results.iter().any(crate::migration::data_transfer::job::is_transfer_recovery_fenced));
+    let target = actual.target.state.lock().unwrap();
+    assert_eq!((target.execute_calls, target.commit_calls, target.rollback_calls), (2,2,0));
+    assert_eq!(committed_two_column_rows(&target.committed), vec![
+        vec![Value::Integer(1),Value::String("v1".into())],
+        vec![Value::Integer(2),Value::String("v2".into())],
+    ]);
+    assert!(target.write_sqls.iter().all(|sql| !sql.contains("z_later")));
+    assert!(actual.source.state.lock().unwrap().source_queries.iter().all(|(sql,_)| !sql.contains("z_later")));
+}
+
+#[tokio::test]
+async fn zero_target_writes_with_unconfirmed_source_cleanup_still_persist_a_fence() {
+    let actual = run_case(Fault::SourceCloseBeforeWrite).await;
+    assert_eq!(actual.result.state, JobState::Failed);
+    assert_eq!(actual.result.progress.attempted.get(), 0);
+    assert_eq!(actual.result.progress.committed.get(), 0);
+    assert_eq!(actual.result.progress.unknown.get(), 0);
+    assert!(actual.details.commit_boundaries.is_empty());
+    assert!(actual.details.domain_results.iter().any(crate::migration::data_transfer::job::is_transfer_recovery_fenced));
+    assert_eq!(actual.target.state.lock().unwrap().execute_calls, 0);
+}
+
+#[tokio::test]
+async fn eligible_handler_never_upgrades_restrictive_persisted_policy() {
+    let actual = run_case(Fault::None).await;
+    assert_eq!(actual.handler.recovery_policy(), "resumeAfterVerify");
+    let mut checkpoint = actual.checkpoint.expect("known actual successful boundaries");
+    checkpoint.verification_evidence = vec!["snapshot-proven".into()];
+    for policy in ["requireManualReview", "unrecognized-policy", "forbidAutoResume"] {
+        checkpoint.recovery_policy = policy.into();
+        assert!(matches!(actual.handler.verify_recovery(&checkpoint),
+            RecoveryVerdict::RequireManualReview {..} | RecoveryVerdict::Reject {..}));
+    }
+    checkpoint.recovery_policy = "resumeAfterVerify".into();
+    assert!(matches!(actual.handler.verify_recovery(&checkpoint), RecoveryVerdict::ResumeAfterVerify {..}));
+    checkpoint.verification_evidence.extend(["unknown-commit".into(), "target-verified".into(), "cleanup-unconfirmed".into()]);
+    assert!(matches!(actual.handler.verify_recovery(&checkpoint), RecoveryVerdict::RequireManualReview {..}));
 }

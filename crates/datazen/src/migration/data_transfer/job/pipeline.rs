@@ -467,8 +467,6 @@ pub async fn execute_bounded_table(
                         }
                         EmptyTruncateOutcome::Unknown(reason) => {
                             context.checkpoint.invalidate();
-                            progress.unknown =
-                                Counter::new(progress.unknown.get().saturating_add(1));
                             let source_close =
                                 rollback_source_snapshot(context.source_driver, snapshot).await;
                             return Ok(BoundedTableOutcome {
@@ -607,26 +605,30 @@ pub async fn execute_bounded_table(
             write_started.store(true, Ordering::SeqCst);
         }
         let truncate_this_batch = truncate_sql.is_some() && !truncate_applied;
-        let write_result =
+        let (write_result, dispatched_rows) =
             if let Some(statement) = truncate_sql.as_ref().filter(|_| truncate_this_batch) {
                 match context
                     .target_driver
                     .execute(context.target_handle, statement)
                     .await
                 {
-                    Ok(_) => {
+                    Ok(_) => (
                         context
                             .target_driver
                             .execute_with_params(context.target_handle, &sql, &params)
-                            .await
-                    }
-                    Err(error) => Err(error),
+                            .await,
+                        projected.len() as u64,
+                    ),
+                    Err(error) => (Err(error), 0),
                 }
             } else {
-                context
-                    .target_driver
-                    .execute_with_params(context.target_handle, &sql, &params)
-                    .await
+                (
+                    context
+                        .target_driver
+                        .execute_with_params(context.target_handle, &sql, &params)
+                        .await,
+                    projected.len() as u64,
+                )
             };
         match write_result {
             Err(error) => {
@@ -645,6 +647,7 @@ pub async fn execute_bounded_table(
                         rows_inserted,
                         boundaries,
                         progress,
+                        dispatched_rows,
                         budget.max_used(),
                     )
                     .await);
@@ -672,6 +675,7 @@ pub async fn execute_bounded_table(
                             rows_inserted,
                             boundaries,
                             progress,
+                            dispatched_rows,
                             budget.max_used(),
                         )
                         .await);
@@ -701,6 +705,7 @@ pub async fn execute_bounded_table(
                                 rows_inserted,
                                 boundaries,
                                 progress,
+                                dispatched_rows,
                                 budget.max_used(),
                             ).await);
                         }
@@ -711,7 +716,6 @@ pub async fn execute_bounded_table(
                 }
                 if let Err(error) = context.target_driver.commit(tx).await {
                     budget.release(converted_bytes + param_bytes);
-                    progress.unknown = Counter::new(progress.unknown.get().saturating_add(1));
                     return Ok(finish_unknown_target(
                         context,
                         snapshot,
@@ -719,6 +723,7 @@ pub async fn execute_bounded_table(
                         rows_inserted,
                         boundaries,
                         progress,
+                        dispatched_rows,
                         budget.max_used(),
                     )
                     .await);
@@ -877,9 +882,11 @@ async fn finish_unknown_target(
     reason: String,
     confirmed_rows: u64,
     boundaries: Vec<CommitBoundary>,
-    progress: JobProgress,
+    mut progress: JobProgress,
+    dispatched_rows: u64,
     max_buffer_bytes: usize,
 ) -> BoundedTableOutcome {
+    progress.unknown = Counter::new(progress.unknown.get().saturating_add(dispatched_rows));
     context.checkpoint.invalidate();
     let source_close = rollback_source_snapshot(context.source_driver, snapshot).await;
     BoundedTableOutcome {

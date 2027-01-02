@@ -24,7 +24,9 @@ pub use pipeline::{PipelineBudget, PIPELINE_INITIAL_BYTES};
 pub use plan::{
     validate_frozen_plan, TransferFreezeBody, CHECKPOINT_VERSION, HANDLER_VERSION, PLAN_VERSION,
 };
-pub use recovery::{derive_evidence, verify_checkpoint, EVIDENCE_RESUME_FORBIDDEN};
+pub use recovery::{
+    derive_evidence, is_transfer_recovery_fenced, verify_checkpoint, EVIDENCE_RESUME_FORBIDDEN,
+};
 
 #[cfg(test)]
 mod tests;

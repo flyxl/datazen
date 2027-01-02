@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::execution::domain::EffectOutcome;
-use crate::jobs::domain::job::{Checkpoint, JobProgress, JobState, StageRecord};
+use crate::jobs::domain::job::{Checkpoint, JobDomainResult, JobProgress, JobState, StageRecord};
 use crate::shared::context::RequestContext;
 use crate::shared::error::PortError;
 use crate::shared::id::{JobId, WorkerId};
@@ -244,8 +244,8 @@ impl JobRuntime {
             let result = self
                 .run_stage_watched(ctx, job_id, &claim, handler.clone(), spec, &cancel)
                 .await;
-            let outcome = match result {
-                Ok(outcome) => outcome,
+            let (outcome, reported) = match result {
+                Ok(report) => report,
                 Err(failure) => {
                     let finished_at = self.clock.now();
                     let stage_record = StageRecord {
@@ -304,7 +304,7 @@ impl JobRuntime {
             self.repo
                 .record_artifacts(ctx, &claim, &outcome.artifact_ids)
                 .await?;
-            if let Some(result) = handler.durable_result(&outcome) {
+            if let Some(result) = reported.or_else(|| handler.durable_result(&outcome)) {
                 if result.stage_id != spec.stage_id
                     || result
                         .artifact_ids
@@ -405,7 +405,7 @@ impl JobRuntime {
         handler: Arc<dyn crate::jobs::application::handler::JobHandler>,
         spec: &StageSpec,
         cancel: &CancelToken,
-    ) -> Result<StageOutcome, StageRunFailure> {
+    ) -> Result<(StageOutcome, Option<JobDomainResult>), StageRunFailure> {
         let watch = CancelWatch::spawn(
             self.repo.clone(),
             ctx.clone(),
@@ -424,7 +424,7 @@ impl JobRuntime {
         );
         let stage = tokio::spawn(async move {
             handler_for_stage
-                .run_stage_authorized(&stage_spec, &stage_cancel, owner)
+                .run_stage_authorized_report(&stage_spec, &stage_cancel, owner)
                 .await
         });
         // 先 abort 再 await：await 返回之后这条任务确定已经结束，不会在
@@ -432,7 +432,7 @@ impl JobRuntime {
         let stage_result = stage.await;
         watch.join().await;
         match stage_result {
-            Ok(Ok(outcome)) => Ok(outcome),
+            Ok(Ok(report)) => Ok(report),
             Ok(Err(_)) => Err(StageRunFailure::HandlerFailed),
             Err(error) if error.is_panic() => Err(StageRunFailure::HandlerPanicked),
             Err(_) => Err(StageRunFailure::HandlerStopped),

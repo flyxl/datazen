@@ -72,6 +72,9 @@ struct State {
     identity_error: bool,
     rollback_error: bool,
     commit_error_on_call: Option<usize>,
+    commit_error_without_effect: bool,
+    preamble_error: bool,
+    insert_error: bool,
 }
 
 fn committed_two_column_rows(batches: &[Vec<Value>]) -> Vec<Vec<Value>> {
@@ -217,8 +220,9 @@ impl DatabaseDriver for FakeDb {
         })
     }
     async fn execute(&self, _: &ConnectionHandle, sql: &str) -> Result<u64, DriverError> {
-        self.state.lock().unwrap().write_sqls.push(sql.into());
-        if sql == "INJECT DDL FAILURE" {
+        let mut state = self.state.lock().unwrap();
+        state.write_sqls.push(sql.into());
+        if state.preamble_error || sql == "INJECT DDL FAILURE" {
             return Err(DriverError::TransactionError(
                 "synthetic DDL response failure".into(),
             ));
@@ -313,6 +317,9 @@ impl DatabaseDriver for FakeDb {
             state.execute_calls += 1;
             state.write_sqls.push(sql.to_string());
             state.pending.push(params.to_vec());
+            if state.insert_error {
+                return Err(DriverError::TransactionError("controlled insert response failure".into()));
+            }
         }
         if let Some(slow) = &self.slow {
             if slow.first.swap(false, Ordering::SeqCst) {
@@ -332,7 +339,9 @@ impl DatabaseDriver for FakeDb {
         if self.commit_error_after_effect || state.commit_error_on_call == Some(state.commit_calls)
         {
             let pending = std::mem::take(&mut state.pending);
-            state.committed.extend(pending);
+            if !state.commit_error_without_effect {
+                state.committed.extend(pending);
+            }
             return Err(DriverError::TransactionError(
                 "injected lost commit acknowledgement".into(),
             ));
@@ -538,5 +547,6 @@ mod snapshot_paging;
 mod stage_shape;
 
 mod resumed_cursor_prerequisites;
+mod unknown_dispositions;
 
 mod real_resume_snapshot_cursor;
