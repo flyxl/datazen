@@ -234,7 +234,12 @@ pub fn build_create<S: 'static>(
         let preview = if let Some(reviewed) = reviewed {
             let mut details = crate::ui::layout::stack("idx-reviewed-plan", 4.0);
             for statement in &reviewed.plan.statements {
-                details = details.child(k.success_text(&statement.sql, k.ty.mono).key("idx-sql-text"));
+                details = details.child(
+                    k.success_text(&statement.sql, k.ty.mono)
+                        .key("idx-sql-text")
+                        .wrap_anywhere()
+                        .min_w(0.0),
+                );
             }
             for (index, warning) in reviewed.plan.warnings.iter().enumerate() {
                 details = details.child(k.warning_text(warning, k.ty.text_small)

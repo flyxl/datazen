@@ -31,6 +31,20 @@ class IndexDriverReviewJourneys(run.NativeJourneys):
         self.expect_rendered(tree, key="idx-sql-text", text=expected)
         self.assertEqual(sum(node.get("key") == "idx-sql-text" and not node.get("exiting")
                              for node in tree["elements"]), 1)
+        # These real quoted/qualified statements exceed a single line. The
+        # exact text alone was insufficient: an unwrapped label clipped at
+        # the right edge of the modal while its tree retained the whole SQL.
+        x, y, width, height = self._settled_rect(tree, "idx-sql-text")
+        self.assertGreater(height, 18.0, "the whole reviewed SQL must wrap")
+        for parent in ("idx-sql-preview", "idx-create-dialog"):
+            px, py, pw, ph = self._settled_rect(tree, parent)
+            self.assertGreaterEqual(x + 1.0, px, parent)
+            self.assertLessEqual(x + width, px + pw + 1.0, parent)
+            self.assertGreaterEqual(y + 1.0, py, parent)
+            self.assertLessEqual(y + height, py + ph + 1.0, parent)
+        vw, vh = tree["viewport"]
+        self.assertLessEqual(x + width, vw + 1.0)
+        self.assertLessEqual(y + height, vh + 1.0)
 
     def test_sqlite_exact_quoted_driver_review_is_read_only_until_submit(self):
         fixture(self.store, self.db)
@@ -48,7 +62,8 @@ class IndexDriverReviewJourneys(run.NativeJourneys):
                  tap(5.15, "view-indexes"), tap(6.5, "idx-new-index"),
                  tap(7.4, 'idx-col-toggle-quote"name')]
         sql = 'CREATE INDEX "idx_quoted_index_owner_quote""name" ON "quoted_index_owner" ("quote""name")'
-        review = self.replay(route, until=8.7, size="960x640", theme=THEME)
+        review = self.replay(route, until=8.7, size="960x640", theme=THEME,
+                             snap=run.ARTIFACTS / "sqlite-review-960.png")
         # Assert independent storage before the visible SQL assertion so a
         # preview-text failure cannot hide an unintended write.
         for path, content in before.items():
@@ -61,6 +76,15 @@ class IndexDriverReviewJourneys(run.NativeJourneys):
                 'SELECT "quote""name" FROM quoted_index_owner WHERE id=1',
             ).fetchone(), ("original",))
         self._sql(review, sql)
+        narrow = self.replay(route, until=8.7, size="700x560", theme=THEME,
+                             snap=run.ARTIFACTS / "sqlite-review-700.png")
+        for path, content in before.items():
+            self.assertEqual(path.read_bytes(), content)
+        with closing(sqlite3.connect(self.db)) as oracle:
+            self.assertEqual(oracle.execute(
+                "SELECT count(*) FROM sqlite_schema WHERE type='index' AND tbl_name='quoted_index_owner'",
+            ).fetchone(), (0,))
+        self._sql(narrow, sql)
         cancelled = self.replay([*route, key(8.9, "Escape")], until=9.5,
                                 size="960x640", theme=THEME)
         self.assertFalse(visible(cancelled, key="idx-create-dialog"))
@@ -121,14 +145,23 @@ class IndexDriverReviewJourneys(run.NativeJourneys):
             steps = [*prefix, tap(10.0, "option1")]  # Hash is an actual offered method.
             amount_sql = f'CREATE INDEX "{amount_name}" ON "{schema}"."{table}" USING hash ("amount")'
             id_sql = f'CREATE INDEX "{id_name}" ON "{schema}"."{table}" USING hash ("id")'
-            preview = self.replay(steps, until=11.1, size="960x640", theme=THEME)
+            preview = self.replay(steps, until=11.1, size="960x640", theme=THEME,
+                                  snap=run.ARTIFACTS / "pg-review-960.png")
             self.assertEqual(query(), "0")
             self.assertEqual(pg.query(f"SELECT id, amount FROM {target} ORDER BY id"), "1|7\n2|8")
             self.assertEqual(settings.read_bytes(), settings_before)
             self.assertEqual(self.store.read_bytes(), profile_before)
             self._sql(preview, amount_sql)
+            narrow = self.replay(steps, until=11.1, size="700x560", theme=THEME,
+                                 snap=run.ARTIFACTS / "pg-review-700.png")
+            self.assertEqual(query(), "0")
+            self.assertEqual(pg.query(f"SELECT id, amount FROM {target} ORDER BY id"), "1|7\n2|8")
+            self.assertEqual(settings.read_bytes(), settings_before)
+            self.assertEqual(self.store.read_bytes(), profile_before)
+            self._sql(narrow, amount_sql)
             edited = [*steps, tap(11.3, "idx-col-toggle-amount"), tap(12.2, "idx-col-toggle-id")]
-            latest = self.replay(edited, until=13.5, size="960x640", theme=THEME)
+            latest = self.replay(edited, until=13.5, size="960x640", theme=THEME,
+                                 snap=run.ARTIFACTS / "pg-latest-draft-960.png")
             self._sql(latest, id_sql)
             self.assertFalse(visible(latest, key="idx-sql-text", text=amount_sql))
             self.assertEqual(query(), "0")
