@@ -193,13 +193,24 @@ impl DatabaseDriver for LegacyFake {
 
 /// A budget that records every charge and release.
 #[derive(Default)]
-struct CountingBudget {
+pub(super) struct CountingBudget {
     outstanding: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     acquired: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     released: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     permit_seq: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     refuse: bool,
     refuse_release: bool,
+}
+
+impl CountingBudget {
+    pub(super) fn counts(&self) -> (usize, usize, usize) {
+        use std::sync::atomic::Ordering::SeqCst;
+        (
+            self.acquired.load(SeqCst),
+            self.released.load(SeqCst),
+            self.outstanding.load(SeqCst),
+        )
+    }
 }
 
 #[async_trait]
@@ -266,10 +277,8 @@ fn port(budget: &Arc<CountingBudget>) -> Arc<dyn BudgetPort> {
     budget.clone()
 }
 
-/// A fresh budget for tests that need only *some* port and never read it back
-/// (the sibling `close_handle_tests.rs` has no use for the counters). Kept here
-/// rather than duplicated there so there is still exactly one `CountingBudget`
-/// type in this module.
+/// A fresh budget for tests that need only *some* port and never read it back.
+/// Tests that check accounting share the same `CountingBudget` instead.
 pub(super) fn port_for_test() -> Arc<dyn BudgetPort> {
     Arc::new(AllowanceBudgetPort::new(2))
 }

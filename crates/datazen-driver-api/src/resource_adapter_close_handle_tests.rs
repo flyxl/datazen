@@ -3,7 +3,7 @@
 //! same way its sibling `resource_adapter_tests.rs` is — split out because that
 //! file is already past the size ceiling and this covers exactly one method.
 
-use super::tests::{adapter, LegacyFake};
+use super::tests::{acquire_request, adapter, CountingBudget, LegacyFake};
 use super::*;
 use crate::session::{SessionHandleKind, SessionHandleRef};
 
@@ -180,4 +180,95 @@ async fn a_foreign_ref_is_still_refused_on_a_closed_resource() {
         matches!(error, ResourceError::ResourceOwnershipMismatch { .. }),
         "expected an ownership mismatch, got {error:?}"
     );
+}
+
+async fn real_closed_resource_rejects_foreign_reference(change_epoch: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let fake = LegacyFake::new();
+    let disconnects = Arc::clone(&fake.disconnect_calls);
+    let provider = adapter(fake);
+    let budget = Arc::new(CountingBudget::default());
+    let port: Arc<dyn BudgetPort> = budget.clone();
+    let handle = provider
+        .acquire_resource(&acquire_request(), &port)
+        .await
+        .unwrap();
+    assert_eq!(budget.counts(), (1, 0, 1));
+    assert_eq!(provider.open_resource_count(), 1);
+    assert_eq!(disconnects.load(SeqCst), 0);
+    assert_eq!(
+        provider.connection_handle(&handle).unwrap().id,
+        handle.resource_key()
+    );
+    assert!(!handle.is_closed());
+
+    let exact = SessionHandleRef::new(
+        "exact-legacy-ref",
+        SessionHandleKind::Transaction,
+        handle.resource_key(),
+        handle.runtime_epoch(),
+    );
+    assert!(matches!(
+        provider.close_handle(&handle, &exact).await,
+        Err(ResourceError::OperationNotSupported { .. })
+    ));
+    assert_eq!(budget.counts(), (1, 0, 1));
+    assert_eq!(disconnects.load(SeqCst), 0);
+
+    let clone = handle.clone();
+    assert_eq!(
+        provider.close_resource(&handle).await.unwrap(),
+        CloseDisposition::Closed
+    );
+    assert!(handle.is_closed() && clone.is_closed());
+    assert_eq!(provider.open_resource_count(), 0);
+    assert!(provider.connection_handle(&handle).is_err());
+    assert_eq!(budget.counts(), (1, 1, 0));
+    assert_eq!(disconnects.load(SeqCst), 1);
+    provider
+        .close_handle(&clone, &exact)
+        .await
+        .expect("same resource and epoch: confirmed repeat");
+
+    let (resource_id, epoch) = if change_epoch {
+        (handle.resource_key().to_owned(), handle.runtime_epoch() + 1)
+    } else {
+        (
+            format!("{}-different-resource", handle.resource_key()),
+            handle.runtime_epoch(),
+        )
+    };
+    let foreign = SessionHandleRef::new(
+        "foreign-legacy-ref",
+        SessionHandleKind::Transaction,
+        resource_id,
+        epoch,
+    );
+    assert!(!foreign.belongs_to(handle.resource_key(), handle.runtime_epoch()));
+    let result = provider.close_handle(&clone, &foreign).await;
+    assert_eq!(
+        budget.counts(),
+        (1, 1, 0),
+        "foreign session ref cannot change accounting"
+    );
+    assert_eq!(
+        disconnects.load(SeqCst),
+        1,
+        "foreign session ref cannot disconnect twice"
+    );
+    assert!(handle.is_closed() && clone.is_closed());
+    assert_eq!(provider.open_resource_count(), 0);
+    assert!(matches!(&result, Err(ResourceError::InvalidResourceState { resource_key, operation, .. })
+        if resource_key == handle.resource_key() && operation == "close_handle"),
+        "a confirmed own closed resource cannot authenticate a foreign resource or epoch ref: {result:?}");
+}
+
+#[tokio::test]
+async fn confirmed_own_closed_resource_refuses_a_different_resource_handle_ref() {
+    real_closed_resource_rejects_foreign_reference(false).await;
+}
+
+#[tokio::test]
+async fn confirmed_own_closed_resource_refuses_a_different_epoch_handle_ref() {
+    real_closed_resource_rejects_foreign_reference(true).await;
 }
