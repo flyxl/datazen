@@ -64,7 +64,7 @@ pub fn connection_form_fields(
 ) -> El {
     macro_rules! input {
         ($key:literal, $field:ident) => {
-            connection_text_field($key, &state.$field, |s| &mut s.$field)
+            connection_text_field($key, &state.connection.$field, |s| &mut s.connection.$field)
         };
     }
     let saved_advanced = saved_advanced::view(state, dark, overlays);
