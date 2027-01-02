@@ -1,4 +1,7 @@
-use super::*;
+use super::{catalog_rows, verify_column_identity};
+use datazen_driver_api::{TableInfo, TableType};
+use datazen_ui_api::native_query_tool_metadata::{QualifiedRelation, ReadError, RelationKind};
+use std::collections::BTreeMap;
 
 type ExactRows = BTreeMap<(Option<String>, String), QualifiedRelation>;
 fn table(schema: Option<&str>, name: &str, kind: TableType, row_count: Option<i64>) -> TableInfo {
@@ -80,6 +83,27 @@ fn unsorted_repeated_rows() -> Vec<TableInfo> {
     ]
 }
 
+fn assert_catalog(rows: Vec<TableInfo>, expected: Result<Vec<QualifiedRelation>, ReadError>) {
+    assert_eq!(
+        old_projection_reference(rows.clone(), "db")
+            .map(|exact| exact.into_values().collect::<Vec<_>>()),
+        expected,
+    );
+    assert_eq!(catalog_rows(rows, "db"), expected);
+}
+
+fn assert_identity(
+    rows: &[TableInfo],
+    relation: &QualifiedRelation,
+    expected: Result<(), ReadError>,
+) {
+    assert_eq!(
+        old_column_identity_reference(rows.to_vec(), relation),
+        expected
+    );
+    assert_eq!(verify_column_identity(rows, "db", relation), expected);
+}
+
 #[test]
 fn old_projection_reference_keeps_sort_literal_namespace_and_same_kind_duplicates() {
     let expected = vec![
@@ -90,33 +114,15 @@ fn old_projection_reference_keeps_sort_literal_namespace_and_same_kind_duplicate
         qualified(Some("public"), "z", RelationKind::Table),
     ];
     let rows = unsorted_repeated_rows();
-    for row in &rows {
-        assert_eq!(
-            exact_relation(row.clone(), "db"),
-            old_relation_reference(row.clone(), "db"),
-        );
-    }
-    assert_eq!(
-        old_projection_reference(rows.clone(), "db")
-            .unwrap()
-            .into_values()
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert_eq!(
-        old_projection_reference(rows.into_iter().rev().collect(), "db")
-            .unwrap()
-            .into_values()
-            .collect::<Vec<_>>(),
-        expected
-    );
+    assert_catalog(rows.clone(), Ok(expected.clone()));
+    assert_catalog(rows.into_iter().rev().collect(), Ok(expected));
 }
 
 #[test]
 fn old_column_identity_reference_needs_kind_schema_name_and_database() {
     let rows = unsorted_repeated_rows();
     let target = qualified(Some("public"), "same", RelationKind::MaterializedView);
-    assert_eq!(old_column_identity_reference(rows.clone(), &target), Ok(()));
+    assert_identity(&rows, &target, Ok(()));
     for wrong in [
         QualifiedRelation {
             kind: RelationKind::Table,
@@ -135,18 +141,13 @@ fn old_column_identity_reference_needs_kind_schema_name_and_database() {
             ..target.clone()
         },
     ] {
-        assert_eq!(
-            old_column_identity_reference(rows.clone(), &wrong),
-            Err(ReadError::UnknownRelation)
-        );
+        assert_identity(&rows, &wrong, Err(ReadError::UnknownRelation));
     }
-    assert_eq!(
-        old_column_identity_reference(rows.clone(), &qualified(None, "bar", RelationKind::Table)),
-        Ok(())
-    );
-    assert_eq!(
-        old_column_identity_reference(rows, &qualified(Some(""), "bar", RelationKind::SystemTable)),
-        Ok(())
+    assert_identity(&rows, &qualified(None, "bar", RelationKind::Table), Ok(()));
+    assert_identity(
+        &rows,
+        &qualified(Some(""), "bar", RelationKind::SystemTable),
+        Ok(()),
     );
 }
 
@@ -154,19 +155,41 @@ fn old_column_identity_reference_needs_kind_schema_name_and_database() {
 fn old_projection_reference_fails_whole_schema_on_conflict_even_for_unrelated_column_target() {
     let mut rows = unsorted_repeated_rows();
     rows.push(table(Some("public"), "z", TableType::View, Some(42)));
-    assert_eq!(
-        old_projection_reference(rows.clone(), "db"),
-        Err(ReadError::AmbiguousRelation)
-    );
-    assert_eq!(
-        old_projection_reference(rows.iter().rev().cloned().collect(), "db"),
-        Err(ReadError::AmbiguousRelation)
+    assert_catalog(rows.clone(), Err(ReadError::AmbiguousRelation));
+    assert_catalog(
+        rows.iter().rev().cloned().collect(),
+        Err(ReadError::AmbiguousRelation),
     );
     for name in ["same", "missing"] {
         let target = qualified(Some("public"), name, RelationKind::MaterializedView);
-        assert_eq!(
-            old_column_identity_reference(rows.clone(), &target),
-            Err(ReadError::AmbiguousRelation)
-        );
+        assert_identity(&rows, &target, Err(ReadError::AmbiguousRelation));
     }
+}
+
+#[test]
+fn two_hundred_catalog_rows_match_frozen_reference_for_owned_and_borrowed_projection() {
+    let rows = (0..200)
+        .rev()
+        .map(|i| {
+            let schema = if i < 100 { "α" } else { "β" };
+            let name = format!("t.{:03}\"", i % 100);
+            let kind = match i % 4 {
+                0 => TableType::Table,
+                1 => TableType::View,
+                2 => TableType::MaterializedView,
+                _ => TableType::SystemTable,
+            };
+            table(Some(schema), &name, kind, Some(i))
+        })
+        .collect::<Vec<_>>();
+    let expected = old_projection_reference(rows.clone(), "db")
+        .unwrap()
+        .into_values()
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 200);
+    assert_catalog(rows.clone(), Ok(expected.clone()));
+    for relation in &expected {
+        assert_identity(&rows, relation, Ok(()));
+    }
+    assert_catalog(rows.into_iter().rev().collect(), Ok(expected));
 }

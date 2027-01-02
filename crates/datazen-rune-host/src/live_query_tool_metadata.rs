@@ -1,11 +1,14 @@
 use super::LiveSession;
-use datazen_driver_api::{validate_schema_target, SchemaScope, TableInfo, TableType};
+use datazen_driver_api::{validate_schema_target, SchemaScope};
 use datazen_ui_api::native_query_tool_metadata::{
-    Column, QualifiedRelation, ReadData, ReadError, ReadKind, ReadRequest, RelationKind,
+    Column, ReadData, ReadError, ReadKind, ReadRequest,
 };
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+#[path = "live_query_tool_metadata/projection.rs"]
+mod projection;
+use projection::{catalog_rows, verify_column_identity};
 
 fn permits(session: &LiveSession, request: &ReadRequest) -> bool {
     session.is_open()
@@ -15,24 +18,6 @@ fn permits(session: &LiveSession, request: &ReadRequest) -> bool {
         && (session.database.as_deref() == Some(request.target.database.as_str())
             || session.allows_query_database(&request.target))
         && !request.target.database.is_empty()
-}
-
-fn exact_relation(table: TableInfo, database: &str) -> Option<QualifiedRelation> {
-    if table.name.is_empty() {
-        return None;
-    }
-    let kind = match table.table_type {
-        TableType::Table => RelationKind::Table,
-        TableType::View => RelationKind::View,
-        TableType::MaterializedView => RelationKind::MaterializedView,
-        TableType::SystemTable => RelationKind::SystemTable,
-    };
-    Some(QualifiedRelation {
-        database: database.to_owned(),
-        schema: table.schema,
-        name: table.name,
-        kind,
-    })
 }
 
 pub(super) async fn read(
@@ -75,25 +60,11 @@ pub(super) async fn read(
             .get_tables(&handle, database, schema)
             .await
             .map_err(|_| ReadError::Unavailable)?;
-        let mut exact = BTreeMap::new();
-        for relation in catalog
-            .into_iter()
-            .filter_map(|table| exact_relation(table, database))
-        {
-            let key = (relation.schema.clone(), relation.name.clone());
-            if let Some(prior) = exact.insert(key, relation.clone()) {
-                if prior != relation {
-                    return Err(ReadError::AmbiguousRelation);
-                }
-            }
-        }
         match &request.kind {
-            ReadKind::Catalog => Ok(ReadData::Catalog(exact.into_values().collect())),
+            ReadKind::Catalog => catalog_rows(catalog, database).map(ReadData::Catalog),
             ReadKind::Columns(relation) => {
-                let key = (relation.schema.clone(), relation.name.clone());
-                if exact.get(&key) != Some(relation) {
-                    return Err(ReadError::UnknownRelation);
-                }
+                verify_column_identity(&catalog, database, relation)?;
+                drop(catalog);
                 if !(editor.accepts_column_target)(relation.schema.as_deref(), &relation.name) {
                     return Err(ReadError::UnsupportedIdentity);
                 }
