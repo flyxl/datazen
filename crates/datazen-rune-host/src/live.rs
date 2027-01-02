@@ -125,6 +125,7 @@ mod table_edit_batch;
 mod table_edit_projection;
 mod table_filters;
 mod table_read;
+mod table_read_worker;
 mod table_schema_receipt;
 #[cfg(target_os = "linux")]
 mod toolbar_archive;
@@ -1160,42 +1161,16 @@ impl LiveAdapter {
                         HostJob::ReadTable {
                             generation, table, session, page, page_size, default_order, count_strategy,
                             sort, filter, structured,
-                        } => {
+                        } => table_read_worker::ordinary_delivery(
+                            &runtime, &worker_runtime, &worker_session, &worker_schemas, &mut latest_table_page,
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            let mut observed_schema = None;
+                            &mut retained_time_read,
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            let qualify_stock = page == 0
-                                && sort.is_none() && filter.is_none() && structured.is_empty()
-                                && opened_profile.is_some() && worker_time_display.authority().is_some();
-                            let page_result = if session.allows(&worker_session) {
-                                runtime.block_on(read_table(
-                                    &worker_runtime,
-                                    &worker_session,
-                                    &worker_schemas,
-                                    &mut latest_table_page, generation, session,
-                                    &table,
-                                    None,
-                                    page,
-                                    page_size,
-                                    default_order,
-                                    count_strategy,
-                                    sort,
-                                    filter,
-                                    structured,
-                                    None,
-                                    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                                    qualify_stock.then_some(&mut observed_schema),
-                                ))
-                            } else {
-                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
-                            };
+                            &worker_time_display,
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            retained_time_read.note_stock(
-                                opened_profile.as_ref(), observed_schema, page_result.as_ref().ok(),
-                                generation, (default_order, count_strategy),
-                            );
-                            Deliver(AdapterDelivery::NativeTablePage { generation, page: page_result })
-                        }
+                            &opened_profile,
+                            generation, table, session, page, page_size, default_order, count_strategy, sort, filter, structured,
+                        ),
                         HostJob::TableTransaction {
                             generation,
                             table,
@@ -1227,21 +1202,13 @@ impl LiveAdapter {
                             );
                             Deliver(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed })
                         }
-                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, structured, value_search } => {
-                            #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                            retained_time_read.clear();
-                            let result = if session.allows(&worker_session) {
-                                runtime.block_on(read_table(&worker_runtime, &worker_session, &worker_schemas,
-                                    &mut latest_table_page, generation, session, &target.table,
-                                    Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, structured, value_search,
-                                    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                                    None,
-                                ))
-                            } else {
-                                Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
-                            };
-                            Deliver(AdapterDelivery::BoundTable { generation, target, result })
-                        }
+                        HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, structured, value_search } =>
+                            table_read_worker::bound_delivery(
+                                &runtime, &worker_runtime, &worker_session, &worker_schemas, &mut latest_table_page,
+                                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+                                &mut retained_time_read,
+                                generation, session, target, page, page_size, sort, filter, structured, value_search,
+                            ),
                         HostJob::ReadColumnStats { revision, session, target, column } => {
                             let result = runtime.block_on(column_stats::read(&worker_session, &session, &target, &column));
                             Deliver(AdapterDelivery::ColumnStats { revision, result })
@@ -1302,35 +1269,10 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::ChangeStructure { session, target, revision, change, reply } => {
-                            let safe = worker_settings.lock().map_or(true, |settings| native_safe_mode(&settings));
-                            let attached = index_attachment_revision.as_ref()
-                                == Some(&(target.connection.clone(), target.session, revision));
-                            let refresh_index_metadata = attached
-                                && matches!(&change, column_change::Change::Index(..))
-                                && session.allows(&worker_session);
-                            let result = if attached {
-                                match change {
-                                    column_change::Change::Index(change, reviewed) => runtime.block_on(index_change::apply(
-                                        &worker_session, &session, &worker_runtime, &target, revision, change, reviewed, safe,
-                                    )),
-                                    column_change::Change::Column(change) => runtime.block_on(column_change::apply(
-                                        &worker_session, &session, &worker_runtime, &target, revision, change, safe,
-                                    )),
-                                }
-                            } else {
-                                Err("The connection profile changed. Reopen the table and review the action.".into())
-                            };
-                            // A failed index operation can reveal external DDL. Retry must
-                            // read the current catalog instead of reusing the page's schema.
-                            if result.is_ok() || refresh_index_metadata {
-                                if let Ok(mut schemas) = worker_schemas.lock() {
-                                    schemas.remove(&target.table);
-                                }
-                            }
-                            if result.is_ok() {
-                                latest_table_page = None;
-                            }
-                            let _ = reply.send(result);
+                            structure_read::apply_delivery(
+                                &runtime, &worker_runtime, &worker_session, &worker_settings, &worker_schemas,
+                                &index_attachment_revision, &mut latest_table_page, session, target, revision, change, reply,
+                            );
                             continue;
                         }
                         HostJob::ReadStructure { generation, session, table } => {

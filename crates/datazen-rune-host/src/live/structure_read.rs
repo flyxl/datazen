@@ -163,3 +163,65 @@ pub(super) async fn inbound_references(
     }
     Ok(refs)
 }
+
+pub(super) fn apply_delivery(
+    runtime: &tokio::runtime::Runtime,
+    worker_runtime: &Arc<RuntimeConnectionUseCases>,
+    worker_session: &Arc<Mutex<LiveSession>>,
+    worker_settings: &Arc<Mutex<serde_json::Value>>,
+    worker_schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
+    index_attachment_revision: &Option<(String, u32, u64)>,
+    latest_table_page: &mut Option<table_page_receipt::Receipt>,
+    session: QueuedSqlAdmission,
+    target: datazen_ui_api::NativeStructureTarget,
+    revision: u64,
+    change: column_change::Change,
+    reply: std::sync::mpsc::Sender<Result<(), String>>,
+) {
+    let safe = worker_settings
+        .lock()
+        .map_or(true, |settings| native_safe_mode(&settings));
+    let attached = index_attachment_revision.as_ref()
+        == Some(&(target.connection.clone(), target.session, revision));
+    let refresh_index_metadata = attached
+        && matches!(&change, column_change::Change::Index(..))
+        && session.allows(worker_session);
+    let result = if attached {
+        match change {
+            column_change::Change::Index(change, reviewed) => {
+                runtime.block_on(index_change::apply(
+                    worker_session,
+                    &session,
+                    worker_runtime,
+                    &target,
+                    revision,
+                    change,
+                    reviewed,
+                    safe,
+                ))
+            }
+            column_change::Change::Column(change) => runtime.block_on(column_change::apply(
+                worker_session,
+                &session,
+                worker_runtime,
+                &target,
+                revision,
+                change,
+                safe,
+            )),
+        }
+    } else {
+        Err("The connection profile changed. Reopen the table and review the action.".into())
+    };
+    // A failed index operation can reveal external DDL. Retry must
+    // read the current catalog instead of reusing the page's schema.
+    if result.is_ok() || refresh_index_metadata {
+        if let Ok(mut schemas) = worker_schemas.lock() {
+            schemas.remove(&target.table);
+        }
+    }
+    if result.is_ok() {
+        *latest_table_page = None;
+    }
+    let _ = reply.send(result);
+}
