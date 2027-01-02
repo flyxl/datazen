@@ -3,6 +3,8 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 
+pub(crate) const SETTINGS_IMPORT_UNAVAILABLE: &str = "Table import is unavailable in this host.";
+
 impl AppState {
     pub(crate) fn supports_tools_backup(&self) -> bool {
         self.desktop.supports_native_transfer() && self.desktop.supports_native_backup()
@@ -32,7 +34,23 @@ impl AppState {
         }
     }
 
+    pub(crate) fn settings_table_import_available(&self) -> bool {
+        self.demo_fallback_allowed() || self.desktop.supports_native_transfer()
+    }
+
+    fn require_settings_import(&mut self) -> bool {
+        if self.settings_table_import_available() {
+            return true;
+        }
+        self.import_step = 0;
+        self.import_error = Some(SETTINGS_IMPORT_UNAVAILABLE.into());
+        false
+    }
+
     pub fn import_next(&mut self) {
+        if !self.require_settings_import() {
+            return;
+        }
         if self.import_source.text.trim().is_empty() {
             self.import_error = Some("a source is required".into());
             return;
@@ -45,6 +63,9 @@ impl AppState {
     }
 
     pub fn import_finish(&mut self) {
+        if !self.require_settings_import() {
+            return;
+        }
         if self.import_target.text.trim().is_empty() {
             self.import_error = Some("a target table is required".into());
             return;
@@ -153,5 +174,67 @@ impl AppState {
         if let Some(job) = self.backup_job {
             self.backup_snapshot = self.desktop.host_job_progress(job);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_import_without_capability_cannot_open_a_fake_wizard_or_finish() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let mut state = AppState::without_demo_data();
+                assert!(!state.settings_table_import_available());
+                state.import_source = rune::TextEdit::new("/synthetic/input.csv");
+                state.import_target = rune::TextEdit::new("customers");
+                state.import_next();
+                assert_eq!(state.import_step, 0);
+                assert_eq!(
+                    state.import_error.as_deref(),
+                    Some(SETTINGS_IMPORT_UNAVAILABLE)
+                );
+
+                state.import_step = 1;
+                state.import_finish();
+                assert_eq!(state.import_step, 0);
+                assert_eq!(
+                    state.import_error.as_deref(),
+                    Some(SETTINGS_IMPORT_UNAVAILABLE)
+                );
+                assert!(!state.native_csv.busy());
+                assert!(state.native_csv.review.is_none());
+                assert!(state.native_csv.inserted.is_none());
+                assert_eq!(state.import_source.text, "/synthetic/input.csv");
+                assert_eq!(state.import_target.text, "customers");
+
+                let mut runtime = rune::Runtime::new(
+                    state,
+                    crate::view,
+                    (1440.0, 900.0),
+                    rune::Env::new(false, 1.0),
+                );
+                runtime.state.open_settings(Some("dataBrowsing"));
+                runtime.frame(0.0);
+                runtime.settle_all();
+                runtime.frame(0.0);
+                assert!(runtime.find("import-unavailable").is_some());
+                for key in [
+                    "import-source-input",
+                    "import-browse",
+                    "import-next",
+                    "import-target-input",
+                    "import-finish",
+                    "import-ready",
+                ] {
+                    assert!(runtime.find(key).is_none(), "unexpected {key}");
+                }
+                assert!(runtime.file_dialog().is_none());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

@@ -56,6 +56,13 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
     let mut section = layout::stack("import-section", 6.0)
         .child(typography::title(theme, t("import.import").to_owned()));
+    if !state.settings_table_import_available() {
+        return section.child(form_error(
+            "import-unavailable",
+            crate::tools_state::SETTINGS_IMPORT_UNAVAILABLE,
+            theme,
+        ));
+    }
     match state.import_step {
         0 => section = section.child(
             layout::full_row("import-step-1")
