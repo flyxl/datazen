@@ -40,11 +40,18 @@ struct Audit {
 }
 
 fn fed_request(tool: &str, request_id: &str, expires_at: String) -> McpApprovalRequest {
-    let mut request = McpApprovalRequest::new(tool, request_id);
-    request.database = Some("db0".to_owned());
-    request.arguments = serde_json::json!({"n": 1});
-    request.expires_at = expires_at;
-    request
+    McpApprovalRequest {
+        request_id: request_id.to_owned(),
+        tool: tool.to_owned(),
+        connection_id: None,
+        database: Some("db0".to_owned()),
+        namespace: None,
+        sql: None,
+        arguments: serde_json::Map::from_iter([("n".to_owned(), serde_json::json!(1))]),
+        created_at: String::new(),
+        expires_at,
+        timeout_ms: 0,
+    }
 }
 
 fn view(state: &Audit, _cx: &mut Cx<Audit>) -> El {
@@ -69,7 +76,7 @@ fn runtime(audit: Audit, w: f32, h: f32) -> Runtime<Audit> {
 
 
 #[test]
-fn the_backend_json_round_trips_through_the_mirror() {
+fn the_backend_json_round_trips_through_the_canonical_request() {
     let wire = r#"{
         "requestId": "req-9",
         "tool": "sql.exec",
@@ -83,14 +90,50 @@ fn the_backend_json_round_trips_through_the_mirror() {
         "timeoutMs": 300000
     }"#;
     let parsed: McpApprovalRequest =
-        serde_json::from_str(wire).unwrap_or_else(|_| McpApprovalRequest::new("", ""));
+        serde_json::from_str(wire).expect("canonical approval request");
     assert_eq!(parsed.request_id, "req-9");
     assert_eq!(parsed.tool, "sql.exec");
     assert_eq!(parsed.timeout_ms, 300_000);
-    assert_eq!(parsed.arguments, serde_json::json!({"a": [1, 2]}));
+    assert_eq!(
+        parsed.arguments,
+        serde_json::Map::from_iter([("a".to_owned(), serde_json::json!([1, 2]))])
+    );
     let back = serde_json::to_value(&parsed).unwrap_or_else(|_| serde_json::Value::Null);
     assert_eq!(back.get("requestId").and_then(|v| v.as_str()), Some("req-9"));
     assert_eq!(back.get("timeoutMs").and_then(|v| v.as_u64()), Some(300_000));
+}
+
+#[test]
+fn canonical_request_arguments_preserve_object_preview_and_reject_non_objects() {
+    let mut request: datazen_ui_api::McpApprovalRequest =
+        fed_request("sql.exec", "req-1", stamp(60_000));
+    request.arguments.insert(
+        "nested".to_owned(),
+        serde_json::json!({"items": [null, 9007199254740993u64, "value"]}),
+    );
+    let expected = serde_json::to_string_pretty(&serde_json::Value::Object(
+        request.arguments.clone(),
+    ))
+    .expect("object preview");
+    assert_eq!(serde_json::to_string_pretty(&request.arguments).unwrap(), expected);
+
+    let valid_wire = serde_json::to_value(&request).expect("canonical approval wire");
+    let mut state = McpApprovalHostState::default();
+    state.push_request(request);
+    assert_eq!(
+        serde_json::to_string_pretty(&state.current().unwrap().arguments).unwrap(),
+        expected
+    );
+    for non_object in [
+        serde_json::Value::Null,
+        serde_json::json!([]),
+        serde_json::json!("not an object"),
+        serde_json::json!(1),
+    ] {
+        let mut wire = valid_wire.clone();
+        wire["arguments"] = non_object;
+        assert!(serde_json::from_value::<McpApprovalRequest>(wire).is_err());
+    }
 }
 
 #[test]

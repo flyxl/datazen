@@ -56,14 +56,21 @@ struct Probe {
 }
 
 fn request(tool: &str, request_id: &str, expires_at: String) -> McpApprovalRequest {
-    let mut request = McpApprovalRequest::new(tool, request_id);
-    request.connection_id = Some("pg-main".to_owned());
-    request.database = Some("analytics".to_owned());
-    request.namespace = None;
-    request.sql = Some("SELECT secret_fn('***')".to_owned());
-    request.arguments = serde_json::json!({"table": "orders", "limit": 10});
-    request.expires_at = expires_at;
-    request
+    McpApprovalRequest {
+        request_id: request_id.to_owned(),
+        tool: tool.to_owned(),
+        connection_id: Some("pg-main".to_owned()),
+        database: Some("analytics".to_owned()),
+        namespace: None,
+        sql: Some("SELECT secret_fn('***')".to_owned()),
+        arguments: serde_json::Map::from_iter([
+            ("table".to_owned(), serde_json::json!("orders")),
+            ("limit".to_owned(), serde_json::json!(10)),
+        ]),
+        created_at: String::new(),
+        expires_at,
+        timeout_ms: 0,
+    }
 }
 
 fn view(state: &Probe, _cx: &mut Cx<Probe>) -> El {

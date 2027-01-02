@@ -132,7 +132,7 @@ impl AppState {
         for event in events {
             match event {
                 ApprovalEvent::McpRequested(request) => {
-                    self.shell.app_approvals.mcp.push_request(request.into());
+                    self.shell.app_approvals.mcp.push_request(request);
                 }
                 ApprovalEvent::McpRetired(id) => {
                     if self.shell.app_approvals.mcp.retire_request(&id) {

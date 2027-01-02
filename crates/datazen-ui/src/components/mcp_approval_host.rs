@@ -3,66 +3,16 @@ use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use chrono::DateTime;
-pub use datazen_ui_api::McpApprovalDecision;
+pub use datazen_ui_api::{McpApprovalDecision, McpApprovalRequest};
 use rune::ScrollSpec;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::ui::dialog::{focused_enter, keyboard_scroll, Dialog};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct McpApprovalRequest {
-    pub request_id: String,
-    pub tool: String,
-    pub connection_id: Option<String>,
-    pub database: Option<String>,
-    pub namespace: Option<String>,
-    pub sql: Option<String>,
-    pub arguments: Value,
-    pub created_at: String,
-    pub expires_at: String,
-    pub timeout_ms: u64,
-}
-
-impl McpApprovalRequest {
-    pub fn new(tool: impl Into<String>, request_id: impl Into<String>) -> Self {
-        Self {
-            request_id: request_id.into(),
-            tool: tool.into(),
-            connection_id: None,
-            database: None,
-            namespace: None,
-            sql: None,
-            arguments: Value::Null,
-            created_at: String::new(),
-            expires_at: String::new(),
-            timeout_ms: 0,
-        }
-    }
-
-    pub fn expires_at_ms(&self) -> Option<i64> {
-        DateTime::parse_from_rfc3339(&self.expires_at)
-            .ok()
-            .map(|stamp| stamp.timestamp_millis())
-    }
-}
-
-impl From<datazen_ui_api::McpApprovalRequest> for McpApprovalRequest {
-    fn from(value: datazen_ui_api::McpApprovalRequest) -> Self {
-        Self {
-            request_id: value.request_id,
-            tool: value.tool,
-            connection_id: value.connection_id,
-            database: value.database,
-            namespace: value.namespace,
-            sql: value.sql,
-            arguments: Value::Object(value.arguments),
-            created_at: value.created_at,
-            expires_at: value.expires_at,
-            timeout_ms: value.timeout_ms,
-        }
-    }
+fn remaining_ms(request: &McpApprovalRequest, now_ms: i64) -> i64 {
+    DateTime::parse_from_rfc3339(&request.expires_at)
+        .ok()
+        .map(|stamp| stamp.timestamp_millis().saturating_sub(now_ms))
+        .unwrap_or(0)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -149,10 +99,7 @@ impl McpApprovalHostState {
         let Some(current) = self.queue.first() else {
             return 0;
         };
-        let remaining = current
-            .expires_at_ms()
-            .map(|expires_at| expires_at.saturating_sub(now_ms))
-            .unwrap_or(0);
+        let remaining = remaining_ms(current, now_ms);
         if remaining <= 0 {
             0
         } else {
@@ -164,10 +111,7 @@ impl McpApprovalHostState {
         let Some(current) = self.queue.first() else {
             return None;
         };
-        let remaining = current
-            .expires_at_ms()
-            .map(|expires_at| expires_at.saturating_sub(now_ms))
-            .unwrap_or(0);
+        let remaining = remaining_ms(current, now_ms);
         if remaining > 0 {
             return None;
         }
