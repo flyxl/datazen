@@ -135,6 +135,11 @@ def verify_explicit_schema_plan_and_deploy(journey, config, theme):
         snap=journey.artifacts / "schema-diff-pg-reviewed.png" if journey.artifacts else None,
         **window,
     )
+    reviewed_readback = all_snapshots()
+    record_snapshot("reviewed-readback", reviewed_readback)
+    journey.assertEqual(reviewed_readback, before, "compare, prepare and deploy review are read-only")
+    journey.assertFalse(list(journey.root.rglob("migration-runs.json")))
+
     endpoints, objects, comparison, plan = [
         json.loads((journey.root / f"tree.{i}.json").read_bytes()) for i in range(4)
     ]
@@ -146,7 +151,11 @@ def verify_explicit_schema_plan_and_deploy(journey, config, theme):
                                 within=f"schema-diff-{side}-database")
         journey.expect_rendered(endpoints, text=schema,
                                 within=f"schema-diff-{side}-schema")
-    journey.expect_rendered(objects, key=f"schema-diff-table-row-{table}")
+    source_name = f"{source_schema}.{table}"
+    journey.expect_rendered(objects, key=f"schema-diff-table-row-{source_name}")
+    journey.expect_rendered(objects, key=f"schema-diff-table-name-{source_name}", text=source_name)
+    journey.expect_rendered(objects, key=f"schema-diff-table-origin-{source_name}", text="BOTH")
+    journey.expect_rendered(objects, key="schema-diff-objects-count", text="1 of 1 tables selected")
     journey.expect_rendered(comparison, key="schema-diff-detail-panel")
     journey.expect_rendered(comparison, text="wanted", within="schema-diff-detail-panel")
     journey.assertEqual(journey.plan_statement_sql(plan), [
@@ -158,10 +167,6 @@ def verify_explicit_schema_plan_and_deploy(journey, config, theme):
                if node.get("key") == "schema-diff-execute" and not node.get("exiting")]
     journey.assertEqual(len(buttons), 1)
     journey.assertTrue(buttons[0]["focusable"])
-    reviewed_readback = all_snapshots()
-    record_snapshot("reviewed-readback", reviewed_readback)
-    journey.assertEqual(reviewed_readback, before, "compare, prepare and deploy review are read-only")
-    journey.assertFalse(list(journey.root.rglob("migration-runs.json")))
 
     committed = journey.replay(
         [*actions, tap(44.0, "schema-diff-execute")], until=50.0,
