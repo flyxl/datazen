@@ -26,21 +26,6 @@ pub(crate) fn qualify_sql(sql: &str, database: Option<&str>, schema: Option<&str
 mod tests {
     use super::*;
 
-    #[test]
-    fn strict_table_read_sql_quotes_exact_literal_names() {
-        use datazen_driver_api::{DatabaseDriver, SqlTarget};
-        let driver = crate::MysqlDriver::new(false);
-        assert_eq!(
-            driver
-                .exact_table_read_relation("table.with.dot", SqlTarget::new(Some("db"), None))
-                .unwrap(),
-            "`db`.`table.with.dot`"
-        );
-        assert!(driver
-            .exact_table_read_relation("users", SqlTarget::new(Some("db"), Some("schema")))
-            .is_err());
-    }
-
     fn qualify(sql: &str, database: Option<&str>) -> String {
         qualify_sql(sql, database, None)
     }

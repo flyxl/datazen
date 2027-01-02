@@ -146,37 +146,6 @@ impl DatabaseDriver for MysqlDriver {
         )
     }
 
-    fn exact_table_read_relation(
-        &self,
-        table: &str,
-        target: SqlTarget<'_>,
-    ) -> Result<String, DriverError> {
-        let database = target
-            .database()
-            .filter(|database| Some(*database) == target.database)
-            .ok_or_else(|| {
-                DriverError::InvalidConfig(
-                    "Exact MySQL table read requires a selected database.".into(),
-                )
-            })?;
-        if target.schema.is_some() || table.is_empty() {
-            return Err(DriverError::InvalidConfig(
-                "Exact MySQL table read requires a literal database and table.".into(),
-            ));
-        }
-        Ok(Self::exact_table_ref(database, table))
-    }
-
-    async fn stream_verified_table_read(
-        &self,
-        handle: &ConnectionHandle,
-        read: datazen_driver_api::verified_table_read::VerifiedTableRead<'_>,
-        callback: QueryStreamCallback,
-    ) -> Result<(), DriverError> {
-        self.stream_verified_table_read_impl(handle, read, callback)
-            .await
-    }
-
     /// F7: qualify unqualified table references with the target database
     /// (`` `db`.`t` ``), shared by the mysql/mariadb/doris/starrocks/
     /// manticore/ob_oracle variants. Parse failures pass SQL through

@@ -76,18 +76,58 @@ impl MysqlDriver {
         if id != expected_id {
             return Err(DriverError::SessionLost);
         }
-        let transaction_state = self
-            .observed_transaction_state(handle, expected_id, &mut connection)
-            .await?;
-        let transaction_state = if let Some(observed) = transaction_state {
-            observed
+        let transaction_state = if self.is_mariadb {
+            let active: i64 = sqlx::query_scalar("SELECT @@session.in_transaction")
+                .fetch_one(&mut **connection)
+                .await
+                .map_err(fixed_observation_error)?;
+            if active == 0 {
+                TransactionState::Idle
+            } else {
+                TransactionState::Active
+            }
         } else {
-            self.fixed_states
+            // MySQL's wire IN_TRANS flag is private in SQLx. Never derive it
+            // from SQL text or TransactionManager's unrelated nesting counter.
+            let fallback = self
+                .fixed_states
                 .read()
                 .await
                 .get(&handle.id)
                 .copied()
-                .unwrap_or(TransactionState::Unknown)
+                .unwrap_or(TransactionState::Unknown);
+            // Only trust an empty current-transaction table after proving that
+            // the transaction instrumentation and its consumer are enabled for
+            // this exact thread. The control query cannot observe its own
+            // autocommit SELECT as the target transaction.
+            // The control connection is shared per (connection identity,
+            // database); `None` means it could not be opened for this resource, in
+            // which case the instrumentation probe is skipped and the state stays
+            // `Unknown` rather than being guessed at.
+            let control = self.control_pool_for(handle).await;
+            if let Some(control) = control {
+                let evidence = sqlx::query("SELECT t.INSTRUMENTED = 'YES' AND EXISTS (SELECT 1 FROM performance_schema.setup_instruments WHERE NAME = 'transaction' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'events_transactions_current' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'global_instrumentation' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'thread_instrumentation' AND ENABLED = 'YES') AS observable, e.STATE FROM performance_schema.threads t LEFT JOIN performance_schema.events_transactions_current e ON e.THREAD_ID = t.THREAD_ID WHERE t.PROCESSLIST_ID = ?")
+                    .bind(expected_id).fetch_optional(&control).await;
+                match evidence {
+                    Ok(Some(row)) if row.try_get::<i64, _>(0).unwrap_or(0) != 0 => {
+                        match row
+                            .try_get::<Option<String>, _>(1)
+                            .ok()
+                            .flatten()
+                            .as_deref()
+                        {
+                            Some("ACTIVE") => TransactionState::Active,
+                            Some("COMMITTED") | Some("ROLLED BACK") | None => {
+                                TransactionState::Idle
+                            }
+                            _ => TransactionState::Unknown,
+                        }
+                    }
+                    _ => fallback,
+                }
+            } else {
+                fallback
+            }
         };
         Ok(SessionContext {
             namespace: NamespaceTarget {
@@ -105,42 +145,6 @@ impl MysqlDriver {
             } else {
                 ObservationConfidence::Confirmed
             },
-        })
-    }
-    pub(crate) async fn observed_transaction_state(
-        &self,
-        handle: &ConnectionHandle,
-        id: u64,
-        connection: &mut sqlx::MySqlConnection,
-    ) -> Result<Option<TransactionState>, DriverError> {
-        if self.is_mariadb {
-            let active: i64 = sqlx::query_scalar("SELECT @@session.in_transaction")
-                .fetch_one(connection)
-                .await
-                .map_err(fixed_observation_error)?;
-            return Ok(Some(if active == 0 {
-                TransactionState::Idle
-            } else {
-                TransactionState::Active
-            }));
-        }
-        let Some(control) = self.control_pool_for(handle).await else {
-            return Ok(None);
-        };
-        let evidence = sqlx::query("SELECT t.INSTRUMENTED = 'YES' AND EXISTS (SELECT 1 FROM performance_schema.setup_instruments WHERE NAME = 'transaction' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'events_transactions_current' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'global_instrumentation' AND ENABLED = 'YES') AND EXISTS (SELECT 1 FROM performance_schema.setup_consumers WHERE NAME = 'thread_instrumentation' AND ENABLED = 'YES') AS observable, e.STATE FROM performance_schema.threads t LEFT JOIN performance_schema.events_transactions_current e ON e.THREAD_ID = t.THREAD_ID WHERE t.PROCESSLIST_ID = ?")
-            .bind(id).fetch_optional(&control).await;
-        Ok(match evidence {
-            Ok(Some(row)) if row.try_get::<i64, _>(0).unwrap_or(0) != 0 => {
-                Some(match row.try_get::<Option<String>, _>(1) {
-                    Ok(Some(value)) if value == "ACTIVE" => TransactionState::Active,
-                    Ok(Some(value)) if value == "COMMITTED" || value == "ROLLED BACK" => {
-                        TransactionState::Idle
-                    }
-                    Ok(None) => TransactionState::Idle,
-                    _ => TransactionState::Unknown,
-                })
-            }
-            _ => None,
         })
     }
 }

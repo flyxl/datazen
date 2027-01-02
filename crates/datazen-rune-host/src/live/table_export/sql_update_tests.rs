@@ -472,7 +472,7 @@ async fn postgres_generated_update_uses_exact_schema_not_same_header_decoy() {
 
 #[tokio::test]
 #[ignore = "requires fresh DATAZEN_MYSQL_FIXTURE_CONFIG marker-validated loopback fixture"]
-async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
+async fn mysql_generated_update_refuses_unproven_session_and_preserves_other_exports() {
     let fixture: serde_json::Value = serde_json::from_slice(
         &std::fs::read(
             std::env::var_os("DATAZEN_MYSQL_FIXTURE_CONFIG").expect("explicit disposable fixture"),
@@ -519,7 +519,6 @@ async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
         "datazen-rune-disposable"
     );
     assert!(!sql("SELECT VERSION()").to_lowercase().contains("mariadb"));
-    sql("UPDATE performance_schema.setup_instruments SET ENABLED='YES' WHERE NAME='transaction'; UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME IN ('global_instrumentation','thread_instrumentation','events_transactions_current')");
     let table = format!("export_rows_{}", uuid::Uuid::new_v4().simple());
     sql(&format!("CREATE TABLE `{table}`(payload TEXT, tenant VARCHAR(40) NOT NULL, item INTEGER NOT NULL, PRIMARY KEY (tenant,item)) ENGINE=InnoDB; INSERT INTO `{table}` VALUES ('real-a','shared',7),('real-b','shared',8)"));
     let snapshot = || {
@@ -549,34 +548,35 @@ async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
     };
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("verified.sql");
-    let staged = source
+    assert!(source
         .stage_table(
             target.clone(),
             item(&table),
             DataFormat::SqlUpdate,
             &path,
             None,
+            false
+        )
+        .await
+        .is_err());
+    assert!(!path.exists());
+    let csv_path = root.path().join("base.csv");
+    let staged = source
+        .stage_table(
+            target.clone(),
+            item(&table),
+            DataFormat::Csv,
+            &csv_path,
+            None,
             false,
         )
         .await
-        .expect("verified held MySQL base table");
-    let text = std::fs::read_to_string(staged.file.path()).unwrap();
+        .expect("unrelated CSV scope stays available");
     assert_eq!(staged.rows, 2);
-    assert_eq!(updates(&text).len(), 2);
-    for (value, key) in [("real-a", 7), ("real-b", 8)] {
-        let line = updates(&text)
-            .into_iter()
-            .find(|line| line.contains(value))
-            .expect("actual base value");
-        assert!(
-            line.contains("WHERE `tenant` = 'shared' AND `item` = ")
-                && line.ends_with(&format!("{key};"))
-        );
-        assert!(!line.split(" WHERE ").next().unwrap().contains("`tenant` ="));
-        assert!(!line.split(" WHERE ").next().unwrap().contains("`item` ="));
-    }
+    let csv = std::fs::read_to_string(staged.file.path()).unwrap();
+    assert!(csv.contains("real-a") && csv.contains("real-b"));
     drop(staged);
-    assert!(!path.exists());
+    assert!(!csv_path.exists());
     assert_eq!(snapshot(), before);
     driver.execute(&handle, &format!("CREATE TEMPORARY TABLE `{table}`(payload TEXT, tenant VARCHAR(40) NOT NULL, item INTEGER NOT NULL, PRIMARY KEY (tenant,item)) ENGINE=InnoDB")).await.unwrap();
     driver
@@ -614,6 +614,14 @@ async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
         .await
         .unwrap();
     driver.execute(&handle, "START TRANSACTION").await.unwrap();
+    driver
+        .execute(
+            &handle,
+            &format!("INSERT INTO `{table}` VALUES ('uncommitted-fixture','shared',99)"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snapshot(), before);
     assert!(source
         .stage_table(
             target.clone(),
@@ -626,7 +634,9 @@ async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
         .await
         .is_err());
     assert!(!path.exists());
+    assert_eq!(snapshot(), before, "export must not commit existing work");
     driver.execute(&handle, "ROLLBACK").await.unwrap();
+    assert_eq!(snapshot(), before);
     driver
         .execute(
             &handle,
@@ -663,7 +673,7 @@ async fn mysql_generated_update_proves_physical_connection_and_complete_key() {
             false
         )
         .await
-        .is_ok());
+        .is_err());
     assert!(!path.exists());
     assert_eq!(snapshot(), before);
     assert!(driver.disconnect(handle).await.is_ok());
