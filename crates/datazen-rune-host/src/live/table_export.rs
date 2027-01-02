@@ -200,12 +200,21 @@ impl ExportSource for Source {
         callback: QueryStreamCallback,
     ) -> Result<(), ExportError> {
         self.current.fetch_add(1, Ordering::Relaxed);
-        tokio::select! {
-            result = self.driver.stream_verified_table_read(&self.handle, read, callback) => {
-                result.map_err(|_| ExportError::Validation("Could not verify and stream the selected physical table.".into()))
-            }
-            _ = wait_for_cancel(&self.cancel) => Err(ExportError::Cancelled),
+        if self.cancel.is_cancelled() {
+            return Err(ExportError::Cancelled);
         }
+        let result = self
+            .driver
+            .stream_verified_table_read(&self.handle, read, callback)
+            .await;
+        if self.cancel.is_cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        result.map_err(|_| {
+            ExportError::Validation(
+                "Could not verify and stream the selected physical table.".into(),
+            )
+        })
     }
 
     async fn stream_query(

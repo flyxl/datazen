@@ -172,6 +172,11 @@ impl SqlUpdateProjection {
                     ));
                 }
             }
+            if row.iter().any(Option::is_none) {
+                return Err(unsupported(
+                    "SQL UPDATE requires every selected cell to have a verified value.",
+                ));
+            }
             output.push_str("UPDATE ");
             output.push_str(&self.table);
             output.push_str(" SET ");

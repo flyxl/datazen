@@ -68,7 +68,7 @@ pub(super) async fn stream(
     let mut transaction = connection.begin().await.map_err(|_| unavailable())?;
     let before = table_schema_on(driver, &mut transaction, database, table).await?;
     read.require_schema(&before)?;
-    SqliteDriver::stream_statement_on(&mut transaction, read.sql, None, 0, &callback).await?;
+    SqliteDriver::stream_statement_on(&mut transaction, read.sql, None, 0, &callback, true).await?;
     let after = table_schema_on(driver, &mut transaction, database, table).await?;
     read.require_schema(&after)?;
     transaction.rollback().await.map_err(|_| unavailable())?;

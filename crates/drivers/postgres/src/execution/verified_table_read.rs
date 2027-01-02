@@ -72,7 +72,15 @@ impl PostgresDriver {
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;
         read.require_schema(&before)?;
-        Self::stream_one_statement(&mut transaction, read.sql, None, 0, &callback).await?;
+        Self::stream_statement_with_null_provenance(
+            &mut transaction,
+            read.sql,
+            None,
+            0,
+            &callback,
+            true,
+        )
+        .await?;
         let after = self
             .table_schema_exact_on_connection(&mut transaction, table, Some(schema))
             .await?;

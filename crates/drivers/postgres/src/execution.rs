@@ -328,6 +328,18 @@ impl PostgresDriver {
         index: usize,
         on_event: &QueryStreamCallback,
     ) -> Result<(), DriverError> {
+        Self::stream_statement_with_null_provenance(connection, stmt, limit, index, on_event, false)
+            .await
+    }
+
+    async fn stream_statement_with_null_provenance(
+        connection: &mut sqlx::PgConnection,
+        stmt: &str,
+        limit: Option<u32>,
+        index: usize,
+        on_event: &QueryStreamCallback,
+        track_null: bool,
+    ) -> Result<(), DriverError> {
         use futures_util::TryStreamExt;
         let (effective_sql, applied_limit) = apply_select_limit(stmt, limit);
         let stmt_start = Instant::now();
@@ -344,7 +356,8 @@ impl PostgresDriver {
                     if !batcher.started() {
                         batcher.start(Self::columns_of_row(&row));
                     }
-                    let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
+                    let (_, mut decoded) =
+                        Self::decode_query_rows(std::slice::from_ref(&row), track_null);
                     if !batcher.push(decoded.pop().unwrap_or_default()) {
                         break;
                     }

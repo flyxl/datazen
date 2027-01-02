@@ -454,6 +454,15 @@ async fn mismatched_or_absent_stream_header_and_unsafe_rows_refuse() {
             ),
             "non-NULL primary-key",
         ),
+        (
+            StubSource::new(
+                false,
+                false,
+                two_cols(),
+                vec![vec![Some(Value::Integer(1)), None]],
+            ),
+            "every selected cell",
+        ),
     ];
     for (stream, reason) in cases {
         let source = VerifiedUpdateSource::new("users", &two_cols(), &["id"], stream);
