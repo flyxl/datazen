@@ -1,6 +1,12 @@
-//! Shared dashboard geometry and recorded-run values. Chart display
-//! extensions and scheduling policy belong to their actual owners.
+//! Shared dashboard geometry, configuration values and recorded-run values.
+//! Chart display extensions and scheduling decisions belong to their actual owners.
 use serde::{Deserialize, Serialize};
+
+mod refresh;
+pub use refresh::{
+    clamp_refresh_sec, parse_refresh_mode, parse_view_mode, refresh_mode_str, view_mode_str,
+    RefreshMode, RefreshPolicy, ViewMode, DEFAULT_REFRESH, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC,
+};
 
 /// Dashboard grid column count and row height (pixels).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

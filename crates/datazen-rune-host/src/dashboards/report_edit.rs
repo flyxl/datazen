@@ -107,16 +107,12 @@ impl FileDashboardStore {
             })
             .transpose()?;
         row.refresh_mode = request.refresh.mode.as_str().to_owned();
-        row.refresh_sec = match request.refresh.mode {
-            datazen_ui_api::dashboard_types::RefreshMode::Interval => Some(
-                request
-                    .refresh
-                    .refresh_sec
-                    .ok_or(Error::Refused)?
-                    .max(datazen_ui_api::dashboard_types::MIN_REFRESH_SEC),
-            ),
-            _ => None,
-        };
+        if request.refresh.mode == datazen_ui_api::dashboard_types::RefreshMode::Interval
+            && request.refresh.refresh_sec.is_none()
+        {
+            return Err(Error::Refused);
+        }
+        row.refresh_sec = request.refresh.interval_secs();
 
         if let Some(recipe) = &next_recipe {
             row.workflow_id = recipe.definition.id.clone();

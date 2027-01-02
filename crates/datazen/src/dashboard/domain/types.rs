@@ -1,16 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 pub use datazen_domain_contracts::dashboard::{
-    DashboardLayout, DashboardWorkflowRef, RunIndexEntry, WidgetLayout, WidgetRun, WidgetRunStatus,
+    clamp_refresh_sec, parse_refresh_mode, parse_view_mode, refresh_mode_str, view_mode_str,
+    DashboardLayout, DashboardWorkflowRef, RefreshMode, RefreshPolicy, RunIndexEntry, ViewMode,
+    WidgetLayout, WidgetRun, WidgetRunStatus, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC,
 };
-
-pub const MIN_REFRESH_SEC: u32 = 30;
-#[allow(dead_code)]
-pub const REFRESH_WARN_BELOW_SEC: u32 = 60;
-
-pub fn clamp_refresh_sec(n: u32) -> u32 {
-    n.max(MIN_REFRESH_SEC)
-}
 
 /// Non-blocking UI warning when interval refresh is denser than this threshold.
 #[allow(dead_code)]
@@ -78,95 +72,6 @@ impl Default for ChartConfig {
             show_grid: true,
             show_values: false,
             color_scheme: "default".into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum ViewMode {
-    Chart,
-    Table,
-}
-
-/// The stored spelling of a view mode.
-pub fn view_mode_str(mode: ViewMode) -> &'static str {
-    match mode {
-        ViewMode::Chart => "chart",
-        ViewMode::Table => "table",
-    }
-}
-
-/// Read a stored view mode.
-pub fn parse_view_mode(value: &str) -> Option<ViewMode> {
-    match value {
-        "chart" => Some(ViewMode::Chart),
-        "table" => Some(ViewMode::Table),
-        _ => None,
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum RefreshMode {
-    Manual,
-    OnOpen,
-    Interval,
-}
-
-/// The stored spelling of a refresh mode.
-pub fn refresh_mode_str(mode: RefreshMode) -> &'static str {
-    match mode {
-        RefreshMode::Manual => "manual",
-        RefreshMode::OnOpen => "onOpen",
-        RefreshMode::Interval => "interval",
-    }
-}
-
-/// Read a stored refresh mode.
-pub fn parse_refresh_mode(value: &str) -> Option<RefreshMode> {
-    match value {
-        "manual" => Some(RefreshMode::Manual),
-        "onOpen" => Some(RefreshMode::OnOpen),
-        "interval" => Some(RefreshMode::Interval),
-        _ => None,
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct RefreshPolicy {
-    pub mode: RefreshMode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh_sec: Option<u32>,
-}
-
-impl Default for RefreshPolicy {
-    fn default() -> Self {
-        Self {
-            mode: RefreshMode::Manual,
-            refresh_sec: None,
-        }
-    }
-}
-
-impl RefreshPolicy {
-    pub fn normalize(&mut self) {
-        if self.mode == RefreshMode::Interval {
-            self.refresh_sec = Some(clamp_refresh_sec(
-                self.refresh_sec.unwrap_or(MIN_REFRESH_SEC),
-            ));
-        } else {
-            self.refresh_sec = None;
-        }
-    }
-
-    pub fn interval_secs(&self) -> Option<u32> {
-        match self.mode {
-            RefreshMode::Interval => Some(clamp_refresh_sec(
-                self.refresh_sec.unwrap_or(MIN_REFRESH_SEC),
-            )),
-            _ => None,
         }
     }
 }

@@ -79,3 +79,61 @@ fn metadata_index_and_status_literals_remain_strict() {
         assert!(serde_json::from_value::<WidgetRunStatus>(json!(bad)).is_err());
     }
 }
+
+#[test]
+fn refresh_config_wire_and_normalization_preserve_unknown_and_missing_values() {
+    for (mode, spelling) in [
+        (RefreshMode::Manual, "manual"),
+        (RefreshMode::OnOpen, "onOpen"),
+        (RefreshMode::Interval, "interval"),
+    ] {
+        assert_eq!(parse_refresh_mode(spelling), Some(mode));
+        assert_eq!(RefreshMode::from_str(spelling), mode);
+        assert_eq!(serde_json::to_value(mode).unwrap(), spelling);
+        for sec in [
+            None,
+            Some(0),
+            Some(29),
+            Some(30),
+            Some(59),
+            Some(60),
+            Some(u32::MAX),
+        ] {
+            let mut policy = RefreshPolicy {
+                mode,
+                refresh_sec: sec,
+            };
+            let mut expected = json!({"mode": spelling});
+            if let Some(sec) = sec {
+                expected["refreshSec"] = json!(sec);
+            }
+            assert_eq!(serde_json::to_value(policy).unwrap(), expected);
+            let interval = if mode == RefreshMode::Interval {
+                Some(sec.unwrap_or(30).max(30))
+            } else {
+                None
+            };
+            assert_eq!(policy.interval_secs(), interval);
+            policy.normalize();
+            assert_eq!(policy.refresh_sec, interval);
+        }
+    }
+    let raw: RefreshPolicy =
+        serde_json::from_value(json!({"mode":"interval","refreshSec":null})).unwrap();
+    assert_eq!(raw.refresh_sec, None);
+    assert_eq!(
+        serde_json::to_value(raw).unwrap(),
+        json!({"mode":"interval"})
+    );
+    assert!(serde_json::from_value::<RefreshPolicy>(json!({"refreshSec":30})).is_err());
+    for spelling in ["", "onopen", "Interval", " interval"] {
+        assert_eq!(parse_refresh_mode(spelling), None);
+        assert_eq!(RefreshMode::from_str(spelling), RefreshMode::Manual);
+        assert!(serde_json::from_value::<RefreshMode>(json!(spelling)).is_err());
+    }
+    for spelling in ["", "TABLE", " chart"] {
+        assert_eq!(parse_view_mode(spelling), None);
+        assert_eq!(ViewMode::from_str(spelling), ViewMode::Chart);
+        assert!(serde_json::from_value::<ViewMode>(json!(spelling)).is_err());
+    }
+}
