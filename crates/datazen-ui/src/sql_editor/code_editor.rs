@@ -77,8 +77,8 @@ impl SqlEditor {
                 return;
             }
             let (from, old_end, new_end) = changed_range(self.doc(), &after);
-            self.push_history();
-            self.splice_doc(from, old_end, &after[from..new_end]);
+            let previous = std::mem::replace(&mut self.document.text, after);
+            self.accept_native_splice(previous, from, old_end, new_end - from);
         }
         self.field_selection();
         self.refresh_completion_sources(true);
@@ -408,3 +408,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ownership_tests;

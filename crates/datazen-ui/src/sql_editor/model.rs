@@ -511,11 +511,15 @@ impl SqlEditor {
     }
 
     pub fn push_history(&mut self) {
+        self.push_history_document(None);
+    }
+
+    fn push_history_document(&mut self, document: Option<String>) {
         if self.undo_stack.len() >= HISTORY_LIMIT {
             self.undo_stack.remove(0);
         }
         self.undo_stack.push(Snapshot {
-            doc: self.document.text.clone(),
+            doc: document.unwrap_or_else(|| self.document.text.clone()),
             selection: self.selection.clone(),
             bracket_closers: self.bracket_closers.snapshot(),
         });
@@ -606,16 +610,32 @@ impl SqlEditor {
     }
 
     pub(super) fn splice_doc(&mut self, from: usize, to: usize, text: &str) {
+        self.map_splice(from, to, text.len());
+        self.document.text.replace_range(from..to, text);
+        self.document_revision = self.document_revision.wrapping_add(1);
+    }
+
+    pub(super) fn accept_native_splice(
+        &mut self,
+        previous: String,
+        from: usize,
+        to: usize,
+        inserted: usize,
+    ) {
+        self.push_history_document(Some(previous));
+        self.map_splice(from, to, inserted);
+        self.document_revision = self.document_revision.wrapping_add(1);
+    }
+
+    fn map_splice(&mut self, from: usize, to: usize, inserted: usize) {
         if self
             .snippet_session
             .as_mut()
-            .is_some_and(|session| !session.map_edit(from, to, text.len()))
+            .is_some_and(|session| !session.map_edit(from, to, inserted))
         {
             self.snippet_session = None;
         }
-        self.bracket_closers.map_edit(from, to, text.len());
-        self.document.text.replace_range(from..to, text);
-        self.document_revision = self.document_revision.wrapping_add(1);
+        self.bracket_closers.map_edit(from, to, inserted);
     }
 
     pub fn apply_change(&mut self, from: usize, to: usize, text: &str) {
