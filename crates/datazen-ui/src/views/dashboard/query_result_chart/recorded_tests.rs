@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::chart::chart_view::ColumnInfo;
+use crate::components::chart::chart_view::{ColumnInfo, StatementCell};
 use crate::ui::prelude::kit;
 use datazen_ui_api::{dashboard_types::WidgetRunStatus, AggregationType, ChartSortBy, ChartType};
 use rune::{Cx, Env, Runtime};
@@ -32,6 +32,16 @@ fn config() -> ChartConfig {
     }
 }
 
+fn plot_cell(value: &Value) -> StatementCell {
+    match value {
+        Value::Null => StatementCell::Null,
+        Value::String(text) => StatementCell::Text(text.clone()),
+        Value::Number(value) => value.as_f64().map_or(StatementCell::Null, StatementCell::Number),
+        Value::Bool(value) => StatementCell::Bool(*value),
+        Value::Array(_) | Value::Object(_) => StatementCell::NonScalar,
+    }
+}
+
 fn baseline(run: &WidgetRun, config: &ChartConfig) -> TransformResult {
     transform_data(
         &StatementResult {
@@ -52,6 +62,107 @@ fn baseline(run: &WidgetRun, config: &ChartConfig) -> TransformResult {
         },
         config,
     )
+}
+
+fn old_selected_matrix(columns: &[&str], rows: &[Vec<Value>], config: &ChartConfig) -> TransformResult {
+    let axes: std::collections::HashSet<_> = config
+        .x_axis
+        .iter()
+        .chain(&config.y_axes)
+        .chain(&config.group_by)
+        .map(String::as_str)
+        .collect();
+    let ordinals: Vec<_> = columns
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, name)| axes.contains(name))
+        .collect();
+    let rows: Vec<_> = rows
+        .iter()
+        .take(MAX_CHART_ROWS)
+        .map(|row| ordinals.iter()
+            .map_while(|(index, _)| row.get(*index))
+            .map(plot_cell)
+            .collect())
+        .collect();
+    crate::components::chart::transform::transform_rows(
+        ordinals.iter().map(|(_, name)| *name), &rows, config,
+    )
+}
+
+fn assert_plot_bits(old: &TransformResult, new: &TransformResult, config: &ChartConfig) {
+    assert_eq!(old.series_keys, new.series_keys);
+    assert_eq!(old.data.len(), new.data.len());
+    let keys = std::iter::once(config.x_axis.as_deref().unwrap_or("__index"))
+        .chain(old.series_keys.iter().map(String::as_str))
+        .collect::<std::collections::HashSet<_>>();
+    for (expected, actual) in old.data.iter().zip(&new.data) {
+        assert_eq!(expected.len(), actual.len());
+        for key in &keys {
+            match (expected.get(key), actual.get(key)) {
+                (Some(ChartValue::Number(a)), Some(ChartValue::Number(b))) => {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{key}: {config:?}");
+                }
+                (a, b) => assert_eq!(a, b, "{key}: {config:?}"),
+            }
+        }
+        assert_eq!(
+            keys.iter().filter(|key| expected.get(key).is_some()).count(),
+            expected.len(),
+        );
+    }
+}
+
+#[test]
+fn borrowed_report_plot_matches_selected_matrix_bits_for_all_chart_configurations() {
+    let names = ["label", "unused", "amount", "group", "amount", "other"];
+    let rows = vec![
+        vec![json!("a"), json!({"unused": 1}), json!(i64::MAX), json!("组"), json!(9007199254740993i64), json!("-0")],
+        vec![json!("a"), json!(false), json!(i64::MIN), json!("组"), Value::Null, json!("Infinity")],
+        vec![json!("a"), json!([]), json!(1), json!("组")], // missing last duplicate amount
+        vec![Value::Null, json!(2), json!(3), json!("x"), json!(-0.0), json!("NaN")],
+        vec![json!("b"), json!(2), json!(3), json!("x"), json!(true), json!({"nested": [null, 2]})],
+        vec![json!("a\0b"), Value::Null, json!(3), json!(false), json!([1, 2]), json!(5)],
+        vec![json!({"nested": true}), json!(0), Value::Null, json!(""), json!(" 3.25 "), Value::Null],
+        vec![],
+    ];
+    let unchanged = rows.clone();
+    for kind in ChartType::ALL {
+        for aggregation in [AggregationType::None, AggregationType::Sum, AggregationType::Avg,
+            AggregationType::Count, AggregationType::Min, AggregationType::Max, AggregationType::DistinctCount] {
+            for sort in [ChartSortBy::None, ChartSortBy::XAsc, ChartSortBy::XDesc,
+                ChartSortBy::YAsc, ChartSortBy::YDesc] {
+                for grouping in [None, Some("group")] {
+                    for x in [None, Some("label"), Some("missing")] {
+                        let config = ChartConfig {
+                            chart_type: kind, aggregation, sort_by: sort,
+                            group_by: grouping.map(str::to_owned),
+                            x_axis: x.map(str::to_owned),
+                            y_axes: vec!["amount".into(), "other".into()],
+                            time_domain: Some((1.0, 2.0)), time_ticks: Some(vec![-0.0, 2.0]),
+                            ..ChartConfig::default()
+                        };
+                        let old = old_selected_matrix(&names, &rows, &config);
+                        let new = transform_report_rows(names.iter().copied(), &rows, &config);
+                        assert_plot_bits(&old, &new, &config);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(rows, unchanged);
+    let capped = (0..=MAX_CHART_ROWS)
+        .map(|index| vec![json!(format!("label-{index}")), json!(index)])
+        .collect::<Vec<_>>();
+    let mut config = config();
+    config.time_ticks = Some(vec![]);
+    let old = old_selected_matrix(&["label", "amount"], &capped, &config);
+    let new = transform_report_rows(["label", "amount"].into_iter(), &capped, &config);
+    assert_plot_bits(&old, &new, &config);
+    assert_eq!(new.data.len(), MAX_CHART_ROWS);
+    assert_eq!(new.data.last().unwrap().get("amount"), Some(&ChartValue::Number(999.0)));
+    assert_eq!(config.time_ticks, Some(vec![]));
 }
 
 #[test]

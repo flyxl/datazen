@@ -11,10 +11,10 @@ use crate::components::chart::{
     chart_canvas::{ChartCanvas, ChartConfig, ChartField, ChartValue},
     chart_empty_state::{ChartEmptyReason, ChartEmptyState},
     chart_view::{
-        render_config, StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS,
+        render_config, StatementResult, TransformResult, MAX_CHART_ROWS,
     },
     renderers::NativeChartRenderers,
-    transform::{transform_data, transform_rows},
+    transform::{transform_cells, transform_data, PlotCellRef},
 };
 use crate::AppState;
 
@@ -184,24 +184,21 @@ fn transform_report_rows<'a>(
         .enumerate()
         .filter(|(_, name)| axes.contains(name))
         .collect();
-    let rows: Vec<_> = rows
-        .iter()
-        .take(MAX_CHART_ROWS)
-        .map(|row| ordinals.iter()
-            .map_while(|(index, _)| row.get(*index))
-            .map(plot_cell)
-            .collect())
-        .collect();
-    transform_rows(ordinals.iter().map(|(_, name)| *name), &rows, config)
+    transform_cells(
+        ordinals.iter().map(|(_, name)| *name),
+        rows.len().min(MAX_CHART_ROWS),
+        |row, column| rows[row].get(ordinals[column].0).map(plot_cell),
+        config,
+    )
 }
 
-fn plot_cell(value: &Value) -> StatementCell {
+fn plot_cell(value: &Value) -> PlotCellRef<'_> {
     match value {
-        Value::Null => StatementCell::Null,
-        Value::String(text) => StatementCell::Text(text.clone()),
-        Value::Number(value) => value.as_f64().map_or(StatementCell::Null, StatementCell::Number),
-        Value::Bool(value) => StatementCell::Bool(*value),
-        Value::Array(_) | Value::Object(_) => StatementCell::NonScalar,
+        Value::Null => PlotCellRef::Null,
+        Value::String(text) => PlotCellRef::Text(text),
+        Value::Number(value) => value.as_f64().map_or(PlotCellRef::Null, PlotCellRef::Number),
+        Value::Bool(value) => PlotCellRef::Bool(*value),
+        Value::Array(_) | Value::Object(_) => PlotCellRef::NonScalar,
     }
 }
 

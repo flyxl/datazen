@@ -22,13 +22,48 @@ pub(crate) fn transform_rows<'a>(
     rows: &[Vec<StatementCell>],
     config: &ChartConfig,
 ) -> TransformResult {
+    transform_cells(
+        columns,
+        rows.len(),
+        |row, column| rows[row].get(column).map(PlotCellRef::from),
+        config,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PlotCellRef<'a> {
+    Text(&'a str),
+    Number(f64),
+    Bool(bool),
+    Null,
+    NonScalar,
+}
+
+impl<'a> From<&'a StatementCell> for PlotCellRef<'a> {
+    fn from(cell: &'a StatementCell) -> Self {
+        match cell {
+            StatementCell::Text(text) => Self::Text(text),
+            StatementCell::Number(number) => Self::Number(*number),
+            StatementCell::Bool(value) => Self::Bool(*value),
+            StatementCell::Null => Self::Null,
+            StatementCell::NonScalar => Self::NonScalar,
+        }
+    }
+}
+
+pub(crate) fn transform_cells<'a, 'r>(
+    columns: impl ExactSizeIterator<Item = &'a str>,
+    row_count: usize,
+    cell: impl Fn(usize, usize) -> Option<PlotCellRef<'r>>,
+    config: &ChartConfig,
+) -> TransformResult {
     let mut index = HashMap::with_capacity(columns.len());
     index.extend(columns.enumerate().map(|(i, name)| (name, i)));
 
     let flat = if config.aggregation == AggregationType::None {
-        transform_direct(rows, &index, config)
+        transform_direct(row_count, &cell, &index, config)
     } else {
-        transform_aggregated(rows, &index, config)
+        transform_aggregated(row_count, &cell, &index, config)
     };
 
     if config.group_by.is_some() {
@@ -42,61 +77,62 @@ pub(crate) fn transform_rows<'a>(
 }
 
 fn cell_at<'a>(
-    row: &'a [StatementCell],
+    row: usize,
+    cell: &impl Fn(usize, usize) -> Option<PlotCellRef<'a>>,
     index: &HashMap<&str, usize>,
     column: &str,
-) -> Option<&'a StatementCell> {
-    index.get(column).and_then(|i| row.get(*i))
+) -> Option<PlotCellRef<'a>> {
+    index.get(column).and_then(|i| cell(row, *i))
 }
 
-fn cell_display(cell: Option<&StatementCell>) -> String {
+fn cell_display(cell: Option<PlotCellRef<'_>>) -> String {
     match cell {
-        Some(StatementCell::Text(s)) => s.clone(),
-        Some(StatementCell::Number(n)) => js_string(*n),
-        Some(StatementCell::Bool(b)) => if *b { "true" } else { "false" }.to_owned(),
-        Some(StatementCell::Null) | None => String::new(),
-        Some(StatementCell::NonScalar) => "[object Object]".to_owned(),
+        Some(PlotCellRef::Text(s)) => s.to_owned(),
+        Some(PlotCellRef::Number(n)) => js_string(n),
+        Some(PlotCellRef::Bool(b)) => if b { "true" } else { "false" }.to_owned(),
+        Some(PlotCellRef::Null) | None => String::new(),
+        Some(PlotCellRef::NonScalar) => "[object Object]".to_owned(),
     }
 }
 
-fn cell_to_number(cell: Option<&StatementCell>) -> Option<f64> {
+fn cell_to_number(cell: Option<PlotCellRef<'_>>) -> Option<f64> {
     match cell {
-        Some(StatementCell::Number(n)) => Some(*n),
-        Some(StatementCell::Text(s)) => text_to_number(s),
+        Some(PlotCellRef::Number(n)) => Some(n),
+        Some(PlotCellRef::Text(s)) => text_to_number(s),
         _ => None,
     }
 }
 
-fn format_axis_value(cell: Option<&StatementCell>) -> ChartValue {
+fn format_axis_value(cell: Option<PlotCellRef<'_>>) -> ChartValue {
     match cell {
-        Some(StatementCell::Number(n)) => ChartValue::Number(*n),
+        Some(PlotCellRef::Number(n)) => ChartValue::Number(n),
         other => ChartValue::Text(cell_display(other)),
     }
 }
 
-fn x_category(cell: Option<&StatementCell>) -> String {
+fn x_category(cell: Option<PlotCellRef<'_>>) -> String {
     match cell {
-        Some(StatementCell::Null) | None => NULL_CATEGORY.to_owned(),
-        Some(StatementCell::Text(s)) => s.clone(),
-        Some(StatementCell::Number(n)) => js_string(*n),
-        Some(StatementCell::Bool(b)) => if *b { "true" } else { "false" }.to_owned(),
-        Some(StatementCell::NonScalar) => "[object Object]".to_owned(),
+        Some(PlotCellRef::Null) | None => NULL_CATEGORY.to_owned(),
+        Some(PlotCellRef::Text(s)) => s.to_owned(),
+        Some(PlotCellRef::Number(n)) => js_string(n),
+        Some(PlotCellRef::Bool(b)) => if b { "true" } else { "false" }.to_owned(),
+        Some(PlotCellRef::NonScalar) => "[object Object]".to_owned(),
     }
 }
 
-fn transform_direct(
-    rows: &[Vec<StatementCell>],
+fn transform_direct<'a>(
+    row_count: usize,
+    cell: &impl Fn(usize, usize) -> Option<PlotCellRef<'a>>,
     index: &HashMap<&str, usize>,
     config: &ChartConfig,
 ) -> Vec<ChartDataPoint> {
-    rows.iter()
-        .enumerate()
-        .map(|(idx, row)| {
+    (0..row_count)
+        .map(|idx| {
             let mut point = ChartDataPoint::new();
             match &config.x_axis {
                 Some(x_axis) => {
-                    let x_val = cell_at(row, index, x_axis);
-                    if matches!(x_val, Some(StatementCell::Null) | None)
+                    let x_val = cell_at(idx, cell, index, x_axis);
+                    if matches!(x_val, Some(PlotCellRef::Null) | None)
                         && config.chart_type == ChartType::Scatter
                     {
                         point.insert(x_axis.clone(), ChartValue::Number(idx as f64));
@@ -111,7 +147,7 @@ fn transform_direct(
             for y in &config.y_axes {
                 point.insert(
                     y.clone(),
-                    cell_to_number(cell_at(row, index, y))
+                    cell_to_number(cell_at(idx, cell, index, y))
                         .map(ChartValue::Number)
                         .unwrap_or(ChartValue::Null),
                 );
@@ -119,7 +155,7 @@ fn transform_direct(
             if let Some(group) = &config.group_by {
                 point.insert(
                     GROUP_KEY,
-                    ChartValue::Text(cell_display(cell_at(row, index, group))),
+                    ChartValue::Text(cell_display(cell_at(idx, cell, index, group))),
                 );
             }
             point
@@ -127,8 +163,9 @@ fn transform_direct(
         .collect()
 }
 
-fn transform_aggregated(
-    rows: &[Vec<StatementCell>],
+fn transform_aggregated<'a>(
+    row_count: usize,
+    cell: &impl Fn(usize, usize) -> Option<PlotCellRef<'a>>,
     index: &HashMap<&str, usize>,
     config: &ChartConfig,
 ) -> Vec<ChartDataPoint> {
@@ -139,11 +176,11 @@ fn transform_aggregated(
     let mut order: Vec<String> = Vec::new();
     let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
     let composite = config.group_by.clone();
-    for (row_index, row) in rows.iter().enumerate() {
-        let x_val = x_category(cell_at(row, index, &x_axis));
+    for row_index in 0..row_count {
+        let x_val = x_category(cell_at(row_index, cell, index, &x_axis));
         let key = match &composite {
             Some(group) => {
-                let g_val = x_category(cell_at(row, index, group));
+                let g_val = x_category(cell_at(row_index, cell, index, group));
                 format!("{x_val}\0{g_val}")
             }
             None => x_val,
@@ -171,13 +208,12 @@ fn transform_aggregated(
             }
             let members = groups.remove(&key).expect("every ordered key has a group");
             for y in &config.y_axes {
-                let values: Vec<Option<&StatementCell>> = members
+                let values = members
                     .iter()
-                    .map(|row_index| cell_at(&rows[*row_index], index, y))
-                    .collect();
+                    .map(|row_index| cell_at(*row_index, cell, index, y));
                 point.insert(
                     y.clone(),
-                    aggregate(&values, config.aggregation)
+                    aggregate(values, config.aggregation)
                         .map(ChartValue::Number)
                         .unwrap_or(ChartValue::Null),
                 );
@@ -260,21 +296,24 @@ fn value_display(value: Option<&ChartValue>) -> Cow<'_, str> {
     }
 }
 
-fn aggregate(values: &[Option<&StatementCell>], aggregation: AggregationType) -> Option<f64> {
+fn aggregate<'a>(
+    values: impl ExactSizeIterator<Item = Option<PlotCellRef<'a>>>,
+    aggregation: AggregationType,
+) -> Option<f64> {
     match aggregation {
         AggregationType::Count => return Some(values.len() as f64),
         AggregationType::DistinctCount => {
-            let mut distinct: Vec<&StatementCell> = Vec::new();
-            for value in values.iter().flatten() {
-                if !distinct.contains(value) {
-                    distinct.push(*value);
+            let mut distinct = Vec::new();
+            for value in values.flatten() {
+                if !distinct.contains(&value) {
+                    distinct.push(value);
                 }
             }
             return Some(distinct.len() as f64);
         }
         _ => {}
     }
-    let mut nums = values.iter().filter_map(|value| cell_to_number(*value));
+    let mut nums = values.filter_map(cell_to_number);
     let first = nums.next()?;
     let nums = std::iter::once(first).chain(nums);
     match aggregation {
@@ -453,8 +492,7 @@ mod transform_tests {
     #[test]
     fn aggregate_reducers_match_the_react_table() {
         let agg = |vals: Vec<StatementCell>, aggregation: AggregationType| {
-            let refs: Vec<Option<&StatementCell>> = vals.iter().map(Some).collect();
-            aggregate(&refs, aggregation)
+            aggregate(vals.iter().map(|cell| Some(PlotCellRef::from(cell))), aggregation)
         };
         let nums = vec![num(1.0), num(3.0), num(2.0)];
         assert_eq!(agg(nums.clone(), AggregationType::Sum), Some(6.0));

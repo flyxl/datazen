@@ -14,7 +14,7 @@ fn numeric_text_uses_original_empty_nonfinite_and_signed_zero_coercion() {
         ("not numeric", None),
     ] {
         assert_eq!(
-            cell_to_number(Some(&StatementCell::Text(text.into()))).map(f64::to_bits),
+            cell_to_number(Some(PlotCellRef::Text(text))).map(f64::to_bits),
             expected.map(f64::to_bits),
         );
     }
@@ -38,12 +38,12 @@ fn count_and_distinct_keep_missing_null_nan_and_original_cell_equality() {
         StatementCell::Text("0".into()),
     ];
     let values = std::iter::once(None)
-        .chain(cells.iter().map(Some))
+        .chain(cells.iter().map(|cell| Some(PlotCellRef::from(cell))))
         .collect::<Vec<_>>();
-    assert_eq!(aggregate(&values, AggregationType::Count), Some(14.0));
-    assert_eq!(aggregate(&values, AggregationType::DistinctCount), Some(9.0));
-    assert_eq!(aggregate(&[], AggregationType::Count), Some(0.0));
-    assert_eq!(aggregate(&[], AggregationType::DistinctCount), Some(0.0));
+    assert_eq!(aggregate(values.iter().copied(), AggregationType::Count), Some(14.0));
+    assert_eq!(aggregate(values.iter().copied(), AggregationType::DistinctCount), Some(9.0));
+    assert_eq!(aggregate(std::iter::empty(), AggregationType::Count), Some(0.0));
+    assert_eq!(aggregate(std::iter::empty(), AggregationType::DistinctCount), Some(0.0));
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn streamed_numeric_reducers_preserve_original_floating_bits() {
             .map(StatementCell::Number)
             .collect::<Vec<_>>();
         let values = std::iter::once(None)
-            .chain(cells.iter().map(Some))
+            .chain(cells.iter().map(|cell| Some(PlotCellRef::from(cell))))
             .collect::<Vec<_>>();
         let sum: f64 = nums.iter().sum();
         for (aggregation, expected) in [
@@ -78,20 +78,20 @@ fn streamed_numeric_reducers_preserve_original_floating_bits() {
             ),
         ] {
             assert_eq!(
-                aggregate(&values, aggregation).map(f64::to_bits),
+                aggregate(values.iter().copied(), aggregation).map(f64::to_bits),
                 Some(expected.to_bits()),
                 "{aggregation:?}: {nums:?}",
             );
         }
     }
     let cells = [StatementCell::Null, StatementCell::Text("bad".into())];
-    let values = cells.iter().map(Some).collect::<Vec<_>>();
+    let values = cells.iter().map(|cell| Some(PlotCellRef::from(cell))).collect::<Vec<_>>();
     for aggregation in [
         AggregationType::Sum,
         AggregationType::Avg,
         AggregationType::Min,
         AggregationType::Max,
     ] {
-        assert_eq!(aggregate(&values, aggregation), None);
+        assert_eq!(aggregate(values.iter().copied(), aggregation), None);
     }
 }
